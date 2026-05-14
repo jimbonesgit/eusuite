@@ -20,7 +20,7 @@ These are locked and can be built against.
 | Edit locking | Pulse: configurable grace window. Metric entries: configurable per Metric (grace window or always editable) |
 | Boolean panel | State modes: timestamped event, daily reset, or persist-until-changed. Optional split-tap (left = false, right = true) vs toggle |
 | Counter mode | Optional on NUMERIC or INTEGER Metrics: tap = +1; hold = direct entry |
-| Numeric panel | Tap = direct entry; hold = slider. Stopwatch/countdown optionally add in-app widgets alongside manual entry |
+| Numeric panel | Tap = opens slider; at the edge of the slider is a manual text entry option. Counter mode: tap = +1, hold = direct entry. Stopwatch/countdown optionally add in-app widgets |
 | Multiple choice panel | Hold-and-slide-release to select; manual entry always an option |
 | Value visibility | Configurable on all panels — all types. Hidden panels illuminate then fade on any log to confirm |
 | Goal/threshold | Per Metric config: BOOLEAN = satisfied if true in period; NUMERIC/INTEGER = numeric threshold; STRING/MULTIPLE_CHOICE/SURVEY = satisfied by any entry in period. Panel fill/color animates toward goal |
@@ -165,12 +165,12 @@ Two-tier system. Base storage types (classic data types) define what MetricEntry
 
 | Type | Base | Panel interaction | Config |
 |------|------|------------------|--------|
-| **BOOLEAN** | boolean | Tap = toggle (default) or split-tap (left = false, right = true). State modes: timestamped, daily-reset, persist-until-changed. | tapMode?: toggle\|split; stateMode?: timestamped\|daily-reset\|persist; goalValue?: "true" |
-| **NUMERIC** | numeric | Tap = direct entry. Hold = slider. `enableCounter=true`: tap = +1, hold = direct entry. Stopwatch and/or countdown optionally add in-app widget alongside manual. Manual always available. | min?, max?, step?, enableCounter?, enableStopwatch?, enableCountdown?, targetSeconds?, goalValue? |
-| **INTEGER** | integer | Tap = direct number entry. Hold = direct entry. `enableCounter=true`: tap = +1, hold = direct entry. | min?, max?, enableCounter?, goalValue? |
-| **STRING** | string | Tap → text input overlay. | — |
-| **MULTIPLE_CHOICE** | string | Hold-and-slide-release to select option. Stores selected label. Manual entry always an option. | options: [string] |
-| **SURVEY** | — | Tap → survey fill flow → `SurveyResponse`. No `MetricEntry` produced. | — (uses Metric.surveyId FK) |
+| **BOOLEAN** | boolean | Tap = toggle (default) or split-tap (left = false, right = true). State modes: timestamped, daily-reset, persist-until-changed. | tapMode?: toggle\|split; stateMode?: timestamped\|daily-reset\|persist; goalValue?: true\|false |
+| **NUMERIC** | numeric | Tap = opens slider; at the edge of the slider is a manual text entry option. Counter mode: tap = +1, hold = direct entry. Stopwatch and/or countdown optionally add in-app widget alongside manual. | min?, max?, step?, enableCounter?, enableStopwatch?, enableCountdown?, targetSeconds?, goalValue?, goalDirection?: over\|under |
+| **INTEGER** | integer | Tap = opens slider; edge of slider = manual text entry. Counter mode: tap = +1, hold = direct entry. | min?, max?, enableCounter?, goalValue?, goalDirection?: over\|under |
+| **STRING** | string | Tap → text input overlay. | satisfactionCount?, satisfactionPeriodHours? |
+| **MULTIPLE_CHOICE** | string | Hold-and-slide-release to select option. Stores selected label. Manual entry always an option. | options: [string], satisfactionCount?, satisfactionPeriodHours? |
+| **SURVEY** | — | Tap → survey fill flow → `SurveyResponse`. No `MetricEntry` produced. | satisfactionCount?, satisfactionPeriodHours? (uses Metric.surveyId FK) |
 
 ---
 
@@ -179,7 +179,7 @@ Two-tier system. Base storage types (classic data types) define what MetricEntry
 **Tap:**
 - BOOLEAN (toggle mode): toggles state
 - BOOLEAN (split mode): left zone = false, right zone = true
-- NUMERIC / INTEGER (default): opens direct entry; if stopwatch/countdown enabled, also presents the in-app timer option
+- NUMERIC / INTEGER (default): opens slider; edge of slider reveals manual text entry
 - NUMERIC / INTEGER (counter mode): immediately logs +1 with timestamp
 - STRING: opens text input overlay
 - SURVEY: opens survey fill flow
@@ -188,7 +188,6 @@ Two-tier system. Base storage types (classic data types) define what MetricEntry
 - MULTIPLE_CHOICE: slide to desired option, release = logs selection. Manual entry always available alongside.
 
 **Tap-and-hold:**
-- NUMERIC / INTEGER (default): opens slider (NUMERIC) or direct number entry (INTEGER)
 - NUMERIC / INTEGER (counter mode): opens direct number entry
 
 **Value visibility (all panels):**
@@ -200,15 +199,17 @@ Two-tier system. Base storage types (classic data types) define what MetricEntry
 
 ### Goal & Satisfaction ✅
 
-Each Metric can have an optional goal in its config. What “satisfied” means depends on type:
+Each Metric can have an optional goal in its config. The goal is always user-defined.
 
-| Type | Satisfied when |
-|------|----------------|
-| BOOLEAN | At least one `true` entry logged in the measurement period |
-| NUMERIC / INTEGER | Running total (or latest) meets the `goalValue` threshold |
-| STRING | At least one entry logged in the period |
-| MULTIPLE_CHOICE | At least one option selected in the period |
-| SURVEY | At least one SurveyResponse completed in the period |
+| Type | Goal config | Satisfied when |
+|------|-------------|----------------|
+| BOOLEAN | `goalValue: true\|false` | Latest/any entry in the period matches the user-set value |
+| NUMERIC / INTEGER | `goalValue` + `goalDirection: over\|under` | Running total or latest meets the condition (over = reach/exceed, under = keep below) |
+| STRING | `satisfactionCount`, `satisfactionPeriodHours` | `satisfactionCount` entries logged within the period |
+| MULTIPLE_CHOICE | same | same |
+| SURVEY | same | `satisfactionCount` SurveyResponses completed within the period |
+
+Periods reset on the configured interval (e.g. every 24h, every 72h) — not necessarily on midnight. Defaults to 1 entry per 24h if not configured.
 
 **Compound panel satisfaction display** — set per panel, applies when a panel has multiple Metrics:
 - `any` — satisfied indicator if any Metric in the panel is satisfied

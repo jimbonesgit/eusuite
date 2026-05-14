@@ -66,16 +66,19 @@ The `inputType` enum — the user-facing type of a Metric. Built on the base typ
 
 | Type              | Base type | Widget / Panel behaviour | `config` JSON keys |
 |-------------------|-----------|--------------------------|--------------------|
-| `BOOLEAN`         | boolean   | Tap = toggle (default) or split-tap (left zone = false, right = true). State modes: timestamped, daily-reset, persist-until-changed. | `tapMode?: toggle\|split`, `stateMode?: timestamped\|daily-reset\|persist`, `goalValue?: "true"` |
-| `NUMERIC`         | numeric   | Tap = direct entry; hold = slider. `enableCounter=true`: tap = +1, hold = direct entry. Stopwatch and/or countdown optionally add in-app widget alongside manual. | `min?`, `max?`, `step?`, `enableCounter?: bool`, `enableStopwatch?: bool`, `enableCountdown?: bool`, `targetSeconds?`, `goalValue?` |
-| `INTEGER`         | integer   | Tap = direct number entry; hold = direct entry. `enableCounter=true`: tap = +1, hold = direct entry. | `min?`, `max?`, `enableCounter?: bool`, `goalValue?` |
-| `STRING`          | string    | Tap → text input overlay | — |
-| `MULTIPLE_CHOICE` | string    | Hold-and-slide-release to select; stores selected label. Manual entry always an option. | `options: [string]` |
-| `SURVEY`          | —         | Tap → survey fill flow → produces `SurveyResponse` | — (uses `surveyId` FK) |
+| `BOOLEAN`         | boolean   | Tap = toggle (default) or split-tap (left zone = false, right = true). State modes: timestamped, daily-reset, persist-until-changed. | `tapMode?: toggle\|split`, `stateMode?: timestamped\|daily-reset\|persist`, `goalValue?: true\|false` |
+| `NUMERIC`         | numeric   | Tap = opens slider; at the edge of the slider is a manual text entry option. `enableCounter=true`: tap = +1, hold = direct entry. Stopwatch and/or countdown optionally add in-app widget alongside manual. | `min?`, `max?`, `step?`, `enableCounter?: bool`, `enableStopwatch?: bool`, `enableCountdown?: bool`, `targetSeconds?`, `goalValue?`, `goalDirection?: over\|under` |
+| `INTEGER`         | integer   | Tap = opens slider; edge of slider = manual text entry. `enableCounter=true`: tap = +1, hold = direct entry. | `min?`, `max?`, `enableCounter?: bool`, `goalValue?`, `goalDirection?: over\|under` |
+| `STRING`          | string    | Tap → text input overlay | `satisfactionCount?: int`, `satisfactionPeriodHours?: int` |
+| `MULTIPLE_CHOICE` | string    | Hold-and-slide-release to select; stores selected label. Manual entry always an option. | `options: [string]`, `satisfactionCount?: int`, `satisfactionPeriodHours?: int` |
+| `SURVEY`          | —         | Tap → survey fill flow → produces `SurveyResponse` | `satisfactionCount?: int`, `satisfactionPeriodHours?: int` (uses `surveyId` FK) |
 
 Manual entry is always available for all types regardless of additional input widgets enabled.
 
-**Goal / satisfaction:** NUMERIC and INTEGER use `goalValue` as a numeric threshold. BOOLEAN goal = satisfied when value is `true` in the period. STRING, MULTIPLE_CHOICE, and SURVEY are satisfied simply by having an entry logged in the measurement period — no threshold.
+**Goal / satisfaction:**
+- BOOLEAN: user sets `goalValue` to `true` or `false` — goal is satisfied when the latest/any entry matches it.
+- NUMERIC / INTEGER: user sets `goalValue` (numeric) and `goalDirection` (`over` = stay above / reach, `under` = keep below). Satisfied when running total or latest meets the condition.
+- STRING / MULTIPLE_CHOICE / SURVEY: satisfied by frequency — `satisfactionCount` entries within `satisfactionPeriodHours`. Defaults to 1 entry per 24h if not set. Period resets on the configured interval, not on midnight.
 
 ---
 
