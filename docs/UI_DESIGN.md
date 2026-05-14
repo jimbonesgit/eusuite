@@ -13,13 +13,22 @@ These are locked and can be built against.
 | Home layout | Greeting (top) → scrollable panel grid → Pulse button (bottom, always present) |
 | Navigation model | No tabs. Home is the app. Small corner icon → secondary screens |
 | Pulse gesture | Press → arc expands outward → drag around arc → release registers |
-| Pulse value display | Arc color shift + large number while dragging |
-| Post-pulse | Note/tags fade in briefly; re-editable for a few minutes; locked after (warning to edit) |
-| Panels are views | Panels point at separate Metric entities — not the same thing |
-| Yes/No panel | Configurable per panel: daily reset OR timestamped event each log |
-| Slider panel | Tapping the panel expands it **as an overlay** (floats above grid, no reflow) |
-| Panel management | Unified Manage screen (from corner icon) + long-press a panel on home to edit/remove |
-| Theme direction | Dark-first. Warm bioluminescent glow — "alternate planet deep sea" (not blue) |
+| Pulse value display | Arc color shift + large number while dragging. Warm colors throughout — no blues |
+| Post-pulse | Note/tags fade in briefly; re-editable for a configurable grace window; locked after (warning to edit) |
+| Panels are views | Panels point at Metric entities — separate records. Metric + Panel created together in one flow |
+| Every log = new row | Multiple entries per day always allowed; every log is a separate timestamped row |
+| Edit locking | Pulse: configurable grace window. Metric entries: configurable per Metric (grace window or always editable) |
+| Yes/No panel | Configurable per Metric: daily reset OR timestamped event |
+| Numeric panel | Tap = log +1 / confirm; tap-and-hold → slider or direct entry. Hidden counter: illuminates then fades on tap |
+| Goal/threshold | Panels can have a numeric goal; fill/color animates toward it as today's total approaches |
+| Slider panel expand | Panel expands as overlay above grid (no reflow) |
+| Compound panel | One Panel can contain multiple Metrics; swipe horizontally within the panel to navigate them |
+| Panel management | Long-press on home to edit/remove + unified Manage screen from corner icon |
+| Panel config | Grid size + position; show/hide value; value mode (latest or today's total); goal; boolean color states |
+| Boolean colors | False = grey (or custom); True = Metric color (or custom). Both configurable |
+| Theme direction | Dark-first. Warm bioluminescent — "alternate planet deep sea". Warm, not blue |
+| Spacing grid | 8dp base unit |
+| Accessibility | WCAG AA, 48dp touch targets minimum |
 
 ---
 
@@ -28,15 +37,14 @@ These are locked and can be built against.
 These are placeholders. Do not build against them.
 
 - Secondary screen layouts (log history, manage panels, survey builder, settings, analysis)
-- Exact color palette (theme direction confirmed, specific values not)
-- Pulse arc visual detail (bloom, glow radius, arc width, animation timing)
-- Panel visual states (empty vs logged — exact treatment)
-- Survey panel: how a survey fill works inside the panel/overlay flow
+- Exact color palette (theme direction confirmed, specific hex values not)
+- Pulse arc visual detail (bloom radius, arc width, animation timing, glow feel)
+- Panel visual states (empty vs logged — exact treatment TBD)
+- Survey fill UX inside the panel/overlay flow
 - Onboarding (first launch, adding first panels)
 - Notification / reminder model
-- Whether panels can show recent history inline (sparkline, last value, etc.)
-- Full list of panel input types beyond yes/no, slider, survey
-- Pulse scale — confirmed as 1–100 but not confirmed as final or whether it's labeled at all
+- Whether panels can show recent history inline (sparkline, last value — leaning yes but not confirmed)
+- Pulse scale — confirmed 1–100 conceptually; whether it's labeled on the arc is TBD
 
 ---
 
@@ -124,26 +132,96 @@ Time-aware text ("Good morning", "Good evening", etc.) + date. Minimal.
 
 ---
 
-## Panels ✅ (partially)
+## Panels ✅
 
-Panels are **view widgets on the home grid** pointing at an underlying **Metric** entity. Creating a panel is separate from creating the Metric it displays.
+Panels are **view widgets on the home grid** pointing at one or more **Metric** entities.
 
-- **Variable grid size** — small square for simple types, wider for richer inputs. Sizes are user-set.
+- A Metric and its first Panel are **created in a single flow** — but stored as separate records.
+- **Variable grid size** — user-set per panel.
 - **Order fully customizable.**
-- **Management:** from the corner icon's Manage screen, or long-press a panel on home to edit/remove.
+- **Compound panels** — a single panel can contain multiple Metrics, navigated by horizontal swipe within the panel. No extra taps needed.
+- **Management:** long-press a panel on home to edit/remove; or use the unified Manage screen from the corner icon.
 
-### Panel Types ✅
+---
 
-| Type | Interaction | Notes |
-|------|-------------|-------|
-| **Yes / No** | Tap toggles the panel. Reset mode configurable per panel (daily reset OR timestamped event). | |
-| **Numeric / Slider** | Tap opens the panel **as an overlay** above the grid (no reflow). Input is inline in expanded panel. | |
-| **Survey** | Tap opens the survey fill flow. | Exact fill UX ⚠ TBD |
-| **Task list** | Short checklist inline in panel; tap to check off. | Phase TBD |
-| *(more TBD)* | | |
+### Metric Input Types ✅
 
-### Panel Visual States ⚠ TBD
-Empty (not logged today) vs logged — must be visually distinct. Exact treatment TBD in design-system phase.
+All Phase 1 types:
+
+| Type | Panel interaction | Entry stored |
+|------|------------------|--------------|
+| **YES_NO** | Tap = toggle. Configurable: daily reset or new timestamped entry. | `valueBool` |
+| **COUNT** | Tap = +1 entry immediately. Hold = direct number entry. | `valueNumeric` |
+| **DURATION** | Tap = direct entry. Hold = slider. Unit label shown (e.g. "min"). | `valueNumeric` |
+| **SCALE** | Tap = direct entry. Hold = slider. Configurable min/max/step. | `valueNumeric` |
+| **PAGES** | Same widget as COUNT — tap = +1, hold = direct entry. | `valueNumeric` |
+| **TEXT** | Tap → text input overlay. | `valueText` |
+| **SURVEY** | Tap → survey fill flow. Produces a `SurveyResponse`, not a `MetricEntry`. | — |
+
+COUNT, DURATION, SCALE, PAGES share one unified data row (`valueNumeric`). Each has its own panel widget.
+
+---
+
+### Panel Interaction Model ✅
+
+**Tap:**
+- YES_NO: toggles
+- COUNT / PAGES: immediately logs +1 with timestamp. If value is **hidden** on the panel face: panel briefly illuminates then fades — confirms the log without persistent display.
+- DURATION / SCALE: opens direct entry
+- TEXT: opens text input overlay
+- SURVEY: opens survey fill flow
+
+**Tap-and-hold:**
+- COUNT / PAGES: opens direct number input
+- DURATION / SCALE: opens slider
+
+**Hidden vs visible value:**
+- Configurable per panel. When visible: shows today's latest value or today's total (user's choice).
+- For numeric types with a **goal**: panel fill and/or color animates toward the goal as the running total grows.
+
+---
+
+### Boolean (YES_NO) Color States ✅
+
+| State | Default | Configurable? |
+|-------|---------|---------------|
+| False | Grey | Yes — custom color |
+| True | Metric's accent color | Yes — custom color |
+
+Both true and false colors are independently customizable per panel.
+
+---
+
+### Compound Panel ✅
+
+A Panel pointing at multiple Metrics:
+- Displays the first Metric by default.
+- **Horizontal swipe within the panel** reveals the next Metric's input.
+- Each Metric in the panel follows its own interaction model (tap/hold rules above).
+- Use case: one "Exercise" panel containing Running, Cycling, Swimming — no extra taps to switch between them.
+
+---
+
+### Panel Display Config ✅
+
+Stored per Panel:
+
+| Setting | Options |
+|---|---|
+| Grid size | 1×1, 2×1, 1×2, 2×2 (and more) |
+| Show current value | On / Off |
+| Value mode | Latest single entry / Today's running total |
+| Goal / threshold | Optional numeric target; panel animates toward it |
+| False color | Custom hex or default grey |
+| True color (YES_NO) | Custom hex or Metric color |
+
+---
+
+### Panel Visual States ⚠ (direction confirmed, exact treatment TBD)
+- Empty (nothing logged today) vs logged must be visually distinct.
+- For YES_NO: grey → accent color is the primary state change.
+- For numeric: panel fill toward goal is the primary indicator.
+- Exact glow, fill, and animation details to be decided in design-system phase.
 
 ---
 
@@ -152,8 +230,9 @@ Empty (not logged today) vs logged — must be visually distinct. Exact treatmen
 Accessible from the corner icon. No layouts decided yet.
 
 - **Log / History** — browse all past Pulses and Metric entries.
-- **Manage** — unified screen: add/remove/resize/reorder panels; create/edit Metrics.
-- **Survey Builder** — create and edit question sets (used by survey-type panels).
-- **Settings** — theme, Pulse edit-lock duration, notifications, export.
+- **Manage** — unified screen: add/remove/resize/reorder panels; create/edit Metrics and Surveys.
+- **Survey Builder** — create and edit question sets (used by survey-type Metrics).
+- **Settings** — theme, edit-lock durations, notifications, export.
 - **Analysis / Insights** — Phase 2.
+
 
