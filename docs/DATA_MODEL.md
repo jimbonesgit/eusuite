@@ -39,6 +39,7 @@ Metric + its first Panel are always created together in one flow, but they remai
 | name            | String    | required                                                       |
 | inputType       | String    | enum — see Input Types below                                   |
 | surveyId        | Long?     | FK → Survey.id — only set when inputType = SURVEY              |
+| config          | String?   | JSON — type-specific settings (see Input Types below)          |
 | unit            | String?   | display label, e.g. "min", "km", "pages"                       |
 | icon            | String?   | Material Symbols name                                          |
 | colorHex        | String?   | user-chosen accent                                             |
@@ -48,19 +49,31 @@ Metric + its first Panel are always created together in one flow, but they remai
 | editGraceMinutes| Int?      | only used when editLockMode = GRACE_WINDOW                     |
 | isArchived      | Boolean   | default false                                                  |
 
-#### Input Types
+#### Base Storage Types
 
-| Type      | Widget | Data stored |
-|-----------|--------|-------------|
-| `YES_NO`  | Tap toggle on panel; configurable daily-reset or timestamped | `valueBool` |
-| `COUNT`   | Tap = +1 entry; tap and hold = direct number entry | `valueNumeric` (Int) |
-| `DURATION`| Tap and hold → slider or direct entry (minutes) | `valueNumeric` (minutes, Double) |
-| `SCALE`   | Tap and hold → slider; configurable min/max/step | `valueNumeric` (Double) |
-| `PAGES`   | Same widget as COUNT — tap = +1, hold = direct entry | `valueNumeric` (Int) |
-| `TEXT`    | Tap → text input overlay | `valueText` |
-| `SURVEY`  | Tap → survey fill flow (references Survey entity) | recorded as SurveyResponse |
+These are the four classic data types that MetricEntry can store:
 
-`COUNT`, `DURATION`, `SCALE`, and `PAGES` share a unified data row (`valueNumeric`). They have distinct panel widgets.
+| Base type | MetricEntry field | Kotlin type |
+|-----------|-------------------|-------------|
+| boolean   | `valueBool`       | Boolean?    |
+| numeric   | `valueNumeric`    | Double?     |
+| integer   | `valueInt`        | Long?       |
+| string    | `valueText`       | String?     |
+
+#### Metric Input Types
+
+The `inputType` enum — the user-facing type of a Metric. Built on the base types above.
+
+| Type              | Base type | Widget / Panel behaviour | `config` JSON keys |
+|-------------------|-----------|--------------------------|--------------------|
+| `BOOLEAN`         | boolean   | Tap = toggle; configurable daily-reset or timestamped | — |
+| `NUMERIC`         | numeric   | Tap = direct entry; hold = slider | `min?`, `max?`, `step?` |
+| `INTEGER`         | integer   | Tap = direct number entry; hold = direct entry | `min?`, `max?` |
+| `COUNTER`         | integer   | Tap = +1 immediately; hold = direct number entry | — |
+| `STRING`          | string    | Tap → text input overlay | — |
+| `MULTIPLE_CHOICE` | string    | Tap → choice list overlay; stores selected label | `options: [string]` |
+| `TIMER`           | numeric   | Tap to start/stop; records active elapsed seconds (pauses excluded) | `mode: stopwatch\|countdown`, `targetSeconds?` |
+| `SURVEY`          | —         | Tap → survey fill flow → produces `SurveyResponse` | — (uses `surveyId` FK) |
 
 ---
 
@@ -72,9 +85,10 @@ One timestamped log of a Metric. Multiple entries per day are always allowed (ev
 | id           | Long (PK) |                                                 |
 | metricId     | Long (FK) | → Metric.id                                     |
 | timestamp    | Long      | epoch millis                                    |
-| valueNumeric | Double?   | COUNT, DURATION, SCALE, PAGES                   |
-| valueBool    | Boolean?  | YES_NO                                          |
-| valueText    | String?   | TEXT                                            |
+| valueNumeric | Double?   | NUMERIC, TIMER                                  |
+| valueInt     | Long?     | INTEGER, COUNTER                                |
+| valueBool    | Boolean?  | BOOLEAN                                         |
+| valueText    | String?   | STRING, MULTIPLE_CHOICE                         |
 | note         | String?   |                                                 |
 | editLockedAt | Long?     | null = in grace window (if applicable); set = locked |
 

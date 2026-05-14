@@ -18,8 +18,9 @@ These are locked and can be built against.
 | Panels are views | Panels point at Metric entities — separate records. Metric + Panel created together in one flow |
 | Every log = new row | Multiple entries per day always allowed; every log is a separate timestamped row |
 | Edit locking | Pulse: configurable grace window. Metric entries: configurable per Metric (grace window or always editable) |
-| Yes/No panel | Configurable per Metric: daily reset OR timestamped event |
-| Numeric panel | Tap = log +1 / confirm; tap-and-hold → slider or direct entry. Hidden counter: illuminates then fades on tap |
+| Boolean panel | Configurable per Metric: daily reset OR timestamped event |
+| Counter panel | Tap = +1; hold = direct number entry. Hidden face: illuminates then fades on tap |
+| Numeric panel | Tap = direct entry; hold = slider |
 | Goal/threshold | Panels can have a numeric goal; fill/color animates toward it as today's total approaches |
 | Slider panel expand | Panel expands as overlay above grid (no reflow) |
 | Compound panel | One Panel can contain multiple Metrics; swipe horizontally within the panel to navigate them |
@@ -146,34 +147,47 @@ Panels are **view widgets on the home grid** pointing at one or more **Metric** 
 
 ### Metric Input Types ✅
 
-All Phase 1 types:
+Two-tier system. Base storage types (classic data types) define what MetricEntry holds. Metric input types are user-facing and built on top.
 
-| Type | Panel interaction | Entry stored |
-|------|------------------|--------------|
-| **YES_NO** | Tap = toggle. Configurable: daily reset or new timestamped entry. | `valueBool` |
-| **COUNT** | Tap = +1 entry immediately. Hold = direct number entry. | `valueNumeric` |
-| **DURATION** | Tap = direct entry. Hold = slider. Unit label shown (e.g. "min"). | `valueNumeric` |
-| **SCALE** | Tap = direct entry. Hold = slider. Configurable min/max/step. | `valueNumeric` |
-| **PAGES** | Same widget as COUNT — tap = +1, hold = direct entry. | `valueNumeric` |
-| **TEXT** | Tap → text input overlay. | `valueText` |
-| **SURVEY** | Tap → survey fill flow. Produces a `SurveyResponse`, not a `MetricEntry`. | — |
+**Base storage types:**
 
-COUNT, DURATION, SCALE, PAGES share one unified data row (`valueNumeric`). Each has its own panel widget.
+| Base type | Field stored | Kotlin |
+|-----------|--------------|--------|
+| boolean   | `valueBool`  | Boolean? |
+| numeric   | `valueNumeric` | Double? |
+| integer   | `valueInt`   | Long? |
+| string    | `valueText`  | String? |
+
+**Metric types (user-facing):**
+
+| Type | Base | Panel interaction | Config |
+|------|------|------------------|--------|
+| **BOOLEAN** | boolean | Tap = toggle. Configurable: daily reset or timestamped. | — |
+| **NUMERIC** | numeric | Tap = direct entry. Hold = slider. Unit label shown. | min?, max?, step? |
+| **INTEGER** | integer | Tap = direct number entry. Hold = direct entry. | min?, max? |
+| **COUNTER** | integer | Tap = +1 immediately. Hold = direct number entry. Hidden face: illuminates then fades on tap. | — |
+| **STRING** | string | Tap → text input overlay. | — |
+| **MULTIPLE_CHOICE** | string | Tap → choice list overlay. Stores selected label. | options: [string] |
+| **TIMER** | numeric | Tap to start/stop. Records active elapsed seconds (pauses excluded). | mode: stopwatch\|countdown, targetSeconds? |
+| **SURVEY** | — | Tap → survey fill flow → `SurveyResponse`. No `MetricEntry` produced. | — (uses Metric.surveyId FK) |
 
 ---
 
 ### Panel Interaction Model ✅
 
 **Tap:**
-- YES_NO: toggles
-- COUNT / PAGES: immediately logs +1 with timestamp. If value is **hidden** on the panel face: panel briefly illuminates then fades — confirms the log without persistent display.
-- DURATION / SCALE: opens direct entry
-- TEXT: opens text input overlay
+- BOOLEAN: toggles
+- COUNTER: immediately logs +1 with timestamp. If value is **hidden** on the panel face: panel briefly illuminates then fades — confirms the log without persistent display.
+- NUMERIC / INTEGER: opens direct entry
+- STRING: opens text input overlay
+- MULTIPLE_CHOICE: opens choice list overlay
+- TIMER: starts stopwatch if stopped; stops and logs elapsed if running
 - SURVEY: opens survey fill flow
 
 **Tap-and-hold:**
-- COUNT / PAGES: opens direct number input
-- DURATION / SCALE: opens slider
+- COUNTER: opens direct number input
+- NUMERIC: opens slider
+- INTEGER: opens direct number input
 
 **Hidden vs visible value:**
 - Configurable per panel. When visible: shows today's latest value or today's total (user's choice).
