@@ -1,0 +1,62 @@
+package com.eumeter.app.di
+
+import android.content.Context
+import androidx.room.Room
+import com.eumeter.app.data.local.EumeterDatabase
+import com.eumeter.app.data.local.dao.MetricDao
+import com.eumeter.app.data.local.dao.MetricEntryDao
+import com.eumeter.app.data.local.dao.PanelDao
+import com.eumeter.app.data.local.dao.PulseDao
+import com.eumeter.app.data.repository.MetricRepositoryImpl
+import com.eumeter.app.data.repository.PanelRepositoryImpl
+import com.eumeter.app.data.repository.PulseRepositoryImpl
+import com.eumeter.app.domain.repository.MetricRepository
+import com.eumeter.app.domain.repository.PanelRepository
+import com.eumeter.app.domain.repository.PulseRepository
+import dagger.Binds
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
+import javax.inject.Singleton
+
+@Module
+@InstallIn(SingletonComponent::class)
+object DatabaseModule {
+
+    @Provides
+    @Singleton
+    fun provideDatabase(@ApplicationContext context: Context): EumeterDatabase =
+        Room.databaseBuilder(context, EumeterDatabase::class.java, "eumeter.db")
+            .build()
+
+    @Provides
+    fun providePulseDao(db: EumeterDatabase): PulseDao = db.pulseDao()
+
+    @Provides
+    fun provideMetricDao(db: EumeterDatabase): MetricDao = db.metricDao()
+
+    @Provides
+    fun provideMetricEntryDao(db: EumeterDatabase): MetricEntryDao = db.metricEntryDao()
+
+    @Provides
+    fun providePanelDao(db: EumeterDatabase): PanelDao = db.panelDao()
+}
+
+@Module
+@InstallIn(SingletonComponent::class)
+abstract class RepositoryModule {
+
+    @Binds
+    @Singleton
+    abstract fun bindPulseRepository(impl: PulseRepositoryImpl): PulseRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindMetricRepository(impl: MetricRepositoryImpl): MetricRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindPanelRepository(impl: PanelRepositoryImpl): PanelRepository
+}

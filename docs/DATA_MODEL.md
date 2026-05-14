@@ -67,17 +67,17 @@ The `inputType` enum — the user-facing type of a Metric. Built on the base typ
 | Type              | Base type | Widget / Panel behaviour | `config` JSON keys |
 |-------------------|-----------|--------------------------|--------------------|
 | `BOOLEAN`         | boolean   | Tap = toggle (default) or split-tap (left zone = false, right = true). State modes: timestamped, daily-reset, persist-until-changed. | `tapMode?: toggle\|split`, `stateMode?: timestamped\|daily-reset\|persist`, `goalValue?: true\|false` |
-| `NUMERIC`         | numeric   | Tap = +1 (configurable increment). Hold initiates slider; slide to value; release = logs. Release on manual entry icon = numeric keypad. Stopwatch and/or countdown optionally add in-app widget alongside manual. | `min?`, `max?`, `step?`, `tapIncrement?`, `sliderDefault?`, `enableStopwatch?: bool`, `enableCountdown?: bool`, `targetSeconds?`, `goalValue?`, `goalDirection?: over\|under`, `satisfactionCount?`, `periodMode?: rolling\|fixed`, `periodHours?`, `periodResetAnchor?` |
-| `INTEGER`         | integer   | Tap = +1 (configurable increment). Hold initiates slider; release = logs; release on manual entry icon = numeric keypad. | `min?`, `max?`, `tapIncrement?`, `sliderDefault?`, `goalValue?`, `goalDirection?: over\|under`, `satisfactionCount?`, `periodMode?`, `periodHours?`, `periodResetAnchor?` |
+| `NUMERIC`         | numeric   | Tap = +1 (configurable increment). Hold initiates slider; slide to value; release = logs. Release on manual entry icon = numeric keypad. Stopwatch and/or countdown optionally add in-app widget alongside manual. | `min?`, `max?`, `step?`, `tapIncrement?`, `sliderDefault?`, `enableStopwatch?: bool`, `enableCountdown?: bool`, `targetSeconds?`, `goalValue?`, `goalDirection?: over\|under`, `goalCheckMode?: latest\|total`, `satisfactionCount?`, `periodMode?: rolling\|fixed`, `periodHours?`, `periodResetAnchor?` |
+| `INTEGER`         | integer   | Tap = +1 (configurable increment). Hold initiates slider; release = logs; release on manual entry icon = numeric keypad. | `min?`, `max?`, `tapIncrement?`, `sliderDefault?`, `goalValue?`, `goalDirection?: over\|under`, `goalCheckMode?: latest\|total`, `satisfactionCount?`, `periodMode?`, `periodHours?`, `periodResetAnchor?` |
 | `STRING`          | string    | Tap → text input overlay | `satisfactionCount?`, `periodMode?: rolling\|fixed`, `periodHours?`, `periodResetAnchor?` |
 | `MULTIPLE_CHOICE` | string    | Hold-and-slide-release to select; stores selected label. Manual entry always an option. | `options: [string]`, `satisfactionCount?`, `periodMode?`, `periodHours?`, `periodResetAnchor?` |
-| `SURVEY`          | —         | Tap → survey fill flow → produces `SurveyResponse` | `satisfactionCount?`, `periodMode?`, `periodHours?`, `periodResetAnchor?` (uses `surveyId` FK) |
+| `SURVEY`          | —         | **Deferred — placeholder only.** Full survey system is a dedicated future phase. Data model entries (Survey, Question, SurveyResponse, Answer) exist as forward scaffolding. | `satisfactionCount?`, `periodMode?`, `periodHours?`, `periodResetAnchor?` (uses `surveyId` FK) |
 
 Manual entry is always available for all types regardless of additional input widgets enabled.
 
 **Goal / satisfaction:**
 - BOOLEAN: user sets `goalValue` to `true` or `false`.
-- NUMERIC / INTEGER: user sets `goalValue` (numeric) and `goalDirection` (`over` = reach/exceed, `under` = keep below).
+- NUMERIC / INTEGER: user sets `goalValue` (numeric), `goalDirection` (`over` = reach/exceed, `under` = keep below), and `goalCheckMode` (`latest` = last single entry checked against goal; `total` = running period total checked against goal).
 - STRING / MULTIPLE_CHOICE / SURVEY: satisfied by frequency — `satisfactionCount` entries within the measurement period.
 - All types support `periodMode` (`rolling` = last N hours always; `fixed` = resets at `periodResetAnchor` e.g. `"06:00"` daily or `"MON 00:00"` weekly). Defaults to rolling 24h.
 

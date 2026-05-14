@@ -34,6 +34,18 @@ These are locked and can be built against.
 | Theme direction | Dark-first. Warm bioluminescent — "alternate planet deep sea". Warm, not blue |
 | Spacing grid | 8dp base unit |
 | Accessibility | WCAG AA, 48dp touch targets minimum |
+| Panel grid column count | 4 columns — matches Android home screen standard; enables smoother future home screen widget integration |
+| Pulse overlay architecture | Root-level Compose overlay in `MainActivity`, above `NavHost`. Arc expands as full-screen z-ordered layer. Long-term goal: Android system overlay (`TYPE_APPLICATION_OVERLAY`) — floating widget invokable from any app, chat-heads model |
+| Panel resize gesture | Corner drag to resize; neighbouring panels are pushed; home is a vertically scrolling grid |
+| Tap increment | Always configurable per Metric; default = 1 for all NUMERIC and INTEGER panels |
+| Goal check mode (NUMERIC/INTEGER) | Both modes available; user-configured per Metric via `goalCheckMode`: **`latest`** = last single entry vs goal; **`total`** = running period total vs goal |
+| SURVEY type | Data model placeholder only — full survey system explicitly deferred to a future dedicated phase |
+| Post-Pulse annotation affordance | A chip near the Pulse button remains tappable for the full grace window; tap to add/edit note and tags; fades when window closes |
+| Grace window enforcement | Lazy: entries past grace window are marked locked on next app open. No background job required for Phase 1 |
+| Boolean persist-until-changed display | `persist-until-changed` panels query the **last entry regardless of period** for both display and goal check (not period-bounded) |
+| Empty home state | When no panels exist, home shows a welcome/prompt screen directing user to create their first panel — no blank grid |
+| Long-press vs Manage screen scope | Long-press on home = on-screen reposition, resize (corner drag), remove — spatial only. Manage screen = list-based per-Metric config (name, type, config, archive) |
+| Compound swipe vs grid scroll | Horizontal swipe within a compound panel is prioritised (consumed by panel's pager); vertical scroll handled by outer grid. Requires explicit gesture handling — in scope |
 
 ---
 
@@ -45,7 +57,7 @@ These are placeholders. Do not build against them.
 - Exact color palette (theme direction confirmed, specific hex values not)
 - Pulse arc visual detail (bloom radius, arc width, animation timing, glow feel)
 - Panel visual states (empty vs logged — exact treatment TBD)
-- Survey fill UX inside the panel/overlay flow
+- Survey fill UX inside the panel/overlay flow — **DEFERRED**: SURVEY is a data model placeholder only; full survey system is a separate dedicated future phase
 - Onboarding (first launch, adding first panels)
 - Notification / reminder model
 - Whether panels can show recent history inline (sparkline, last value — leaning yes but not confirmed)
@@ -90,10 +102,16 @@ A Pulse is a timestamped 1–100 reading, optionally annotated.
 
 ### Post-Pulse
 
-- Optional note and tag fields **fade in briefly** near the button.
-- If untouched, they fade out in a few seconds.
-- Within a **few-minute window**, the entry can be tapped to add note/tags freely.
-- After that window: entry is **locked**. Editing requires a prominent explicit warning.
+- Immediately after logging, a **small chip** appears near the Pulse button. It stays visible and tappable for the full duration of the grace window.
+- Tapping the chip opens note and tag fields inline.
+- If the chip is never tapped, it fades out when the grace window closes.
+- After the grace window: entry is **locked**. Editing requires a prominent explicit warning.
+
+### Overlay Architecture
+
+The Pulse button and arc live as a root-level overlay in `MainActivity`, rendered above the `NavHost` and all navigation content. The arc expands as a full-screen z-ordered composable layer. This guarantees the Pulse is always present regardless of the active screen.
+
+**Long-term goal:** Android system overlay (`TYPE_APPLICATION_OVERLAY` permission) — a floating widget the user can invoke from any app, following the Facebook Messenger chat-heads model. Out of scope for the initial release; architecture should not actively prevent it.
 
 ### Visual Character *(palette TBD — see Design System)*
 
@@ -135,6 +153,9 @@ A Pulse is a timestamped 1–100 reading, optionally annotated.
 ### Greeting
 Time-aware text ("Good morning", "Good evening", etc.) + date. Minimal.
 
+### Empty State
+When the user has no panels yet, the home grid is replaced with a welcome prompt directing them to create their first panel. No blank grid is shown.
+
 ---
 
 ## Panels ✅
@@ -142,10 +163,13 @@ Time-aware text ("Good morning", "Good evening", etc.) + date. Minimal.
 Panels are **view widgets on the home grid** pointing at one or more **Metric** entities.
 
 - A Metric and its first Panel are **created in a single flow** — but stored as separate records.
-- **Variable grid size** — user-set per panel.
+- **Grid column count** — 4 columns, matching the Android home screen standard. Enables smoother future home screen widget integration.
+- **Variable grid size** — user-set per panel (e.g. 1×1, 2×1, 1×2, 2×2 within the 4-column grid).
 - **Order fully customizable.**
+- **Resize gesture** — corner drag to resize a panel; neighbours are pushed. Home is a vertically scrolling grid.
 - **Compound panels** — a single panel can contain multiple Metrics, navigated by horizontal swipe within the panel. No extra taps needed.
-- **Management:** long-press a panel on home to edit/remove; or use the unified Manage screen from the corner icon.
+- **Long-press on home** — enters edit mode for on-screen reposition, resize (corner drag), and remove. Scope is spatial/layout only.
+- **Manage screen (corner icon)** — list-based view of all Metrics: rename, reconfigure type/config, archive. Overlapping in surface but distinct in scope from long-press.
 
 ---
 
@@ -167,11 +191,11 @@ Two-tier system. Base storage types (classic data types) define what MetricEntry
 | Type | Base | Panel interaction | Config |
 |------|------|------------------|--------|
 | **BOOLEAN** | boolean | Tap = toggle (default) or split-tap (left = false, right = true). State modes: timestamped, daily-reset, persist-until-changed. | tapMode?: toggle\|split; stateMode?: timestamped\|daily-reset\|persist; goalValue?: true\|false |
-| **NUMERIC** | numeric | Tap = +1 (configurable increment). Hold = initiates slider; slide to value; release = logs. Release on manual entry icon at slider edge = opens numeric keypad. Stopwatch and/or countdown optionally add in-app widget alongside. | min?, max?, step?, tapIncrement?, sliderDefault?, enableStopwatch?, enableCountdown?, targetSeconds?, goalValue?, goalDirection?: over\|under, satisfactionCount?, periodMode?: rolling\|fixed, periodHours?, periodResetAnchor? |
-| **INTEGER** | integer | Tap = +1 (configurable increment). Hold = initiates slider; release = logs. Release on manual entry icon = numeric keypad. | min?, max?, tapIncrement?, sliderDefault?, goalValue?, goalDirection?: over\|under, satisfactionCount?, periodMode?, periodHours?, periodResetAnchor? |
+| **NUMERIC** | numeric | Tap = +1 (configurable increment). Hold = initiates slider; slide to value; release = logs. Release on manual entry icon at slider edge = opens numeric keypad. Stopwatch and/or countdown optionally add in-app widget alongside. | min?, max?, step?, tapIncrement?, sliderDefault?, enableStopwatch?, enableCountdown?, targetSeconds?, goalValue?, goalDirection?: over\|under, goalCheckMode?: latest\|total, satisfactionCount?, periodMode?: rolling\|fixed, periodHours?, periodResetAnchor? |
+| **INTEGER** | integer | Tap = +1 (configurable increment). Hold = initiates slider; release = logs. Release on manual entry icon = numeric keypad. | min?, max?, tapIncrement?, sliderDefault?, goalValue?, goalDirection?: over\|under, goalCheckMode?: latest\|total, satisfactionCount?, periodMode?, periodHours?, periodResetAnchor? |
 | **STRING** | string | Tap → text input overlay. | satisfactionCount?, periodMode?: rolling\|fixed, periodHours?, periodResetAnchor? |
 | **MULTIPLE_CHOICE** | string | Hold-and-slide-release to select option. Stores selected label. Manual entry always an option. | options: [string], satisfactionCount?, periodMode?: rolling\|fixed, periodHours?, periodResetAnchor? |
-| **SURVEY** | — | Tap → survey fill flow → `SurveyResponse`. No `MetricEntry` produced. | satisfactionCount?, periodMode?: rolling\|fixed, periodHours?, periodResetAnchor? (uses Metric.surveyId FK) |
+| **SURVEY** | — | **Deferred — placeholder only.** Future metric type; full survey system is a dedicated future phase. Data model entries exist as forward scaffolding. | satisfactionCount?, periodMode?: rolling\|fixed, periodHours?, periodResetAnchor? (uses Metric.surveyId FK) |
 
 ---
 
@@ -186,7 +210,7 @@ Two-tier system. Base storage types (classic data types) define what MetricEntry
 
 **Hold-and-slide-release (NUMERIC / INTEGER / MULTIPLE_CHOICE):**
 - NUMERIC / INTEGER: hold initiates slider; slide to value; release = logs. Release on the manual entry icon at the slider edge = opens **numeric keypad** (not full keyboard). Default tap increment and initial slider scale are both configurable per Metric.
-- MULTIPLE_CHOICE: slide to desired option, release = logs selection. Manual entry always available alongside.
+- MULTIPLE_CHOICE: slide to desired option, release = logs selection. Options display as a **vertical list rising from the panel**. Manual entry always available alongside.
 
 **Tap-and-hold:**
 - (no distinct tap-and-hold actions — hold immediately initiates the slider)
@@ -210,7 +234,7 @@ Each Metric can have an optional goal in its config. The goal is always user-def
 | Type | Goal config | Satisfied when |
 |------|-------------|----------------|
 | BOOLEAN | `goalValue: true\|false` | Latest/any entry in the period matches the user-set value |
-| NUMERIC / INTEGER | `goalValue` + `goalDirection: over\|under` | Running total or latest meets the condition (over = reach/exceed, under = keep below) |
+| NUMERIC / INTEGER | `goalValue` + `goalDirection: over\|under` + `goalCheckMode: latest\|total` | User-configured: `latest` checks the most recent single entry; `total` checks the running period total. Direction: `over` = reach/exceed, `under` = keep below |
 | STRING | `satisfactionCount`, `satisfactionPeriodHours` | `satisfactionCount` entries logged within the period |
 | MULTIPLE_CHOICE | same | same |
 | SURVEY | same | `satisfactionCount` SurveyResponses completed within the period |
@@ -243,6 +267,7 @@ A Panel pointing at multiple Metrics:
 - Each Metric in the panel follows its own interaction model (tap/hold rules above).
 - Goal indicator on the panel uses the panel’s `satisfactionMode` (any / all / proportion) to reflect how many of its Metrics are satisfied.
 - Use case: one "Exercise" panel containing Running, Cycling, Swimming — no extra taps to switch between them.
+- **Gesture conflict handling:** horizontal swipe within a compound panel is consumed by the panel's pager; vertical scroll is handled by the outer grid. Requires explicit `nestedScrollConnection` / gesture priority implementation — in scope, analogous to Android home screen widgets with horizontal scroll.
 
 ---
 
@@ -254,7 +279,7 @@ Stored per Panel:
 |---|---|
 | Grid size | 1×1, 2×1, 1×2, 2×2 (and more) |
 | Show current value | On / Off (applies to all types; hidden panels illuminate-then-fade on log to confirm) |
-| Value mode | Latest single entry / Today's running total |
+| Value mode | Latest single entry / Today's running total. For `persist-until-changed` BOOLEAN panels: always shows the last recorded entry regardless of period |
 | False color | Custom hex or default grey |
 | True color (BOOLEAN) | Custom hex or Metric color |
 | Satisfaction mode | (compound panels only) any / all / proportion |
@@ -275,7 +300,7 @@ Accessible from the corner icon. No layouts decided yet.
 
 - **Log / History** — browse all past Pulses and Metric entries.
 - **Manage** — unified screen: add/remove/resize/reorder panels; create/edit Metrics and Surveys.
-- **Survey Builder** — create and edit question sets (used by survey-type Metrics).
+- **Survey Builder** — create and edit question sets. **Deferred**: SURVEY is a data model placeholder only; full survey system is a dedicated future phase.
 - **Settings** — theme, edit-lock durations, notifications, export.
 - **Analysis / Insights** — Phase 2.
 

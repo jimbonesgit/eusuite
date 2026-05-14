@@ -102,8 +102,9 @@ com.eumeter.app
 ## Key Architectural Decisions
 
 1. **Single activity** — Compose handles all navigation internally.  
-2. **Repository pattern** — UI and domain layers never reference Room directly.  
-3. **UiState sealed class per screen** — Loading / Success / Error states; no nullable ViewModel fields.  
-4. **Flow everywhere** — DAOs return `Flow<>`, repositories pass it up, ViewModels collect as `StateFlow`.  
-5. **No network layer in Phase 1** — All data is local. Export/sync can be added in a future phase.  
-6. **Survey questions are dynamic** — stored as typed JSON-like entities (see DATA_MODEL.md), not hardcoded.
+2. **Pulse overlay lives at root** — The Pulse button and arc are rendered in `MainActivity` as a root-level composable layer, above `EumeterNavHost` and all navigation content. This ensures the Pulse is present on every screen without each screen knowing about it. Long-term goal: promote to a `TYPE_APPLICATION_OVERLAY` system window (separate future phase).  
+3. **Repository pattern** — UI and domain layers never reference Room directly.  
+4. **UiState sealed class per screen** — Loading / Success / Error states; no nullable ViewModel fields.  
+5. **Flow everywhere** — DAOs return `Flow<>`, repositories pass it up, ViewModels collect as `StateFlow`.  
+6. **No network layer in Phase 1** — All data is local. Export/sync can be added in a future phase.  
+7. **Survey system deferred** — `Survey`, `Question`, `SurveyResponse`, and `Answer` entities exist in the data model as forward scaffolding. No survey UI is built in Phase 1.
