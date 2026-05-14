@@ -67,7 +67,7 @@ The `inputType` enum — the user-facing type of a Metric. Built on the base typ
 | Type              | Base type | Widget / Panel behaviour | `config` JSON keys |
 |-------------------|-----------|--------------------------|--------------------|
 | `BOOLEAN`         | boolean   | Tap = toggle; configurable daily-reset or timestamped | — |
-| `NUMERIC`         | numeric   | Tap = direct entry; hold = slider | `min?`, `max?`, `step?`, `inputMode?: manual\|stopwatch\|countdown`, `targetSeconds?` |
+| `NUMERIC`         | numeric   | Tap = direct entry; hold = slider | `min?`, `max?`, `step?`, `enableStopwatch?: bool`, `enableCountdown?: bool`, `targetSeconds?` |
 | `INTEGER`         | integer   | Tap = direct number entry; hold = direct entry | `min?`, `max?` |
 | `COUNTER`         | integer   | Tap = +1 immediately; hold = direct number entry | — |
 | `STRING`          | string    | Tap → text input overlay | — |

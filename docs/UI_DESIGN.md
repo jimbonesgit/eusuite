@@ -163,7 +163,7 @@ Two-tier system. Base storage types (classic data types) define what MetricEntry
 | Type | Base | Panel interaction | Config |
 |------|------|------------------|--------|
 | **BOOLEAN** | boolean | Tap = toggle. Configurable: daily reset or timestamped. | — |
-| **NUMERIC** | numeric | Tap = direct entry. Hold = slider. Unit label shown. Optional `inputMode`: `manual` (default), `stopwatch`, or `countdown` — just a widget choice, same data either way. | min?, max?, step?, inputMode?, targetSeconds? |
+| **NUMERIC** | numeric | Tap = direct entry. Hold = slider. Unit label shown. Manual entry always available. `enableStopwatch` and/or `enableCountdown` optionally add in-app timer widgets alongside manual — same data either way. | min?, max?, step?, enableStopwatch?, enableCountdown?, targetSeconds? |
 | **INTEGER** | integer | Tap = direct number entry. Hold = direct entry. | min?, max? |
 | **COUNTER** | integer | Tap = +1 immediately. Hold = direct number entry. Hidden face: illuminates then fades on tap. | — |
 | **STRING** | string | Tap → text input overlay. | — |
