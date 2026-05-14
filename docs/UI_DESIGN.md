@@ -18,10 +18,13 @@ These are locked and can be built against.
 | Panels are views | Panels point at Metric entities — separate records. Metric + Panel created together in one flow |
 | Every log = new row | Multiple entries per day always allowed; every log is a separate timestamped row |
 | Edit locking | Pulse: configurable grace window. Metric entries: configurable per Metric (grace window or always editable) |
-| Boolean panel | Configurable per Metric: daily reset OR timestamped event |
-| Counter panel | Tap = +1; hold = direct number entry. Hidden face: illuminates then fades on tap |
-| Numeric panel | Tap = direct entry; hold = slider |
-| Goal/threshold | Panels can have a numeric goal; fill/color animates toward it as today's total approaches |
+| Boolean panel | State modes: timestamped event, daily reset, or persist-until-changed. Optional split-tap (left = false, right = true) vs toggle |
+| Counter mode | Optional on NUMERIC or INTEGER Metrics: tap = +1; hold = direct entry |
+| Numeric panel | Tap = direct entry; hold = slider. Stopwatch/countdown optionally add in-app widgets alongside manual entry |
+| Multiple choice panel | Hold-and-slide-release to select; manual entry always an option |
+| Value visibility | Configurable on all panels — all types. Hidden panels illuminate then fade on any log to confirm |
+| Goal/threshold | Per Metric config: BOOLEAN = satisfied if true in period; NUMERIC/INTEGER = numeric threshold; STRING/MULTIPLE_CHOICE/SURVEY = satisfied by any entry in period. Panel fill/color animates toward goal |
+| Compound satisfaction | Compound panels: any / all / proportion of Metrics satisfied for goal indicator |
 | Slider panel expand | Panel expands as overlay above grid (no reflow) |
 | Compound panel | One Panel can contain multiple Metrics; swipe horizontally within the panel to navigate them |
 | Panel management | Long-press on home to edit/remove + unified Manage screen from corner icon |
@@ -162,12 +165,11 @@ Two-tier system. Base storage types (classic data types) define what MetricEntry
 
 | Type | Base | Panel interaction | Config |
 |------|------|------------------|--------|
-| **BOOLEAN** | boolean | Tap = toggle. Configurable: daily reset or timestamped. | — |
-| **NUMERIC** | numeric | Tap = direct entry. Hold = slider. Unit label shown. Manual entry always available. `enableStopwatch` and/or `enableCountdown` optionally add in-app timer widgets alongside manual — same data either way. | min?, max?, step?, enableStopwatch?, enableCountdown?, targetSeconds? |
-| **INTEGER** | integer | Tap = direct number entry. Hold = direct entry. | min?, max? |
-| **COUNTER** | integer | Tap = +1 immediately. Hold = direct number entry. Hidden face: illuminates then fades on tap. | — |
+| **BOOLEAN** | boolean | Tap = toggle (default) or split-tap (left = false, right = true). State modes: timestamped, daily-reset, persist-until-changed. | tapMode?: toggle\|split; stateMode?: timestamped\|daily-reset\|persist; goalValue?: "true" |
+| **NUMERIC** | numeric | Tap = direct entry. Hold = slider. `enableCounter=true`: tap = +1, hold = direct entry. Stopwatch and/or countdown optionally add in-app widget alongside manual. Manual always available. | min?, max?, step?, enableCounter?, enableStopwatch?, enableCountdown?, targetSeconds?, goalValue? |
+| **INTEGER** | integer | Tap = direct number entry. Hold = direct entry. `enableCounter=true`: tap = +1, hold = direct entry. | min?, max?, enableCounter?, goalValue? |
 | **STRING** | string | Tap → text input overlay. | — |
-| **MULTIPLE_CHOICE** | string | Tap → choice list overlay. Stores selected label. | options: [string] |
+| **MULTIPLE_CHOICE** | string | Hold-and-slide-release to select option. Stores selected label. Manual entry always an option. | options: [string] |
 | **SURVEY** | — | Tap → survey fill flow → `SurveyResponse`. No `MetricEntry` produced. | — (uses Metric.surveyId FK) |
 
 ---
@@ -175,25 +177,47 @@ Two-tier system. Base storage types (classic data types) define what MetricEntry
 ### Panel Interaction Model ✅
 
 **Tap:**
-- BOOLEAN: toggles
-- COUNTER: immediately logs +1 with timestamp. If value is **hidden** on the panel face: panel briefly illuminates then fades — confirms the log without persistent display.
-- NUMERIC / INTEGER: opens direct entry (or starts/stops timer if `inputMode` is stopwatch/countdown)
-- MULTIPLE_CHOICE: opens choice list overlay
-- TIMER: starts stopwatch if stopped; stops and logs elapsed if running
+- BOOLEAN (toggle mode): toggles state
+- BOOLEAN (split mode): left zone = false, right zone = true
+- NUMERIC / INTEGER (default): opens direct entry; if stopwatch/countdown enabled, also presents the in-app timer option
+- NUMERIC / INTEGER (counter mode): immediately logs +1 with timestamp
+- STRING: opens text input overlay
 - SURVEY: opens survey fill flow
 
-**Tap-and-hold:**
-- COUNTER: opens direct number input
-- NUMERIC: opens slider
-- INTEGER: opens direct number input
+**Hold-and-slide-release:**
+- MULTIPLE_CHOICE: slide to desired option, release = logs selection. Manual entry always available alongside.
 
-**Hidden vs visible value:**
-- Configurable per panel. When visible: shows today's latest value or today's total (user's choice).
-- For numeric types with a **goal**: panel fill and/or color animates toward the goal as the running total grows.
+**Tap-and-hold:**
+- NUMERIC / INTEGER (default): opens slider (NUMERIC) or direct number entry (INTEGER)
+- NUMERIC / INTEGER (counter mode): opens direct number entry
+
+**Value visibility (all panels):**
+- Configurable per panel for all types. When hidden: panel briefly illuminates then fades on any log — confirms without persistent display.
+- When visible: shows today’s latest value or today’s running total (user’s choice).
+- For NUMERIC/INTEGER with a goal: panel fill/color animates toward the goal as running total approaches.
 
 ---
 
-### Boolean (YES_NO) Color States ✅
+### Goal & Satisfaction ✅
+
+Each Metric can have an optional goal in its config. What “satisfied” means depends on type:
+
+| Type | Satisfied when |
+|------|----------------|
+| BOOLEAN | At least one `true` entry logged in the measurement period |
+| NUMERIC / INTEGER | Running total (or latest) meets the `goalValue` threshold |
+| STRING | At least one entry logged in the period |
+| MULTIPLE_CHOICE | At least one option selected in the period |
+| SURVEY | At least one SurveyResponse completed in the period |
+
+**Compound panel satisfaction display** — set per panel, applies when a panel has multiple Metrics:
+- `any` — satisfied indicator if any Metric in the panel is satisfied
+- `all` — satisfied only when every Metric in the panel is satisfied
+- `proportion` — fill/gradient reflects what fraction of the panel’s Metrics are satisfied
+
+---
+
+### Boolean Color States ✅
 
 | State | Default | Configurable? |
 |-------|---------|---------------|
@@ -210,6 +234,7 @@ A Panel pointing at multiple Metrics:
 - Displays the first Metric by default.
 - **Horizontal swipe within the panel** reveals the next Metric's input.
 - Each Metric in the panel follows its own interaction model (tap/hold rules above).
+- Goal indicator on the panel uses the panel’s `satisfactionMode` (any / all / proportion) to reflect how many of its Metrics are satisfied.
 - Use case: one "Exercise" panel containing Running, Cycling, Swimming — no extra taps to switch between them.
 
 ---
@@ -221,17 +246,17 @@ Stored per Panel:
 | Setting | Options |
 |---|---|
 | Grid size | 1×1, 2×1, 1×2, 2×2 (and more) |
-| Show current value | On / Off |
+| Show current value | On / Off (applies to all types; hidden panels illuminate-then-fade on log to confirm) |
 | Value mode | Latest single entry / Today's running total |
-| Goal / threshold | Optional numeric target; panel animates toward it |
 | False color | Custom hex or default grey |
-| True color (YES_NO) | Custom hex or Metric color |
+| True color (BOOLEAN) | Custom hex or Metric color |
+| Satisfaction mode | (compound panels only) any / all / proportion |
 
 ---
 
 ### Panel Visual States ⚠ (direction confirmed, exact treatment TBD)
 - Empty (nothing logged today) vs logged must be visually distinct.
-- For YES_NO: grey → accent color is the primary state change.
+- For BOOLEAN: grey → accent color is the primary state change.
 - For numeric: panel fill toward goal is the primary indicator.
 - Exact glow, fill, and animation details to be decided in design-system phase.
 

@@ -66,13 +66,16 @@ The `inputType` enum — the user-facing type of a Metric. Built on the base typ
 
 | Type              | Base type | Widget / Panel behaviour | `config` JSON keys |
 |-------------------|-----------|--------------------------|--------------------|
-| `BOOLEAN`         | boolean   | Tap = toggle; configurable daily-reset or timestamped | — |
-| `NUMERIC`         | numeric   | Tap = direct entry; hold = slider | `min?`, `max?`, `step?`, `enableStopwatch?: bool`, `enableCountdown?: bool`, `targetSeconds?` |
-| `INTEGER`         | integer   | Tap = direct number entry; hold = direct entry | `min?`, `max?` |
-| `COUNTER`         | integer   | Tap = +1 immediately; hold = direct number entry | — |
+| `BOOLEAN`         | boolean   | Tap = toggle (default) or split-tap (left zone = false, right = true). State modes: timestamped, daily-reset, persist-until-changed. | `tapMode?: toggle\|split`, `stateMode?: timestamped\|daily-reset\|persist`, `goalValue?: "true"` |
+| `NUMERIC`         | numeric   | Tap = direct entry; hold = slider. `enableCounter=true`: tap = +1, hold = direct entry. Stopwatch and/or countdown optionally add in-app widget alongside manual. | `min?`, `max?`, `step?`, `enableCounter?: bool`, `enableStopwatch?: bool`, `enableCountdown?: bool`, `targetSeconds?`, `goalValue?` |
+| `INTEGER`         | integer   | Tap = direct number entry; hold = direct entry. `enableCounter=true`: tap = +1, hold = direct entry. | `min?`, `max?`, `enableCounter?: bool`, `goalValue?` |
 | `STRING`          | string    | Tap → text input overlay | — |
-| `MULTIPLE_CHOICE` | string    | Tap → choice list overlay; stores selected label | `options: [string]` |
+| `MULTIPLE_CHOICE` | string    | Hold-and-slide-release to select; stores selected label. Manual entry always an option. | `options: [string]` |
 | `SURVEY`          | —         | Tap → survey fill flow → produces `SurveyResponse` | — (uses `surveyId` FK) |
+
+Manual entry is always available for all types regardless of additional input widgets enabled.
+
+**Goal / satisfaction:** NUMERIC and INTEGER use `goalValue` as a numeric threshold. BOOLEAN goal = satisfied when value is `true` in the period. STRING, MULTIPLE_CHOICE, and SURVEY are satisfied simply by having an entry logged in the measurement period — no threshold.
 
 ---
 
@@ -84,8 +87,8 @@ One timestamped log of a Metric. Multiple entries per day are always allowed (ev
 | id           | Long (PK) |                                                 |
 | metricId     | Long (FK) | → Metric.id                                     |
 | timestamp    | Long      | epoch millis                                    |
-| valueNumeric | Double?   | NUMERIC, TIMER                                  |
-| valueInt     | Long?     | INTEGER, COUNTER                                |
+| valueNumeric | Double?   | NUMERIC                                         |
+| valueInt     | Long?     | INTEGER                                         |
 | valueBool    | Boolean?  | BOOLEAN                                         |
 | valueText    | String?   | STRING, MULTIPLE_CHOICE                         |
 | note         | String?   |                                                 |
@@ -197,16 +200,16 @@ Maps Metrics to their Panel(s). Ordered for compound panels.
 {
   "showCurrentValue": true,
   "valueMode": "latest | total",
-  "goal": 60,
   "trueColorHex": "#D4A017",
-  "falseColorHex": "#3A3A3A"
+  "falseColorHex": "#3A3A3A",
+  "satisfactionMode": "any | all | proportion"
 }
 ```
 
-- `showCurrentValue` — whether the current value is visible on the panel face
+- `showCurrentValue` — whether the current value is visible on the panel face. Applies to all types; when hidden, the panel briefly illuminates then fades on any log to confirm.
 - `valueMode` — for numeric types: show latest single entry, or today's running total
-- `goal` — optional numeric target; panel fill/color animates toward it
-- `trueColorHex` / `falseColorHex` — YES_NO type only; defaults to Metric color / grey if not set
+- `trueColorHex` / `falseColorHex` — BOOLEAN type only; defaults to Metric color / grey if not set
+- `satisfactionMode` — compound panels only: goal indicator reflects `any`, `all`, or `proportion` of constituent Metrics being satisfied. Goal thresholds come from each Metric's own config.
 
 ---
 
