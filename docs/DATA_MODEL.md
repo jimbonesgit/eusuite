@@ -76,9 +76,10 @@ The `inputType` enum — the user-facing type of a Metric. Built on the base typ
 Manual entry is always available for all types regardless of additional input widgets enabled.
 
 **Goal / satisfaction:**
-- BOOLEAN: user sets `goalValue` to `true` or `false` — goal is satisfied when the latest/any entry matches it.
-- NUMERIC / INTEGER: user sets `goalValue` (numeric) and `goalDirection` (`over` = stay above / reach, `under` = keep below). Satisfied when running total or latest meets the condition.
-- STRING / MULTIPLE_CHOICE / SURVEY: satisfied by frequency — `satisfactionCount` entries within `satisfactionPeriodHours`. Defaults to 1 entry per 24h if not set. Period resets on the configured interval, not on midnight.
+- BOOLEAN: user sets `goalValue` to `true` or `false`.
+- NUMERIC / INTEGER: user sets `goalValue` (numeric) and `goalDirection` (`over` = reach/exceed, `under` = keep below).
+- STRING / MULTIPLE_CHOICE / SURVEY: satisfied by frequency — `satisfactionCount` entries within the measurement period.
+- All types support `periodMode` (`rolling` = last N hours always; `fixed` = resets at `periodResetAnchor` e.g. `"06:00"` daily or `"MON 00:00"` weekly). Defaults to rolling 24h.
 
 ---
 
