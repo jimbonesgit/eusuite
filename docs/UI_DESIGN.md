@@ -163,12 +163,11 @@ Two-tier system. Base storage types (classic data types) define what MetricEntry
 | Type | Base | Panel interaction | Config |
 |------|------|------------------|--------|
 | **BOOLEAN** | boolean | Tap = toggle. Configurable: daily reset or timestamped. | — |
-| **NUMERIC** | numeric | Tap = direct entry. Hold = slider. Unit label shown. | min?, max?, step? |
+| **NUMERIC** | numeric | Tap = direct entry. Hold = slider. Unit label shown. Optional `inputMode`: `manual` (default), `stopwatch`, or `countdown` — just a widget choice, same data either way. | min?, max?, step?, inputMode?, targetSeconds? |
 | **INTEGER** | integer | Tap = direct number entry. Hold = direct entry. | min?, max? |
 | **COUNTER** | integer | Tap = +1 immediately. Hold = direct number entry. Hidden face: illuminates then fades on tap. | — |
 | **STRING** | string | Tap → text input overlay. | — |
 | **MULTIPLE_CHOICE** | string | Tap → choice list overlay. Stores selected label. | options: [string] |
-| **TIMER** | numeric | Tap to start/stop. Records active elapsed seconds (pauses excluded). | mode: stopwatch\|countdown, targetSeconds? |
 | **SURVEY** | — | Tap → survey fill flow → `SurveyResponse`. No `MetricEntry` produced. | — (uses Metric.surveyId FK) |
 
 ---
@@ -178,8 +177,7 @@ Two-tier system. Base storage types (classic data types) define what MetricEntry
 **Tap:**
 - BOOLEAN: toggles
 - COUNTER: immediately logs +1 with timestamp. If value is **hidden** on the panel face: panel briefly illuminates then fades — confirms the log without persistent display.
-- NUMERIC / INTEGER: opens direct entry
-- STRING: opens text input overlay
+- NUMERIC / INTEGER: opens direct entry (or starts/stops timer if `inputMode` is stopwatch/countdown)
 - MULTIPLE_CHOICE: opens choice list overlay
 - TIMER: starts stopwatch if stopped; stops and logs elapsed if running
 - SURVEY: opens survey fill flow

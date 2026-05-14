@@ -67,12 +67,11 @@ The `inputType` enum — the user-facing type of a Metric. Built on the base typ
 | Type              | Base type | Widget / Panel behaviour | `config` JSON keys |
 |-------------------|-----------|--------------------------|--------------------|
 | `BOOLEAN`         | boolean   | Tap = toggle; configurable daily-reset or timestamped | — |
-| `NUMERIC`         | numeric   | Tap = direct entry; hold = slider | `min?`, `max?`, `step?` |
+| `NUMERIC`         | numeric   | Tap = direct entry; hold = slider | `min?`, `max?`, `step?`, `inputMode?: manual\|stopwatch\|countdown`, `targetSeconds?` |
 | `INTEGER`         | integer   | Tap = direct number entry; hold = direct entry | `min?`, `max?` |
 | `COUNTER`         | integer   | Tap = +1 immediately; hold = direct number entry | — |
 | `STRING`          | string    | Tap → text input overlay | — |
 | `MULTIPLE_CHOICE` | string    | Tap → choice list overlay; stores selected label | `options: [string]` |
-| `TIMER`           | numeric   | Tap to start/stop; records active elapsed seconds (pauses excluded) | `mode: stopwatch\|countdown`, `targetSeconds?` |
 | `SURVEY`          | —         | Tap → survey fill flow → produces `SurveyResponse` | — (uses `surveyId` FK) |
 
 ---
