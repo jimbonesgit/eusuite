@@ -67,11 +67,11 @@ The `inputType` enum — the user-facing type of a Metric. Built on the base typ
 | Type              | Base type | Widget / Panel behaviour | `config` JSON keys |
 |-------------------|-----------|--------------------------|--------------------|
 | `BOOLEAN`         | boolean   | Tap = toggle (default) or split-tap (left zone = false, right = true). State modes: timestamped, daily-reset, persist-until-changed. | `tapMode?: toggle\|split`, `stateMode?: timestamped\|daily-reset\|persist`, `goalValue?: true\|false` |
-| `NUMERIC`         | numeric   | Tap = opens slider; at the edge of the slider is a manual text entry option. `enableCounter=true`: tap = +1, hold = direct entry. Stopwatch and/or countdown optionally add in-app widget alongside manual. | `min?`, `max?`, `step?`, `enableCounter?: bool`, `enableStopwatch?: bool`, `enableCountdown?: bool`, `targetSeconds?`, `goalValue?`, `goalDirection?: over\|under` |
-| `INTEGER`         | integer   | Tap = opens slider; edge of slider = manual text entry. `enableCounter=true`: tap = +1, hold = direct entry. | `min?`, `max?`, `enableCounter?: bool`, `goalValue?`, `goalDirection?: over\|under` |
-| `STRING`          | string    | Tap → text input overlay | `satisfactionCount?: int`, `satisfactionPeriodHours?: int` |
-| `MULTIPLE_CHOICE` | string    | Hold-and-slide-release to select; stores selected label. Manual entry always an option. | `options: [string]`, `satisfactionCount?: int`, `satisfactionPeriodHours?: int` |
-| `SURVEY`          | —         | Tap → survey fill flow → produces `SurveyResponse` | `satisfactionCount?: int`, `satisfactionPeriodHours?: int` (uses `surveyId` FK) |
+| `NUMERIC`         | numeric   | Tap = +1. Hold initiates slider; slide to value; release = logs. Release on manual entry icon at slider edge = opens text entry instead. Stopwatch and/or countdown optionally add in-app widget alongside manual. | `min?`, `max?`, `step?`, `enableStopwatch?: bool`, `enableCountdown?: bool`, `targetSeconds?`, `goalValue?`, `goalDirection?: over\|under`, `satisfactionCount?`, `periodMode?: rolling\|fixed`, `periodHours?`, `periodResetAnchor?` |
+| `INTEGER`         | integer   | Tap = +1. Hold initiates slider; release = logs; release on manual entry icon = text entry instead. | `min?`, `max?`, `goalValue?`, `goalDirection?: over\|under`, `satisfactionCount?`, `periodMode?`, `periodHours?`, `periodResetAnchor?` |
+| `STRING`          | string    | Tap → text input overlay | `satisfactionCount?`, `periodMode?: rolling\|fixed`, `periodHours?`, `periodResetAnchor?` |
+| `MULTIPLE_CHOICE` | string    | Hold-and-slide-release to select; stores selected label. Manual entry always an option. | `options: [string]`, `satisfactionCount?`, `periodMode?`, `periodHours?`, `periodResetAnchor?` |
+| `SURVEY`          | —         | Tap → survey fill flow → produces `SurveyResponse` | `satisfactionCount?`, `periodMode?`, `periodHours?`, `periodResetAnchor?` (uses `surveyId` FK) |
 
 Manual entry is always available for all types regardless of additional input widgets enabled.
 

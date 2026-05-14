@@ -19,8 +19,8 @@ These are locked and can be built against.
 | Every log = new row | Multiple entries per day always allowed; every log is a separate timestamped row |
 | Edit locking | Pulse: configurable grace window. Metric entries: configurable per Metric (grace window or always editable) |
 | Boolean panel | State modes: timestamped event, daily reset, or persist-until-changed. Optional split-tap (left = false, right = true) vs toggle |
-| Counter mode | Optional on NUMERIC or INTEGER Metrics: tap = +1; hold = direct entry |
-| Numeric panel | Hold = initiates slider; slide to value; release to log. Release on manual entry icon (at slider edge) = opens text entry instead. Counter mode: tap = +1, hold = direct entry |
+| Counter mode | Tap = +1 on all NUMERIC and INTEGER panels |
+| Numeric panel | Tap = +1; hold = initiates slider; slide to value; release = logs. Release on manual entry icon at slider edge = opens text entry instead |
 | Multiple choice panel | Hold-and-slide-release to select; manual entry always an option |
 | Value visibility | Configurable on all panels — all types. Hidden panels illuminate then fade on any log to confirm |
 | Goal/threshold | Per Metric config: BOOLEAN = user-defined true/false goal; NUMERIC/INTEGER = numeric threshold with over/under direction; STRING/MULTIPLE_CHOICE/SURVEY = frequency-based. Panel fill/color animates toward goal |
@@ -167,8 +167,8 @@ Two-tier system. Base storage types (classic data types) define what MetricEntry
 | Type | Base | Panel interaction | Config |
 |------|------|------------------|--------|
 | **BOOLEAN** | boolean | Tap = toggle (default) or split-tap (left = false, right = true). State modes: timestamped, daily-reset, persist-until-changed. | tapMode?: toggle\|split; stateMode?: timestamped\|daily-reset\|persist; goalValue?: true\|false |
-| **NUMERIC** | numeric | Hold = initiates slider; slide to value; release = logs. Release on manual entry icon at slider edge = opens manual text entry. No action on bare tap (counter mode: tap = +1, hold = direct entry). Stopwatch and/or countdown optionally add in-app widget alongside. | min?, max?, step?, enableCounter?, enableStopwatch?, enableCountdown?, targetSeconds?, goalValue?, goalDirection?: over\|under, satisfactionCount?, periodMode?: rolling\|fixed, periodHours?, periodResetAnchor? |
-| **INTEGER** | integer | Hold = initiates slider; release = logs; release on manual entry icon = manual text entry. No action on bare tap (counter mode: tap = +1, hold = direct entry). | min?, max?, enableCounter?, goalValue?, goalDirection?: over\|under, satisfactionCount?, periodMode?, periodHours?, periodResetAnchor? |
+| **NUMERIC** | numeric | Tap = +1. Hold = initiates slider; slide to value; release = logs. Release on manual entry icon at slider edge = opens text entry instead. Stopwatch and/or countdown optionally add in-app widget alongside. | min?, max?, step?, enableStopwatch?, enableCountdown?, targetSeconds?, goalValue?, goalDirection?: over\|under, satisfactionCount?, periodMode?: rolling\|fixed, periodHours?, periodResetAnchor? |
+| **INTEGER** | integer | Tap = +1. Hold = initiates slider; slide to value; release = logs. Release on manual entry icon = text entry instead. | min?, max?, goalValue?, goalDirection?: over\|under, satisfactionCount?, periodMode?, periodHours?, periodResetAnchor? |
 | **STRING** | string | Tap → text input overlay. | satisfactionCount?, periodMode?: rolling\|fixed, periodHours?, periodResetAnchor? |
 | **MULTIPLE_CHOICE** | string | Hold-and-slide-release to select option. Stores selected label. Manual entry always an option. | options: [string], satisfactionCount?, periodMode?: rolling\|fixed, periodHours?, periodResetAnchor? |
 | **SURVEY** | — | Tap → survey fill flow → `SurveyResponse`. No `MetricEntry` produced. | satisfactionCount?, periodMode?: rolling\|fixed, periodHours?, periodResetAnchor? (uses Metric.surveyId FK) |
@@ -180,17 +180,16 @@ Two-tier system. Base storage types (classic data types) define what MetricEntry
 **Tap:**
 - BOOLEAN (toggle mode): toggles state
 - BOOLEAN (split mode): left zone = false, right zone = true
-- NUMERIC / INTEGER (default): no action on bare tap
-- NUMERIC / INTEGER (counter mode): immediately logs +1 with timestamp
+- NUMERIC / INTEGER: logs +1 with timestamp
 - STRING: opens text input overlay
 - SURVEY: opens survey fill flow
 
-**Hold-and-slide-release (primary entry for NUMERIC / INTEGER):**
-- NUMERIC / INTEGER (default): hold initiates slider; slide to value; release = logs. Release on the manual entry icon at the slider edge = opens text entry instead.
+**Hold-and-slide-release (NUMERIC / INTEGER / MULTIPLE_CHOICE):**
+- NUMERIC / INTEGER: hold initiates slider; slide to value; release = logs. Release on the manual entry icon at the slider edge = opens text entry instead.
 - MULTIPLE_CHOICE: slide to desired option, release = logs selection. Manual entry always available alongside.
 
 **Tap-and-hold:**
-- NUMERIC / INTEGER (counter mode): opens direct number entry
+- (no distinct tap-and-hold actions — hold immediately initiates the slider)
 
 **Period reset (all Metric types):**
 - `periodMode: rolling` — satisfaction window is a rolling window of the last N hours (e.g. last 24h, always current)
