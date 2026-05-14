@@ -1,81 +1,95 @@
 # eumeter — Design System
 
+---
+
+## ✅ GREENLIT — Confirmed
+
+| Topic | Decision |
+|---|---|
+| Theme priority | Dark-first |
+| Visual direction | Warm bioluminescent glow — "alternate planet deep sea" |
+| Tone | Not blue. Warm (amber, gold, deep teal, violet undertones). Organic, not tech. |
+| Spacing grid | 8dp base unit |
+| Typography base | Material3 / Roboto — scale TBD |
+| Accessibility target | WCAG AA minimum on all text |
+| Touch targets | 48×48dp minimum |
+
+---
+
+## ⚠ PROPOSAL — Not Yet Confirmed
+
+Everything below this line was drafted before the theme direction was confirmed. Specific hex values, gradients, and shape tokens are **proposals only** and will need to be revised to match the confirmed warm bioluminescent direction.
+
+---
+
 ## Principles
-- Calm, not clinical
+- Warm, alive, organic — not clinical or tech-dashboard
+- Dark surfaces with glowing accent elements
 - High-contrast text on low-contrast surfaces
-- No full black/white — softened extremes
+- No pure black — deep warm near-black
 - Consistent 8dp grid
 
 ---
 
-## Color Palette
+## ⚠ Color Palette — PROPOSAL (values not confirmed)
 
-### Light Theme
-| Token              | Hex       | Usage                                     |
-|--------------------|-----------|-------------------------------------------|
-| Primary            | `#3A7CA5` | Buttons, active nav, FAB                  |
-| PrimaryContainer   | `#D0E8F5` | Selected chips, backgrounds               |
-| Secondary          | `#5B8C6E` | Tracker accents, secondary actions        |
-| Tertiary           | `#8B6BA8` | Survey accents                            |
-| Surface            | `#F6F8FA` | Card / sheet backgrounds                  |
-| Background         | `#EEF1F5` | Screen background                         |
-| Error              | `#C0392B` |                                           |
-| OnPrimary          | `#FFFFFF` |                                           |
-| OnSurface          | `#1A1F24` | Body text                                 |
-| OnSurfaceVariant   | `#5A636D` | Secondary text, labels                    |
-| Outline            | `#C2C8CE` | Dividers, input borders                   |
+### Theme Direction
+Dark-first. Warm bioluminescent — think deep ocean creatures that glow amber, gold, warm teal, and soft violet. Not blue. Not cool. The background should feel like depth, not void.
 
-### Dark Theme
-| Token              | Hex       | Notes                                     |
-|--------------------|-----------|-------------------------------------------|
-| Primary            | `#7EC8E3` |                                           |
-| PrimaryContainer   | `#1E3A4A` |                                           |
-| Surface            | `#1C1F23` |                                           |
-| Background         | `#14171A` |                                           |
-| OnSurface          | `#E4E8ED` |                                           |
-| OnSurfaceVariant   | `#9BA3AB` |                                           |
+Surfaces: very dark warm-tinted near-black (not gray, not blue-black).
+Accents: warm glow colors — amber, bioluminescent gold/green, deep warm magenta.
+Text: warm off-white, not harsh white.
 
-### Score Gradient (1–100 slider and badges)
+### Pulse Arc Gradient ⚠ (direction only, values TBD)
+The arc shifts color as value increases. Warm throughout — no cool blues.
 ```
-1   ──── 20   : #6A9FD4  (soft blue)
-21  ──── 40   : #81B49A  (blue-green)
-41  ──── 60   : #A8C68F  (green)
-61  ──── 80   : #D4B86A  (amber-gold)
-81  ──── 100  : #6AAD8E  (calm green — "great" doesn't need to be fiery red)
+Low value  : deep amber glow
+Mid value  : warm gold / chartreuse
+High value : bright warm teal or soft bioluminescent green
 ```
-Score zones are visual only — no labels unless the user explicitly opts in.
+
+### Surface Tokens ⚠ (values TBD)
+| Token | Direction |
+|---|---|
+| Background | Very dark warm near-black |
+| Surface | Slightly lighter warm dark |
+| SurfaceVariant | Panel background, slightly elevated |
+| OnSurface | Warm off-white |
+| OnSurfaceVariant | Muted warm tone for secondary text |
+| Primary | Warm bioluminescent accent — amber or warm teal |
+| Outline | Very subtle warm dividers |
 
 ---
 
-## Typography
+## ⚠ Typography — PROPOSAL
 
-Using Material3 defaults (Roboto). Custom scale:
+Using Material3 defaults (Roboto). Scale needs revisiting once visual direction is more concrete.
 
 | Style          | Size  | Weight  | Usage                            |
 |----------------|-------|---------|----------------------------------|
-| DisplayMedium  | 45sp  | 400     | Score number on check-in card    |
+| DisplayMedium  | 45sp  | 400     | Pulse value number during drag   |
 | HeadlineMedium | 28sp  | 400     | Screen titles                    |
-| TitleLarge     | 22sp  | 500     | Card titles, section headers     |
+| TitleLarge     | 22sp  | 500     | Panel labels, section headers    |
 | TitleMedium    | 16sp  | 500     | List item primaries              |
 | BodyLarge      | 16sp  | 400     | Body copy, question prompts      |
 | BodyMedium     | 14sp  | 400     | Secondary text, log entries      |
 | LabelLarge     | 14sp  | 500     | Button labels                    |
-| LabelSmall     | 11sp  | 500     | Badges, timestamps               |
+| LabelSmall     | 11sp  | 500     | Timestamps, small labels         |
 
 ---
 
-## Shape
+## ⚠ Shape — PROPOSAL
 
 | Token           | Corner Radius | Usage                          |
 |-----------------|---------------|--------------------------------|
 | Small           | 4dp           | Chips, badges                  |
-| Medium          | 12dp          | Cards, dialogs                 |
-| Large           | 20dp          | Bottom sheets, FAB             |
+| Medium          | 12dp          | Cards / panels                 |
+| Large           | 20dp          | Bottom sheets, overlays        |
 | ExtraLarge      | 28dp          | Full-screen sheets             |
 
 ---
 
-## Spacing Grid
+## ✅ Spacing Grid
 
 Base unit: **8dp**
 
@@ -83,31 +97,33 @@ Base unit: **8dp**
 |--------|-------|-----------------------------------------|
 | xs     | 4dp   | Icon padding, tight gaps                |
 | sm     | 8dp   | Default padding                         |
-| md     | 16dp  | Card padding, standard gap              |
+| md     | 16dp  | Card/panel padding, standard gap        |
 | lg     | 24dp  | Section spacing                         |
 | xl     | 32dp  | Screen-level top/bottom padding         |
-| xxl    | 48dp  | Hero elements (check-in card)           |
+| xxl    | 48dp  | Hero elements (Pulse button area)       |
 
 ---
 
-## Iconography
+## ⚠ Iconography — PROPOSAL
 
-- Use **Material Symbols** (Rounded variant) throughout.
-- Tracker icons are user-selectable from the Material Symbols set.
-- Icon sizes: 20dp (inline/list), 24dp (nav bar), 32dp (tracker cards), 48dp (empty states).
-
----
-
-## Motion
-
-- Screen transitions: `slideInHorizontally` / `slideOutHorizontally` for forward navigation; `fadeIn` / `fadeOut` for tab switches.
-- Sheet entry: `slideInVertically` from bottom.
-- Slider thumb: spring animation (dampingRatio = 0.6, stiffness = 300).
-- Duration: 250ms standard, 150ms micro (chip select, toggle).
+- Material Symbols (Rounded variant) as baseline.
+- Metric icons are user-selectable.
+- Icon sizes: 20dp (inline), 24dp (standard), 32dp (panel), 48dp (empty states).
 
 ---
 
-## Accessibility Targets
+## ⚠ Motion — PROPOSAL
+
+Direction to revisit: motion should feel organic and fluid, not snappy/mechanical.
+
+- Pulse arc expand: spring out on press, spring collapse on release
+- Panel overlay expand: scale up from panel origin, soft ease
+- Transitions between secondary screens: fade (no horizontal slide — no tab paradigm)
+- Duration: ~300ms standard, ~150ms micro interactions
+
+---
+
+## ✅ Accessibility Targets
 
 - WCAG AA contrast on all text/surface combinations.
 - Touch targets minimum 48×48dp.

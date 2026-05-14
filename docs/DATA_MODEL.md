@@ -1,13 +1,15 @@
 # eumeter — Data Model
 
+> **Terminology confirmed:** The central 1–100 gesture entry is a **Pulse**. A user-defined trackable data entity is a **Metric**. Panels are views — they are not persisted as data entities.
+
 This document describes the logical data model. Room entity field names will mirror these closely.
 
 ---
 
 ## Core Entities
 
-### `CheckIn`
-A quick 1–100 wellbeing snapshot, submittable from anywhere in the app.
+### `Pulse`
+A 1–100 timestamped reading, captured anywhere in the app via the Pulse gesture.
 
 | Field        | Type      | Notes                                  |
 |--------------|-----------|----------------------------------------|
@@ -94,8 +96,8 @@ One answer to one Question within a SurveyResponse.
 
 ---
 
-### `Tracker`
-A user-defined trackable thing (reading, exercise, meditation, etc.)
+### `Metric`
+A user-defined trackable thing. Panels on the home screen point at a Metric — they are separate. Creating a panel does not create a Metric; the user creates Metrics independently and assigns panels to them.
 
 | Field        | Type      | Notes                                              |
 |--------------|-----------|----------------------------------------------------|
@@ -110,13 +112,13 @@ A user-defined trackable thing (reading, exercise, meditation, etc.)
 
 ---
 
-### `TrackerEntry`
-One logged instance of a Tracker.
+### `MetricEntry`
+One logged instance of a Metric.
 
 | Field        | Type      | Notes                                   |
 |--------------|-----------|-----------------------------------------|
 | id           | Long (PK) |                                         |
-| trackerId    | Long (FK) | → Tracker.id                            |
+| metricId     | Long (FK) | → Metric.id                             |
 | timestamp    | Long      | epoch millis                            |
 | valueNumeric | Double?   | for DURATION_MIN, COUNT, PAGES          |
 | valueBool    | Boolean?  | for YES_NO                              |
@@ -130,13 +132,16 @@ One logged instance of a Tracker.
 ```
 Survey ──< Question
 Survey ──< SurveyResponse ──< Answer >── Question
-CheckIn (standalone)
-Tracker ──< TrackerEntry
+Pulse (standalone)
+Metric ──< MetricEntry
 ```
+
+### Panel (not persisted as data)
+Panels are UI configuration only. A Panel record stores which Metric (or Survey) it points at, its grid size, and its position. It does not own any entries.
 
 ---
 
 ## Phase 2 Additions (analysis)
-- `Tag` entity and many-to-many join with CheckIn / TrackerEntry
+- `Tag` entity and many-to-many join with Pulse / MetricEntry
 - Aggregation views (weekly averages, streaks)
 - Export formats (CSV, JSON) — no schema changes needed, computed at query time
