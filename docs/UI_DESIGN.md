@@ -167,8 +167,8 @@ Two-tier system. Base storage types (classic data types) define what MetricEntry
 | Type | Base | Panel interaction | Config |
 |------|------|------------------|--------|
 | **BOOLEAN** | boolean | Tap = toggle (default) or split-tap (left = false, right = true). State modes: timestamped, daily-reset, persist-until-changed. | tapMode?: toggle\|split; stateMode?: timestamped\|daily-reset\|persist; goalValue?: true\|false |
-| **NUMERIC** | numeric | Tap = +1. Hold = initiates slider; slide to value; release = logs. Release on manual entry icon at slider edge = opens text entry instead. Stopwatch and/or countdown optionally add in-app widget alongside. | min?, max?, step?, enableStopwatch?, enableCountdown?, targetSeconds?, goalValue?, goalDirection?: over\|under, satisfactionCount?, periodMode?: rolling\|fixed, periodHours?, periodResetAnchor? |
-| **INTEGER** | integer | Tap = +1. Hold = initiates slider; slide to value; release = logs. Release on manual entry icon = text entry instead. | min?, max?, goalValue?, goalDirection?: over\|under, satisfactionCount?, periodMode?, periodHours?, periodResetAnchor? |
+| **NUMERIC** | numeric | Tap = +1 (configurable increment). Hold = initiates slider; slide to value; release = logs. Release on manual entry icon at slider edge = opens numeric keypad. Stopwatch and/or countdown optionally add in-app widget alongside. | min?, max?, step?, tapIncrement?, sliderDefault?, enableStopwatch?, enableCountdown?, targetSeconds?, goalValue?, goalDirection?: over\|under, satisfactionCount?, periodMode?: rolling\|fixed, periodHours?, periodResetAnchor? |
+| **INTEGER** | integer | Tap = +1 (configurable increment). Hold = initiates slider; release = logs. Release on manual entry icon = numeric keypad. | min?, max?, tapIncrement?, sliderDefault?, goalValue?, goalDirection?: over\|under, satisfactionCount?, periodMode?, periodHours?, periodResetAnchor? |
 | **STRING** | string | Tap → text input overlay. | satisfactionCount?, periodMode?: rolling\|fixed, periodHours?, periodResetAnchor? |
 | **MULTIPLE_CHOICE** | string | Hold-and-slide-release to select option. Stores selected label. Manual entry always an option. | options: [string], satisfactionCount?, periodMode?: rolling\|fixed, periodHours?, periodResetAnchor? |
 | **SURVEY** | — | Tap → survey fill flow → `SurveyResponse`. No `MetricEntry` produced. | satisfactionCount?, periodMode?: rolling\|fixed, periodHours?, periodResetAnchor? (uses Metric.surveyId FK) |
@@ -185,7 +185,7 @@ Two-tier system. Base storage types (classic data types) define what MetricEntry
 - SURVEY: opens survey fill flow
 
 **Hold-and-slide-release (NUMERIC / INTEGER / MULTIPLE_CHOICE):**
-- NUMERIC / INTEGER: hold initiates slider; slide to value; release = logs. Release on the manual entry icon at the slider edge = opens text entry instead.
+- NUMERIC / INTEGER: hold initiates slider; slide to value; release = logs. Release on the manual entry icon at the slider edge = opens **numeric keypad** (not full keyboard). Default tap increment and initial slider scale are both configurable per Metric.
 - MULTIPLE_CHOICE: slide to desired option, release = logs selection. Manual entry always available alongside.
 
 **Tap-and-hold:**
