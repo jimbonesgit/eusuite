@@ -1,258 +1,68 @@
 # eumeter — Wireframes (Low-Fidelity ASCII)
 
+> **Status:** Home screen and check-in gesture confirmed with user.
+> Sections marked ⚠ UNCONFIRMED were drafted without user input and must be revisited before implementation.
+
 Device frame: ~390px wide phone (standard portrait)
-These are layout guides only — not final visual design.
 
 ---
 
-## Home Screen
+## Home Screen ✓ CONFIRMED
 
 ```
 ┌─────────────────────────────────────┐
-│ ≡  eumeter              [⚙]         │  ← top bar (no back)
+│  Good morning, Wednesday        [⚙] │  ← time-aware greeting + corner nav icon
 ├─────────────────────────────────────┤
 │                                     │
-│  Good morning                       │
-│  Wednesday, May 14                  │
+│  ┌──────┐  ┌───────────────────┐    │
+│  │      │  │                   │    │  ← panels, variable grid size
+│  │      │  │                   │    │    fully customizable order
+│  └──────┘  └───────────────────┘    │
 │                                     │
-│ ┌───────────────────────────────┐   │
-│ │  How are you feeling?         │   │
-│ │                               │   │
-│ │          ╔═══╗                │   │
-│ │          ║ 72║                │   │  ← large score
-│ │          ╚═══╝                │   │
-│ │                               │   │
-│ │  [━━━━━━━●────────────]       │   │  ← slider
-│ │   rough  okay  good  great    │   │  ← zone labels (subtle)
-│ │                               │   │
-│ │  + Add a note...              │   │  ← collapsed field
-│ │                               │   │
-│ │       [ Log it ]              │   │
-│ └───────────────────────────────┘   │
+│  ┌───────────────────┐  ┌──────┐    │
+│  │                   │  │      │    │
+│  └───────────────────┘  └──────┘    │
 │                                     │
-│  Today's Trackers                   │
-│ ┌──────┐ ┌──────┐ ┌──────┐ ┌────┐  │
-│ │🏃Run │ │📚Read│ │🧘Med │ │ +  │  │  ← horizontal scroll
-│ │ [ ] │ │  32  │ │  [ ] │ │    │  │
-│ │      │ │  pg  │ │      │ │    │  │
-│ └──────┘ └──────┘ └──────┘ └────┘  │
+│  ┌──────┐  ┌──────┐  ┌──────┐       │
+│  │      │  │      │  │      │       │
+│  └──────┘  └──────┘  └──────┘       │
 │                                     │
-│  Fill a survey                      │
-│  ▸ Weekly Wellbeing   due today     │
-│  ▸ Sleep Quality      due today     │
+│  ...scrolls...                      │
 │                                     │
 ├─────────────────────────────────────┤
-│  [🏠Home] [📋Log] [📝Surveys] [📊] │  ← bottom nav
-│                      [+]            │  ← FAB (check-in shortcut)
+│              ( ● )                  │  ← check-in button, always visible
 └─────────────────────────────────────┘
 ```
 
 ---
 
-## Log Screen
+## Check-In Gesture ✓ CONFIRMED
+
+Press and hold the (●) button → arc expands outward → drag around arc → release to register.
 
 ```
-┌─────────────────────────────────────┐
-│  Log                       [search] │
-├─────────────────────────────────────┤
-│  [All] [Check-ins] [Trackers] [Surveys] │  ← filter chips
-├─────────────────────────────────────┤
-│  TODAY                              │  ← sticky date header
-│  ┌─────────────────────────────┐    │
-│  │ 🟢 72   "Feeling decent"    │    │
-│  │         9:14 AM             │    │
-│  └─────────────────────────────┘    │
-│  ┌─────────────────────────────┐    │
-│  │ 🏃 Running   45 min         │    │
-│  │             8:00 AM         │    │
-│  └─────────────────────────────┘    │
-│                                     │
-│  YESTERDAY                          │
-│  ┌─────────────────────────────┐    │
-│  │ 🟡 58                       │    │
-│  │    10:32 PM                 │    │
-│  └─────────────────────────────┘    │
-│  ┌─────────────────────────────┐    │
-│  │ 📝 Weekly Wellbeing  5 ans  │    │
-│  │                  8:00 PM    │    │
-│  └─────────────────────────────┘    │
-│  ...                                │
-├─────────────────────────────────────┤
-│  [🏠Home] [📋Log] [📝Surveys] [📊] │
-│                      [+]            │
-└─────────────────────────────────────┘
+         ╭─────╮           ← arc expands outward on press
+      ╭──╯     ╰──╮
+    ╭─╯           ╰─╮      drag position around arc = value
+    │                │
+    │     value      │      ← current value displayed mid-drag (placement TBD)
+    │      displayed │
+    ╰─╮           ╭─╯
+      ╰──╮     ╭──╯
+         ╰──●──╯            ← button origin (bottom center of screen)
 ```
+
+After release: optional note/tag fields fade in briefly. Fade out if untouched.
+Edit window: a few minutes. After that: locked (warning required to edit).
 
 ---
 
-## Surveys Screen
+## ⚠ UNCONFIRMED — Sections below were drafted without user input
 
-```
-┌─────────────────────────────────────┐
-│  Surveys                            │
-├─────────────────────────────────────┤
-│  ┌─────────────────────────────┐    │
-│  │ Weekly Wellbeing            │    │
-│  │ 6 questions · last: today   │    │
-│  │                [Fill now →] │    │
-│  └─────────────────────────────┘    │
-│  ┌─────────────────────────────┐    │
-│  │ Sleep Quality               │    │
-│  │ 3 questions · last: 3d ago  │    │
-│  │                [Fill now →] │    │
-│  └─────────────────────────────┘    │
-│  ┌─────────────────────────────┐    │
-│  │ Mood Factors                │    │
-│  │ 8 questions · last: 1wk ago │    │
-│  │                [Fill now →] │    │
-│  └─────────────────────────────┘    │
-│                                     │
-│  ─── Archived ──────────────────    │
-│  [Monthly Review]                   │
-│                                     │
-│                          [+ New]    │  ← FAB
-├─────────────────────────────────────┤
-│  [🏠Home] [📋Log] [📝Surveys] [📊] │
-└─────────────────────────────────────┘
-```
+The following wireframes (Log, Surveys, Survey Fill, Survey Editor, Insights) assumed a tab-based nav model and specific layouts that have **not been discussed with the user.** They are kept here only as a starting reference and must be replaced after dedicated design conversations.
 
----
-
-## Survey Fill — Paginated (SLIDER question)
-
-```
-┌─────────────────────────────────────┐
-│  ←  Weekly Wellbeing                │
-│  ████████████░░░░░░  Q 4 of 6       │  ← progress bar
-├─────────────────────────────────────┤
-│                                     │
-│                                     │
-│  How many hours did you sleep       │
-│  last night?                        │
-│                                     │
-│                                     │
-│         ╔═════╗                     │
-│         ║  7.5║                     │
-│         ╚═════╝                     │
-│                                     │
-│  0h [━━━━━━━━●──────────────] 12h   │
-│                                     │
-│                                     │
-│                                     │
-│                                     │
-│                    [ Next → ]       │
-└─────────────────────────────────────┘
-```
-
----
-
-## Survey Fill — LIKERT question
-
-```
-┌─────────────────────────────────────┐
-│  ←  Weekly Wellbeing                │
-│  ██████░░░░░░░░░░░░  Q 2 of 6       │
-├─────────────────────────────────────┤
-│                                     │
-│  I felt able to handle what         │
-│  came my way today.                 │
-│                                     │
-│                                     │
-│  ┌──────┐ ┌──────┐ ┌──────┐        │
-│  │  1   │ │  2   │ │  3   │        │
-│  │      │ │      │ │  ■   │  ← sel │
-│  └──────┘ └──────┘ └──────┘        │
-│  ┌──────┐ ┌──────┐                 │
-│  │  4   │ │  5   │                 │
-│  │      │ │      │                 │
-│  └──────┘ └──────┘                 │
-│                                     │
-│  Not at all            Completely   │
-│                                     │
-│                    [ Next → ]       │
-└─────────────────────────────────────┘
-```
-
----
-
-## Survey Editor
-
-```
-┌─────────────────────────────────────┐
-│  ←  Edit Survey                [Save│
-├─────────────────────────────────────┤
-│  Title                              │
-│  ┌───────────────────────────────┐  │
-│  │ Weekly Wellbeing              │  │
-│  └───────────────────────────────┘  │
-│  Description (optional)             │
-│  ┌───────────────────────────────┐  │
-│  │                               │  │
-│  └───────────────────────────────┘  │
-├─────────────────────────────────────┤
-│  Questions                          │
-│  ┌───────────────────────────────┐  │
-│  │ ⠿ 1. How are you feeling?    │  │  ← drag handle
-│  │    SLIDER  [edit] [delete]    │  │
-│  └───────────────────────────────┘  │
-│  ┌───────────────────────────────┐  │
-│  │ ⠿ 2. I felt able to handle.. │  │
-│  │    LIKERT  [edit] [delete]    │  │
-│  └───────────────────────────────┘  │
-│                                     │
-│          [ + Add Question ]         │
-└─────────────────────────────────────┘
-```
-
----
-
-## Quick Check-In Bottom Sheet (from FAB)
-
-```
-┌─────────────────────────────────────┐
-│  ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔  (drag handle)   │
-│                                     │
-│  Quick check-in                     │
-│                                     │
-│          ╔═══╗                      │
-│          ║ 65║                      │
-│          ╚═══╝                      │
-│                                     │
-│  [━━━━━━━━●────────────────]        │
-│                                     │
-│  Add note (optional)                │
-│  ┌───────────────────────────────┐  │
-│  │                               │  │
-│  └───────────────────────────────┘  │
-│                                     │
-│              [ Save ]               │
-│                                     │
-└─────────────────────────────────────┘
-```
-
----
-
-## Insights Screen (Phase 2 placeholder)
-
-```
-┌─────────────────────────────────────┐
-│  Insights                           │
-├─────────────────────────────────────┤
-│                                     │
-│         [illustration]              │
-│                                     │
-│    Analysis coming in Phase 2.      │
-│                                     │
-│    You'll be able to see trends     │
-│    in your check-ins, tracker       │
-│    data, and survey responses —     │
-│    and find connections between     │
-│    them.                            │
-│                                     │
-│                                     │
-│         [ Keep logging ]            │
-│                                     │
-├─────────────────────────────────────┤
-│  [🏠Home] [📋Log] [📝Surveys] [📊] │
-└─────────────────────────────────────┘
-```
+- Log screen
+- Survey list screen
+- Survey fill (slider, likert)
+- Survey editor
+- Insights / analysis placeholder
