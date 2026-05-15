@@ -102,13 +102,9 @@ fun PanelEditSheet(
     }
     val hasBoolean = panelWithMetrics.metrics.any { it.inputType == Metric.InputType.BOOLEAN }
 
-    fun commitAll() {
-        if (colSpan != panel.gridColSpan || rowSpan != panel.gridRowSpan) {
-            onSizeChange(colSpan, rowSpan)
-        }
-        val newIds = allMetrics.filter { it.id in selectedMetricIds }.map { it.id }
-        val oldIds = panelWithMetrics.metrics.map { it.id }
-        if (newIds != oldIds) onMetricsChange(newIds)
+    // Live commit helpers: push every change immediately so the user sees the panel
+    // update behind the sheet and changes can't be lost via unexpected dismissal.
+    fun pushDisplayConfig() {
         val out = JSONObject()
         out.put("showValue", showValue)
         colorHex?.let { out.put("colorHex", it) }
@@ -123,9 +119,16 @@ fun PanelEditSheet(
         }
         onDisplayConfigChange(out.toString())
     }
+    fun pushSize() {
+        onSizeChange(colSpan, rowSpan)
+    }
+    fun pushMetrics() {
+        val newIds = allMetrics.filter { it.id in selectedMetricIds }.map { it.id }
+        onMetricsChange(newIds)
+    }
 
     ModalBottomSheet(
-        onDismissRequest = { commitAll(); onDismiss() },
+        onDismissRequest = { onDismiss() },
         sheetState       = sheetState,
     ) {
         Column(
@@ -147,14 +150,14 @@ fun PanelEditSheet(
                         Text("Width", style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         StepperRow(value = colSpan, min = 1, max = 4,
-                            onValueChange = { colSpan = it })
+                            onValueChange = { colSpan = it; pushSize() })
                     }
                     Spacer(Modifier.width(16.dp))
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("Height", style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         StepperRow(value = rowSpan, min = 1, max = 4,
-                            onValueChange = { rowSpan = it })
+                            onValueChange = { rowSpan = it; pushSize() })
                     }
                 }
             }
@@ -172,6 +175,7 @@ fun PanelEditSheet(
                                     selectedMetricIds - metric.id
                                 else
                                     selectedMetricIds + metric.id
+                                pushMetrics()
                             },
                             label = { Text(metric.name) },
                         )
@@ -188,7 +192,7 @@ fun PanelEditSheet(
             // ── Display options ───────────────────────────────────────────────
             SheetSection(title = "Display") {
                 SwitchRow(label = "Show current value", checked = showValue,
-                    onCheckedChange = { showValue = it })
+                    onCheckedChange = { showValue = it; pushDisplayConfig() })
 
                 Text("Accent colour", style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -211,7 +215,7 @@ fun PanelEditSheet(
                                     color = MaterialTheme.colorScheme.onSurface,
                                     shape = CircleShape,
                                 )
-                                .clickable { colorHex = hex },
+                                .clickable { colorHex = hex; pushDisplayConfig() },
                             contentAlignment = Alignment.Center,
                         ) {
                             if (hex == null) Text("✕", style = MaterialTheme.typography.labelSmall,
@@ -246,7 +250,7 @@ fun PanelEditSheet(
                                         color = MaterialTheme.colorScheme.onSurface,
                                         shape = CircleShape,
                                     )
-                                    .clickable { falseColorHex = hex },
+                                    .clickable { falseColorHex = hex; pushDisplayConfig() },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 if (hex == null) Text("✕", style = MaterialTheme.typography.labelSmall,
@@ -268,7 +272,7 @@ fun PanelEditSheet(
                         listOf("latest" to "Latest", "total" to "Period total").forEach { (key, label) ->
                             FilterChip(
                                 selected = valueMode == key,
-                                onClick  = { valueMode = key },
+                                onClick  = { valueMode = key; pushDisplayConfig() },
                                 label    = { Text(label) },
                             )
                         }
@@ -284,7 +288,7 @@ fun PanelEditSheet(
                         .forEach { (key, label) ->
                             FilterChip(
                                 selected = periodMode == key,
-                                onClick  = { periodMode = key },
+                                onClick  = { periodMode = key; pushDisplayConfig() },
                                 label    = { Text(label) },
                             )
                         }
@@ -296,7 +300,7 @@ fun PanelEditSheet(
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.width(8.dp))
                         StepperRow(value = periodHours, min = 1, max = 168,
-                            step = 1, onValueChange = { periodHours = it })
+                            step = 1, onValueChange = { periodHours = it; pushDisplayConfig() })
                     }
                 }
             }
@@ -311,6 +315,7 @@ fun PanelEditSheet(
                         onCheckedChange = {
                             enableStopwatch = it
                             if (it) enableCountdown = false
+                            pushDisplayConfig()
                         },
                     )
                     SwitchRow(
@@ -319,6 +324,7 @@ fun PanelEditSheet(
                         onCheckedChange = {
                             enableCountdown = it
                             if (it) enableStopwatch = false
+                            pushDisplayConfig()
                         },
                     )
                     if (enableCountdown) {
@@ -337,7 +343,7 @@ fun PanelEditSheet(
                                 min           = 1,
                                 max           = 999,
                                 step          = 1,
-                                onValueChange = { countdownMinutes = it },
+                                onValueChange = { countdownMinutes = it; pushDisplayConfig() },
                             )
                         }
                     }
@@ -347,7 +353,7 @@ fun PanelEditSheet(
 
             // ── Delete ────────────────────────────────────────────────────────
             TextButton(
-                onClick  = { commitAll(); onDelete(); onDismiss() },
+                onClick  = { onDelete(); onDismiss() },
                 modifier = Modifier.align(Alignment.End),
             ) {
                 Icon(Icons.Outlined.Delete, contentDescription = null,
@@ -355,6 +361,12 @@ fun PanelEditSheet(
                 Spacer(Modifier.width(4.dp))
                 Text("Remove panel", color = MaterialTheme.colorScheme.error)
             }
+
+            // Done — primary confirmation action
+            androidx.compose.material3.FilledTonalButton(
+                onClick  = onDismiss,
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            ) { Text("Done") }
         }
     }
 }

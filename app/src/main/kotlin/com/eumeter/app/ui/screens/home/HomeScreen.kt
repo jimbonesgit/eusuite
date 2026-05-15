@@ -63,6 +63,7 @@ import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.ui.text.style.TextAlign
 
 import com.eumeter.app.ui.components.panel.PanelEditOverlay
+import com.eumeter.app.ui.components.panel.PanelEditSheet
 
 @Composable
 fun HomeScreen(
@@ -284,6 +285,9 @@ private fun HomePanelGrid(
     val dragStartGrid  = remember { mutableMapOf<Long, Pair<Int, Int>>() }
     val resizeAccum    = remember { mutableMapOf<Long, androidx.compose.ui.geometry.Offset>() }
 
+    // Which panel currently has its settings sheet open (null = none).
+    var settingsForPanelId by remember { mutableStateOf<Long?>(null) }
+
     BoxWithConstraints {
         val cellWidthPx = (with(density) { maxWidth.toPx() } - totalGapPx) / GRID_COLUMNS
 
@@ -294,6 +298,7 @@ private fun HomePanelGrid(
                     PanelEditOverlay(
                         editMode    = editModeActive,
                         onRemove    = { viewModel.removePanel(pwm.panel.id) },
+                        onOpenSettings = { settingsForPanelId = pwm.panel.id },
                         onDragStart = {
                             dragAccum[pwm.panel.id] = androidx.compose.ui.geometry.Offset.Zero
                             dragStartGrid[pwm.panel.id] = pwm.panel.gridCol to pwm.panel.gridRow
@@ -402,6 +407,32 @@ private fun HomePanelGrid(
             )
         }
         PanelGridLayout(items = items)
+
+        // Settings sheet for the currently-targeted panel
+        val targetId = settingsForPanelId
+        if (targetId != null) {
+            val targetPwm = panels.firstOrNull { it.panel.id == targetId }
+            if (targetPwm != null) {
+                PanelEditSheet(
+                    panelWithMetrics      = targetPwm,
+                    allMetrics            = allMetrics,
+                    onDismiss             = { settingsForPanelId = null },
+                    onSizeChange          = { col, row ->
+                        viewModel.updatePanelGrid(
+                            targetPwm.panel.id,
+                            targetPwm.panel.gridCol, targetPwm.panel.gridRow,
+                            col, row,
+                        )
+                    },
+                    onMetricsChange       = { ids -> viewModel.updatePanelMetrics(targetPwm.panel.id, ids) },
+                    onDisplayConfigChange = { cfg -> viewModel.updatePanelDisplayConfig(targetPwm.panel.id, cfg) },
+                    onDelete              = { viewModel.removePanel(targetPwm.panel.id) },
+                )
+            } else {
+                // Panel disappeared (deleted) — close the sheet
+                settingsForPanelId = null
+            }
+        }
         // Tappable blank area below the panel grid
         Box(
             modifier         = Modifier

@@ -46,7 +46,7 @@ import kotlin.math.sqrt
 
 // Gesture thresholds
 private const val HOLD_FOR_ICONS_MS   = 250L   // hold this long → show gear + edit icons
-private const val HOLD_FOR_EDIT_MS    = 700L   // hold still this long → open edit sheet
+private const val HOLD_FOR_EDIT_MS    = 550L   // hold still this long → enter home edit mode
 private const val TAP_MAX_MS          = 300L
 private const val MIN_COMMIT_DP       = 24f
 private const val SCRUBBER_START_DP   = 12f

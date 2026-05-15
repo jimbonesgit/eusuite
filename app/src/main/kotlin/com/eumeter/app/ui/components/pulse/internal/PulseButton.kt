@@ -31,12 +31,12 @@ import com.eumeter.app.ui.components.EumeterLogo
 import com.eumeter.app.ui.theme.AmberGlow
 import kotlin.math.sqrt
 
-/** Minimum drag distance from the initial touch point (dp) required to commit a pulse.
- *  If the thumb never travels this far — or returns to within this radius — the gesture is aborted. */
-private const val ABORT_RADIUS_DP = 28f
+/** Minimum drag distance from the *activation point* (dp) required to commit a pulse on release.
+ *  Below this, the gesture is treated as cancelled (e.g. user changed their mind and returned to centre). */
+private const val MIN_COMMIT_DP = 24f
 
 /** How long the user must hold before the arc overlay appears.
- *  Accidental touches that lift before this threshold are silently ignored. */
+ *  Accidental quick taps that lift before this threshold are silently ignored. */
 private const val PULSE_HOLD_MS = 180L
 
 @Composable
@@ -59,7 +59,7 @@ fun PulseButton(
         label = "glow_alpha",
     )
 
-    val minCommitPx = with(LocalDensity.current) { ABORT_RADIUS_DP.dp.toPx() }
+    val minCommitPx = with(LocalDensity.current) { MIN_COMMIT_DP.dp.toPx() }
 
     var totalDragOffset by remember { mutableStateOf(Offset.Zero) }
 
@@ -92,64 +92,56 @@ fun PulseButton(
                     down.consume()
                     totalDragOffset = Offset.Zero
 
-                    val downTimeMs = System.currentTimeMillis()
-                    var activated  = false
-                    var committed  = true
+                    val downTimeMs   = System.currentTimeMillis()
+                    var activated    = false
+                    var activationLogged = false
 
-                    do {
+                    while (true) {
                         val event   = awaitPointerEvent()
                         val change  = event.changes.firstOrNull { it.id == down.id }
                         val elapsed = System.currentTimeMillis() - downTimeMs
 
+                        // Pointer cancelled / lost
                         if (change == null) {
-                            committed = false
+                            if (activated) onGestureEnd(false)
                             break
                         }
 
-                        if (event.type == PointerEventType.Move) {
-                            totalDragOffset += change.position - change.previousPosition
-
-                            // Activate once hold threshold passed
-                            if (!activated && elapsed >= PULSE_HOLD_MS) {
-                                totalDragOffset = Offset.Zero  // re-anchor from activation point
-                                activated = true
-                                onGestureStart()
-                            }
-
+                        // Lifted — decide commit vs cancel
+                        if (!change.pressed) {
                             if (activated) {
-                                // Abort if thumb returns to the dead-zone around the button centre
                                 val dist = sqrt(
                                     totalDragOffset.x * totalDragOffset.x +
                                     totalDragOffset.y * totalDragOffset.y
                                 )
-                                if (dist < minCommitPx) {
-                                    onGestureEnd(false)
-                                    activated = false
-                                    committed = false
-                                    change.consume()
-                                    // Drain remaining events until lift
-                                    var tail = awaitPointerEvent()
-                                    while (tail.changes.any { it.pressed }) {
-                                        tail.changes.forEach { it.consume() }
-                                        tail = awaitPointerEvent()
-                                    }
-                                    break
-                                }
+                                onGestureEnd(dist >= minCommitPx)
+                            }
+                            // Else: a quick tap that never activated — silently discard.
+                            change.consume()
+                            break
+                        }
+
+                        if (event.type == PointerEventType.Move) {
+                            // Activate once hold threshold passed. Re-anchor drag origin at activation.
+                            if (!activated && elapsed >= PULSE_HOLD_MS) {
+                                activated = true
+                                totalDragOffset = Offset.Zero
+                                activationLogged = true
+                                onGestureStart()
+                            }
+
+                            if (activated) {
+                                totalDragOffset += change.position - change.previousPosition
                                 onDrag(totalDragOffset)
                             }
                             change.consume()
+                        } else if (!activated && elapsed >= PULSE_HOLD_MS && !activationLogged) {
+                            // Static hold (no Move yet) — still activate.
+                            activated = true
+                            activationLogged = true
+                            onGestureStart()
                         }
-                    } while (event.changes.any { it.pressed })
-
-                    if (activated && committed) {
-                        val dist = sqrt(
-                            totalDragOffset.x * totalDragOffset.x +
-                            totalDragOffset.y * totalDragOffset.y
-                        )
-                        onGestureEnd(dist >= minCommitPx)
                     }
-                    // Quick tap (never activated) → silently discard.
-                    // Centre-return abort already fired onGestureEnd(false) above.
                 }
             },
         contentAlignment = Alignment.Center,

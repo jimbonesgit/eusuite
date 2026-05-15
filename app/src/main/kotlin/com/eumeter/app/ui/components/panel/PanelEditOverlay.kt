@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -15,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DragHandle
 import androidx.compose.material.icons.outlined.OpenInFull
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -41,6 +43,7 @@ import androidx.compose.ui.unit.dp
 fun PanelEditOverlay(
     editMode     : Boolean,
     onRemove     : () -> Unit,
+    onOpenSettings: () -> Unit,
     onDragStart  : () -> Unit,
     onDrag       : (Offset) -> Unit,
     onDragEnd    : () -> Unit,
@@ -60,6 +63,15 @@ fun PanelEditOverlay(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    // While in edit mode, intercept taps on the panel body and route them to
+                    // the settings sheet. Without this, the underlying tap-to-log gesture
+                    // still fires on every panel — which is what made the home feel "all
+                    // taps go nowhere" once edit mode was entered.
+                    .pointerInput(Unit) {
+                        detectTapGestures(
+                            onTap = { onOpenSettings() },
+                        )
+                    }
                     .border(
                         width = 1.dp,
                         color = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
@@ -97,22 +109,41 @@ fun PanelEditOverlay(
                         },
                 )
 
-                // ── Remove button — top-right ───────────────────────────────
-                IconButton(
-                    onClick  = onRemove,
-                    modifier = Modifier
+                // ── Top-right cluster: settings gear, then remove ───────────
+                androidx.compose.foundation.layout.Row(
+                    modifier              = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(2.dp)
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f)),
+                        .padding(2.dp),
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(2.dp),
                 ) {
-                    Icon(
-                        imageVector        = Icons.Outlined.Close,
-                        contentDescription = "Remove panel",
-                        tint               = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier           = Modifier.size(16.dp),
-                    )
+                    IconButton(
+                        onClick  = onOpenSettings,
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)),
+                    ) {
+                        Icon(
+                            imageVector        = Icons.Outlined.Settings,
+                            contentDescription = "Panel settings",
+                            tint               = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier           = Modifier.size(16.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick  = onRemove,
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.85f)),
+                    ) {
+                        Icon(
+                            imageVector        = Icons.Outlined.Close,
+                            contentDescription = "Remove panel",
+                            tint               = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier           = Modifier.size(16.dp),
+                        )
+                    }
                 }
 
                 // ── Resize handle — bottom-right ────────────────────────────

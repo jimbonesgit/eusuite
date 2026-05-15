@@ -51,20 +51,6 @@ fun PanelCard(
     val metrics = panelWithMetrics.metrics
     if (metrics.isEmpty()) return
 
-    var showEditSheet by remember { mutableStateOf(false) }
-
-    if (showEditSheet) {
-        PanelEditSheet(
-            panelWithMetrics      = panelWithMetrics,
-            allMetrics            = allMetrics,
-            onDismiss             = { showEditSheet = false },
-            onSizeChange          = onSizeChange,
-            onMetricsChange       = onMetricsChange,
-            onDisplayConfigChange = onDisplayConfigChange,
-            onDelete              = onDelete,
-        )
-    }
-
     if (metrics.size == 1) {
         SingleMetricPanel(
             metric         = metrics[0],
@@ -83,7 +69,7 @@ fun PanelCard(
             onSliderReleaseInt = onSliderReleaseInt,
             onSliderActivate   = onSliderActivate,
             onLongPress        = onLongPress,
-            onGearRelease      = { showEditSheet = true },
+            onGearRelease      = {},
             onManualEntry      = onManualEntry,
             onTimerTap         = { onTimerTap(metrics[0].id) },
             onTimerStop        = { onTimerStop(metrics[0].id) },
@@ -116,7 +102,7 @@ fun PanelCard(
                     onSliderReleaseInt = onSliderReleaseInt,
                     onSliderActivate   = onSliderActivate,
                     onLongPress        = onLongPress,
-                    onGearRelease      = { showEditSheet = true },
+                    onGearRelease      = {},
                     onManualEntry      = onManualEntry,
                     onTimerTap         = { onTimerTap(metric.id) },
                     onTimerStop        = { onTimerStop(metric.id) },

@@ -33,8 +33,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.sqrt
 
-private const val MC_HOLD_OVERLAY_MS  = 500L   // hold this long → options overlay
-private const val MC_HOLD_EDIT_MS     = 800L   // hold this long without drift → edit sheet
+private const val MC_HOLD_OVERLAY_MS  = 350L   // hold this long → options overlay
+private const val MC_HOLD_EDIT_MS     = 600L   // hold this long without drift → enter edit mode
 private const val MC_COMMIT_MIN_DP    = 20f    // must drift at least this far to commit
 private const val MC_STILL_DP         = 8f     // max drift to be "holding still"
 
