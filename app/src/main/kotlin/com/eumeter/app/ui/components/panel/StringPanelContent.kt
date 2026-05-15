@@ -1,5 +1,8 @@
 package com.eumeter.app.ui.components.panel
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -17,27 +20,63 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.MetricEntry
+import org.json.JSONObject
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun StringPanelContent(
     metric: Metric,
     latestEntry: MetricEntry?,
+    displayConfig: String = "{}",
+    recentlyLogged: Boolean = false,
+    periodCount: Int = 0,
     onLogString: (String) -> Unit,
+    onLongPress: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var showInput by remember { mutableStateOf(false) }
     var inputText by remember { mutableStateOf("") }
 
+    val satisfactionCount = remember(metric.config) {
+        try { JSONObject(metric.config ?: "{}").optInt("satisfactionCount", 0) }
+        catch (_: Exception) { 0 }
+    }
+
+    val showValue = remember(displayConfig) {
+        try { JSONObject(displayConfig).optBoolean("showValue", true) }
+        catch (_: Exception) { true }
+    }
+    val valueAlpha by animateFloatAsState(
+        targetValue   = when {
+            showValue      -> 1f
+            recentlyLogged -> 1f
+            else           -> 0f
+        },
+        animationSpec = tween(if (!showValue && !recentlyLogged) 800 else 0),
+        label         = "string_value_alpha",
+    )
+
+    val surfaceColor by animateColorAsState(
+        targetValue   = if (recentlyLogged) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
+                        else MaterialTheme.colorScheme.surfaceVariant,
+        animationSpec = tween(if (recentlyLogged) 0 else 1200),
+        label         = "log_flash",
+    )
+
     Surface(
         shape    = MaterialTheme.shapes.medium,
-        color    = MaterialTheme.colorScheme.surfaceVariant,
-        modifier = modifier.fillMaxSize(),
-        onClick  = { showInput = true },
+        color    = surfaceColor,
+        modifier = modifier
+            .fillMaxSize()
+            .combinedClickable(onClick = { showInput = true }, onLongClick = onLongPress),
     ) {
         Box(
             modifier         = Modifier.fillMaxSize().padding(12.dp),
@@ -54,9 +93,24 @@ fun StringPanelContent(
                     Text(
                         text  = display,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = valueAlpha),
                         maxLines = 2,
                     )
+                }
+            }
+            // Goal progress bar
+            if (satisfactionCount > 0) {
+                val goalColor = MaterialTheme.colorScheme.primary
+                val trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+                val progress = (periodCount.toFloat() / satisfactionCount).coerceIn(0f, 1f)
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .align(Alignment.BottomStart),
+                ) {
+                    drawRect(color = trackColor, size = size)
+                    drawRect(color = goalColor, size = size.copy(width = size.width * progress))
                 }
             }
         }

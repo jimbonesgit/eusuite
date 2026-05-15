@@ -1,87 +1,165 @@
 package com.eumeter.app.ui.components.panel
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.MetricEntry
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.sqrt
+
+private const val MC_HOLD_OVERLAY_MS  = 500L   // hold this long → options overlay
+private const val MC_HOLD_EDIT_MS     = 800L   // hold this long without drift → edit sheet
+private const val MC_COMMIT_MIN_DP    = 20f    // must drift at least this far to commit
+private const val MC_STILL_DP         = 8f     // max drift to be "holding still"
 
 @Composable
 fun MultipleChoicePanelContent(
     metric: Metric,
     latestEntry: MetricEntry?,
+    displayConfig: String = "{}",
+    recentlyLogged: Boolean = false,
+    periodCount: Int = 0,
     onLogChoice: (String) -> Unit,
+    onLongPress: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val options = remember(metric.config) { parseOptions(metric.config) }
     var hoveredIndex by remember { mutableIntStateOf(-1) }
-    var showOverlay by remember { mutableStateOf(false) }
+    var showOverlay  by remember { mutableStateOf(false) }
+
+    val satisfactionCount = remember(metric.config) {
+        try { JSONObject(metric.config ?: "{}").optInt("satisfactionCount", 0) }
+        catch (_: Exception) { 0 }
+    }
+
+    val showValue = remember(displayConfig) {
+        try { JSONObject(displayConfig).optBoolean("showValue", true) }
+        catch (_: Exception) { true }
+    }
+    val valueAlpha by animateFloatAsState(
+        targetValue   = when {
+            showValue      -> 1f
+            recentlyLogged -> 1f
+            else           -> 0f
+        },
+        animationSpec = tween(if (!showValue && !recentlyLogged) 800 else 0),
+        label         = "mc_value_alpha",
+    )
+
+    val density       = LocalDensity.current.density
+    val commitMinPx   = MC_COMMIT_MIN_DP * density
+    val stillThreshPx = MC_STILL_DP      * density
+
+    val surfaceColor by animateColorAsState(
+        targetValue   = if (recentlyLogged) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
+                        else MaterialTheme.colorScheme.surfaceVariant,
+        animationSpec = tween(if (recentlyLogged) 0 else 1200),
+        label         = "log_flash",
+    )
 
     Surface(
         shape    = MaterialTheme.shapes.medium,
-        color    = MaterialTheme.colorScheme.surfaceVariant,
+        color    = surfaceColor,
         modifier = modifier
             .fillMaxSize()
             .pointerInput(options) {
                 awaitEachGesture {
-                    val down = awaitFirstDown()
-                    var held = false
-                    val downTime = System.currentTimeMillis()
-                    var lastDrag = down.position
+                    val down      = awaitFirstDown()
+                    val startPos  = down.position
+                    val startTime = System.currentTimeMillis()
+                    var held      = false
+                    var editOn    = false
+                    var lastDrag  = startPos
 
-                    do {
-                        val event = awaitPointerEvent()
-                        if (System.currentTimeMillis() - downTime > 300L && !held) {
-                            held = true
-                            showOverlay = true
-                        }
-                        if (held && event.type == PointerEventType.Move) {
-                            val change = event.changes.firstOrNull { it.id == down.id }
-                            if (change != null) {
-                                lastDrag = change.position
-                                // Map vertical drag position to option index
-                                // Options rise from panel; higher drag = earlier option
-                                val optionHeight = 48.dp.toPx()
-                                val idx = ((size.height - lastDrag.y) / optionHeight).toInt()
-                                    .coerceIn(0, options.size - 1)
-                                hoveredIndex = idx
-                                change.consume()
+                    try {
+                        do {
+                            val event   = awaitPointerEvent()
+                            val change  = event.changes.firstOrNull { it.id == down.id }
+                            val elapsed = System.currentTimeMillis() - startTime
+
+                            if (change == null || !change.pressed) {
+                                // Finger lifted
+                                if (held && !editOn && hoveredIndex >= 0 && hoveredIndex < options.size) {
+                                    val dx   = lastDrag.x - startPos.x
+                                    val dy   = lastDrag.y - startPos.y
+                                    val dist = sqrt(dx * dx + dy * dy)
+                                    if (dist >= commitMinPx) {
+                                        onLogChoice(options[hoveredIndex])
+                                    }
+                                    // else: aborted (returned to start zone)
+                                }
+                                // No-hold tap: do nothing (avoid accidental logging)
+                                break
                             }
-                        }
-                        if (event.type == PointerEventType.Release ||
-                            !event.changes.any { it.pressed }
-                        ) {
-                            if (held && hoveredIndex >= 0 && hoveredIndex < options.size) {
-                                onLogChoice(options[hoveredIndex])
+
+                            lastDrag = change.position
+                            val driftX = lastDrag.x - startPos.x
+                            val driftY = lastDrag.y - startPos.y
+                            val drift  = sqrt(driftX * driftX + driftY * driftY)
+
+                            when {
+                                editOn -> change.consume()
+
+                                // Very long still hold → edit sheet
+                                elapsed >= MC_HOLD_EDIT_MS && drift < stillThreshPx -> {
+                                    editOn = true
+                                    showOverlay  = false
+                                    hoveredIndex = -1
+                                    onLongPress()
+                                    change.consume()
+                                }
+
+                                // Standard hold → show options overlay (only if there are options)
+                                !held && elapsed >= MC_HOLD_OVERLAY_MS && options.isNotEmpty() -> {
+                                    held = true
+                                    showOverlay = true
+                                }
+
+                                held && options.isNotEmpty() -> {
+                                    // The options overlay is pinned to the bottom of the panel.
+                                    // Option[0] is at the top of the overlay, option[N-1] at the bottom.
+                                    // Map drag Y into that overlay region.
+                                    val optionHeight = 48.dp.toPx()
+                                    val overlayTop = (size.height - options.size * optionHeight)
+                                        .coerceAtLeast(0f)
+                                    val relY = (lastDrag.y - overlayTop).coerceAtLeast(0f)
+                                    val idx = (relY / optionHeight).toInt()
+                                        .coerceIn(0, options.size - 1)
+                                    hoveredIndex = idx
+                                    change.consume()
+                                }
                             }
-                            showOverlay  = false
-                            hoveredIndex = -1
-                            break
-                        }
-                    } while (true)
+                        } while (true)
+                    } finally {
+                        showOverlay  = false
+                        hoveredIndex = -1
+                    }
                 }
             },
     ) {
@@ -101,9 +179,24 @@ fun MultipleChoicePanelContent(
                         Text(
                             text  = display,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = valueAlpha),
                         )
                     }
+                }
+            }
+            // Goal progress bar
+            if (satisfactionCount > 0) {
+                val goalColor  = MaterialTheme.colorScheme.primary
+                val trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+                val progress   = (periodCount.toFloat() / satisfactionCount).coerceIn(0f, 1f)
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .align(Alignment.BottomStart),
+                ) {
+                    drawRect(color = trackColor, size = size)
+                    drawRect(color = goalColor, size = size.copy(width = size.width * progress))
                 }
             }
 

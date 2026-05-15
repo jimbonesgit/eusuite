@@ -16,7 +16,16 @@ data class Metric(
     val isArchived: Boolean = false,
 ) {
     enum class InputType {
-        BOOLEAN, NUMERIC, INTEGER, STRING, MULTIPLE_CHOICE, SURVEY
+        BOOLEAN, NUMERIC, INTEGER, STRING, MULTIPLE_CHOICE, SURVEY;
+
+        val displayName: String get() = when (this) {
+            BOOLEAN         -> "Yes / No"
+            NUMERIC         -> "Number"
+            INTEGER         -> "Counter"
+            STRING          -> "Text"
+            MULTIPLE_CHOICE -> "Multiple choice"
+            SURVEY          -> "Survey"
+        }
     }
 
     enum class EditLockMode {

@@ -19,10 +19,13 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -85,12 +88,12 @@ fun CreateMetricScreen(
             onExpandedChange = { typeMenuExpanded = it },
         ) {
             OutlinedTextField(
-                value         = state.inputType.name,
+                value         = state.inputType.displayName,
                 onValueChange = {},
                 readOnly      = true,
                 label         = { Text("Type") },
                 trailingIcon  = { ExposedDropdownMenuDefaults.TrailingIcon(typeMenuExpanded) },
-                modifier      = Modifier.menuAnchor().fillMaxWidth(),
+                modifier      = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
             )
             ExposedDropdownMenu(
                 expanded         = typeMenuExpanded,
@@ -100,7 +103,7 @@ fun CreateMetricScreen(
                     .filter { it != Metric.InputType.SURVEY }
                     .forEach { type ->
                         DropdownMenuItem(
-                            text    = { Text(type.name) },
+                            text    = { Text(type.displayName) },
                             onClick = {
                                 viewModel.update { copy(inputType = type) }
                                 typeMenuExpanded = false
@@ -122,70 +125,8 @@ fun CreateMetricScreen(
 
         Spacer(Modifier.height(12.dp))
 
-        // Type-specific fields
-        when (state.inputType) {
-            Metric.InputType.NUMERIC, Metric.InputType.INTEGER -> {
-                OutlinedTextField(
-                    value         = state.tapIncrement,
-                    onValueChange = { viewModel.update { copy(tapIncrement = it) } },
-                    label         = { Text("Tap increment") },
-                    singleLine    = true,
-                    modifier      = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value         = state.goalValue,
-                    onValueChange = { viewModel.update { copy(goalValue = it) } },
-                    label         = { Text("Goal value (optional)") },
-                    singleLine    = true,
-                    modifier      = Modifier.fillMaxWidth(),
-                )
-            }
-            Metric.InputType.MULTIPLE_CHOICE -> {
-                Text("Options", style = MaterialTheme.typography.labelLarge)
-                Spacer(Modifier.height(4.dp))
-                var newOption by remember { mutableStateOf("") }
-                state.multipleChoiceOptions.forEachIndexed { index, option ->
-                    Row(
-                        verticalAlignment  = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            text     = option,
-                            modifier = Modifier.weight(1f),
-                            style    = MaterialTheme.typography.bodyMedium,
-                        )
-                        TextButton(onClick = {
-                            viewModel.update {
-                                copy(multipleChoiceOptions = multipleChoiceOptions.toMutableList().also { it.removeAt(index) })
-                            }
-                        }) { Text("Remove") }
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value         = newOption,
-                        onValueChange = { newOption = it },
-                        label         = { Text("Add option") },
-                        singleLine    = true,
-                        modifier      = Modifier.weight(1f),
-                    )
-                    TextButton(
-                        onClick  = {
-                            if (newOption.isNotBlank()) {
-                                viewModel.update {
-                                    copy(multipleChoiceOptions = multipleChoiceOptions + newOption.trim())
-                                }
-                                newOption = ""
-                            }
-                        },
-                        modifier = Modifier.align(Alignment.CenterVertically),
-                    ) { Text("Add") }
-                }
-            }
-            else -> { /* BOOLEAN, STRING — no extra fields for now */ }
-        }
+        // Type-specific + shared config fields (goal, period, editLock, description, etc.)
+        MetricTypeFields(state = state, onUpdate = viewModel::update)
 
         state.error?.let { err ->
             Spacer(Modifier.height(8.dp))
@@ -201,5 +142,4 @@ fun CreateMetricScreen(
         ) {
             Text(if (state.isSaving) "Saving…" else "Create Metric & Panel")
         }
-    }
-}
+    }}

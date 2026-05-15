@@ -38,3 +38,7 @@ val WarmWarning       = Color(0xFFD4860A)
 
 // Outline
 val OutlineSubtle     = Color(0xFF2A2420)
+
+// Logo / brand gradient — warm orange-red → amber-yellow
+val LogoOrange        = Color(0xFFfd5f3a)
+val LogoAmber         = Color(0xFFfbb82e)

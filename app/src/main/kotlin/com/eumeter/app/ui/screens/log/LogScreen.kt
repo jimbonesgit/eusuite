@@ -1,5 +1,10 @@
 package com.eumeter.app.ui.screens.log
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -8,22 +13,41 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.eumeter.app.domain.model.Metric
+import com.eumeter.app.domain.model.MetricEntry
+import com.eumeter.app.domain.model.Pulse
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -34,7 +58,7 @@ fun LogScreen(
     viewModel: LogViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
+    val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
 
     Column(
         modifier = Modifier
@@ -42,20 +66,52 @@ fun LogScreen(
             .statusBarsPadding()
             .padding(horizontal = 16.dp),
     ) {
+        // ── Header ─────────────────────────────────────────────────────────
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
             }
             Text("Log", style = MaterialTheme.typography.titleLarge)
         }
-
         HorizontalDivider()
-        Spacer(Modifier.height(8.dp))
 
         when (val state = uiState) {
             is LogUiState.Loading -> {}
-            is LogUiState.Error   -> Text(state.message, color = MaterialTheme.colorScheme.error)
+            is LogUiState.Error   -> {
+                Spacer(Modifier.height(16.dp))
+                Text(state.message, color = MaterialTheme.colorScheme.error)
+            }
             is LogUiState.Success -> {
+                // ── Filter chips ───────────────────────────────────────────
+                LazyRow(
+                    modifier            = Modifier.padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    item {
+                        FilterChip(
+                            selected = state.filter is LogFilter.All,
+                            onClick  = { viewModel.setFilter(LogFilter.All) },
+                            label    = { Text("All") },
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = state.filter is LogFilter.Pulses,
+                            onClick  = { viewModel.setFilter(LogFilter.Pulses) },
+                            label    = { Text("Pulses") },
+                        )
+                    }
+                    items(state.metrics) { metric ->
+                        FilterChip(
+                            selected = state.filter is LogFilter.ByMetric &&
+                                (state.filter as LogFilter.ByMetric).metricId == metric.id,
+                            onClick  = { viewModel.setFilter(LogFilter.ByMetric(metric.id, metric.name)) },
+                            label    = { Text(metric.name) },
+                        )
+                    }
+                }
+
+                // ── Entry list ─────────────────────────────────────────────
                 if (state.days.isEmpty()) {
                     Spacer(Modifier.height(64.dp))
                     Text(
@@ -76,87 +132,367 @@ fun LogScreen(
                             }
                             items(day.entries) { logEntry ->
                                 when (logEntry) {
-                                    is LogEntry.PulseLogEntry -> {
-                                        val pulse = logEntry.pulse
-                                        Row(
-                                            modifier          = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Text(
-                                                text  = timeFormat.format(Date(pulse.timestamp)),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.padding(end = 12.dp),
-                                            )
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text  = "Pulse — ${pulse.score}",
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    color = MaterialTheme.colorScheme.onSurface,
-                                                )
-                                                pulse.note?.let {
-                                                    Text(
-                                                        text  = it,
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    )
-                                                }
-                                            }
-                                            if (pulse.editLockedAt != null) {
-                                                Text(
-                                                    text  = "locked",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                )
-                                            }
-                                        }
-                                    }
-                                    is LogEntry.MetricLogEntry -> {
-                                        val entry = logEntry.entry
-                                        Row(
-                                            modifier          = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Text(
-                                                text  = timeFormat.format(Date(entry.timestamp)),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.padding(end = 12.dp),
-                                            )
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text  = logEntry.metricName,
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    color = MaterialTheme.colorScheme.onSurface,
-                                                )
-                                                val valueDisplay = entry.valueNumeric?.toString()
-                                                    ?: entry.valueInt?.toString()
-                                                    ?: entry.valueBool?.toString()
-                                                    ?: entry.valueText
-                                                valueDisplay?.let {
-                                                    Text(
-                                                        text  = it,
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    )
-                                                }
-                                            }
-                                            if (entry.editLockedAt != null) {
-                                                Text(
-                                                    text  = "locked",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                )
-                                            }
-                                        }
-                                    }
+                                    is LogEntry.PulseLogEntry -> PulseRow(
+                                        pulse      = logEntry.pulse,
+                                        timeFormat = timeFormat,
+                                        expanded   = state.expandedKey == "pulse-${logEntry.pulse.id}",
+                                        viewModel  = viewModel,
+                                    )
+                                    is LogEntry.MetricLogEntry -> MetricEntryRow(
+                                        logEntry   = logEntry,
+                                        timeFormat = timeFormat,
+                                        expanded   = state.expandedKey == "entry-${logEntry.entry.id}",
+                                        viewModel  = viewModel,
+                                    )
                                 }
                                 HorizontalDivider()
                             }
                         }
                     }
                 }
+
+                // ── Locked confirmation dialog ─────────────────────────────
+                if (state.pendingLockKey != null) {
+                    AlertDialog(
+                        onDismissRequest = { viewModel.dismissLockedEdit() },
+                        title   = { Text("Locked entry") },
+                        text    = { Text("This entry is past its grace window. Edit anyway?") },
+                        confirmButton = {
+                            TextButton(onClick = { viewModel.confirmLockedEdit() }) { Text("Edit") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { viewModel.dismissLockedEdit() }) { Text("Cancel") }
+                        },
+                    )
+                }
             }
+        }
+    }
+}
+
+// ── Pulse row ─────────────────────────────────────────────────────────────────
+
+@Composable
+private fun PulseRow(
+    pulse      : Pulse,
+    timeFormat : SimpleDateFormat,
+    expanded   : Boolean,
+    viewModel  : LogViewModel,
+) {
+    val key       = "pulse-${pulse.id}"
+    val isLocked  = !viewModel.isPulseEditable(pulse)
+
+    Column(modifier = Modifier.fillMaxWidth().clickable {
+        if (isLocked) viewModel.requestEdit(key, true)
+        else viewModel.toggleExpanded(key)
+    }) {
+        Row(
+            modifier          = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text  = timeFormat.format(Date(pulse.timestamp)),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(end = 12.dp),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text  = "Pulse — ${pulse.score}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                pulse.note?.let {
+                    Text(
+                        text  = it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            if (isLocked) {
+                IconButton(onClick = { viewModel.requestEdit(key, true) }) {
+                    Icon(
+                        Icons.Outlined.Lock,
+                        contentDescription = "Locked — tap to edit",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else {
+                IconButton(
+                    onClick = { viewModel.requestEdit(key, isLocked) },
+                ) {
+                    Icon(Icons.Outlined.Edit, contentDescription = "Edit", tint = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+
+        AnimatedVisibility(visible = expanded, enter = expandVertically(), exit = shrinkVertically()) {
+            PulseEditDetail(pulse = pulse, viewModel = viewModel)
+        }
+    }
+}
+
+@Composable
+private fun PulseEditDetail(pulse: Pulse, viewModel: LogViewModel) {
+    var noteText            by remember(pulse.id) { mutableStateOf(pulse.note ?: "") }
+    var showDeleteConfirm   by remember { mutableStateOf(false) }
+    Column(modifier = Modifier.padding(start = 48.dp, end = 16.dp, bottom = 12.dp)) {
+        Text(
+            text  = "Score: ${pulse.score}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedTextField(
+            value         = noteText,
+            onValueChange = { noteText = it },
+            label         = { Text("Note") },
+            modifier      = Modifier.fillMaxWidth().padding(top = 8.dp),
+            singleLine    = false,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = {
+                viewModel.savePulse(pulse.copy(note = noteText.ifBlank { null }))
+            }),
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            TextButton(
+                onClick = { showDeleteConfirm = true },
+                colors  = androidx.compose.material3.ButtonDefaults.textButtonColors(
+                    contentColor = MaterialTheme.colorScheme.error,
+                ),
+            ) { Text("Delete") }
+            Row {
+                TextButton(onClick = { viewModel.toggleExpanded("pulse-${pulse.id}") }) { Text("Cancel") }
+                Spacer(Modifier.width(8.dp))
+                TextButton(onClick = {
+                    viewModel.savePulse(pulse.copy(note = noteText.ifBlank { null }))
+                }) { Text("Save") }
+            }
+        }
+    }
+
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title   = { Text("Delete pulse?") },
+            text    = { Text("This action cannot be undone.") },
+            confirmButton = {
+                TextButton(
+                    onClick = { viewModel.deletePulse(pulse) },
+                    colors  = androidx.compose.material3.ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error,
+                    ),
+                ) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) { Text("Cancel") }
+            },
+        )
+    }
+}
+
+// ── MetricEntry row ───────────────────────────────────────────────────────────
+
+@Composable
+private fun MetricEntryRow(
+    logEntry   : LogEntry.MetricLogEntry,
+    timeFormat : SimpleDateFormat,
+    expanded   : Boolean,
+    viewModel  : LogViewModel,
+) {
+    val entry    = logEntry.entry
+    val metric   = logEntry.metric
+    val key      = "entry-${entry.id}"
+    val editable = viewModel.isEditable(entry, metric)
+    val isLocked = !editable
+
+    val valueDisplay = entry.valueNumeric?.let { "%.4g".format(it) }
+        ?: entry.valueInt?.toString()
+        ?: entry.valueBool?.toString()
+        ?: entry.valueText
+
+    Column(modifier = Modifier.fillMaxWidth().clickable {
+        if (isLocked) viewModel.requestEdit(key, true)
+        else viewModel.toggleExpanded(key)
+    }) {
+        Row(
+            modifier          = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text  = timeFormat.format(Date(entry.timestamp)),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(end = 12.dp),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text  = logEntry.metricName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                valueDisplay?.let {
+                    Text(
+                        text  = it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            // Lock icon is always tappable — locked entries can still be edited after
+            // confirming in the dialog that appears via requestEdit.
+            if (isLocked) {
+                IconButton(onClick = { viewModel.requestEdit(key, true) }) {
+                    Icon(
+                        Icons.Outlined.Lock,
+                        contentDescription = "Locked — tap to edit",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else {
+                IconButton(onClick = { viewModel.requestEdit(key, false) }) {
+                    Icon(Icons.Outlined.Edit, contentDescription = "Edit", tint = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+
+        AnimatedVisibility(visible = expanded, enter = expandVertically(), exit = shrinkVertically()) {
+            MetricEntryEditDetail(entry = entry, metric = metric, viewModel = viewModel)
+        }
+    }
+}
+
+@Composable
+private fun MetricEntryEditDetail(
+    entry    : MetricEntry,
+    metric   : Metric,
+    viewModel: LogViewModel,
+) {
+    var noteText           by remember(entry.id) { mutableStateOf(entry.note ?: "") }
+    var showDeleteConfirm  by remember { mutableStateOf(false) }
+    Column(modifier = Modifier.padding(start = 48.dp, end = 16.dp, bottom = 12.dp)) {
+        when (metric.inputType) {
+            Metric.InputType.BOOLEAN -> BoolEditField(entry = entry, noteText = noteText, viewModel = viewModel)
+            Metric.InputType.NUMERIC -> NumericEditField(entry = entry, metric = metric, isInt = false, noteText = noteText, viewModel = viewModel)
+            Metric.InputType.INTEGER -> NumericEditField(entry = entry, metric = metric, isInt = true,  noteText = noteText, viewModel = viewModel)
+            Metric.InputType.STRING,
+            Metric.InputType.MULTIPLE_CHOICE -> TextEditField(entry = entry, noteText = noteText, viewModel = viewModel)
+            Metric.InputType.SURVEY -> {
+                Text(
+                    text  = "Survey responses cannot be edited here.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        // Note field (common)
+        OutlinedTextField(
+            value         = noteText,
+            onValueChange = { noteText = it },
+            label         = { Text("Note") },
+            modifier      = Modifier.fillMaxWidth().padding(top = 8.dp),
+            singleLine    = false,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            horizontalArrangement = Arrangement.Start,
+        ) {
+            TextButton(
+                onClick = { showDeleteConfirm = true },
+                colors  = androidx.compose.material3.ButtonDefaults.textButtonColors(
+                    contentColor = MaterialTheme.colorScheme.error,
+                ),
+            ) { Text("Delete") }
+        }
+    }
+
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title   = { Text("Delete entry?") },
+            text    = { Text("This action cannot be undone.") },
+            confirmButton = {
+                TextButton(
+                    onClick = { viewModel.deleteEntry(entry) },
+                    colors  = androidx.compose.material3.ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error,
+                    ),
+                ) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) { Text("Cancel") }
+            },
+        )
+    }
+}
+
+@Composable
+private fun BoolEditField(entry: MetricEntry, noteText: String, viewModel: LogViewModel) {
+    var checked by remember(entry.id) { mutableStateOf(entry.valueBool ?: false) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Value:", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+        Switch(
+            checked         = checked,
+            onCheckedChange = { checked = it },
+        )
+        Spacer(Modifier.width(16.dp))
+        TextButton(onClick = { viewModel.saveMetricEntry(entry.copy(valueBool = checked, note = noteText.ifBlank { null })) }) {
+            Text("Save")
+        }
+    }
+}
+
+@Composable
+private fun NumericEditField(entry: MetricEntry, metric: Metric, isInt: Boolean, noteText: String, viewModel: LogViewModel) {
+    var textVal by remember(entry.id) {
+        val init = if (isInt) entry.valueInt?.toString() else entry.valueNumeric?.let { "%.4g".format(it) }
+        mutableStateOf(init ?: "")
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        OutlinedTextField(
+            value         = textVal,
+            onValueChange = { textVal = it },
+            label         = { Text("Value${metric.unit?.let { " ($it)" } ?: ""}") },
+            modifier      = Modifier.weight(1f),
+            singleLine    = true,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = if (isInt) KeyboardType.Number else KeyboardType.Decimal,
+                imeAction    = ImeAction.Done,
+            ),
+        )
+        Spacer(Modifier.width(8.dp))
+        TextButton(onClick = {
+            val updated = if (isInt) {
+                textVal.toLongOrNull()?.let { entry.copy(valueInt = it, note = noteText.ifBlank { null }) }
+            } else {
+                textVal.toDoubleOrNull()?.let { entry.copy(valueNumeric = it, note = noteText.ifBlank { null }) }
+            }
+            if (updated != null) viewModel.saveMetricEntry(updated)
+        }) {
+            Text("Save")
+        }
+    }
+}
+
+@Composable
+private fun TextEditField(entry: MetricEntry, noteText: String, viewModel: LogViewModel) {
+    var textVal by remember(entry.id) { mutableStateOf(entry.valueText ?: "") }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        OutlinedTextField(
+            value         = textVal,
+            onValueChange = { textVal = it },
+            label         = { Text("Value") },
+            modifier      = Modifier.weight(1f),
+            singleLine    = false,
+        )
+        Spacer(Modifier.width(8.dp))
+        TextButton(onClick = {
+            viewModel.saveMetricEntry(entry.copy(valueText = textVal.ifBlank { null }, note = noteText.ifBlank { null }))
+        }) {
+            Text("Save")
         }
     }
 }

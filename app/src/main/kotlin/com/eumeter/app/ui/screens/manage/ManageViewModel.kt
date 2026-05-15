@@ -8,6 +8,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -27,9 +28,11 @@ class ManageViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            metricRepository.observeAll().collect { metrics ->
-                _uiState.value = ManageUiState.Success(metrics)
-            }
+            metricRepository.observeAll()
+                .catch { e -> _uiState.value = ManageUiState.Error(e.message ?: "Unknown error") }
+                .collect { metrics ->
+                    _uiState.value = ManageUiState.Success(metrics)
+                }
         }
     }
 

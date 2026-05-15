@@ -1,5 +1,7 @@
 package com.eumeter.app.ui.components.panel
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -13,15 +15,17 @@ import androidx.compose.ui.unit.dp
 import com.eumeter.app.domain.model.Metric
 
 // Survey system is deferred. This placeholder is shown if a SURVEY-type panel is ever rendered.
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SurveyPanelPlaceholder(
     metric: Metric,
+    onLongPress: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Surface(
         shape  = MaterialTheme.shapes.medium,
         color  = MaterialTheme.colorScheme.surfaceVariant,
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize().combinedClickable(onClick = {}, onLongClick = onLongPress),
     ) {
         Box(
             modifier         = Modifier.fillMaxSize().padding(12.dp),

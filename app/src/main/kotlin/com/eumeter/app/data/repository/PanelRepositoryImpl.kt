@@ -57,13 +57,8 @@ class PanelRepositoryImpl @Inject constructor(
     override suspend fun getPanelById(id: Long): Panel? =
         panelDao.getPanelById(id)?.toDomain()
 
-    override suspend fun insertPanel(panel: Panel, metricIds: List<Long>): Long {
-        val panelId = panelDao.insertPanel(panel.toEntity())
-        metricIds.forEachIndexed { index, metricId ->
-            panelDao.insertPanelMetric(PanelMetricEntity(panelId, metricId, index))
-        }
-        return panelId
-    }
+    override suspend fun insertPanel(panel: Panel, metricIds: List<Long>): Long =
+        panelDao.insertPanelWithMetrics(panel.toEntity(), metricIds)
 
     override suspend fun updatePanel(panel: Panel) =
         panelDao.updatePanel(panel.toEntity())

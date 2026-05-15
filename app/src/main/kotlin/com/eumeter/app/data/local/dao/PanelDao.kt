@@ -29,6 +29,15 @@ interface PanelDao {
     @Query("DELETE FROM panel_metrics WHERE panelId = :panelId")
     suspend fun clearPanelMetrics(panelId: Long)
 
+    @Transaction
+    suspend fun insertPanelWithMetrics(panel: PanelEntity, metricIds: List<Long>): Long {
+        val panelId = insertPanel(panel)
+        metricIds.forEachIndexed { index, metricId ->
+            insertPanelMetric(PanelMetricEntity(panelId, metricId, index))
+        }
+        return panelId
+    }
+
     @Query("SELECT * FROM panels ORDER BY sortOrder ASC, id ASC")
     fun observeAll(): Flow<List<PanelEntity>>
 

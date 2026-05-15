@@ -21,8 +21,9 @@ fun EumeterNavHost(navController: NavHostController) {
     ) {
         composable(Screen.Home.route) {
             HomeScreen(
-                onNavigateToManage  = { navController.navigate(Screen.Manage.route) },
-                onNavigateToLog     = { navController.navigate(Screen.Log.route) },
+                onNavigateToManage   = { navController.navigate(Screen.Manage.route) },
+                onCreatePanel        = { navController.navigate(Screen.CreateMetric.route) },
+                onNavigateToLog      = { navController.navigate(Screen.Log.route) },
                 onNavigateToSettings = { navController.navigate(Screen.Settings.route) },
             )
         }

@@ -8,13 +8,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -30,12 +34,15 @@ fun SettingsScreen(
     onBack: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
-    val pulseGraceMinutes by viewModel.pulseGraceMinutes.collectAsStateWithLifecycle()
+    val pulseGraceMinutes  by viewModel.pulseGraceMinutes.collectAsStateWithLifecycle()
+    val defaultEditLockMode by viewModel.defaultEditLockMode.collectAsStateWithLifecycle()
+    val isDarkTheme         by viewModel.isDarkTheme.collectAsStateWithLifecycle()
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -48,6 +55,7 @@ fun SettingsScreen(
         HorizontalDivider()
         Spacer(Modifier.height(16.dp))
 
+        // ── Pulse grace window ────────────────────────────────────────────
         Text(
             text  = "Pulse grace window",
             style = MaterialTheme.typography.titleMedium,
@@ -60,7 +68,7 @@ fun SettingsScreen(
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            text  = "${pulseGraceMinutes} minutes",
+            text  = "$pulseGraceMinutes minutes",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurface,
         )
@@ -76,15 +84,65 @@ fun SettingsScreen(
         HorizontalDivider()
         Spacer(Modifier.height(16.dp))
 
+        // ── Default edit-lock mode (I8) ───────────────────────────────────
         Text(
-            text  = "Theme",
+            text  = "Default metric edit-lock",
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
         )
         Text(
-            text  = "Dark (default). Light mode available once design-system palette is confirmed.",
+            text  = "Applied to new metrics when created.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        Spacer(Modifier.height(8.dp))
+        listOf(
+            "GRACE_WINDOW"    to "Grace window",
+            "ALWAYS_EDITABLE" to "Always editable",
+        ).forEach { (value, label) ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier          = Modifier.fillMaxWidth(),
+            ) {
+                RadioButton(
+                    selected = defaultEditLockMode == value,
+                    onClick  = { viewModel.setDefaultEditLockMode(value) },
+                )
+                Text(
+                    text  = label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+
+        Spacer(Modifier.height(24.dp))
+        HorizontalDivider()
+        Spacer(Modifier.height(16.dp))
+
+        // ── Theme toggle (I9) ─────────────────────────────────────────────
+        Text(
+            text  = "Appearance",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier          = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                text     = if (isDarkTheme) "Dark theme" else "Light theme",
+                style    = MaterialTheme.typography.bodyMedium,
+                color    = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            Switch(
+                checked         = isDarkTheme,
+                onCheckedChange = { viewModel.setIsDarkTheme(it) },
+            )
+        }
+
+        Spacer(Modifier.height(24.dp))
     }
 }

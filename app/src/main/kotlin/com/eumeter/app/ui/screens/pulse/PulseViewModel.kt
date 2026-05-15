@@ -45,7 +45,7 @@ class PulseViewModel @Inject constructor(
     fun updateNote(pulseId: Long, note: String) {
         viewModelScope.launch {
             val pulse = pulseRepository.getById(pulseId) ?: return@launch
-            if (pulse.editLockedAt != null) return@launch  // locked — no edit
+            if (pulse.editLockedAt != null) return@launch
             val graceMs = settings.pulseGraceMinutes.first().toLong() * 60_000L
             if (System.currentTimeMillis() - pulse.timestamp > graceMs) return@launch
             pulseRepository.update(pulse.copy(note = note))
