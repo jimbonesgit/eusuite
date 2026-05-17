@@ -18,7 +18,7 @@ val GoldBright        = Color(0xFFE8B84B)
 // Pulse arc gradient anchors — warm only, no blue
 val ArcLow            = Color(0xFFB84A12)   // deep amber-red
 val ArcMid            = Color(0xFFD4A017)   // warm gold
-val ArcHigh           = Color(0xFF8FD46A)   // bioluminescent warm green
+val ArcHigh           = Color(0xFFFDD835)   // bright amber-yellow
 
 // Text
 val OnSurfaceWarm     = Color(0xFFF2E8DC)   // warm off-white

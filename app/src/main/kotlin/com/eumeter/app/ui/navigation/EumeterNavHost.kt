@@ -1,6 +1,7 @@
 package com.eumeter.app.ui.navigation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -14,10 +15,11 @@ import com.eumeter.app.ui.screens.manage.MetricDetailScreen
 import com.eumeter.app.ui.screens.settings.SettingsScreen
 
 @Composable
-fun EumeterNavHost(navController: NavHostController) {
+fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifier) {
     NavHost(
-        navController = navController,
+        navController    = navController,
         startDestination = Screen.Home.route,
+        modifier         = modifier,
     ) {
         composable(Screen.Home.route) {
             HomeScreen(

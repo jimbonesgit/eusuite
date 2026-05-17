@@ -3,8 +3,10 @@ package com.eumeter.app.ui.screens.log
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,11 +14,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -40,11 +44,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.eumeter.app.data.local.entity.HueEntity
+import com.eumeter.app.data.local.entity.NoteEntity
 import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.MetricEntry
 import com.eumeter.app.domain.model.Pulse
@@ -98,7 +106,21 @@ fun LogScreen(
                         FilterChip(
                             selected = state.filter is LogFilter.Pulses,
                             onClick  = { viewModel.setFilter(LogFilter.Pulses) },
-                            label    = { Text("Pulses") },
+                            label    = { Text("Pulse") },
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = state.filter is LogFilter.Notes,
+                            onClick  = { viewModel.setFilter(LogFilter.Notes) },
+                            label    = { Text("Word") },
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = state.filter is LogFilter.Hues,
+                            onClick  = { viewModel.setFilter(LogFilter.Hues) },
+                            label    = { Text("Hue") },
                         )
                     }
                     items(state.metrics) { metric ->
@@ -143,6 +165,14 @@ fun LogScreen(
                                         timeFormat = timeFormat,
                                         expanded   = state.expandedKey == "entry-${logEntry.entry.id}",
                                         viewModel  = viewModel,
+                                    )
+                                    is LogEntry.NoteLogEntry -> NoteRow(
+                                        note       = logEntry.note,
+                                        timeFormat = timeFormat,
+                                    )
+                                    is LogEntry.HueLogEntry -> HueRow(
+                                        hue        = logEntry.hue,
+                                        timeFormat = timeFormat,
                                     )
                                 }
                                 HorizontalDivider()
@@ -202,13 +232,6 @@ private fun PulseRow(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
-                pulse.note?.let {
-                    Text(
-                        text  = it,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
             }
             if (isLocked) {
                 IconButton(onClick = { viewModel.requestEdit(key, true) }) {
@@ -235,23 +258,22 @@ private fun PulseRow(
 
 @Composable
 private fun PulseEditDetail(pulse: Pulse, viewModel: LogViewModel) {
-    var noteText            by remember(pulse.id) { mutableStateOf(pulse.note ?: "") }
-    var showDeleteConfirm   by remember { mutableStateOf(false) }
+    var scoreText         by remember(pulse.id) { mutableStateOf(pulse.score.toString()) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
     Column(modifier = Modifier.padding(start = 48.dp, end = 16.dp, bottom = 12.dp)) {
-        Text(
-            text  = "Score: ${pulse.score}",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
         OutlinedTextField(
-            value         = noteText,
-            onValueChange = { noteText = it },
-            label         = { Text("Note") },
+            value         = scoreText,
+            onValueChange = { scoreText = it },
+            label         = { Text("Score") },
             modifier      = Modifier.fillMaxWidth().padding(top = 8.dp),
-            singleLine    = false,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            singleLine    = true,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Number,
+                imeAction    = ImeAction.Done,
+            ),
             keyboardActions = KeyboardActions(onDone = {
-                viewModel.savePulse(pulse.copy(note = noteText.ifBlank { null }))
+                val s = scoreText.trim().toIntOrNull()?.coerceIn(1, 100) ?: pulse.score
+                viewModel.savePulse(pulse.copy(score = s))
             }),
         )
         Row(
@@ -268,7 +290,8 @@ private fun PulseEditDetail(pulse: Pulse, viewModel: LogViewModel) {
                 TextButton(onClick = { viewModel.toggleExpanded("pulse-${pulse.id}") }) { Text("Cancel") }
                 Spacer(Modifier.width(8.dp))
                 TextButton(onClick = {
-                    viewModel.savePulse(pulse.copy(note = noteText.ifBlank { null }))
+                    val s = scoreText.trim().toIntOrNull()?.coerceIn(1, 100) ?: pulse.score
+                    viewModel.savePulse(pulse.copy(score = s))
                 }) { Text("Save") }
             }
         }
@@ -493,6 +516,80 @@ private fun TextEditField(entry: MetricEntry, noteText: String, viewModel: LogVi
             viewModel.saveMetricEntry(entry.copy(valueText = textVal.ifBlank { null }, note = noteText.ifBlank { null }))
         }) {
             Text("Save")
+        }
+    }
+}
+
+// ── Note (Word) row ───────────────────────────────────────────────────────────
+
+@Composable
+private fun NoteRow(note: NoteEntity, timeFormat: SimpleDateFormat) {
+    Row(
+        modifier          = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text     = timeFormat.format(Date(note.timestamp)),
+            style    = MaterialTheme.typography.labelSmall,
+            color    = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(end = 12.dp),
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text  = "Word",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text  = note.text,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+// ── Hue row ───────────────────────────────────────────────────────────────────
+
+@Composable
+private fun HueRow(hue: HueEntity, timeFormat: SimpleDateFormat) {
+    val color = Color(hue.colorArgb)
+    val hex   = "#%02X%02X%02X".format(
+        (color.red   * 255).toInt(),
+        (color.green * 255).toInt(),
+        (color.blue  * 255).toInt(),
+    )
+    Row(
+        modifier          = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text     = timeFormat.format(Date(hue.timestamp)),
+            style    = MaterialTheme.typography.labelSmall,
+            color    = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(end = 12.dp),
+        )
+        Row(
+            verticalAlignment     = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.weight(1f),
+        ) {
+            Text(
+                text  = "Hue",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Box(
+                modifier = Modifier
+                    .size(18.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(color),
+            )
+            Text(
+                text  = hex,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

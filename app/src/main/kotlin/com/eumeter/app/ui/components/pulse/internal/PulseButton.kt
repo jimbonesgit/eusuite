@@ -31,9 +31,9 @@ import com.eumeter.app.ui.components.EumeterLogo
 import com.eumeter.app.ui.theme.AmberGlow
 import kotlin.math.sqrt
 
-/** Minimum drag distance from the *activation point* (dp) required to commit a pulse on release.
- *  Below this, the gesture is treated as cancelled (e.g. user changed their mind and returned to centre). */
-private const val MIN_COMMIT_DP = 24f
+/** Radius of the cancel zone around the button centre (dp).
+ *  If the thumb is within this circle at release, the gesture is cancelled regardless of path. */
+private const val CANCEL_RADIUS_DP = 52f
 
 /** How long the user must hold before the arc overlay appears.
  *  Accidental quick taps that lift before this threshold are silently ignored. */
@@ -46,12 +46,14 @@ fun PulseButton(
     onGestureStart: () -> Unit,
     onDrag: (Offset) -> Unit,
     onGestureEnd: (committed: Boolean) -> Unit,
+    onDoubleTap: () -> Unit = {},
+    onSingleTap: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "pulse_glow")
     val glowAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.25f,
-        targetValue  = 0.55f,
+        initialValue = 0.15f,
+        targetValue  = 0.35f,
         animationSpec = infiniteRepeatable(
             animation  = tween(1800, easing = LinearEasing),
             repeatMode = RepeatMode.Reverse,
@@ -59,9 +61,8 @@ fun PulseButton(
         label = "glow_alpha",
     )
 
-    val minCommitPx = with(LocalDensity.current) { MIN_COMMIT_DP.dp.toPx() }
-
-    var totalDragOffset by remember { mutableStateOf(Offset.Zero) }
+    val cancelRadiusPx = with(LocalDensity.current) { CANCEL_RADIUS_DP.dp.toPx() }
+    var lastQuickTapMs by remember { mutableStateOf(0L) }
 
     Box(
         modifier = modifier
@@ -78,19 +79,22 @@ fun PulseButton(
                 drawCircle(
                     brush  = Brush.radialGradient(
                         colors = listOf(
-                            AmberGlow.copy(alpha = if (isActive) glowAlpha + 0.3f else glowAlpha),
+                            AmberGlow.copy(alpha = if (isActive) glowAlpha + 0.2f else glowAlpha),
                             Color.Transparent,
                         ),
-                        radius = size.minDimension * 1.6f,
+                        radius = size.minDimension * 1.0f,
                     ),
-                    radius = size.minDimension * 1.6f,
+                    radius = size.minDimension * 1.0f,
                 )
             }
             .pointerInput(Unit) {
+                val handler = android.os.Handler(android.os.Looper.getMainLooper())
+                var pendingSingleTap: Runnable? = null
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     down.consume()
-                    totalDragOffset = Offset.Zero
+                    // Track last known pointer position in local composable coords.
+                    var lastPointerPos = down.position
 
                     val downTimeMs   = System.currentTimeMillis()
                     var activated    = false
@@ -107,32 +111,46 @@ fun PulseButton(
                             break
                         }
 
-                        // Lifted — decide commit vs cancel
+                        // Lifted — decide commit vs cancel.
+                        // Cancel if thumb is within the cancel-zone circle centred on the button.
                         if (!change.pressed) {
                             if (activated) {
-                                val dist = sqrt(
-                                    totalDragOffset.x * totalDragOffset.x +
-                                    totalDragOffset.y * totalDragOffset.y
-                                )
-                                onGestureEnd(dist >= minCommitPx)
+                                val buttonCenter = Offset(size.width / 2f, size.height / 2f)
+                                val dx = lastPointerPos.x - buttonCenter.x
+                                val dy = lastPointerPos.y - buttonCenter.y
+                                val dist = sqrt(dx * dx + dy * dy)
+                                onGestureEnd(dist > cancelRadiusPx)
                             }
-                            // Else: a quick tap that never activated — silently discard.
+                            // Else: a quick tap — detect double-tap, else single-tap.
+                            val now = System.currentTimeMillis()
+                            if (now - lastQuickTapMs < 180L) {
+                                pendingSingleTap?.let { handler.removeCallbacks(it) }
+                                pendingSingleTap = null
+                                onDoubleTap()
+                                lastQuickTapMs = 0L
+                            } else {
+                                pendingSingleTap?.let { handler.removeCallbacks(it) }
+                                lastQuickTapMs = now
+                                val r = Runnable { onSingleTap() }
+                                pendingSingleTap = r
+                                handler.postDelayed(r, 180L)
+                            }
                             change.consume()
                             break
                         }
 
                         if (event.type == PointerEventType.Move) {
-                            // Activate once hold threshold passed. Re-anchor drag origin at activation.
+                            // Activate once hold threshold passed.
                             if (!activated && elapsed >= PULSE_HOLD_MS) {
                                 activated = true
-                                totalDragOffset = Offset.Zero
                                 activationLogged = true
                                 onGestureStart()
                             }
 
                             if (activated) {
-                                totalDragOffset += change.position - change.previousPosition
-                                onDrag(totalDragOffset)
+                                lastPointerPos = change.position
+                                val buttonCenter = Offset(size.width / 2f, size.height / 2f)
+                                onDrag(lastPointerPos - buttonCenter)
                             }
                             change.consume()
                         } else if (!activated && elapsed >= PULSE_HOLD_MS && !activationLogged) {

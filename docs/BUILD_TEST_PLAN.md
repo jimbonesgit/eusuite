@@ -13,11 +13,11 @@ Status per slice: `[ ]` not yet · `[~]` ready-for-user-test · `[x]` user-verif
 
 ## Stage 0 — App boots
 
-- [ ] **0.1 Build** — `./gradlew assembleDebug` succeeds and produces an APK.
-- [ ] **0.2 Launch** — install, open, see *something* (even empty home). No crash.
-- [ ] **0.3 Reopen** — close, reopen. No DB/migration crash.
-- [ ] **0.4 Corner nav** — gear/corner icon → Manage → back → Home, no crash.
-- [ ] **0.5 All screens reachable** — Home, Manage, Log, Settings each open and back-button returns home cleanly.
+- [x] **0.1 Build** — `./gradlew assembleDebug` succeeds and produces an APK.
+- [x] **0.2 Launch** — install, open, see *something* (even empty home). No crash.
+- [x] **0.3 Reopen** — close, reopen. No DB/migration crash.
+- [x] **0.4 Corner nav** — gear/corner icon → Manage → back → Home, no crash.
+- [x] **0.5 All screens reachable** — Home, Manage, Log, Settings each open and back-button returns home cleanly.
 
 ---
 
@@ -25,17 +25,17 @@ Status per slice: `[ ]` not yet · `[~]` ready-for-user-test · `[x]` user-verif
 
 Every slice here is on top of an empty home (no panels needed yet).
 
-- [ ] **1.1 Button visible** — glowing Pulse button sits bottom-center on every screen (Home, Manage, Log, Settings).
-- [ ] **1.2 Tap does nothing** — quick-tapping the button 5× produces no pulse entries. (Open Log to confirm.)
-- [ ] **1.3 Hold shows arc** — press-and-hold makes the arc expand outward. Releasing immediately = nothing happens.
-- [ ] **1.4 Drag updates value** — holding and dragging around the arc shows a 1–100 number that changes with thumb position.
-- [ ] **1.5 Arc color shifts** — color along the arc changes as the value changes (warm palette, no blue).
-- [ ] **1.6 Release commits** — hold, drag to ~50, release outside center → pulse entry exists in Log with value 50.
-- [ ] **1.7 Return-to-center cancels** — hold, drag out, drag back to center, release → **no** entry created.
-- [ ] **1.8 Post-pulse chip appears** — after a successful pulse, a chip is visible near the button.
-- [ ] **1.9 Chip → note** — tapping the chip opens a note input; submitting saves the note onto that pulse (visible in Log).
-- [ ] **1.10 Chip fades** — chip disappears after the grace window passes if untapped.
-- [ ] **1.11 Locked pulse warning** — once grace window has elapsed, attempting to edit that pulse from Log requires explicit confirmation dialog.
+- [x] **1.1 Button visible** — glowing Pulse button sits bottom-center on every screen (Home, Manage, Log, Settings).
+- [x] **1.2 Tap does nothing** — single tap navigates to Home (intentional change from original spec); double-tap navigates to Log; neither logs a pulse.
+- [x] **1.3 Hold shows arc** — press-and-hold makes the arc expand outward. Releasing immediately = nothing happens. Background fades to black as thumb leaves center.
+- [x] **1.4 Drag updates value** — holding and dragging around the arc shows a 1–100 number that changes with thumb position.
+- [x] **1.5 Arc color shifts** — color along the arc changes as the value changes (warm palette, no blue).
+- [x] **1.6 Release commits** — hold, drag to ~50, release outside center → pulse entry exists in Log with value 50.
+- [x] **1.7 Return-to-center cancels** — hold, drag out, drag back to center, release → **no** entry created.
+- [x] **1.8 Post-pulse chip appears** — after a successful pulse, a chip is visible near the button.
+- [x] **1.9 Chip → note** — tapping the chip opens a note input; submitting saves the note onto that pulse (visible in Log); chip dismisses; "Saved" confirmation flashes.
+- [x] **1.10 Chip fades** — chip disappears after the grace window passes if untapped.
+- [x] **1.11 Locked pulse warning** — once grace window has elapsed, attempting to edit that pulse from Log requires explicit confirmation dialog.
 - [ ] **1.12 Side icons (later polish)** — permanent note + color icons flank the Pulse button; tapping within grace edits last pulse. Detailed slices in Stage 14.
 
 ---

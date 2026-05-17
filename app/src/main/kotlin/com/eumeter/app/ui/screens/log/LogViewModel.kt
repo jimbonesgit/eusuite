@@ -6,6 +6,10 @@ import com.eumeter.app.data.local.SettingsDataStore
 import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.MetricEntry
 import com.eumeter.app.domain.model.Pulse
+import com.eumeter.app.data.local.dao.HueDao
+import com.eumeter.app.data.local.dao.NoteDao
+import com.eumeter.app.data.local.entity.HueEntity
+import com.eumeter.app.data.local.entity.NoteEntity
 import com.eumeter.app.domain.repository.MetricRepository
 import com.eumeter.app.domain.repository.PulseRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -27,6 +31,8 @@ import javax.inject.Inject
 sealed class LogFilter {
     data object All    : LogFilter()
     data object Pulses : LogFilter()
+    data object Notes  : LogFilter()
+    data object Hues   : LogFilter()
     data class  ByMetric(val metricId: Long, val name: String) : LogFilter()
 }
 
@@ -34,6 +40,8 @@ sealed class LogFilter {
 
 sealed class LogEntry {
     data class PulseLogEntry(val pulse: Pulse) : LogEntry()
+    data class NoteLogEntry(val note: NoteEntity) : LogEntry()
+    data class HueLogEntry(val hue: HueEntity) : LogEntry()
     data class MetricLogEntry(
         val entry      : MetricEntry,
         val metricName : String,
@@ -64,6 +72,8 @@ sealed class LogUiState {
 class LogViewModel @Inject constructor(
     private val pulseRepository : PulseRepository,
     private val metricRepository: MetricRepository,
+    private val noteDao         : NoteDao,
+    private val hueDao          : HueDao,
     private val settings        : SettingsDataStore,
 ) : ViewModel() {
 
@@ -87,16 +97,26 @@ class LogViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             combine(
-                pulseRepository.observeAll(),
-                metricRepository.observeAllEntries(),
+                combine(
+                    pulseRepository.observeAll(),
+                    noteDao.observeAll(),
+                ) { pulses, notes -> pulses to notes },
+                combine(
+                    hueDao.observeAll(),
+                    metricRepository.observeAllEntries(),
+                ) { hues, entries -> hues to entries },
                 metricRepository.observeAll(),
                 _filter,
                 _interaction,
-            ) { pulses, entries, metrics, filter, interaction ->
+            ) { pulsesAndNotes, huesAndEntries, metrics, filter, interaction ->
+                val (pulses, notes) = pulsesAndNotes
+                val (hues, entries) = huesAndEntries
                 val metricMap = metrics.associateBy { it.id }
 
                 val allEntries: List<Pair<Long, LogEntry>> =
                     pulses.map { it.timestamp to LogEntry.PulseLogEntry(it) } +
+                    notes.map { it.timestamp to LogEntry.NoteLogEntry(it) } +
+                    hues.map { it.timestamp to LogEntry.HueLogEntry(it) } +
                     entries.mapNotNull { entry ->
                         val metric = metricMap[entry.metricId] ?: return@mapNotNull null
                         entry.timestamp to LogEntry.MetricLogEntry(
@@ -109,6 +129,8 @@ class LogViewModel @Inject constructor(
                 val filtered = when (filter) {
                     is LogFilter.All      -> allEntries
                     is LogFilter.Pulses   -> allEntries.filter { it.second is LogEntry.PulseLogEntry }
+                    is LogFilter.Notes    -> allEntries.filter { it.second is LogEntry.NoteLogEntry }
+                    is LogFilter.Hues     -> allEntries.filter { it.second is LogEntry.HueLogEntry }
                     is LogFilter.ByMetric -> allEntries.filter { entry ->
                         entry.second is LogEntry.MetricLogEntry &&
                             (entry.second as LogEntry.MetricLogEntry).entry.metricId == filter.metricId
@@ -124,7 +146,7 @@ class LogViewModel @Inject constructor(
 
                 LogUiState.Success(
                     days           = days,
-                    metrics        = metrics.filter { !it.isArchived },
+                    metrics        = metrics,
                     filter         = filter,
                     expandedKey    = interaction.expandedKey,
                     pendingLockKey = interaction.pendingLockKey,

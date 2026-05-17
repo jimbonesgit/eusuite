@@ -24,13 +24,13 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Minimal confirmation nudge shown briefly after a pulse is logged.
- * Tapping it opens the note sheet. Auto-dismisses after [autoDismissMs].
+ * Confirmation chip shown briefly after an entry is logged.
+ * Tapping opens the annotation sheet. Auto-dismisses after [autoDismissMs].
  * Swipe horizontally to dismiss early.
  */
 @Composable
 fun PostPulseChip(
-    score: Int,
+    label: String,
     onTap: () -> Unit,
     onExpire: () -> Unit,
     modifier: Modifier = Modifier,
@@ -63,7 +63,7 @@ fun PostPulseChip(
             .wrapContentWidth(),
     ) {
         Text(
-            text     = "Pulse $score  ·  tap to annotate",
+            text     = label,
             style    = MaterialTheme.typography.labelLarge,
             color    = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),

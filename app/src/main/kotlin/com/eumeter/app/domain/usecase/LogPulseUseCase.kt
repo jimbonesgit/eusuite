@@ -7,11 +7,10 @@ import javax.inject.Inject
 class LogPulseUseCase @Inject constructor(
     private val pulseRepository: PulseRepository,
 ) {
-    suspend operator fun invoke(score: Int, note: String? = null): Long {
+    suspend operator fun invoke(score: Int): Long {
         require(score in 1..100) { "Pulse score must be 1–100, got $score" }
         val pulse = Pulse(
             score = score,
-            note = note,
             timestamp = System.currentTimeMillis(),
         )
         return pulseRepository.insert(pulse)

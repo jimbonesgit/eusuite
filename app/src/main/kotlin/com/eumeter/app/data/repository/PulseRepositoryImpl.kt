@@ -41,7 +41,6 @@ class PulseRepositoryImpl @Inject constructor(
     private fun PulseEntity.toDomain() = Pulse(
         id = id,
         score = score,
-        note = note,
         timestamp = timestamp,
         editLockedAt = editLockedAt,
     )
@@ -49,7 +48,6 @@ class PulseRepositoryImpl @Inject constructor(
     private fun Pulse.toEntity() = PulseEntity(
         id = id,
         score = score,
-        note = note,
         timestamp = timestamp,
         editLockedAt = editLockedAt,
     )

@@ -4,9 +4,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -19,25 +19,28 @@ import androidx.compose.ui.unit.sp
 import com.eumeter.app.ui.theme.ArcHigh
 import com.eumeter.app.ui.theme.ArcLow
 import com.eumeter.app.ui.theme.ArcMid
+import kotlin.math.cos
 import kotlin.math.min
+import kotlin.math.sin
 
 @Composable
 fun PulseArcCanvas(
     value: Int,
     buttonCenter: Offset,
+    gestureAlpha: Float,
     modifier: Modifier = Modifier,
 ) {
     val textMeasurer = rememberTextMeasurer()
-    val arcColor = arcColorForValue(value)
 
-    Canvas(modifier = modifier.fillMaxSize()) {
+    Canvas(modifier = modifier.fillMaxSize().alpha(gestureAlpha)) {
         val arcRadius = min(buttonCenter.x, buttonCenter.y) * 0.82f
         val strokeWidth = 28.dp.toPx()
 
-        // Arc starts at bottom-left (-135°) and sweeps 270° clockwise.
-        // The filled portion reflects the current value (1–100 → 0–270°).
+        // Arc: starts at bottom-left (135°) and sweeps 270° clockwise.
         val totalSweep = 270f
-        val valueSweep = ((value - 1) / 99f) * totalSweep
+        // Angle along the arc where the indicator dot sits (degrees, canvas convention).
+        val indicatorAngleDeg = 135f + ((value - 1) / 99f) * totalSweep
+        val indicatorAngleRad = Math.toRadians(indicatorAngleDeg.toDouble()).toFloat()
 
         val topLeft = Offset(
             x = buttonCenter.x - arcRadius,
@@ -46,7 +49,7 @@ fun PulseArcCanvas(
 
         // Background arc track
         drawArc(
-            color      = Color.White.copy(alpha = 0.08f),
+            color      = Color.White.copy(alpha = 0.10f),
             startAngle = 135f,
             sweepAngle = totalSweep,
             useCenter  = false,
@@ -55,46 +58,51 @@ fun PulseArcCanvas(
             style      = Stroke(width = strokeWidth, cap = StrokeCap.Round),
         )
 
-        // Filled arc — warm color gradient via sweep
-        if (valueSweep > 0f) {
+        // Gradient arc: 60 segments so color smoothly follows the arc geometry
+        val segmentCount = 60
+        val segmentSweep = totalSweep / segmentCount
+        for (i in 0 until segmentCount) {
+            val t = i.toFloat() / (segmentCount - 1).coerceAtLeast(1)
             drawArc(
-                brush      = Brush.sweepGradient(
-                    colorStops = arrayOf(
-                        0f    to ArcLow,
-                        0.5f  to ArcMid,
-                        1f    to ArcHigh,
-                    ),
-                    center = buttonCenter,
-                ),
-                startAngle = 135f,
-                sweepAngle = valueSweep,
+                color      = arcColorForT(t),
+                startAngle = 135f + i * segmentSweep,
+                sweepAngle = segmentSweep + 0.5f,  // tiny overlap prevents gaps
                 useCenter  = false,
                 topLeft    = topLeft,
                 size       = Size(arcRadius * 2, arcRadius * 2),
-                style      = Stroke(width = strokeWidth, cap = StrokeCap.Round),
+                style      = Stroke(width = strokeWidth, cap = StrokeCap.Butt),
             )
         }
 
-        // Value number — large, above the button center
-        val labelText = value.toString()
-        val measured  = textMeasurer.measure(
-            text  = labelText,
-            style = TextStyle(fontSize = 64.sp, color = arcColor),
-        )
-        drawText(
-            textLayoutResult = measured,
-            topLeft = Offset(
-                x = buttonCenter.x - measured.size.width / 2f,
-                y = buttonCenter.y - arcRadius * 0.55f - measured.size.height / 2f,
-            ),
-        )
+        if (gestureAlpha >= 0.05f) {
+            // Indicator dot and number — only when meaningfully outside cancel zone
+            val dotX = buttonCenter.x + arcRadius * cos(indicatorAngleRad)
+            val dotY = buttonCenter.y + arcRadius * sin(indicatorAngleRad)
+            drawCircle(
+                color  = Color.White,
+                radius = strokeWidth * 0.65f,
+                center = Offset(dotX, dotY),
+            )
+
+            // Value number
+            val arcColor = arcColorForT((value - 1) / 99f)
+            val labelText = value.toString()
+            val measured  = textMeasurer.measure(
+                text  = labelText,
+                style = TextStyle(fontSize = 64.sp, color = arcColor),
+            )
+            drawText(
+                textLayoutResult = measured,
+                topLeft = Offset(
+                    x = buttonCenter.x - measured.size.width / 2f,
+                    y = buttonCenter.y - arcRadius * 0.55f - measured.size.height / 2f,
+                ),
+            )
+        }
     }
 }
 
-private fun arcColorForValue(value: Int): Color {
-    val t = (value - 1) / 99f
-    return when {
-        t < 0.5f -> lerp(ArcLow, ArcMid, t * 2f)
-        else     -> lerp(ArcMid, ArcHigh, (t - 0.5f) * 2f)
-    }
+private fun arcColorForT(t: Float): Color = when {
+    t < 0.5f -> lerp(ArcLow, ArcMid, t * 2f)
+    else     -> lerp(ArcMid, ArcHigh, (t - 0.5f) * 2f)
 }

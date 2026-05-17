@@ -87,9 +87,7 @@ fun HomeScreen(
             .fillMaxSize()
             .statusBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp)
-            // Extra bottom padding so panels aren't hidden behind the Pulse button
-            .padding(bottom = 128.dp),
+            .padding(horizontal = 16.dp),
     ) {
         Spacer(Modifier.height(16.dp))
         HomeHeader(
@@ -406,9 +404,7 @@ private fun HomePanelGrid(
                 },
             )
         }
-        PanelGridLayout(items = items)
-
-        // Settings sheet for the currently-targeted panel
+        // Settings sheet for the currently-targeted panel (modal — position-independent)
         val targetId = settingsForPanelId
         if (targetId != null) {
             val targetPwm = panels.firstOrNull { it.panel.id == targetId }
@@ -433,19 +429,23 @@ private fun HomePanelGrid(
                 settingsForPanelId = null
             }
         }
-        // Tappable blank area below the panel grid
-        Box(
-            modifier         = Modifier
-                .fillMaxWidth()
-                .height(160.dp)
-                .clickable { onCreatePanel() },
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text  = "+ add a panel",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
-            )
+
+        Column(modifier = Modifier.fillMaxWidth()) {
+            PanelGridLayout(items = items)
+            // Tappable blank area below the panel grid
+            Box(
+                modifier         = Modifier
+                    .fillMaxWidth()
+                    .height(160.dp)
+                    .clickable { onCreatePanel() },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text  = "+ add a panel",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
+                )
+            }
         }
     }
 }
