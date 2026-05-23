@@ -42,11 +42,15 @@ class PanelRepositoryImpl @Inject constructor(
                 )
             }
             val joinsByPanel = joins.groupBy { it.panelId }
-            panels.map { panelEntity ->
+            panels.mapNotNull { panelEntity ->
                 val panelMetrics = joinsByPanel[panelEntity.id]
                     ?.sortedBy { it.position }
                     ?.mapNotNull { metricMap[it.metricId] }
+                    ?.filter { !it.isArchived }
                     ?: emptyList()
+                // A panel whose every metric is archived is hidden from the homescreen.
+                // It reappears automatically if any metric is unarchived.
+                if (panelMetrics.isEmpty()) return@mapNotNull null
                 PanelWithMetrics(
                     panel = panelEntity.toDomain(),
                     metrics = panelMetrics,

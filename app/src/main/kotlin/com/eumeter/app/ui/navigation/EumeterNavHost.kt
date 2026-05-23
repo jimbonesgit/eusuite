@@ -8,6 +8,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.eumeter.app.ui.screens.home.HomeScreen
+
 import com.eumeter.app.ui.screens.log.LogScreen
 import com.eumeter.app.ui.screens.manage.CreateMetricScreen
 import com.eumeter.app.ui.screens.manage.ManageScreen
@@ -27,19 +28,12 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
                 onCreatePanel        = { navController.navigate(Screen.CreateMetric.route) },
                 onNavigateToLog      = { navController.navigate(Screen.Log.route) },
                 onNavigateToSettings = { navController.navigate(Screen.Settings.route) },
+                onEditMetric         = { id -> navController.navigate(Screen.MetricDetail.route(id)) },
             )
         }
 
         composable(Screen.Log.route) {
             LogScreen(onBack = { navController.popBackStack() })
-        }
-
-        composable(
-            route = Screen.EntryDetail.route,
-            arguments = listOf(navArgument("entryId") { type = NavType.LongType }),
-        ) { backStack ->
-            val entryId = backStack.arguments?.getLong("entryId") ?: return@composable
-            // TODO: EntryDetailScreen(entryId = entryId, onBack = { navController.popBackStack() })
         }
 
         composable(Screen.Manage.route) {

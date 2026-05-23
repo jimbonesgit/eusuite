@@ -1,11 +1,13 @@
 package com.eumeter.app.ui.screens.home
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -20,7 +22,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -49,6 +55,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
@@ -56,14 +67,54 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.ui.text.style.TextAlign
 
-import com.eumeter.app.ui.components.panel.PanelEditOverlay
+import androidx.compose.ui.zIndex
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.OpenInFull
+import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.widthIn
 import com.eumeter.app.ui.components.panel.PanelEditSheet
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.material.icons.outlined.DragHandle
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import kotlin.math.abs
 
 @Composable
 fun HomeScreen(
@@ -71,6 +122,7 @@ fun HomeScreen(
     onCreatePanel: () -> Unit,
     onNavigateToLog: () -> Unit,
     onNavigateToSettings: () -> Unit,
+    onEditMetric: (Long) -> Unit,
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val uiState     by viewModel.uiState.collectAsStateWithLifecycle()
@@ -78,18 +130,40 @@ fun HomeScreen(
     val sliderState by viewModel.sliderState.collectAsStateWithLifecycle()
     val timerStates   by viewModel.timerStates.collectAsStateWithLifecycle()
     val editModeActive         by viewModel.editModeActive.collectAsStateWithLifecycle()
+    // Close app when back is pressed on the home screen (root destination).
+    val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
+
+    // Hoisted so it survives the toggle between scrollable/non-scrollable modes.
+    val scrollState = rememberScrollState()
+    var compoundManageId by remember { mutableStateOf<Long?>(null) }
     val recentlyLoggedMetricIds by viewModel.recentlyLoggedMetricIds.collectAsStateWithLifecycle()
     val manualEntryState by viewModel.manualEntryState.collectAsStateWithLifecycle()
+
+    // Back: close compound folder first, then exit edit-mode, then exit app.
+    BackHandler(enabled = true) {
+        when {
+            compoundManageId != null -> compoundManageId = null
+            editModeActive           -> viewModel.exitEditMode()
+            else                     -> activity?.finish()
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
     Column(
         modifier = Modifier
-            .fillMaxSize()
             .statusBarsPadding()
-            .verticalScroll(rememberScrollState())
+            .navigationBarsPadding()
+            // In edit mode, disable scroll entirely so the Column's verticalScroll gesture
+            // doesn't steal pointer events from panel drag/resize handles. The content uses
+            // fillMaxWidth() and grows to its natural height (panels usually fit on screen).
+            .let {
+                if (editModeActive) it.fillMaxWidth()
+                // Tapping any empty space (no panel) opens add-panel menu.
+                // The scroll gesture is separate and won't interfere — clickable only fires on tap.
+                else it.fillMaxSize().verticalScroll(scrollState).clickable { onCreatePanel() }
+            }
             .padding(horizontal = 16.dp),
     ) {
-        Spacer(Modifier.height(16.dp))
         HomeHeader(
             onCreateClick = onCreatePanel,
             onNavigate    = { dest ->
@@ -117,6 +191,7 @@ fun HomeScreen(
                         recentlyLoggedMetricIds = recentlyLoggedMetricIds,
                         viewModel               = viewModel,
                         onCreatePanel           = onCreatePanel,
+                        onCompoundTap           = { panelId -> compoundManageId = panelId },
                     )
                 }
             }
@@ -129,6 +204,7 @@ fun HomeScreen(
                 )
             }
         }
+        Spacer(Modifier.height(96.dp))
     } // end Column
 
     // Full-screen slider overlay — shown when a numeric/integer panel activates the slider
@@ -150,6 +226,23 @@ fun HomeScreen(
             onCommit = { text -> viewModel.commitManualEntry(text) },
             onCancel = { viewModel.cancelManualEntry() },
         )
+    }
+
+    // Compound folder overlay — shows when user taps a compound panel
+    val compoundPanelId = compoundManageId
+    if (compoundPanelId != null) {
+        val panels = (uiState as? HomeUiState.Success)?.panels ?: emptyList()
+        val target = panels.firstOrNull { it.panel.id == compoundPanelId }
+        if (target != null) {
+            CompoundFolderOverlay(
+                panelWithMetrics = target,
+                onClose   = { compoundManageId = null },
+                onReorder = { ids -> viewModel.updatePanelMetrics(compoundPanelId, ids); compoundManageId = null },
+                onPullOut = { metricId -> viewModel.splitMetricFromPanel(compoundPanelId, metricId); compoundManageId = null },
+            )
+        } else {
+            compoundManageId = null
+        }
     }
 
         // Done button when edit mode is active
@@ -180,6 +273,8 @@ private fun HomeHeader(
     onNavigate: (String) -> Unit,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    // Close dropdown on back instead of exiting the app.
+    BackHandler(enabled = menuExpanded) { menuExpanded = false }
     Row(
         modifier          = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -271,182 +366,1047 @@ private fun HomePanelGrid(
     recentlyLoggedMetricIds : Set<Long>,
     viewModel               : HomeViewModel,
     onCreatePanel           : () -> Unit,
+    onCompoundTap           : (Long) -> Unit,
 ) {
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    val gapDp   = 8.dp
-    val gapPx   = with(density) { gapDp.toPx() }
-    val totalGapPx  = gapPx * (GRID_COLUMNS - 1)
-    val cellHeightPx = with(density) { 96.dp.toPx() }
+    val density       = androidx.compose.ui.platform.LocalDensity.current
+    val haptics       = LocalHapticFeedback.current
+    val gapPx         = with(density) { 8.dp.toPx() }
+    val cellHeightPx  = with(density) { 96.dp.toPx() }
 
-    // Accumulators for drag (reposition) and resize, keyed by panelId
-    val dragAccum      = remember { mutableMapOf<Long, androidx.compose.ui.geometry.Offset>() }
-    val dragStartGrid  = remember { mutableMapOf<Long, Pair<Int, Int>>() }
-    val resizeAccum    = remember { mutableMapOf<Long, androidx.compose.ui.geometry.Offset>() }
+    var settingsId       by remember { mutableStateOf<Long?>(null) }
+    var undoPanelId       by remember { mutableStateOf<Long?>(null) }
+    var editFolderPanelId by remember { mutableStateOf<Long?>(null) }
 
-    // Which panel currently has its settings sheet open (null = none).
-    var settingsForPanelId by remember { mutableStateOf<Long?>(null) }
+    // Auto-dismiss undo overlay after 3 seconds
+    LaunchedEffect(undoPanelId) {
+        if (undoPanelId != null) {
+            delay(3_000L)
+            undoPanelId = null
+        }
+    }
 
-    BoxWithConstraints {
-        val cellWidthPx = (with(density) { maxWidth.toPx() } - totalGapPx) / GRID_COLUMNS
+    // Transition-drag state: drives the floating tile + ghost from the moment the
+    // long-press fires in normal mode until the finger is released. Lives at this
+    // (Column-ancestor) level so the driving pointerInput persists across the
+    // normal-grid ↔ EditPanelGrid swap.
+    var tDragId      by remember { mutableStateOf<Long?>(null) }
+    var tDragColSpan by remember { mutableIntStateOf(1) }
+    var tDragRowSpan by remember { mutableIntStateOf(1) }
+    var tDragGrabX   by remember { mutableStateOf(0f) }
+    var tDragGrabY   by remember { mutableStateOf(0f) }
+    var tFingerX     by remember { mutableStateOf(0f) }
+    var tFingerY     by remember { mutableStateOf(0f) }
 
-        val items = panels.map { pwm ->
-            PanelGridItem(
-                panel   = pwm.panel,
-                content = {
-                    PanelEditOverlay(
-                        editMode    = editModeActive,
-                        onRemove    = { viewModel.removePanel(pwm.panel.id) },
-                        onOpenSettings = { settingsForPanelId = pwm.panel.id },
-                        onDragStart = {
-                            dragAccum[pwm.panel.id] = androidx.compose.ui.geometry.Offset.Zero
-                            dragStartGrid[pwm.panel.id] = pwm.panel.gridCol to pwm.panel.gridRow
-                        },
-                        onDrag      = { delta ->
-                            dragAccum[pwm.panel.id] =
-                                (dragAccum[pwm.panel.id] ?: androidx.compose.ui.geometry.Offset.Zero) + delta
-                        },
-                        onDragEnd   = {
-                            val acc = dragAccum.remove(pwm.panel.id) ?: return@PanelEditOverlay
-                            val (startCol, startRow) = dragStartGrid.remove(pwm.panel.id)
-                                ?: return@PanelEditOverlay
-                            val dCols = (acc.x / cellWidthPx).roundToInt()
-                            val dRows = (acc.y / cellHeightPx).roundToInt()
-                            val newCol = (startCol + dCols).coerceIn(0, GRID_COLUMNS - pwm.panel.gridColSpan)
-                            val newRow = (startRow + dRows).coerceAtLeast(0)
-                            if (newCol != startCol || newRow != startRow) {
-                                viewModel.updatePanelGrid(
-                                    pwm.panel.id, newCol, newRow,
-                                    pwm.panel.gridColSpan, pwm.panel.gridRowSpan,
-                                )
-                            }
-                        },
-                        onResizeDrag = { dx, dy ->
-                            val prev = resizeAccum.getOrDefault(pwm.panel.id, androidx.compose.ui.geometry.Offset.Zero)
-                            resizeAccum[pwm.panel.id] = prev + androidx.compose.ui.geometry.Offset(dx, dy)
-                        },
-                        onResizeEnd  = {
-                            val acc = resizeAccum.remove(pwm.panel.id) ?: return@PanelEditOverlay
-                            val dCols = (acc.x / cellWidthPx).roundToInt()
-                            val dRows = (acc.y / cellHeightPx).roundToInt()
-                            val newCols = (pwm.panel.gridColSpan + dCols).coerceIn(1, GRID_COLUMNS)
-                            val newRows = (pwm.panel.gridRowSpan + dRows).coerceIn(1, 4)
-                            if (newCols != pwm.panel.gridColSpan || newRows != pwm.panel.gridRowSpan) {
-                                viewModel.updatePanelGrid(
-                                    pwm.panel.id, pwm.panel.gridCol, pwm.panel.gridRow, newCols, newRows,
-                                )
-                            }
-                        },
-                    ) {
-                    PanelCard(
-                        panelWithMetrics        = pwm,
-                        allMetrics              = allMetrics,
-                        timerStates             = timerStates,
-                        recentlyLoggedMetricIds = recentlyLoggedMetricIds,
-                        onTapBoolean      = { metricId, explicitValue ->
-                            val currentBool = pwm.latestEntries[metricId]?.valueBool
-                            viewModel.tapBoolean(metricId, currentBool, explicitValue)
-                        },
-                        onTapIncrement    = { metricId, current, increment ->
-                            viewModel.tapIncrementNumeric(metricId, current, increment)
-                        },
-                        onTapIncrementInt = { metricId, current, increment ->
-                            viewModel.tapIncrement(metricId, current, increment)
-                        },
-                        onLogString       = { metricId, text ->
-                            viewModel.logString(metricId, text)
-                        },
-                        onLogChoice       = { metricId, selected ->
-                            viewModel.logMultipleChoice(metricId, selected)
-                        },
-                        onSliderRelease   = { metricId, value ->
-                            viewModel.logNumericValue(metricId, value)
-                            viewModel.dismissSlider()
-                        },
-                        onSliderReleaseInt = { metricId, value ->
-                            viewModel.logIntValue(metricId, value)
-                            viewModel.dismissSlider()
-                        },
-                        onSliderActivate  = { metricId, value, min, max, isInteger, unit ->
-                            viewModel.activateSlider(metricId, value, min, max, isInteger, unit)
-                        },
-                        onSizeChange      = { colSpan, rowSpan ->
-                            viewModel.updatePanelGrid(
-                                pwm.panel.id, pwm.panel.gridCol, pwm.panel.gridRow, colSpan, rowSpan,
-                            )
-                        },
-                        onMetricsChange   = { metricIds ->
-                            viewModel.updatePanelMetrics(pwm.panel.id, metricIds)
-                        },
-                        onDisplayConfigChange = { config ->
-                            viewModel.updatePanelDisplayConfig(pwm.panel.id, config)
-                        },
-                        onDelete = {
-                            viewModel.removePanel(pwm.panel.id)
-                        },
-                        onTimerTap  = { metricId ->
-                            val s       = timerStates[metricId]
-                            val metric  = pwm.metrics.firstOrNull { it.id == metricId }
-                            val cfg     = try { org.json.JSONObject(metric?.config ?: "{}") } catch (_: Exception) { org.json.JSONObject() }
-                            val isCountdown = cfg.optBoolean("enableCountdown", false)
-                            val targetMs = if (isCountdown) cfg.optInt("countdownMinutes", 5).toLong() * 60_000L else null
-                            if (s?.isRunning == true) viewModel.pauseTimer(metricId)
-                            else viewModel.startTimer(metricId, targetMs)
-                        },
-                        onTimerStop = { metricId ->
-                            viewModel.stopAndLogTimer(metricId)
-                        },
-                        onLongPress = { viewModel.enterEditMode() },
-                        onManualEntry = { metricId, isInteger, unit, current ->
-                            viewModel.activateManualEntry(metricId, isInteger, unit, current)
-                        },
-                    )
-                    } // end PanelEditOverlay content
+    val panelsLatest by rememberUpdatedState(newValue = panels)
+
+    LaunchedEffect(editModeActive) {
+        if (!editModeActive) {
+            undoPanelId       = null
+            editFolderPanelId = null
+            tDragId           = null
+        }
+    }
+
+  BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+    val widthPx     = with(density) { maxWidth.toPx() }
+    val cellWidthPx = (widthPx - gapPx * (GRID_COLUMNS - 1)) / GRID_COLUMNS
+    val colStride   = cellWidthPx + gapPx
+    val rowStride   = cellHeightPx + gapPx
+
+    Box(
+      modifier = Modifier.fillMaxWidth(),
+    ) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        if (editModeActive) {
+            EditPanelGrid(
+                panels            = panels,
+                externalDragId    = tDragId,
+                onMove            = { id, c, r, cs, rs ->
+                    viewModel.updatePanelGrid(id, c, r, cs, rs)
+                },
+                onDisplace        = { movId, newCol, newRow, newColSpan, newRowSpan, tgtId ->
+                    viewModel.movePanelWithDisplacement(movId, newCol, newRow, newColSpan, newRowSpan, tgtId)
+                },
+                onCompound        = { movId, tgtId ->
+                    viewModel.mergePanelInto(movId, tgtId)
+                    undoPanelId       = tgtId
+                    editFolderPanelId = null
+                },
+                onRemove          = { id -> viewModel.removePanel(id) },
+                onOpenSettings    = { id -> settingsId = id },
+                onResizeWithPush  = { panelId, pcol, prow, finCs, finRs, pushes ->
+                    viewModel.resizePanelWithPush(panelId, pcol, prow, finCs, finRs, pushes)
+                },
+                onDeadSpaceTap    = { viewModel.exitEditMode() },
+                openFolderPanelId = editFolderPanelId,
+                onOpenFolder      = { id -> editFolderPanelId = id; undoPanelId = null },
+                onCloseFolder     = { editFolderPanelId = null },
+                onExtractMetric   = { panelId, metricId ->
+                    viewModel.splitMetricFromPanel(panelId, metricId)
+                    editFolderPanelId = null
+                },
+                onReorderMetrics  = { panelId, ids -> viewModel.updatePanelMetrics(panelId, ids) },
+                undoPanelId       = undoPanelId,
+                onUndoMerge       = { viewModel.undoLastMerge(); undoPanelId = null },
+                onDismissUndo     = { undoPanelId = null },
+            )
+        } else {
+            val items = panels.map { pwm ->
+                PanelGridItem(
+                    panel   = pwm.panel,
+                    content = {
+                        // Per-tile long-press → drag detector. Sits on the Initial pass at the
+                        // tile root, so it sees the gesture before any child taps/sliders/long-
+                        // clicks inside PanelCard. Uses the system long-press timeout and a
+                        // forgiving touch-slop, so a normal finger-shake during the hold no
+                        // longer kills the gesture. On long-press fire it claims the pointer,
+                        // drives the floating-tile + ghost overlay until release, then resolves
+                        // the drop and flips into edit mode.
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .pointerInput(pwm.panel.id) {
+                                    awaitEachGesture {
+                                        val down = awaitFirstDown(
+                                            requireUnconsumed = false,
+                                            pass              = PointerEventPass.Initial,
+                                        )
+                                        val startPos     = down.position // tile-local
+                                        val longPressMs  = viewConfiguration.longPressTimeoutMillis
+                                        val slopPx       = viewConfiguration.touchSlop * 2f
+
+                                        // Wait for long-press to fire WITHOUT consuming, so
+                                        // a quick tap or a clear scroll-drag still works.
+                                        var triggered = false
+                                        val deadline  = System.currentTimeMillis() + longPressMs
+                                        while (true) {
+                                            val remaining = deadline - System.currentTimeMillis()
+                                            if (remaining <= 0L) { triggered = true; break }
+                                            val ev = kotlinx.coroutines.withTimeoutOrNull(remaining) {
+                                                awaitPointerEvent(PointerEventPass.Initial)
+                                            } ?: run { triggered = true; null }
+                                            if (triggered) break
+                                            val ch = ev?.changes?.firstOrNull { it.id == down.id }
+                                            if (ch == null || !ch.pressed) break // released / cancelled
+                                            val drift = (ch.position - startPos).getDistance()
+                                            if (drift > slopPx) break // moved too far → let scroll/tap handle it
+                                        }
+                                        if (!triggered) return@awaitEachGesture
+
+                                        // Claim the gesture from here on.
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        val panel  = pwm.panel
+                                        val tileX  = panel.gridCol * colStride
+                                        val tileY  = panel.gridRow * rowStride
+                                        val pid    = panel.id
+                                        val pcs    = panel.gridColSpan
+                                        val prs    = panel.gridRowSpan
+                                        tDragId      = pid
+                                        tDragColSpan = pcs
+                                        tDragRowSpan = prs
+                                        tDragGrabX   = startPos.x
+                                        tDragGrabY   = startPos.y
+                                        tFingerX     = tileX + startPos.x
+                                        tFingerY     = tileY + startPos.y
+
+                                        while (true) {
+                                            val ev = awaitPointerEvent(PointerEventPass.Initial)
+                                            val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                            ch.consume()
+                                            tFingerX = tileX + ch.position.x
+                                            tFingerY = tileY + ch.position.y
+                                            if (!ch.pressed) {
+                                                val wx = tFingerX - tDragGrabX
+                                                val wy = tFingerY - tDragGrabY
+                                                val landCol = (wx / colStride).roundToInt().coerceIn(0, GRID_COLUMNS - pcs)
+                                                val landRow = (wy / rowStride).roundToInt().coerceAtLeast(0)
+                                                val gs = panelGhostStateFor(pid, landCol, landRow, pcs, prs, panelsLatest, tFingerX, tFingerY, colStride, rowStride, cellWidthPx, cellHeightPx, gapPx)
+                                                when (gs) {
+                                                    PanelGhostState.VALID    -> if (landCol != panel.gridCol || landRow != panel.gridRow) viewModel.updatePanelGrid(pid, landCol, landRow, pcs, prs)
+                                                    PanelGhostState.DISPLACE -> { val t = panelDisplaceTargetFor(pid, landCol, landRow, pcs, prs, panelsLatest); if (t != null) viewModel.movePanelWithDisplacement(pid, landCol, landRow, pcs, prs, t) }
+                                                    PanelGhostState.COMPOUND -> { val t = panelDisplaceTargetFor(pid, landCol, landRow, pcs, prs, panelsLatest); if (t != null) { viewModel.mergePanelInto(pid, t); undoPanelId = t; editFolderPanelId = null } }
+                                                    PanelGhostState.INVALID  -> {}
+                                                }
+                                                tDragId = null
+                                                viewModel.enterEditMode()
+                                                break
+                                            }
+                                        }
+                                    }
+                                },
+                        ) {
+                        PanelCard(
+                            panelWithMetrics        = pwm,
+                            allMetrics              = allMetrics,
+                            timerStates             = timerStates,
+                            recentlyLoggedMetricIds = recentlyLoggedMetricIds,
+                            onTapBoolean      = { metricId, explicitValue ->
+                                viewModel.tapBoolean(metricId, pwm.latestEntries[metricId]?.valueBool, explicitValue)
+                            },
+                            onTapIncrement    = { metricId, current, increment ->
+                                viewModel.tapIncrementNumeric(metricId, current, increment)
+                            },
+                            onTapIncrementInt = { metricId, current, increment ->
+                                viewModel.tapIncrement(metricId, current, increment)
+                            },
+                            onLogString       = { metricId, text -> viewModel.logString(metricId, text) },
+                            onLogChoice       = { metricId, selected -> viewModel.logMultipleChoice(metricId, selected) },
+                            onSliderRelease   = { metricId, value ->
+                                viewModel.logNumericValue(metricId, value)
+                                viewModel.dismissSlider()
+                            },
+                            onSliderReleaseInt = { metricId, value ->
+                                viewModel.logIntValue(metricId, value)
+                                viewModel.dismissSlider()
+                            },
+                            onSliderActivate  = { metricId, value, min, max, isInteger, unit ->
+                                viewModel.activateSlider(metricId, value, min, max, isInteger, unit)
+                            },
+                            onSizeChange      = { colSpan, rowSpan ->
+                                viewModel.updatePanelGrid(pwm.panel.id, pwm.panel.gridCol, pwm.panel.gridRow, colSpan, rowSpan)
+                            },
+                            onMetricsChange   = { metricIds -> viewModel.updatePanelMetrics(pwm.panel.id, metricIds) },
+                            onDisplayConfigChange = { config -> viewModel.updatePanelDisplayConfig(pwm.panel.id, config) },
+                            onDelete          = { viewModel.removePanel(pwm.panel.id) },
+                            onTimerTap        = { metricId ->
+                                val s           = timerStates[metricId]
+                                val metric      = pwm.metrics.firstOrNull { it.id == metricId }
+                                val cfg         = try { org.json.JSONObject(metric?.config ?: "{}") } catch (_: Exception) { org.json.JSONObject() }
+                                val isCountdown = cfg.optBoolean("enableCountdown", false)
+                                val targetMs    = if (isCountdown) cfg.optInt("countdownMinutes", 5).toLong() * 60_000L else null
+                                if (s?.isRunning == true) viewModel.pauseTimer(metricId)
+                                else viewModel.startTimer(metricId, targetMs)
+                            },
+                            onTimerStop   = { metricId -> viewModel.stopAndLogTimer(metricId) },
+                            onCompoundTap = { if (!editModeActive) onCompoundTap(pwm.panel.id) },
+                            onLongPress   = {
+                                // Fallback only: the per-tile pointerInput above normally
+                                // claims the long-press first. This fires if the user
+                                // long-pressed inside a child element whose own gesture
+                                // handler beat us (e.g., a slider thumb area).
+                                viewModel.enterEditMode()
+                            },
+                            onManualEntry = { metricId, isInteger, unit, current ->
+                                viewModel.activateManualEntry(metricId, isInteger, unit, current)
+                            },
+                        )
+                        } // end wrapping drag Box
+                    },
+                )
+            }
+            PanelGridLayout(items = items)
+        }
+
+        Box(
+            modifier         = Modifier
+                .fillMaxWidth()
+                .height(160.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text  = if (editModeActive) "" else "+ add a panel",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
+            )
+        }
+    }
+
+    // ── Transition-drag overlay: ghost outline + floating tile that follow the
+    // finger from the moment the long-press fires through to release. Rendered
+    // on top of (and outside) the Column so it's visible regardless of which
+    // branch (normal grid / EditPanelGrid) is currently mounted.
+    val tid = tDragId
+    if (tid != null) {
+        val pwm = panelsLatest.firstOrNull { it.panel.id == tid }
+        if (pwm != null) {
+            val wx = tFingerX - tDragGrabX
+            val wy = tFingerY - tDragGrabY
+            val gc = (wx / colStride).roundToInt().coerceIn(0, GRID_COLUMNS - tDragColSpan)
+            val gr = (wy / rowStride).roundToInt().coerceAtLeast(0)
+            val gs = panelGhostStateFor(tid, gc, gr, tDragColSpan, tDragRowSpan, panelsLatest, tFingerX, tFingerY, colStride, rowStride, cellWidthPx, cellHeightPx, gapPx)
+            val ghostColor = when (gs) {
+                PanelGhostState.VALID    -> MaterialTheme.colorScheme.primary
+                PanelGhostState.DISPLACE -> MaterialTheme.colorScheme.secondary
+                PanelGhostState.COMPOUND -> MaterialTheme.colorScheme.tertiary
+                PanelGhostState.INVALID  -> MaterialTheme.colorScheme.error
+            }
+            val tileW = tDragColSpan * cellWidthPx + (tDragColSpan - 1) * gapPx
+            val tileH = tDragRowSpan * cellHeightPx + (tDragRowSpan - 1) * gapPx
+            Box(
+                modifier = Modifier
+                    .offset { IntOffset((gc * colStride).roundToInt(), (gr * rowStride).roundToInt()) }
+                    .width(with(density) { tileW.toDp() })
+                    .height(with(density) { tileH.toDp() })
+                    .zIndex(15f)
+                    .border(width = 2.dp, color = ghostColor, shape = MaterialTheme.shapes.medium)
+                    .clip(MaterialTheme.shapes.medium)
+                    .background(ghostColor.copy(alpha = 0.15f)),
+            )
+            EditPanelTile(
+                pwm                 = pwm,
+                widthPx             = tileW,
+                heightPx            = tileH,
+                isOriginPlaceholder = false,
+                isFloating          = true,
+                modifier            = Modifier
+                    .offset { IntOffset((tFingerX - tDragGrabX).roundToInt(), (tFingerY - tDragGrabY).roundToInt()) }
+                    .zIndex(20f)
+                    .shadow(elevation = 16.dp, shape = MaterialTheme.shapes.medium),
+            )
+        }
+    }
+    } // end Box (parent gesture surface)
+  } // end BoxWithConstraints
+
+    val targetId = settingsId
+    if (targetId != null) {
+        val targetPwm = panels.firstOrNull { it.panel.id == targetId }
+        if (targetPwm == null) {
+            settingsId = null
+        } else if (targetPwm.metrics.size == 1) {
+            // Single-metric panel — editing IS metric editing. Route to the
+            // full metric editor; size is adjustable via drag, no extra sheet needed.
+            val onlyMetricId = targetPwm.metrics[0].id
+            LaunchedEffect(targetId, onlyMetricId) {
+                settingsId = null
+                onEditMetric(onlyMetricId)
+            }
+        } else {
+            PanelEditSheet(
+                panelWithMetrics      = targetPwm,
+                allMetrics            = allMetrics,
+                onDismiss             = { settingsId = null },
+                onSizeChange          = { col, row ->
+                    viewModel.updatePanelGrid(targetPwm.panel.id, targetPwm.panel.gridCol, targetPwm.panel.gridRow, col, row)
+                },
+                onMetricsChange       = { ids -> viewModel.updatePanelMetrics(targetPwm.panel.id, ids) },
+                onDisplayConfigChange = { cfg -> viewModel.updatePanelDisplayConfig(targetPwm.panel.id, cfg) },
+                onDelete              = { viewModel.removePanel(targetPwm.panel.id) },
+                onEditMetric          = { metricId ->
+                    settingsId = null
+                    onEditMetric(metricId)
                 },
             )
         }
-        // Settings sheet for the currently-targeted panel (modal — position-independent)
-        val targetId = settingsForPanelId
-        if (targetId != null) {
-            val targetPwm = panels.firstOrNull { it.panel.id == targetId }
-            if (targetPwm != null) {
-                PanelEditSheet(
-                    panelWithMetrics      = targetPwm,
-                    allMetrics            = allMetrics,
-                    onDismiss             = { settingsForPanelId = null },
-                    onSizeChange          = { col, row ->
-                        viewModel.updatePanelGrid(
-                            targetPwm.panel.id,
-                            targetPwm.panel.gridCol, targetPwm.panel.gridRow,
-                            col, row,
-                        )
-                    },
-                    onMetricsChange       = { ids -> viewModel.updatePanelMetrics(targetPwm.panel.id, ids) },
-                    onDisplayConfigChange = { cfg -> viewModel.updatePanelDisplayConfig(targetPwm.panel.id, cfg) },
-                    onDelete              = { viewModel.removePanel(targetPwm.panel.id) },
+    }
+}
+
+
+
+// ── Compound folder overlay — Android-homescreen-folder-style drag UX ────────
+@Composable
+private fun CompoundFolderOverlay(
+    panelWithMetrics: PanelWithMetrics,
+    onClose   : () -> Unit,
+    onReorder : (List<Long>) -> Unit,
+    onPullOut : (metricId: Long) -> Unit,
+) {
+    val density = LocalDensity.current
+    var order by remember(panelWithMetrics.metrics) { mutableStateOf(panelWithMetrics.metrics.map { it.id }) }
+    var dragIndex     by remember { mutableStateOf(-1) }
+    var dragOffsetY   by remember { mutableStateOf(0f) }
+    var dragOffsetX   by remember { mutableStateOf(0f) }
+    var itemHeightPx  by remember { mutableStateOf(64f) }
+    var folderWidthPx by remember { mutableStateOf(1f) }
+
+    // Full-screen scrim — tap to cancel
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.6f))
+            .clickable { onClose() },
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            shape    = MaterialTheme.shapes.large,
+            tonalElevation = 4.dp,
+            modifier = Modifier
+                .widthIn(max = 340.dp)
+                .padding(horizontal = 24.dp)
+                // Consume all pointer events so taps inside the card don't trigger scrim
+                .pointerInput(Unit) {
+                    awaitEachGesture { awaitFirstDown(requireUnconsumed = false).also { it.consume() } }
+                }
+                .onSizeChanged { folderWidthPx = it.width.toFloat() },
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(top = 20.dp, bottom = 16.dp),
+            ) {
+                Text("Compound panel", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text  = "Drag to reorder · Drag sideways to detach",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-            } else {
-                // Panel disappeared (deleted) — close the sheet
-                settingsForPanelId = null
+                HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
+
+                order.forEachIndexed { index, metricId ->
+                    val metric = panelWithMetrics.metrics.firstOrNull { it.id == metricId } ?: return@forEachIndexed
+                    val entry  = panelWithMetrics.latestEntries[metricId]
+                    val isDragging = dragIndex == index
+                    // Shift non-dragged items to make room at the target position
+                    val targetIdx = if (dragIndex >= 0 && itemHeightPx > 0)
+                        (dragIndex + (dragOffsetY / itemHeightPx).toInt())
+                            .coerceIn(0, order.size - 1) else -1
+                    val shiftY = if (!isDragging && dragIndex >= 0 && itemHeightPx > 0) {
+                        when {
+                            dragIndex < index && index <= targetIdx -> -itemHeightPx
+                            dragIndex > index && index >= targetIdx -> itemHeightPx
+                            else -> 0f
+                        }
+                    } else 0f
+                    val valueStr = entry?.valueNumeric?.let { "%.4g".format(it) }
+                        ?: entry?.valueInt?.let { "$it" }
+                        ?: entry?.valueBool?.let { if (it) "✓" else "✗" }
+                        ?: entry?.valueText?.take(14)
+                        ?: ""
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onSizeChanged { itemHeightPx = it.height.toFloat() }
+                            .graphicsLayer {
+                                translationY  = if (isDragging) dragOffsetY else shiftY
+                                translationX  = if (isDragging) dragOffsetX else 0f
+                                shadowElevation = if (isDragging) 12f else 0f
+                            }
+                            .zIndex(if (isDragging) 1f else 0f)
+                            .padding(vertical = 4.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(metric.name, style = MaterialTheme.typography.bodyMedium)
+                            if (valueStr.isNotBlank()) {
+                                Text(valueStr, style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        Icon(
+                            imageVector        = Icons.Outlined.DragHandle,
+                            contentDescription = "Drag to reorder",
+                            tint               = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier           = Modifier
+                                .size(24.dp)
+                                .pointerInput(index, metricId) {
+                                    detectDragGestures(
+                                        onDragStart = { dragIndex = index; dragOffsetY = 0f; dragOffsetX = 0f },
+                                        onDrag      = { _, delta ->
+                                            dragOffsetY += delta.y
+                                            dragOffsetX += delta.x
+                                        },
+                                        onDragEnd   = {
+                                            if (abs(dragOffsetX) > folderWidthPx * 0.35f && order.size > 1) {
+                                                // Pull-out: detach this metric into its own panel
+                                                onPullOut(metricId)
+                                            } else {
+                                                // Reorder
+                                                val tgt = (dragIndex + (dragOffsetY / itemHeightPx).toInt())
+                                                    .coerceIn(0, order.size - 1)
+                                                if (tgt != dragIndex) {
+                                                    val m = order.toMutableList()
+                                                    m.removeAt(dragIndex)
+                                                    m.add(tgt, metricId)
+                                                    order = m
+                                                }
+                                            }
+                                            dragIndex = -1; dragOffsetY = 0f; dragOffsetX = 0f
+                                        },
+                                        onDragCancel = {
+                                            dragIndex = -1; dragOffsetY = 0f; dragOffsetX = 0f
+                                        },
+                                    )
+                                },
+                        )
+                    }
+                }
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                Row(
+                    horizontalArrangement = Arrangement.End,
+                    modifier              = Modifier.fillMaxWidth(),
+                ) {
+                    TextButton(onClick = onClose) { Text("Cancel") }
+                    Spacer(Modifier.width(8.dp))
+                    FilledTonalButton(onClick = { onReorder(order) }) { Text("Done") }
+                }
+            }
+        }
+    }
+}
+
+// ──────────────────────────────────────────────────────────────────────────────
+// Edit-mode grid: ONE pointerInput at the root handles all gestures.
+// Tiles are purely visual (no nested pointerInputs to fight). On DOWN we
+// manually hit-test which panel and which zone (settings pill / remove pill
+// / resize pill / panel body) was touched, then dispatch.
+//
+// Drag-to-move uses ABSOLUTE finger tracking with a grab-offset so the
+// widget stays anchored to the finger — Android-homescreen feel.
+// ──────────────────────────────────────────────────────────────────────────────
+
+@Composable
+private fun EditPanelGrid(
+    panels           : List<PanelWithMetrics>,
+    onMove           : (id: Long, col: Int, row: Int, colSpan: Int, rowSpan: Int) -> Unit,
+    onDisplace       : (movingId: Long, newCol: Int, newRow: Int, newColSpan: Int, newRowSpan: Int, displacedId: Long) -> Unit,
+    onCompound       : (movingId: Long, targetId: Long) -> Unit,
+    onRemove         : (id: Long) -> Unit,
+    onOpenSettings   : (id: Long) -> Unit,
+    onResizeWithPush  : (panelId: Long, pcol: Int, prow: Int, finCs: Int, finRs: Int, pushes: List<Triple<Long, Int, Int>>) -> Unit = { _, _, _, _, _, _ -> },
+    externalDragId    : Long? = null,
+    onDeadSpaceTap    : () -> Unit = {},
+    openFolderPanelId : Long? = null,
+    onOpenFolder      : (Long) -> Unit = {},
+    onCloseFolder     : () -> Unit = {},
+    onExtractMetric   : (panelId: Long, metricId: Long) -> Unit = { _, _ -> },
+    onReorderMetrics  : (panelId: Long, metricIds: List<Long>) -> Unit = { _, _ -> },
+    undoPanelId       : Long? = null,
+    onUndoMerge       : () -> Unit = {},
+    onDismissUndo     : () -> Unit = {},
+) {
+    val density      = androidx.compose.ui.platform.LocalDensity.current
+    val haptics      = LocalHapticFeedback.current
+    val gapPx        = with(density) { 8.dp.toPx() }
+    val cellHeightPx = with(density) { 96.dp.toPx() }
+    // 28dp pill + 4dp padding from corner edge (with a little slack)
+    val pillZonePx   = with(density) { 36.dp.toPx() }
+
+    // Keep gesture lambda's view of the panel list fresh without restarting the coroutine.
+    val panelsLatest     by rememberUpdatedState(newValue = panels)
+    val openFolderLatest by rememberUpdatedState(newValue = openFolderPanelId)
+
+    // ── Drag-to-move state ────────────────────────────────────────────────
+    var dragId      by remember { mutableStateOf<Long?>(null) }
+    var dragColSpan by remember { mutableStateOf(1) }
+    var dragRowSpan by remember { mutableStateOf(1) }
+    var dragGrabX   by remember { mutableStateOf(0f) }   // finger offset from tile top-left
+    var dragGrabY   by remember { mutableStateOf(0f) }
+    var fingerX     by remember { mutableStateOf(0f) }   // current finger position (canvas-local)
+    var fingerY     by remember { mutableStateOf(0f) }
+
+    // ── Resize state ──────────────────────────────────────────────────────
+    var resizeId       by remember { mutableStateOf<Long?>(null) }
+    var resizeColSpan  by remember { mutableStateOf(1) }
+    var resizeRowSpan  by remember { mutableStateOf(1) }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val widthPx     = with(density) { maxWidth.toPx() }
+        val cellWidthPx = (widthPx - gapPx * (GRID_COLUMNS - 1)) / GRID_COLUMNS
+        val colStride   = cellWidthPx + gapPx
+        val rowStride   = cellHeightPx + gapPx
+
+        // Canvas height = enough for existing panels + 2 rows slack for drop targets.
+        val maxRowEnd      = panels.maxOfOrNull { it.panel.gridRow + it.panel.gridRowSpan } ?: 4
+        val canvasRows     = maxRowEnd + 2
+        val canvasHeightDp = with(density) { (canvasRows * rowStride).toDp() }
+
+        // Ghost (landing target) cell — recomputes only when finger crosses a cell boundary.
+        val ghost by remember(colStride, rowStride) {
+            derivedStateOf {
+                val id = dragId ?: return@derivedStateOf null
+                val wx = fingerX - dragGrabX
+                val wy = fingerY - dragGrabY
+                val gc = (wx / colStride).roundToInt().coerceIn(0, GRID_COLUMNS - dragColSpan)
+                val gr = (wy / rowStride).roundToInt().coerceAtLeast(0)
+                Triple(gc, gr, panelGhostStateFor(id, gc, gr, dragColSpan, dragRowSpan, panelsLatest, fingerX, fingerY, colStride, rowStride, cellWidthPx, cellHeightPx, gapPx))
             }
         }
 
-        Column(modifier = Modifier.fillMaxWidth()) {
-            PanelGridLayout(items = items)
-            // Tappable blank area below the panel grid
+        // Compound target — the panel the drag would merge into on release.
+        val compoundTargetId by remember {
+            derivedStateOf {
+                val g = ghost ?: return@derivedStateOf null
+                val (gc, gr, gs) = g
+                if (gs != PanelGhostState.COMPOUND) return@derivedStateOf null
+                panelDisplaceTargetFor(dragId ?: return@derivedStateOf null, gc, gr, dragColSpan, dragRowSpan, panelsLatest)
+            }
+        }
+
+        // Pulsing glow animation shown on the compound target tile.
+        val compoundGlowTransition = rememberInfiniteTransition(label = "compoundGlow")
+        val compoundGlowAlpha by compoundGlowTransition.animateFloat(
+            initialValue   = 0.25f,
+            targetValue    = 0.75f,
+            animationSpec  = infiniteRepeatable(
+                animation    = tween(durationMillis = 600),
+                repeatMode   = RepeatMode.Reverse,
+            ),
+            label = "compoundGlowAlpha",
+        )
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(canvasHeightDp),
+        ) {
+            // ── 1. Visual tiles (no pointerInputs; root gesture surface handles all input) ──
+            panelsLatest.forEach { pwm ->
+                val effective = if (resizeId == pwm.panel.id) {
+                    pwm.panel.copy(gridColSpan = resizeColSpan, gridRowSpan = resizeRowSpan)
+                } else pwm.panel
+                val isDragging = dragId == pwm.panel.id || externalDragId == pwm.panel.id
+                val tileW = effective.gridColSpan * cellWidthPx + (effective.gridColSpan - 1) * gapPx
+                val tileH = effective.gridRowSpan * cellHeightPx + (effective.gridRowSpan - 1) * gapPx
+
+                EditPanelTile(
+                    pwm                 = pwm,
+                    widthPx             = tileW,
+                    heightPx            = tileH,
+                    isOriginPlaceholder = isDragging,
+                    isCompoundTarget    = (!isDragging && compoundTargetId == pwm.panel.id),
+                    compoundGlowAlpha   = if (!isDragging && compoundTargetId == pwm.panel.id) compoundGlowAlpha else 0f,
+                    modifier            = Modifier.offset {
+                        IntOffset(
+                            (effective.gridCol * colStride).roundToInt(),
+                            (effective.gridRow * rowStride).roundToInt(),
+                        )
+                    },
+                )
+            }
+
+            // ── 2. Landing ghost outline (only during drag) ───────────────────
+            val g = ghost
+            if (g != null) {
+                val (gc, gr, gs) = g
+                val ghostW = dragColSpan * cellWidthPx + (dragColSpan - 1) * gapPx
+                val ghostH = dragRowSpan * cellHeightPx + (dragRowSpan - 1) * gapPx
+                val ghostColor = when (gs) {
+                    PanelGhostState.VALID     -> MaterialTheme.colorScheme.primary
+                    PanelGhostState.DISPLACE  -> MaterialTheme.colorScheme.secondary
+                    PanelGhostState.COMPOUND  -> MaterialTheme.colorScheme.tertiary
+                    PanelGhostState.INVALID   -> MaterialTheme.colorScheme.error
+                }
+                Box(
+                    modifier = Modifier
+                        .offset {
+                            IntOffset(
+                                (gc * colStride).roundToInt(),
+                                (gr * rowStride).roundToInt(),
+                            )
+                        }
+                        .width(with(density) { ghostW.toDp() })
+                        .height(with(density) { ghostH.toDp() })
+                        .zIndex(15f)
+                        .border(width = 2.dp, color = ghostColor, shape = MaterialTheme.shapes.medium)
+                        .clip(MaterialTheme.shapes.medium)
+                        .background(ghostColor.copy(alpha = 0.15f)),
+                )
+            }
+
+            // ── 3. Floating panel (follows finger; rendered on top) ───────────
+            val floatId = dragId
+            if (floatId != null) {
+                val floatPwm = panelsLatest.firstOrNull { it.panel.id == floatId }
+                if (floatPwm != null) {
+                    val floatW = dragColSpan * cellWidthPx + (dragColSpan - 1) * gapPx
+                    val floatH = dragRowSpan * cellHeightPx + (dragRowSpan - 1) * gapPx
+                    EditPanelTile(
+                        pwm                 = floatPwm,
+                        widthPx             = floatW,
+                        heightPx            = floatH,
+                        isOriginPlaceholder = false,
+                        isFloating          = true,
+                        modifier            = Modifier
+                            .offset {
+                                IntOffset(
+                                    (fingerX - dragGrabX).roundToInt(),
+                                    (fingerY - dragGrabY).roundToInt(),
+                                )
+                            }
+                            .zIndex(20f)
+                            .shadow(elevation = 16.dp, shape = MaterialTheme.shapes.medium),
+                    )
+                }
+            }
+
+            // ── 4. Gesture surface (LAST sibling = topmost, gets pointer events first) ──
             Box(
-                modifier         = Modifier
-                    .fillMaxWidth()
-                    .height(160.dp)
-                    .clickable { onCreatePanel() },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text  = "+ add a panel",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
+                modifier = Modifier
+                    .matchParentSize()
+                    .zIndex(30f)
+                    .pointerInput(colStride, rowStride) {
+                        // ── Normal gesture loop ─────────────────────────────────────────
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val dx   = down.position.x
+                            val dy   = down.position.y
+                            val list = panelsLatest
+
+                            // If a folder is open, any touch that reaches this gesture surface
+                            // (i.e. was NOT consumed by the folder popup above) closes the folder.
+                            if (openFolderLatest != null) {
+                                while (true) {
+                                    val ev = awaitPointerEvent()
+                                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                    ch.consume()
+                                    if (!ch.pressed) { onCloseFolder(); break }
+                                }
+                                return@awaitEachGesture
+                            }
+
+                            // Hit-test: find the panel under the finger (if any).
+                            val hit = list.firstOrNull { p ->
+                                val tx = p.panel.gridCol * colStride
+                                val ty = p.panel.gridRow * rowStride
+                                val tw = p.panel.gridColSpan * cellWidthPx + (p.panel.gridColSpan - 1) * gapPx
+                                val th = p.panel.gridRowSpan * cellHeightPx + (p.panel.gridRowSpan - 1) * gapPx
+                                dx >= tx && dx <= tx + tw && dy >= ty && dy <= ty + th
+                            }
+                            if (hit == null) {
+                                // Dead space — clean tap exits edit mode
+                                var isTap = true
+                                while (true) {
+                                    val ev = awaitPointerEvent()
+                                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                    ch.consume()
+                                    if ((ch.position - down.position).getDistance() > 30f) isTap = false
+                                    if (!ch.pressed) { if (isTap) onDeadSpaceTap(); break }
+                                }
+                                return@awaitEachGesture
+                            }
+
+                            val tileX = hit.panel.gridCol * colStride
+                            val tileY = hit.panel.gridRow * rowStride
+                            val tileW = hit.panel.gridColSpan * cellWidthPx + (hit.panel.gridColSpan - 1) * gapPx
+                            val tileH = hit.panel.gridRowSpan * cellHeightPx + (hit.panel.gridRowSpan - 1) * gapPx
+                            val localX = dx - tileX
+                            val localY = dy - tileY
+
+                            val inSettings = localX < pillZonePx && localY < pillZonePx
+                            val inRemove   = localX > tileW - pillZonePx && localY < pillZonePx
+                            val inResize   = localX > tileW - pillZonePx && localY > tileH - pillZonePx
+
+                            down.consume()
+
+                            when {
+                                inSettings -> {
+                                    var click = true
+                                    while (true) {
+                                        val ev = awaitPointerEvent()
+                                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                        ch.consume()
+                                        if ((ch.position - down.position).getDistance() > 30f) click = false
+                                        if (!ch.pressed) { if (click) onOpenSettings(hit.panel.id); break }
+                                    }
+                                }
+                                inRemove -> {
+                                    var click = true
+                                    while (true) {
+                                        val ev = awaitPointerEvent()
+                                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                        ch.consume()
+                                        if ((ch.position - down.position).getDistance() > 30f) click = false
+                                        if (!ch.pressed) { if (click) onRemove(hit.panel.id); break }
+                                    }
+                                }
+                                inResize -> {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    val pid     = hit.panel.id
+                                    val pcol    = hit.panel.gridCol
+                                    val prow    = hit.panel.gridRow
+                                    val startCs = hit.panel.gridColSpan
+                                    val startRs = hit.panel.gridRowSpan
+                                    resizeId      = pid
+                                    resizeColSpan = startCs
+                                    resizeRowSpan = startRs
+                                    var accX = 0f
+                                    var accY = 0f
+                                    while (true) {
+                                        val ev = awaitPointerEvent()
+                                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                        ch.consume()
+                                        val d = ch.position - ch.previousPosition
+                                        accX += d.x
+                                        accY += d.y
+                                        // Allow any candidate size — overlapping panels will be
+                                        // pushed to free cells on release.
+                                        resizeColSpan = (startCs + (accX / colStride).roundToInt()).coerceIn(1, GRID_COLUMNS - pcol)
+                                        resizeRowSpan = (startRs + (accY / rowStride).roundToInt()).coerceIn(1, 8)
+                                        if (!ch.pressed) {
+                                            val finCs = resizeColSpan
+                                            val finRs = resizeRowSpan
+                                            resizeId = null
+                                            if (finCs != startCs || finRs != startRs) {
+                                                val pushes = panelResizePushFor(pid, pcol, prow, finCs, finRs, panelsLatest)
+                                                onResizeWithPush(pid, pcol, prow, finCs, finRs, pushes)
+                                            }
+                                            break
+                                        }
+                                    }
+                                }
+                                else -> {
+                                    // Compound panels: disambiguate quick tap (open folder) vs drag
+                                    val isCompoundPanel = hit.metrics.size > 1
+                                    var doCompoundTap = false
+                                    if (isCompoundPanel) {
+                                        var done = false
+                                        while (!done) {
+                                            val ev = awaitPointerEvent()
+                                            val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                            ch.consume()
+                                            when {
+                                                !ch.pressed && (ch.position - down.position).getDistance() < 30f -> {
+                                                    doCompoundTap = true; done = true
+                                                }
+                                                (ch.position - down.position).getDistance() >= 30f -> done = true
+                                            }
+                                        }
+                                    }
+                                    if (doCompoundTap) {
+                                        if (openFolderLatest == hit.panel.id) onCloseFolder()
+                                        else onOpenFolder(hit.panel.id)
+                                    } else {
+                                    // Drag-to-move
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    val pid  = hit.panel.id
+                                    val pcol = hit.panel.gridCol
+                                    val prow = hit.panel.gridRow
+                                    val pcs  = hit.panel.gridColSpan
+                                    val prs  = hit.panel.gridRowSpan
+                                    dragId      = pid
+                                    dragColSpan = pcs
+                                    dragRowSpan = prs
+                                    dragGrabX   = localX
+                                    dragGrabY   = localY
+                                    fingerX     = dx
+                                    fingerY     = dy
+                                    while (true) {
+                                        val ev = awaitPointerEvent()
+                                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                        ch.consume()
+                                        fingerX = ch.position.x
+                                        fingerY = ch.position.y
+                                        if (!ch.pressed) {
+                                            val wx = fingerX - dragGrabX
+                                            val wy = fingerY - dragGrabY
+                                            val landCol = (wx / colStride).roundToInt()
+                                                .coerceIn(0, GRID_COLUMNS - pcs)
+                                            val landRow = (wy / rowStride).roundToInt()
+                                                .coerceAtLeast(0)
+                                            val gs = panelGhostStateFor(pid, landCol, landRow, pcs, prs, panelsLatest, fingerX, fingerY, colStride, rowStride, cellWidthPx, cellHeightPx, gapPx)
+                                            dragId = null
+                                            when (gs) {
+                                                PanelGhostState.VALID -> {
+                                                    if (landCol != pcol || landRow != prow) {
+                                                        onMove(pid, landCol, landRow, pcs, prs)
+                                                    }
+                                                }
+                                                PanelGhostState.DISPLACE -> {
+                                                    val tgt = panelDisplaceTargetFor(pid, landCol, landRow, pcs, prs, panelsLatest)
+                                                    if (tgt != null) onDisplace(pid, landCol, landRow, pcs, prs, tgt)
+                                                }
+                                                PanelGhostState.COMPOUND -> {
+                                                    val tgt = panelDisplaceTargetFor(pid, landCol, landRow, pcs, prs, panelsLatest)
+                                                    if (tgt != null) onCompound(pid, tgt)
+                                                }
+                                                PanelGhostState.INVALID -> { /* snap back */ }
+                                            }
+                                            break
+                                        }
+                                    }
+                                    } // end drag-to-move
+                                }
+                            }
+                        }
+                    },
+            )
+
+            // ── 5. Undo button — anchored below the panel that was just merged ─────────
+            val undoTargetPwm = if (undoPanelId != null)
+                panelsLatest.firstOrNull { it.panel.id == undoPanelId } else null
+            var undoSwipeOffsetX by remember(undoPanelId) { mutableStateOf(0f) }
+            val undoDismissThreshPx = with(density) { 80.dp.toPx() }
+            if (undoTargetPwm != null) {
+                val uw = undoTargetPwm.panel.gridColSpan * cellWidthPx + (undoTargetPwm.panel.gridColSpan - 1) * gapPx
+                val uh = undoTargetPwm.panel.gridRowSpan * cellHeightPx + (undoTargetPwm.panel.gridRowSpan - 1) * gapPx
+                Box(
+                    modifier = Modifier
+                        .offset {
+                            IntOffset(
+                                (undoTargetPwm.panel.gridCol * colStride).roundToInt(),
+                                (undoTargetPwm.panel.gridRow * rowStride + uh + gapPx).roundToInt(),
+                            )
+                        }
+                        .width(with(density) { uw.toDp() })
+                        .zIndex(40f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .graphicsLayer { translationX = undoSwipeOffsetX }
+                            .pointerInput(undoPanelId) {
+                                detectHorizontalDragGestures(
+                                    onDragEnd    = {
+                                        if (abs(undoSwipeOffsetX) > undoDismissThreshPx) onDismissUndo()
+                                        else undoSwipeOffsetX = 0f
+                                    },
+                                    onDragCancel = { undoSwipeOffsetX = 0f },
+                                    onHorizontalDrag = { change, dragAmount ->
+                                        change.consume()
+                                        undoSwipeOffsetX += dragAmount
+                                    },
+                                )
+                            },
+                    ) {
+                        FilledTonalButton(onClick = onUndoMerge) { Text("Undo merge") }
+                    }
+                }
+            }
+
+            // ── 6. Edit-mode folder popup — anchored below the open compound panel ───
+            val folderTargetPwm = if (openFolderPanelId != null)
+                panelsLatest.firstOrNull { it.panel.id == openFolderPanelId } else null
+            if (folderTargetPwm != null) {
+                val fp_left = folderTargetPwm.panel.gridCol * colStride
+                val fp_top  = folderTargetPwm.panel.gridRow * rowStride
+                val fp_w    = folderTargetPwm.panel.gridColSpan * cellWidthPx + (folderTargetPwm.panel.gridColSpan - 1) * gapPx
+                val fp_h    = folderTargetPwm.panel.gridRowSpan * cellHeightPx + (folderTargetPwm.panel.gridRowSpan - 1) * gapPx
+                EditFolderPopup(
+                    pwm       = folderTargetPwm,
+                    onClose   = onCloseFolder,
+                    onExtract = { metricId -> onExtractMetric(folderTargetPwm.panel.id, metricId) },
+                    onReorder = { ids -> onReorderMetrics(folderTargetPwm.panel.id, ids) },
+                    modifier  = Modifier
+                        .offset {
+                            IntOffset(fp_left.roundToInt(), (fp_top + fp_h + gapPx).roundToInt())
+                        }
+                        .width(with(density) { fp_w.toDp() })
+                        .zIndex(40f),
                 )
             }
         }
+    }
+}
+
+// Visual-only tile used in edit mode. NO pointerInputs — gesture surface above handles input.
+@Composable
+private fun EditPanelTile(
+    pwm                 : PanelWithMetrics,
+    widthPx             : Float,
+    heightPx            : Float,
+    isOriginPlaceholder : Boolean,
+    isFloating          : Boolean = false,
+    isCompoundTarget    : Boolean = false,
+    compoundGlowAlpha   : Float   = 0f,
+    modifier            : Modifier = Modifier,
+) {
+    val density  = androidx.compose.ui.platform.LocalDensity.current
+    val widthDp  = with(density) { widthPx.toDp() }
+    val heightDp = with(density) { heightPx.toDp() }
+
+    if (isOriginPlaceholder) {
+        Box(
+            modifier = modifier
+                .width(widthDp)
+                .height(heightDp)
+                .clip(MaterialTheme.shapes.medium)
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
+                .border(
+                    width = 1.dp,
+                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
+                    shape = MaterialTheme.shapes.medium,
+                ),
+        )
+        return
+    }
+
+    Box(
+        modifier = modifier
+            .width(widthDp)
+            .height(heightDp)
+            .clip(MaterialTheme.shapes.medium)
+            .background(
+                if (isFloating) MaterialTheme.colorScheme.surfaceContainerHighest
+                else MaterialTheme.colorScheme.surfaceContainerHigh
+            )
+            .border(
+                width = if (isFloating) 2.dp else 2.dp,
+                color = MaterialTheme.colorScheme.primary,
+                shape = MaterialTheme.shapes.medium,
+            ),
+    ) {
+        Column(
+            modifier            = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 12.dp, vertical = 36.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            val label = pwm.metrics.joinToString(separator = " · ") { it.name }
+                .ifBlank { "Panel" }
+            Text(
+                text      = label,
+                style     = MaterialTheme.typography.bodyMedium,
+                color     = MaterialTheme.colorScheme.onSurface,
+                maxLines  = 3,
+                textAlign = TextAlign.Center,
+            )
+        }
+
+        EditPillVisual(
+            modifier       = Modifier.align(Alignment.TopStart).padding(4.dp),
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            iconTint       = MaterialTheme.colorScheme.onSecondaryContainer,
+            icon           = Icons.Outlined.Settings,
+            contentDesc    = "Panel settings",
+        )
+        EditPillVisual(
+            modifier       = Modifier.align(Alignment.TopEnd).padding(4.dp),
+            containerColor = MaterialTheme.colorScheme.errorContainer,
+            iconTint       = MaterialTheme.colorScheme.onErrorContainer,
+            icon           = Icons.Outlined.Close,
+            contentDesc    = "Remove panel",
+        )
+        EditPillVisual(
+            modifier       = Modifier.align(Alignment.BottomEnd).padding(4.dp),
+            containerColor = MaterialTheme.colorScheme.primary,
+            iconTint       = MaterialTheme.colorScheme.onPrimary,
+            icon           = Icons.Outlined.OpenInFull,
+            contentDesc    = "Resize panel",
+        )
+
+        // Compound-merge glow overlay — pulses when a drag is centered over this tile.
+        if (isCompoundTarget && compoundGlowAlpha > 0f) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .clip(MaterialTheme.shapes.medium)
+                    .background(MaterialTheme.colorScheme.tertiary.copy(alpha = compoundGlowAlpha * 0.35f))
+                    .border(
+                        width = 2.dp,
+                        color = MaterialTheme.colorScheme.tertiary.copy(alpha = compoundGlowAlpha),
+                        shape = MaterialTheme.shapes.medium,
+                    ),
+            )
+        }
+    }
+}
+
+@Composable
+private fun EditPillVisual(
+    modifier       : Modifier,
+    containerColor : Color,
+    iconTint       : Color,
+    icon           : ImageVector,
+    contentDesc    : String,
+) {
+    Box(
+        modifier         = modifier
+            .shadow(elevation = 3.dp, shape = CircleShape, clip = false)
+            .clip(CircleShape)
+            .background(containerColor)
+            .size(28.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector        = icon,
+            contentDescription = contentDesc,
+            tint               = iconTint,
+            modifier           = Modifier.size(14.dp),
+        )
     }
 }
 
@@ -504,3 +1464,277 @@ private fun timeAwareGreeting(): String {
 
 private fun todayDateString(): String =
     SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date())
+
+// ── Panel grid drag helpers ───────────────────────────────────────────────────
+
+/** Indicates the outcome of dropping a dragged panel at a given grid position. */
+private enum class PanelGhostState { VALID, DISPLACE, COMPOUND, INVALID }
+
+/**
+ * Returns the drop state for a panel being dragged to (col, row) with the given span.
+ *  VALID    — position is unoccupied and in-bounds
+ *  COMPOUND — overlaps exactly one panel AND the drag center is close to the target center
+ *  DISPLACE — overlaps exactly one panel (edge overlap; bump it aside)
+ *  INVALID  — out of bounds or overlaps 2+ panels
+ */
+private fun panelGhostStateFor(
+    movingId    : Long,
+    col         : Int, row         : Int,
+    colSpan     : Int, rowSpan     : Int,
+    panels      : List<com.eumeter.app.domain.model.PanelWithMetrics>,
+    fingerX     : Float = -1f,
+    fingerY     : Float = -1f,
+    colStride   : Float = 0f,
+    rowStride   : Float = 0f,
+    cellWidthPx : Float = 0f,
+    cellHeightPx: Float = 0f,
+    gapPx       : Float = 0f,
+): PanelGhostState {
+    if (col < 0 || col + colSpan > com.eumeter.app.ui.components.grid.GRID_COLUMNS || row < 0) return PanelGhostState.INVALID
+    val overlapping = panels.filter { p ->
+        if (p.panel.id == movingId) return@filter false
+        val cp = col < p.panel.gridCol + p.panel.gridColSpan && col + colSpan > p.panel.gridCol
+        val rp = row < p.panel.gridRow + p.panel.gridRowSpan && row + rowSpan > p.panel.gridRow
+        cp && rp
+    }
+    if (overlapping.size > 1) return PanelGhostState.INVALID
+    if (overlapping.isEmpty()) return PanelGhostState.VALID
+    // Exactly one overlap — COMPOUND only if finger is near the target tile's pixel center.
+    // Default to DISPLACE when finger info is unavailable.
+    if (fingerX < 0f || colStride <= 0f) return PanelGhostState.DISPLACE
+    val tgt      = overlapping[0].panel
+    val tgtW     = tgt.gridColSpan * cellWidthPx + (tgt.gridColSpan - 1) * gapPx
+    val tgtH     = tgt.gridRowSpan * cellHeightPx + (tgt.gridRowSpan - 1) * gapPx
+    val tgtCx    = tgt.gridCol * colStride + tgtW / 2f
+    val tgtCy    = tgt.gridRow * rowStride + tgtH / 2f
+    val dx       = fingerX - tgtCx
+    val dy       = fingerY - tgtCy
+    val threshold = minOf(cellWidthPx, cellHeightPx) * 0.3f
+    return if (dx * dx + dy * dy <= threshold * threshold) PanelGhostState.COMPOUND
+           else PanelGhostState.DISPLACE
+}
+
+/**
+ * Returns the ID of the single panel that overlaps the given position, or null
+ * if the overlap count is not exactly 1.
+ */
+private fun panelDisplaceTargetFor(
+    movingId : Long,
+    col      : Int, row     : Int,
+    colSpan  : Int, rowSpan : Int,
+    panels   : List<com.eumeter.app.domain.model.PanelWithMetrics>,
+): Long? {
+    val overlapping = panels.filter { p ->
+        if (p.panel.id == movingId) return@filter false
+        val cp = col < p.panel.gridCol + p.panel.gridColSpan && col + colSpan > p.panel.gridCol
+        val rp = row < p.panel.gridRow + p.panel.gridRowSpan && row + rowSpan > p.panel.gridRow
+        cp && rp
+    }
+    return if (overlapping.size == 1) overlapping[0].panel.id else null
+}
+
+/**
+ * For a panel being resized to (finCs, finRs) at (pcol, prow), returns the list of
+ * (panelId, newCol, newRow) for every panel that must be displaced to make room.
+ * Panels are moved to the nearest free cell outside the resized footprint.
+ */
+private fun panelResizePushFor(
+    resizePanelId : Long,
+    pcol          : Int, prow  : Int,
+    finCs         : Int, finRs : Int,
+    panels        : List<com.eumeter.app.domain.model.PanelWithMetrics>,
+): List<Triple<Long, Int, Int>> {
+    val G = com.eumeter.app.ui.components.grid.GRID_COLUMNS
+    val overlapping = panels.filter { p ->
+        if (p.panel.id == resizePanelId) return@filter false
+        val cp = pcol < p.panel.gridCol + p.panel.gridColSpan && pcol + finCs > p.panel.gridCol
+        val rp = prow < p.panel.gridRow + p.panel.gridRowSpan && prow + finRs > p.panel.gridRow
+        cp && rp
+    }
+    if (overlapping.isEmpty()) return emptyList()
+
+    // Build occupied set: all panels except the resized one and those being displaced.
+    val occupied = mutableSetOf<Pair<Int, Int>>()
+    panels.forEach { p ->
+        if (p.panel.id == resizePanelId) return@forEach
+        if (overlapping.any { it.panel.id == p.panel.id }) return@forEach
+        for (r in 0 until p.panel.gridRowSpan)
+            for (c in 0 until p.panel.gridColSpan)
+                occupied.add((p.panel.gridCol + c) to (p.panel.gridRow + r))
+    }
+    // Reserve the resized panel's new footprint.
+    for (r in 0 until finRs) for (c in 0 until finCs) occupied.add((pcol + c) to (prow + r))
+
+    val result = mutableListOf<Triple<Long, Int, Int>>()
+    overlapping.forEach { pwm ->
+        val p  = pwm.panel
+        val cs = p.gridColSpan; val rs = p.gridRowSpan
+        var bestDist = Int.MAX_VALUE
+        var freeCol = 0; var freeRow = 0
+        for (row in 0..999) {
+            for (col in 0..(G - cs)) {
+                val fits = (0 until rs).all { dr -> (0 until cs).all { dc -> ((col + dc) to (row + dr)) !in occupied } }
+                if (fits) {
+                    val dist = kotlin.math.abs(col - p.gridCol) + kotlin.math.abs(row - p.gridRow)
+                    if (dist < bestDist) { bestDist = dist; freeCol = col; freeRow = row }
+                }
+            }
+            if (row - p.gridRow > bestDist) break
+        }
+        result.add(Triple(p.id, freeCol, freeRow))
+        // Mark the displaced panel's new position as occupied for subsequent pushes.
+        for (r in 0 until rs) for (c in 0 until cs) occupied.add((freeCol + c) to (freeRow + r))
+    }
+    return result
+}
+
+// ── Edit-mode folder popup ────────────────────────────────────────────────────────────────────
+// Appears anchored below a compound panel when it is tapped in edit mode.
+// Each row: drag handle (free drag — Y reorders, sideways extracts) + tap ↗ button to extract.
+// No scrim — tapping anywhere outside closes it (gesture surface handles that).
+@Composable
+private fun EditFolderPopup(
+    pwm      : PanelWithMetrics,
+    onClose  : () -> Unit,
+    onExtract: (metricId: Long) -> Unit,
+    onReorder: (List<Long>) -> Unit = {},
+    modifier : Modifier = Modifier,
+) {
+    var order        by remember(pwm.metrics) { mutableStateOf(pwm.metrics.map { it.id }) }
+    var dragIndex    by remember { mutableStateOf(-1) }
+    var dragOffsetX  by remember { mutableStateOf(0f) }
+    var dragOffsetY  by remember { mutableStateOf(0f) }
+    var itemHeightPx by remember { mutableStateOf(56f) }
+    var popupWidthPx by remember { mutableStateOf(1f) }
+
+    Surface(
+        shape           = MaterialTheme.shapes.medium,
+        tonalElevation  = 6.dp,
+        shadowElevation = 8.dp,
+        modifier        = modifier
+            .onSizeChanged { popupWidthPx = it.width.toFloat() }
+            // Consume all pointer events inside the popup so they don't fall
+            // through to the gesture surface (which would close the folder).
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false).also { it.consume() }
+                }
+            },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+        ) {
+            Text(
+                text     = "Metrics in this panel",
+                style    = MaterialTheme.typography.labelMedium,
+                color    = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 2.dp),
+            )
+            Text(
+                text  = "Drag to reorder  ·  drag sideways or tap ↗ to detach",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
+            order.forEachIndexed { visIndex, metricId ->
+                val metric     = pwm.metrics.firstOrNull { it.id == metricId } ?: return@forEachIndexed
+                val isDragging = dragIndex == visIndex
+                // Compute where the dragged row would land and shift others to make room.
+                val targetIdx  = if (dragIndex >= 0 && itemHeightPx > 0)
+                    (dragIndex + (dragOffsetY / itemHeightPx).toInt()).coerceIn(0, order.size - 1)
+                else -1
+                val shiftY = if (!isDragging && dragIndex >= 0 && itemHeightPx > 0) {
+                    when {
+                        dragIndex < visIndex && visIndex <= targetIdx -> -itemHeightPx
+                        dragIndex > visIndex && visIndex >= targetIdx ->  itemHeightPx
+                        else -> 0f
+                    }
+                } else 0f
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onSizeChanged { itemHeightPx = it.height.toFloat() }
+                        .graphicsLayer {
+                            translationX    = if (isDragging) dragOffsetX else 0f
+                            translationY    = if (isDragging) dragOffsetY else shiftY
+                            shadowElevation = if (isDragging) 8f else 0f
+                        }
+                        .zIndex(if (isDragging) 1f else 0f)
+                        .padding(vertical = 6.dp),
+                ) {
+                    Text(
+                        text     = metric.name,
+                        style    = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    // Tap to detach
+                    if (order.size > 1) {
+                        IconButton(
+                            onClick  = { onExtract(metricId) },
+                            modifier = Modifier.size(32.dp),
+                        ) {
+                            Icon(
+                                imageVector        = Icons.Outlined.OpenInNew,
+                                contentDescription = "Detach to own panel",
+                                tint               = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier           = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                    // Drag handle — free drag: Y reorders, wide-X extracts
+                    Icon(
+                        imageVector        = Icons.Outlined.DragHandle,
+                        contentDescription = "Drag to reorder; drag sideways to detach",
+                        tint               = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier           = Modifier
+                            .size(24.dp)
+                            .pointerInput(visIndex, metricId) {
+                                detectDragGestures(
+                                    onDragStart  = {
+                                        dragIndex = visIndex
+                                        dragOffsetX = 0f; dragOffsetY = 0f
+                                    },
+                                    onDrag = { _, delta ->
+                                        dragOffsetX += delta.x
+                                        dragOffsetY += delta.y
+                                    },
+                                    onDragEnd = {
+                                        if (abs(dragOffsetX) > popupWidthPx * 0.35f && order.size > 1) {
+                                            // Sideways pull — extract to own panel
+                                            onExtract(metricId)
+                                        } else {
+                                            // Vertical drop — reorder within the popup
+                                            val tgt = (dragIndex + (dragOffsetY / itemHeightPx).toInt())
+                                                .coerceIn(0, order.size - 1)
+                                            if (tgt != dragIndex) {
+                                                val m = order.toMutableList()
+                                                m.removeAt(dragIndex)
+                                                m.add(tgt, metricId)
+                                                order = m
+                                                onReorder(m)
+                                            }
+                                        }
+                                        dragIndex = -1; dragOffsetX = 0f; dragOffsetY = 0f
+                                    },
+                                    onDragCancel = {
+                                        dragIndex = -1; dragOffsetX = 0f; dragOffsetY = 0f
+                                    },
+                                )
+                            },
+                    )
+                }
+            }
+            HorizontalDivider(modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
+            Row(
+                horizontalArrangement = Arrangement.End,
+                modifier              = Modifier.fillMaxWidth(),
+            ) {
+                TextButton(onClick = onClose) { Text("Close") }
+            }
+        }
+    }
+}
+

@@ -7,6 +7,8 @@ data class PanelWithMetrics(
     val periodTotals: Map<Long, Double> = emptyMap(),
     /** Entry count within the period for STRING / MULTIPLE_CHOICE satisfaction check (I4). */
     val periodCounts: Map<Long, Int> = emptyMap(),
+    /** Per-metric goal satisfaction (I5). */
+    val metricSatisfied: Map<Long, Boolean> = emptyMap(),
     /** Aggregate goal satisfaction state for multi-metric panels (I5). */
     val compoundSatisfied: Boolean = false,
 )

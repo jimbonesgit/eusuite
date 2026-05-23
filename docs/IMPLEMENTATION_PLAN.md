@@ -21,7 +21,7 @@
 | Pulse post-log chip (note input, grace window) | ✅ Built (minimal) |
 | Panel long-press → PanelEditSheet bottom sheet | ✅ Built |
 | Panel size stepper (colSpan × rowSpan) in sheet | ✅ Built |
-| Compound panel picker in sheet | ✅ Built |
+| Compound panel picker in sheet | ✅ Built (to be removed — compound membership now managed via homescreen-folder drag interaction, not sheet) |
 | BOOLEAN tap toggle + long-press edit sheet | ✅ Built |
 | NUMERIC/INTEGER tap increment + scrubber bubble | ✅ Built (scrubber stays within panel, not popped out) |
 | STRING tap → dialog | ✅ Built |
@@ -48,6 +48,8 @@
 | Value visibility: hidden panels illuminate-then-fade on log | UI_DESIGN.md "Hidden panels illuminate then fade" | Not built |
 | BOOLEAN split-tap mode (left = false, right = true) | DATA_MODEL.md `tapMode: split` | Not built |
 | BOOLEAN state modes (timestamped / daily-reset / persist-until-changed) | DATA_MODEL.md `stateMode` | Not built — always uses latest entry |
+| Compound panel: homescreen-folder drag interaction | UI_DESIGN.md "Compound Panel Edit Mode" | Not built — currently a sheet FilterChip picker (to be replaced) |
+| Compound panel: drag-merge to create | UI_DESIGN.md | Not built |
 | Period reset logic (`periodMode`, `periodHours`, `periodResetAnchor`) | DATA_MODEL.md | Not built — period UI exists in sheet but no logic |
 | Log screen: edit within grace window | ROADMAP 1h | Not built |
 | Log screen: entry detail view | ROADMAP 1h | Not built (TODO comment in NavHost) |

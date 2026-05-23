@@ -3,6 +3,7 @@ package com.eumeter.app.domain.usecase
 import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.MetricEntry
 import com.eumeter.app.domain.model.PanelWithMetrics
+import com.eumeter.app.domain.model.SatRule
 import com.eumeter.app.domain.repository.MetricRepository
 import com.eumeter.app.domain.repository.PanelRepository
 import kotlinx.coroutines.flow.Flow
@@ -37,17 +38,17 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                     metric.id to effective
                 }
 
+                val panelCfg = safeCfg(pwm.panel.displayConfig)
+
                 val periodTotals = pwm.metrics.associate { metric ->
-                    val cfg           = safeCfg(metric.config)
-                    val goalCheckMode = cfg.optString("goalCheckMode", "latest")
-                    val total = if (goalCheckMode == "total") {
-                        val entries  = entriesByMetric[metric.id] ?: emptyList()
-                        val windowMs = periodWindowMs(cfg, now)
-                        val cutoff   = now - windowMs
-                        entries
-                            .filter { it.timestamp >= cutoff }
-                            .sumOf { it.valueNumeric ?: it.valueInt?.toDouble() ?: 0.0 }
-                    } else 0.0
+                    val metricCfg = safeCfg(metric.config)
+                    val cfg       = effectivePeriodCfg(panelCfg, metricCfg)
+                    val entries   = entriesByMetric[metric.id] ?: emptyList()
+                    val windowMs  = periodWindowMs(cfg, now)
+                    val cutoff    = now - windowMs
+                    val total     = entries
+                        .filter { it.timestamp >= cutoff }
+                        .sumOf { it.valueNumeric ?: it.valueInt?.toDouble() ?: 0.0 }
                     metric.id to total
                 }
 
@@ -55,9 +56,10 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                 val periodCounts = pwm.metrics.associate { metric ->
                     val count = if (metric.inputType == Metric.InputType.STRING ||
                                     metric.inputType == Metric.InputType.MULTIPLE_CHOICE) {
-                        val cfg      = safeCfg(metric.config)
-                        val windowMs = periodWindowMs(cfg, now)
-                        val cutoff   = now - windowMs
+                        val metricCfg = safeCfg(metric.config)
+                        val cfg       = effectivePeriodCfg(panelCfg, metricCfg)
+                        val windowMs  = periodWindowMs(cfg, now)
+                        val cutoff    = now - windowMs
                         (entriesByMetric[metric.id] ?: emptyList()).count { it.timestamp >= cutoff }
                     } else 0
                     metric.id to count
@@ -84,31 +86,34 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                             val required = cfg.optInt("satisfactionCount", 0)
                             required > 0 && (periodCounts[metric.id] ?: 0) >= required
                         }
-                        Metric.InputType.BOOLEAN -> latestEntries[metric.id]?.valueBool == true
+                        Metric.InputType.BOOLEAN -> {
+                            val goalValue = if (cfg.has("goalValue")) cfg.optBoolean("goalValue", true) else true
+                            latestEntries[metric.id]?.valueBool == goalValue
+                        }
                         else -> false
                     }
                     metric.id to sat
                 }
 
-                val panelCfg           = safeCfg(pwm.panel.displayConfig)
-                val compoundMode       = panelCfg.optString("satisfactionMode", "all")
-                val satisfiedCount     = metricSatisfied.values.count { it }
-                val total              = pwm.metrics.size
-                val compoundSatisfied  = when {
-                    total == 0      -> false
-                    compoundMode == "any"  -> satisfiedCount >= 1
-                    compoundMode == "all"  -> satisfiedCount == total
-                    compoundMode.startsWith("proportion:") -> {
-                        val threshold = compoundMode.removePrefix("proportion:").toDoubleOrNull() ?: 0.5
-                        satisfiedCount.toDouble() / total >= threshold
+                val compoundMode      = panelCfg.optString("satisfactionMode", "all")
+                val satisfiedCount    = metricSatisfied.values.count { it }
+                val total             = pwm.metrics.size
+                val compoundSatisfied = when {
+                    total == 0            -> false
+                    compoundMode == "any" -> satisfiedCount >= 1
+                    compoundMode == "all" -> satisfiedCount == total
+                    compoundMode == "custom" && panelCfg.has("satisfactionRule") -> {
+                        val rule = SatRule.fromJson(panelCfg.getJSONObject("satisfactionRule"))
+                        rule?.evaluate(metricSatisfied) ?: (satisfiedCount == total)
                     }
-                    else            -> satisfiedCount == total  // default: all
+                    else                  -> satisfiedCount == total  // default: all
                 }
 
                 pwm.copy(
-                    latestEntries    = latestEntries,
-                    periodTotals     = periodTotals,
-                    periodCounts     = periodCounts,
+                    latestEntries     = latestEntries,
+                    periodTotals      = periodTotals,
+                    periodCounts      = periodCounts,
+                    metricSatisfied   = metricSatisfied,
                     compoundSatisfied = compoundSatisfied,
                 )
             }
@@ -146,6 +151,17 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
         }
     }
 
+    /** Merge period keys from [panelCfg] over [metricCfg] — panel config wins when present. */
+    private fun effectivePeriodCfg(panelCfg: JSONObject, metricCfg: JSONObject): JSONObject {
+        if (!panelCfg.has("periodMode") && !panelCfg.has("periodHours") &&
+            !panelCfg.has("periodResetAnchor")) return metricCfg
+        val merged = JSONObject(metricCfg.toString())
+        if (panelCfg.has("periodMode"))        merged.put("periodMode",        panelCfg.getString("periodMode"))
+        if (panelCfg.has("periodHours"))       merged.put("periodHours",       panelCfg.getInt("periodHours"))
+        if (panelCfg.has("periodResetAnchor")) merged.put("periodResetAnchor", panelCfg.getString("periodResetAnchor"))
+        return merged
+    }
+
     // ── Helpers ───────────────────────────────────────────────────────────────
 
     private fun safeCfg(config: String?): JSONObject =
@@ -155,9 +171,12 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
      * Compute the most recent past occurrence of the given anchor.
      *
      * Formats supported:
-     *  - "HH:mm"           — time-of-day anchor on the current calendar day
-     *  - "DAY HH:mm"       — weekly anchor, e.g. "MON 00:00" — most recent past Monday at that time
-     *    (DAY can be MON, TUE, WED, THU, FRI, SAT, SUN — case-insensitive)
+     *  - "HH:mm"              — time-of-day (daily)
+     *  - "DAY HH:mm"          — single weekday, e.g. "MON 04:00"
+     *  - "DAY1,DAY2 HH:mm"    — multiple weekdays, e.g. "MON,WED,FRI 04:00"
+     *  - "D HH:mm"            — single day of month, e.g. "1 04:00"
+     *  - "D1,D2 HH:mm"        — multiple days of month, e.g. "1,15,28 04:00"
+     *  Returns the most recent past occurrence among all listed days.
      */
     private fun todayAnchorMs(anchor: String, now: Long): Long {
         return try {
@@ -167,41 +186,61 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                 "WED" to Calendar.WEDNESDAY, "THU" to Calendar.THURSDAY,
                 "FRI" to Calendar.FRIDAY, "SAT" to Calendar.SATURDAY, "SUN" to Calendar.SUNDAY,
             )
-            val parts   = trimmed.split(" ")
-            val timePart: String
-            val weekdayTarget: Int?
+            val parts = trimmed.split(" ")
+            val fallbackMidnight: Long = Calendar.getInstance().apply {
+                timeInMillis = now
+                set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0);      set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
 
-            if (parts.size == 2) {
-                // "DAY HH:mm" format
-                weekdayTarget = dayNames[parts[0].uppercase()]
-                timePart      = parts[1]
-            } else {
-                // "HH:mm" format
-                weekdayTarget = null
-                timePart      = trimmed
-            }
+            if (parts.size >= 2) {
+                val dayPart  = parts[0]
+                val timePart = parts[1]
+                val tp       = timePart.split(":")
+                val hour     = tp[0].trim().toInt()
+                val min      = if (tp.size > 1) tp[1].trim().toInt() else 0
 
-            val timeParts = timePart.split(":")
-            val hour  = timeParts[0].trim().toInt()
-            val min   = if (timeParts.size > 1) timeParts[1].trim().toInt() else 0
-
-            if (weekdayTarget != null) {
-                // Find the most recent past occurrence of weekdayTarget at hour:min
-                val cal = Calendar.getInstance().apply { timeInMillis = now }
-                cal.set(Calendar.HOUR_OF_DAY, hour)
-                cal.set(Calendar.MINUTE, min)
-                cal.set(Calendar.SECOND, 0)
-                cal.set(Calendar.MILLISECOND, 0)
-                // Step back days until we reach the right weekday at or before now
-                repeat(8) {
-                    if (cal.get(Calendar.DAY_OF_WEEK) != weekdayTarget || cal.timeInMillis > now) {
-                        cal.add(Calendar.DAY_OF_MONTH, -1)
-                    }
+                if (dayPart.any { it.isLetter() }) {
+                    // Weekday anchor(s): "MON" or "MON,WED,FRI"
+                    val targets = dayPart.split(",").mapNotNull { dayNames[it.trim().uppercase()] }
+                    targets.mapNotNull { weekdayTarget ->
+                        val cal = Calendar.getInstance().apply { timeInMillis = now }
+                        cal.set(Calendar.HOUR_OF_DAY, hour)
+                        cal.set(Calendar.MINUTE, min)
+                        cal.set(Calendar.SECOND, 0)
+                        cal.set(Calendar.MILLISECOND, 0)
+                        repeat(8) {
+                            if (cal.get(Calendar.DAY_OF_WEEK) != weekdayTarget || cal.timeInMillis > now) {
+                                cal.add(Calendar.DAY_OF_MONTH, -1)
+                            }
+                        }
+                        cal.timeInMillis.takeIf { it <= now }
+                    }.maxOrNull() ?: fallbackMidnight
+                } else {
+                    // Day-of-month anchor(s): "1" or "1,15,28"
+                    val targets = dayPart.split(",").mapNotNull { it.trim().toIntOrNull() }
+                    targets.mapNotNull { dayOfMonth ->
+                        val cal = Calendar.getInstance().apply { timeInMillis = now }
+                        cal.set(Calendar.HOUR_OF_DAY, hour)
+                        cal.set(Calendar.MINUTE, min)
+                        cal.set(Calendar.SECOND, 0)
+                        cal.set(Calendar.MILLISECOND, 0)
+                        cal.set(Calendar.DAY_OF_MONTH,
+                            dayOfMonth.coerceIn(1, cal.getActualMaximum(Calendar.DAY_OF_MONTH)))
+                        if (cal.timeInMillis > now) {
+                            cal.add(Calendar.MONTH, -1)
+                            cal.set(Calendar.DAY_OF_MONTH,
+                                dayOfMonth.coerceIn(1, cal.getActualMaximum(Calendar.DAY_OF_MONTH)))
+                        }
+                        cal.timeInMillis.takeIf { it <= now }
+                    }.maxOrNull() ?: fallbackMidnight
                 }
-                cal.timeInMillis
             } else {
-                // Daily "HH:mm" anchor
-                val cal = Calendar.getInstance().apply {
+                // "HH:mm" — daily anchor
+                val tp   = trimmed.split(":")
+                val hour = tp[0].trim().toInt()
+                val min  = if (tp.size > 1) tp[1].trim().toInt() else 0
+                val cal  = Calendar.getInstance().apply {
                     timeInMillis = now
                     set(Calendar.HOUR_OF_DAY, hour)
                     set(Calendar.MINUTE, min)
@@ -212,7 +251,6 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                 if (ms > now) ms - 86_400_000L else ms
             }
         } catch (_: Exception) {
-            // Fallback: midnight today
             Calendar.getInstance().apply {
                 timeInMillis = now
                 set(Calendar.HOUR_OF_DAY, 0)

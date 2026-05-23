@@ -3,10 +3,13 @@ package com.eumeter.app.ui.screens.pulse
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.eumeter.app.data.local.SettingsDataStore
+import com.eumeter.app.data.local.dao.AudioDao
 import com.eumeter.app.data.local.dao.HueDao
 import com.eumeter.app.data.local.dao.NoteDao
+import com.eumeter.app.data.local.entity.AudioEntity
 import com.eumeter.app.data.local.entity.HueEntity
 import com.eumeter.app.data.local.entity.NoteEntity
+import com.eumeter.app.data.local.entity.NoteType
 import com.eumeter.app.domain.model.Pulse
 import com.eumeter.app.domain.repository.PulseRepository
 import com.eumeter.app.domain.usecase.LogPulseUseCase
@@ -18,7 +21,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-enum class EntryOrigin { PULSE, NOTE, HUE }
+enum class EntryOrigin { PULSE, NOTE, HUE, FREE_NOTE, AUDIO }
 
 /**
  * One pending entry per button press. Entries accumulate in the list;
@@ -34,6 +37,9 @@ data class PendingEntry(
     val noteText: String? = null,
     val hueId: Long? = null,
     val hueColorArgb: Int? = null,
+    val audioId: Long? = null,
+    val audioFilePath: String? = null,
+    val audioDurationMs: Long? = null,
     val hasBeenAnnotated: Boolean = false,
     val hasSaved: Boolean = false,
 )
@@ -50,6 +56,7 @@ class PulseViewModel @Inject constructor(
     private val pulseRepository: PulseRepository,
     private val noteDao: NoteDao,
     private val hueDao: HueDao,
+    private val audioDao: AudioDao,
     private val settings: SettingsDataStore,
 ) : ViewModel() {
 
@@ -88,6 +95,54 @@ class PulseViewModel @Inject constructor(
         }
     }
 
+    /** Note icon drag-up → new NoteEntity (type=FREE_NOTE), new chip. */
+    fun logFreeNote(text: String) {
+        viewModelScope.launch {
+            val ts = System.currentTimeMillis()
+            val id = noteDao.insert(NoteEntity(text = text, timestamp = ts, type = NoteType.FREE_NOTE.name))
+            addEntry(PendingEntry(
+                originTimestamp = ts,
+                originType      = EntryOrigin.FREE_NOTE,
+                noteId          = id,
+                noteText        = text,
+            ))
+        }
+    }
+
+    /** Note icon drag-right → new AudioEntity, new chip. */
+    fun logAudio(filePath: String, durationMs: Long, noteText: String? = null) {
+        viewModelScope.launch {
+            val ts  = System.currentTimeMillis()
+            val aid = audioDao.insert(AudioEntity(filePath = filePath, durationMs = durationMs, timestamp = ts))
+            var entry = PendingEntry(
+                originTimestamp = ts,
+                originType      = EntryOrigin.AUDIO,
+                audioId         = aid,
+                audioFilePath   = filePath,
+                audioDurationMs = durationMs,
+            )
+            if (!noteText.isNullOrBlank()) {
+                val nid = noteDao.insert(NoteEntity(text = noteText, timestamp = ts, type = NoteType.FREE_NOTE.name))
+                entry = entry.copy(noteId = nid, noteText = noteText)
+            }
+            addEntry(entry)
+        }
+    }
+
+    /**
+     * Append a new audio segment to an existing entry.
+     * Creates a new AudioEntity with the same timestamp (same-timestamp linking)
+     * and accumulates the duration on the PendingEntry so the UI shows the total.
+     */
+    fun addAudioSegment(timestamp: Long, filePath: String, durationMs: Long) {
+        viewModelScope.launch {
+            audioDao.insert(AudioEntity(filePath = filePath, durationMs = durationMs, timestamp = timestamp))
+            transformEntry(timestamp) { entry ->
+                entry.copy(audioDurationMs = (entry.audioDurationMs ?: 0L) + durationMs)
+            }
+        }
+    }
+
     /** Hue gesture → new HueEntity, new chip. */
     fun logHue(colorArgb: Int) {
         viewModelScope.launch {
@@ -117,6 +172,24 @@ class PulseViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(
             pendingEntries = _uiState.value.pendingEntries.filter { it.originTimestamp != timestamp }
         )
+    }
+
+    /**
+     * Delete all DB entities for this entry and remove it from the pending list.
+     * Used by the annotator Discard button.
+     */
+    fun discardEntry(timestamp: Long) {
+        viewModelScope.launch {
+            val entry = _uiState.value.pendingEntries.find { it.originTimestamp == timestamp }
+                ?: return@launch
+            entry.pulseId?.let { id ->
+                pulseRepository.getById(id)?.let { pulseRepository.delete(it) }
+            }
+            entry.noteId?.let { noteDao.deleteById(it) }
+            entry.hueId?.let { hueDao.deleteById(it) }
+            entry.audioId?.let { audioDao.deleteById(it) }
+            dismissEntry(timestamp)
+        }
     }
 
     /**
@@ -179,6 +252,37 @@ class PulseViewModel @Inject constructor(
             }
 
             transformEntry(timestamp) { entry }
+        }
+    }
+
+    /** Delete the hue entity for this entry and clear hue fields from the in-memory entry. */
+    fun clearHue(timestamp: Long) {
+        viewModelScope.launch {
+            val entry = _uiState.value.pendingEntries.find { it.originTimestamp == timestamp } ?: return@launch
+            val hid = entry.hueId ?: return@launch
+            hueDao.deleteById(hid)
+            transformEntry(timestamp) { it.copy(hueId = null, hueColorArgb = null) }
+        }
+    }
+
+    /** Delete the note entity for this entry and clear note fields from the in-memory entry. */
+    fun clearNote(timestamp: Long) {
+        viewModelScope.launch {
+            val entry = _uiState.value.pendingEntries.find { it.originTimestamp == timestamp } ?: return@launch
+            val nid = entry.noteId ?: return@launch
+            noteDao.deleteById(nid)
+            transformEntry(timestamp) { it.copy(noteId = null, noteText = null) }
+        }
+    }
+
+    /** Delete the pulse entity for this entry and clear score fields from the in-memory entry. */
+    fun clearScore(timestamp: Long) {
+        viewModelScope.launch {
+            val entry = _uiState.value.pendingEntries.find { it.originTimestamp == timestamp } ?: return@launch
+            val pid = entry.pulseId ?: return@launch
+            val pulse = pulseRepository.getById(pid) ?: return@launch
+            pulseRepository.delete(pulse)
+            transformEntry(timestamp) { it.copy(pulseId = null, pulseScore = null) }
         }
     }
 

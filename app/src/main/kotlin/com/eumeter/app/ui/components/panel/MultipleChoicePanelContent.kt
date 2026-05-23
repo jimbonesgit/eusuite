@@ -14,11 +14,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -32,6 +35,13 @@ import com.eumeter.app.domain.model.MetricEntry
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.sqrt
+import kotlin.math.abs
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
+import androidx.compose.foundation.layout.widthIn
 
 private const val MC_HOLD_OVERLAY_MS  = 350L   // hold this long → options overlay
 private const val MC_HOLD_EDIT_MS     = 600L   // hold this long without drift → enter edit mode
@@ -50,8 +60,14 @@ fun MultipleChoicePanelContent(
     modifier: Modifier = Modifier,
 ) {
     val options = remember(metric.config) { parseOptions(metric.config) }
+    val allowFreeEntry = remember(metric.config) {
+        try { JSONObject(metric.config ?: "{}").optBoolean("allowFreeEntry", false) }
+        catch (_: Exception) { false }
+    }
     var hoveredIndex by remember { mutableIntStateOf(-1) }
     var showOverlay  by remember { mutableStateOf(false) }
+    var showFreeTextDialog by remember { mutableStateOf(false) }
+    var freeTextInput by remember { mutableStateOf("") }
 
     val satisfactionCount = remember(metric.config) {
         try { JSONObject(metric.config ?: "{}").optInt("satisfactionCount", 0) }
@@ -72,9 +88,11 @@ fun MultipleChoicePanelContent(
         label         = "mc_value_alpha",
     )
 
-    val density       = LocalDensity.current.density
-    val commitMinPx   = MC_COMMIT_MIN_DP * density
-    val stillThreshPx = MC_STILL_DP      * density
+    val density            = LocalDensity.current.density
+    val commitMinPx        = MC_COMMIT_MIN_DP * density
+    val stillThreshPx      = MC_STILL_DP      * density
+    val optionItemHeightPx = 48f * density
+    var showTapMenu by remember { mutableStateOf(false) }
 
     val surfaceColor by animateColorAsState(
         targetValue   = if (recentlyLogged) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
@@ -91,11 +109,14 @@ fun MultipleChoicePanelContent(
             .pointerInput(options) {
                 awaitEachGesture {
                     val down      = awaitFirstDown()
+                    down.consume()
                     val startPos  = down.position
                     val startTime = System.currentTimeMillis()
-                    var held      = false
-                    var editOn    = false
-                    var lastDrag  = startPos
+                    var held               = false
+                    var editOn             = false
+                    var lastDrag           = startPos
+                    var holdAnchorY        = 0f
+                    var hasDraggedSinceHold = false
 
                     try {
                         do {
@@ -105,16 +126,20 @@ fun MultipleChoicePanelContent(
 
                             if (change == null || !change.pressed) {
                                 // Finger lifted
-                                if (held && !editOn && hoveredIndex >= 0 && hoveredIndex < options.size) {
-                                    val dx   = lastDrag.x - startPos.x
-                                    val dy   = lastDrag.y - startPos.y
-                                    val dist = sqrt(dx * dx + dy * dy)
-                                    if (dist >= commitMinPx) {
+                                if (held && !editOn && hasDraggedSinceHold && hoveredIndex >= 0) {
+                                    if (allowFreeEntry && hoveredIndex == options.size) {
+                                        showFreeTextDialog = true
+                                    } else if (hoveredIndex < options.size) {
                                         onLogChoice(options[hoveredIndex])
                                     }
-                                    // else: aborted (returned to start zone)
+                                } else if (!held && !editOn && options.isNotEmpty()) {
+                                    // Quick tap -> show options popup
+                                    val dx = lastDrag.x - startPos.x
+                                    val dy = lastDrag.y - startPos.y
+                                    if (kotlin.math.sqrt(dx * dx + dy * dy) < commitMinPx) {
+                                        showTapMenu = true
+                                    }
                                 }
-                                // No-hold tap: do nothing (avoid accidental logging)
                                 break
                             }
 
@@ -135,23 +160,23 @@ fun MultipleChoicePanelContent(
                                     change.consume()
                                 }
 
-                                // Standard hold → show options overlay (only if there are options)
+                                // Standard hold → show options popup (only if there are options)
                                 !held && elapsed >= MC_HOLD_OVERLAY_MS && options.isNotEmpty() -> {
-                                    held = true
-                                    showOverlay = true
+                                    held               = true
+                                    showOverlay        = true
+                                    holdAnchorY        = lastDrag.y
+                                    hoveredIndex       = 0
+                                    hasDraggedSinceHold = false
                                 }
 
                                 held && options.isNotEmpty() -> {
-                                    // The options overlay is pinned to the bottom of the panel.
-                                    // Option[0] is at the top of the overlay, option[N-1] at the bottom.
-                                    // Map drag Y into that overlay region.
-                                    val optionHeight = 48.dp.toPx()
-                                    val overlayTop = (size.height - options.size * optionHeight)
-                                        .coerceAtLeast(0f)
-                                    val relY = (lastDrag.y - overlayTop).coerceAtLeast(0f)
-                                    val idx = (relY / optionHeight).toInt()
-                                        .coerceIn(0, options.size - 1)
-                                    hoveredIndex = idx
+                                    val optionCount = options.size + if (allowFreeEntry) 1 else 0
+                                    val deltaY      = lastDrag.y - holdAnchorY
+                                    hoveredIndex    = (deltaY / optionItemHeightPx).toInt()
+                                        .coerceIn(0, optionCount - 1).coerceAtLeast(0)
+                                    if (kotlin.math.abs(lastDrag.y - holdAnchorY) > stillThreshPx) {
+                                        hasDraggedSinceHold = true
+                                    }
                                     change.consume()
                                 }
                             }
@@ -200,42 +225,111 @@ fun MultipleChoicePanelContent(
                 }
             }
 
-            // Options overlay — rises from the panel on hold
-            if (showOverlay) {
-                Surface(
-                    shape          = MaterialTheme.shapes.medium,
-                    color          = MaterialTheme.colorScheme.surface,
-                    tonalElevation = 8.dp,
-                    modifier       = Modifier
-                        .fillMaxWidth()
-                        .wrapContentHeight()
-                        .align(Alignment.BottomCenter),
+            // Options popup -- floats outside panel bounds
+            if (showOverlay || showTapMenu) {
+                Popup(
+                    alignment        = Alignment.BottomCenter,
+                    onDismissRequest = { showOverlay = false; showTapMenu = false; hoveredIndex = -1 },
+                    // focusable=true when opened by a completed tap so the dismiss-tap is
+                    // consumed by the popup and does NOT pass through to the home gesture
+                    // surface (which would trigger panel actions or open new-metric).
+                    // Keep focusable=false during a hold-and-drag (showOverlay) so the
+                    // ongoing pointer stream in the parent Surface isn't cancelled.
+                    properties       = PopupProperties(focusable = showTapMenu),
                 ) {
-                    Column {
-                    options.forEachIndexed { index, option ->
-                        val isHovered = index == hoveredIndex
-                        Surface(
-                            color    = if (isHovered)
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
-                            else
-                                MaterialTheme.colorScheme.surface,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(
-                                text     = option,
-                                style    = MaterialTheme.typography.bodyLarge,
-                                color    = if (isHovered)
-                                    MaterialTheme.colorScheme.primary
-                                else
-                                    MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                            )
+                    Surface(
+                        shape           = MaterialTheme.shapes.medium,
+                        color           = MaterialTheme.colorScheme.surface,
+                        tonalElevation  = 8.dp,
+                        shadowElevation = 8.dp,
+                        modifier        = Modifier.widthIn(min = 160.dp),
+                    ) {
+                        Column {
+                            options.forEachIndexed { index, option ->
+                                val isHovered = index == hoveredIndex
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(
+                                            if (isHovered) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
+                                            else Color.Transparent
+                                        )
+                                        .clickable(enabled = showTapMenu) {
+                                            onLogChoice(option)
+                                            showTapMenu  = false
+                                            hoveredIndex = -1
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                ) {
+                                    Text(
+                                        text  = option,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = if (isHovered) MaterialTheme.colorScheme.primary
+                                                else MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                            }
+                            if (allowFreeEntry) {
+                                val isHovered = hoveredIndex == options.size
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(
+                                            if (isHovered) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
+                                            else Color.Transparent
+                                        )
+                                        .clickable(enabled = showTapMenu) {
+                                            showFreeTextDialog = true
+                                            showTapMenu  = false
+                                            hoveredIndex = -1
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                ) {
+                                    Text(
+                                        text  = "Other…",
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = if (isHovered) MaterialTheme.colorScheme.primary
+                                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
                         }
-                    }
                     }
                 }
             }
         }
+    }
+
+    if (showFreeTextDialog) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showFreeTextDialog = false },
+            title            = { Text("Enter value") },
+            text             = {
+                val focusRequester = remember { FocusRequester() }
+                LaunchedEffect(Unit) { focusRequester.requestFocus() }
+                androidx.compose.material3.OutlinedTextField(
+                    value         = freeTextInput,
+                    onValueChange = { freeTextInput = it },
+                    singleLine    = true,
+                    label         = { Text("Value") },
+                    modifier      = Modifier.focusRequester(focusRequester),
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    if (freeTextInput.isNotBlank()) {
+                        onLogChoice(freeTextInput.trim())
+                        showFreeTextDialog = false
+                        freeTextInput = ""
+                    }
+                }) { Text("Save") }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { showFreeTextDialog = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
     }
 }
 

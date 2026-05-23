@@ -22,9 +22,6 @@ class MetricRepositoryImpl @Inject constructor(
     override fun observeAll(): Flow<List<Metric>> =
         metricDao.observeAll().map { list -> list.map { it.toDomain() } }
 
-    override fun observeEntriesForMetric(metricId: Long): Flow<List<MetricEntry>> =
-        entryDao.observeForMetric(metricId).map { list -> list.map { it.toDomain() } }
-
     override fun observeAllEntries(): Flow<List<MetricEntry>> =
         entryDao.observeAll().map { list -> list.map { it.toDomain() } }
 
@@ -36,9 +33,6 @@ class MetricRepositoryImpl @Inject constructor(
 
     override suspend fun updateMetric(metric: Metric) =
         metricDao.update(metric.toEntity())
-
-    override suspend fun deleteMetric(metric: Metric) =
-        metricDao.delete(metric.toEntity())
 
     override suspend fun setArchived(id: Long, archived: Boolean) =
         metricDao.setArchived(id, archived)
@@ -54,9 +48,6 @@ class MetricRepositoryImpl @Inject constructor(
 
     override suspend fun getLatestEntry(metricId: Long): MetricEntry? =
         entryDao.getLatestForMetric(metricId)?.toDomain()
-
-    override suspend fun getEntriesSince(metricId: Long, fromEpochMillis: Long): List<MetricEntry> =
-        entryDao.getEntriesSince(metricId, fromEpochMillis).map { it.toDomain() }
 
     override suspend fun enforceEntryLocks(nowEpochMillis: Long) {
         val unlocked = entryDao.getUnlockedBefore(nowEpochMillis)

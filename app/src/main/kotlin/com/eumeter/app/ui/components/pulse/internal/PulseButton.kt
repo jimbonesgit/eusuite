@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,7 +38,7 @@ private const val CANCEL_RADIUS_DP = 52f
 
 /** How long the user must hold before the arc overlay appears.
  *  Accidental quick taps that lift before this threshold are silently ignored. */
-private const val PULSE_HOLD_MS = 180L
+private const val PULSE_HOLD_MS = 120L
 
 @Composable
 fun PulseButton(
@@ -63,6 +64,8 @@ fun PulseButton(
 
     val cancelRadiusPx = with(LocalDensity.current) { CANCEL_RADIUS_DP.dp.toPx() }
     var lastQuickTapMs by remember { mutableStateOf(0L) }
+    val currentOnSingleTap by rememberUpdatedState(onSingleTap)
+    val currentOnDoubleTap by rememberUpdatedState(onDoubleTap)
 
     Box(
         modifier = modifier
@@ -120,20 +123,21 @@ fun PulseButton(
                                 val dy = lastPointerPos.y - buttonCenter.y
                                 val dist = sqrt(dx * dx + dy * dy)
                                 onGestureEnd(dist > cancelRadiusPx)
-                            }
-                            // Else: a quick tap — detect double-tap, else single-tap.
-                            val now = System.currentTimeMillis()
-                            if (now - lastQuickTapMs < 180L) {
-                                pendingSingleTap?.let { handler.removeCallbacks(it) }
-                                pendingSingleTap = null
-                                onDoubleTap()
-                                lastQuickTapMs = 0L
                             } else {
-                                pendingSingleTap?.let { handler.removeCallbacks(it) }
-                                lastQuickTapMs = now
-                                val r = Runnable { onSingleTap() }
-                                pendingSingleTap = r
-                                handler.postDelayed(r, 180L)
+                                // Quick tap — detect double-tap, else single-tap.
+                                val now = System.currentTimeMillis()
+                                if (now - lastQuickTapMs < 180L) {
+                                    pendingSingleTap?.let { handler.removeCallbacks(it) }
+                                    pendingSingleTap = null
+                                    currentOnDoubleTap()
+                                    lastQuickTapMs = 0L
+                                } else {
+                                    pendingSingleTap?.let { handler.removeCallbacks(it) }
+                                    lastQuickTapMs = now
+                                    val r = Runnable { currentOnSingleTap() }
+                                    pendingSingleTap = r
+                                    handler.postDelayed(r, 180L)
+                                }
                             }
                             change.consume()
                             break

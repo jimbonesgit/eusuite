@@ -4,11 +4,17 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.repository.MetricRepository
+import com.eumeter.app.domain.repository.PanelRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import com.eumeter.app.domain.model.Panel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -21,6 +27,7 @@ sealed class ManageUiState {
 @HiltViewModel
 class ManageViewModel @Inject constructor(
     private val metricRepository: MetricRepository,
+    private val panelRepository: PanelRepository,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow<ManageUiState>(ManageUiState.Loading)
@@ -36,9 +43,54 @@ class ManageViewModel @Inject constructor(
         }
     }
 
+    /** metricIds that currently have at least one panel on the home screen. */
+    val metricIdsWithPanels: StateFlow<Set<Long>> = panelRepository.observePanelsWithMetrics()
+        .map { panels -> panels.flatMap { it.metrics.map { m -> m.id } }.toSet() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
+    /** Create a 1×1 panel for [metricId] at the next free grid cell. */
+    fun addToHome(metricId: Long) {
+        viewModelScope.launch {
+            val existing = panelRepository.observePanelsWithMetrics().first()
+            val occupied = buildSet<Pair<Int, Int>> {
+                existing.forEach { pwm ->
+                    for (r in 0 until pwm.panel.gridRowSpan)
+                        for (c in 0 until pwm.panel.gridColSpan)
+                            add((pwm.panel.gridCol + c) to (pwm.panel.gridRow + r))
+                }
+            }
+            var col = 0; var row = 0
+            outer@ for (r in 0..999) {
+                for (c in 0 until 4) {
+                    if ((c to r) !in occupied) { col = c; row = r; break@outer }
+                }
+            }
+            panelRepository.insertPanel(
+                Panel(gridCol = col, gridRow = row, gridColSpan = 1, gridRowSpan = 1),
+                listOf(metricId),
+            )
+        }
+    }
+
     fun toggleArchive(metric: Metric) {
         viewModelScope.launch {
-            metricRepository.setArchived(metric.id, !metric.isArchived)
+            val archiving = !metric.isArchived
+            metricRepository.setArchived(metric.id, archiving)
+            if (archiving) {
+                // Remove this metric from every panel that contains it.
+                // Single-metric panels are deleted entirely; compound panels just lose this metric.
+                val allPanels = panelRepository.observePanelsWithMetrics().first()
+                allPanels.forEach { pwm ->
+                    if (pwm.metrics.any { it.id == metric.id }) {
+                        val remaining = pwm.metrics.map { it.id }.filter { it != metric.id }
+                        if (remaining.isEmpty()) {
+                            panelRepository.deletePanel(pwm.panel)
+                        } else {
+                            panelRepository.updatePanelMetrics(pwm.panel.id, remaining)
+                        }
+                    }
+                }
+            }
         }
     }
 }

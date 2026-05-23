@@ -6,10 +6,13 @@ import com.eumeter.app.data.local.SettingsDataStore
 import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.MetricEntry
 import com.eumeter.app.domain.model.Pulse
+import com.eumeter.app.data.local.dao.AudioDao
 import com.eumeter.app.data.local.dao.HueDao
 import com.eumeter.app.data.local.dao.NoteDao
+import com.eumeter.app.data.local.entity.AudioEntity
 import com.eumeter.app.data.local.entity.HueEntity
 import com.eumeter.app.data.local.entity.NoteEntity
+import com.eumeter.app.data.local.entity.NoteType
 import com.eumeter.app.domain.repository.MetricRepository
 import com.eumeter.app.domain.repository.PulseRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -28,12 +31,27 @@ import javax.inject.Inject
 
 // ── Filters ───────────────────────────────────────────────────────────────────
 
-sealed class LogFilter {
-    data object All    : LogFilter()
-    data object Pulses : LogFilter()
-    data object Notes  : LogFilter()
-    data object Hues   : LogFilter()
-    data class  ByMetric(val metricId: Long, val name: String) : LogFilter()
+/** A single entry kind. Multi-select; the filter shows the union of selected kinds. */
+enum class LogEntryKind { PULSE, METRIC, WORD, FREE_NOTE, HUE, AUDIO }
+
+/**
+ * Composable filter:
+ *  - [kinds] is the primary classification (multi-select).
+ *  - [metricIdNarrow] is a sub-filter that only applies when [LogEntryKind.METRIC] is selected.
+ *    Empty set = "all metrics in scope". Non-empty = only those metric IDs.
+ *  - [metricScope] controls which metrics appear as chips in the per-metric sub-row.
+ */
+data class LogFilter(
+    val kinds         : Set<LogEntryKind> = LogEntryKind.entries.toSet(),
+    val metricIdNarrow: Set<Long>         = emptySet(),
+    val metricScope   : MetricScope       = MetricScope.Active,
+)
+
+/** Controls which metrics appear in the per-metric filter chip row. */
+sealed class MetricScope {
+    data object Active   : MetricScope()
+    data object Archived : MetricScope()
+    data object All      : MetricScope()
 }
 
 // ── Log entry types ───────────────────────────────────────────────────────────
@@ -42,6 +60,7 @@ sealed class LogEntry {
     data class PulseLogEntry(val pulse: Pulse) : LogEntry()
     data class NoteLogEntry(val note: NoteEntity) : LogEntry()
     data class HueLogEntry(val hue: HueEntity) : LogEntry()
+    data class AudioLogEntry(val audio: AudioEntity) : LogEntry()
     data class MetricLogEntry(
         val entry      : MetricEntry,
         val metricName : String,
@@ -58,7 +77,8 @@ sealed class LogUiState {
     data object Loading : LogUiState()
     data class Success(
         val days          : List<LogDay>,
-        val metrics       : List<Metric>,   // for filter chips
+        val metrics       : List<Metric>,   // scoped metric list for per-metric filter chips
+        val allMetrics    : List<Metric>,   // full list (active + archived), for scope totals
         val filter        : LogFilter,
         val expandedKey   : String?,        // "$type-$id" of expanded entry
         val pendingLockKey: String?,        // confirmation dialog pending key
@@ -74,6 +94,7 @@ class LogViewModel @Inject constructor(
     private val metricRepository: MetricRepository,
     private val noteDao         : NoteDao,
     private val hueDao          : HueDao,
+    private val audioDao        : AudioDao,
     private val settings        : SettingsDataStore,
 ) : ViewModel() {
 
@@ -85,7 +106,7 @@ class LogViewModel @Inject constructor(
     private val _uiState = MutableStateFlow<LogUiState>(LogUiState.Loading)
     val uiState: StateFlow<LogUiState> = _uiState.asStateFlow()
 
-    private val _filter = MutableStateFlow<LogFilter>(LogFilter.All)
+    private val _filter = MutableStateFlow(LogFilter())
 
     /** Single state for expanded/pending-lock to eliminate the race between combine and a
      *  separate patch coroutine. Both are now driven by the same combine flow. */
@@ -103,50 +124,73 @@ class LogViewModel @Inject constructor(
                 ) { pulses, notes -> pulses to notes },
                 combine(
                     hueDao.observeAll(),
+                    audioDao.observeAll(),
+                ) { hues, audio -> hues to audio },
+                combine(
                     metricRepository.observeAllEntries(),
-                ) { hues, entries -> hues to entries },
-                metricRepository.observeAll(),
+                    metricRepository.observeAll(),
+                ) { entries, metrics -> entries to metrics },
                 _filter,
                 _interaction,
-            ) { pulsesAndNotes, huesAndEntries, metrics, filter, interaction ->
-                val (pulses, notes) = pulsesAndNotes
-                val (hues, entries) = huesAndEntries
+            ) { pulsesAndNotes, huesAndAudio, entriesAndMetrics, filter, interaction ->
+                val (pulses, notes)          = pulsesAndNotes
+                val (hues, audioList)        = huesAndAudio
+                val (entries, metrics)       = entriesAndMetrics
                 val metricMap = metrics.associateBy { it.id }
 
-                val allEntries: List<Pair<Long, LogEntry>> =
-                    pulses.map { it.timestamp to LogEntry.PulseLogEntry(it) } +
-                    notes.map { it.timestamp to LogEntry.NoteLogEntry(it) } +
-                    hues.map { it.timestamp to LogEntry.HueLogEntry(it) } +
-                    entries.mapNotNull { entry ->
-                        val metric = metricMap[entry.metricId] ?: return@mapNotNull null
-                        entry.timestamp to LogEntry.MetricLogEntry(
-                            entry      = entry,
-                            metricName = metric.name,
-                            metric     = metric,
-                        )
+                // Tag every entry with its kind so filtering is a single set-membership test.
+                val tagged: List<Triple<Long, LogEntryKind, LogEntry>> = buildList {
+                    pulses.forEach {
+                        add(Triple(it.timestamp, LogEntryKind.PULSE, LogEntry.PulseLogEntry(it)))
                     }
+                    notes.forEach {
+                        val kind = if (it.type == NoteType.FREE_NOTE.name)
+                            LogEntryKind.FREE_NOTE else LogEntryKind.WORD
+                        add(Triple(it.timestamp, kind, LogEntry.NoteLogEntry(it)))
+                    }
+                    hues.forEach {
+                        add(Triple(it.timestamp, LogEntryKind.HUE, LogEntry.HueLogEntry(it)))
+                    }
+                    audioList.forEach {
+                        add(Triple(it.timestamp, LogEntryKind.AUDIO, LogEntry.AudioLogEntry(it)))
+                    }
+                    entries.forEach { e ->
+                        val metric = metricMap[e.metricId] ?: return@forEach
+                        add(Triple(
+                            e.timestamp,
+                            LogEntryKind.METRIC,
+                            LogEntry.MetricLogEntry(e, metric.name, metric),
+                        ))
+                    }
+                }
 
-                val filtered = when (filter) {
-                    is LogFilter.All      -> allEntries
-                    is LogFilter.Pulses   -> allEntries.filter { it.second is LogEntry.PulseLogEntry }
-                    is LogFilter.Notes    -> allEntries.filter { it.second is LogEntry.NoteLogEntry }
-                    is LogFilter.Hues     -> allEntries.filter { it.second is LogEntry.HueLogEntry }
-                    is LogFilter.ByMetric -> allEntries.filter { entry ->
-                        entry.second is LogEntry.MetricLogEntry &&
-                            (entry.second as LogEntry.MetricLogEntry).entry.metricId == filter.metricId
+                val filtered = tagged.filter { (_, kind, entry) ->
+                    if (kind !in filter.kinds) return@filter false
+                    // Metric narrow only applies to METRIC entries.
+                    if (kind == LogEntryKind.METRIC && filter.metricIdNarrow.isNotEmpty()) {
+                        val mid = (entry as LogEntry.MetricLogEntry).entry.metricId
+                        return@filter mid in filter.metricIdNarrow
                     }
+                    true
+                }
+
+                val scopedMetrics = when (filter.metricScope) {
+                    is MetricScope.Active   -> metrics.filter { !it.isArchived }
+                    is MetricScope.Archived -> metrics.filter {  it.isArchived }
+                    is MetricScope.All      -> metrics
                 }
 
                 val days = filtered
                     .sortedByDescending { it.first }
                     .groupBy { dayKey(it.first) }
                     .map { (label, dayEntries) ->
-                        LogDay(dateLabel = label, entries = dayEntries.map { it.second })
+                        LogDay(dateLabel = label, entries = dayEntries.map { it.third })
                     }
 
                 LogUiState.Success(
                     days           = days,
-                    metrics        = metrics,
+                    metrics        = scopedMetrics,
+                    allMetrics     = metrics,
                     filter         = filter,
                     expandedKey    = interaction.expandedKey,
                     pendingLockKey = interaction.pendingLockKey,
@@ -155,7 +199,42 @@ class LogViewModel @Inject constructor(
         }
     }
 
-    fun setFilter(filter: LogFilter) { _filter.value = filter }
+    // ── Filter mutators ───────────────────────────────────────────────────────
+
+    fun toggleKind(kind: LogEntryKind) {
+        _filter.value = _filter.value.let {
+            val next = if (kind in it.kinds) it.kinds - kind else it.kinds + kind
+            // Clear metric narrow if METRIC is being deselected.
+            val nextNarrow = if (kind == LogEntryKind.METRIC && kind !in next) emptySet() else it.metricIdNarrow
+            it.copy(kinds = next, metricIdNarrow = nextNarrow)
+        }
+    }
+
+    /** Toggle the "All" master: if every kind is selected, clear to empty; otherwise select every kind. */
+    fun toggleAllKinds() {
+        _filter.value = _filter.value.let {
+            val all = LogEntryKind.entries.toSet()
+            if (it.kinds == all) it.copy(kinds = emptySet(), metricIdNarrow = emptySet())
+            else it.copy(kinds = all)
+        }
+    }
+
+    /** Toggle a specific metric in the per-metric narrow sub-filter (only meaningful when METRIC kind is on). */
+    fun toggleMetricNarrow(metricId: Long) {
+        _filter.value = _filter.value.let {
+            val next = if (metricId in it.metricIdNarrow) it.metricIdNarrow - metricId else it.metricIdNarrow + metricId
+            // Ensure METRIC kind is enabled when narrowing.
+            it.copy(metricIdNarrow = next, kinds = it.kinds + LogEntryKind.METRIC)
+        }
+    }
+
+    fun clearMetricNarrow() {
+        _filter.value = _filter.value.copy(metricIdNarrow = emptySet())
+    }
+
+    fun setMetricScope(scope: MetricScope) {
+        _filter.value = _filter.value.copy(metricScope = scope)
+    }
 
     fun toggleExpanded(key: String) {
         _interaction.value = _interaction.value.let {

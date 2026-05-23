@@ -29,6 +29,7 @@ fun PulseArcCanvas(
     buttonCenter: Offset,
     gestureAlpha: Float,
     modifier: Modifier = Modifier,
+    showIndicator: Boolean = true,
 ) {
     val textMeasurer = rememberTextMeasurer()
 
@@ -74,7 +75,7 @@ fun PulseArcCanvas(
             )
         }
 
-        if (gestureAlpha >= 0.05f) {
+        if (showIndicator && gestureAlpha >= 0.05f) {
             // Indicator dot and number — only when meaningfully outside cancel zone
             val dotX = buttonCenter.x + arcRadius * cos(indicatorAngleRad)
             val dotY = buttonCenter.y + arcRadius * sin(indicatorAngleRad)

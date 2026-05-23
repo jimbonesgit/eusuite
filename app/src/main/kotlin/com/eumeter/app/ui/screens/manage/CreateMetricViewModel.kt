@@ -19,30 +19,45 @@ import javax.inject.Inject
 
 data class CreateMetricUiState(
     val name: String = "",
-    val inputType: Metric.InputType = Metric.InputType.NUMERIC,
+    val inputType: Metric.InputType = Metric.InputType.BOOLEAN,
     val unit: String = "",
     val icon: String = "",
     val colorHex: String = "",
     val description: String = "",
     val groupTag: String = "",
     val tapIncrement: String = "1",
+    val accumulate: Boolean = false,       // NUMERIC: false = values, true = counter (saves as INTEGER)
+    val entryMethod: String = "slider",   // "tap", "slider", "free"
+    val sliderMin: String = "0",
+    val sliderMax: String = "100",
     val goalValue: String = "",
     val goalDirection: String = "over",
     val goalCheckMode: String = "latest",
     val satisfactionCount: String = "1",
-    val periodMode: String = "rolling",
-    val periodHours: String = "24",
+    val periodMode: String = "fixed",
+    val periodValue: String = "24",        // number of period units
+    val periodUnit: String = "hours",      // "minutes" | "hours" | "days"
     val periodResetAnchor: String = "",
+    val numericGoalType: String = "none",      // NUMERIC goal: "none"|"count"|"threshold"|"record"
+    val numericGoalSubtype: String = "latest", // threshold: "latest"|"total"; record: "high"|"low"
+    val fixedPeriodType: String = "daily",     // fixed period resets: "daily"|"weekly"|"monthly"
+    val fixedPeriodTime: String = "04:00",     // HH:MM reset time for fixed period
+    val fixedPeriodWeekdays: List<String> = listOf("MON"), // for weekly, multi-select (MON/TUE/WED/THU/FRI/SAT/SUN)
+    val fixedPeriodDaysOfMonth: List<Int> = listOf(1),  // for monthly (1–31), multi-select
     val editLockMode: Metric.EditLockMode = Metric.EditLockMode.GRACE_WINDOW,
     val editGraceMinutes: String = "5",
-    val enableStopwatch: Boolean = false,
-    val enableCountdown: Boolean = false,
+    val timerMode: String = "none",        // NUMERIC: "none" | "stopwatch" | "countdown"
     val countdownMinutes: String = "5",
     val tapMode: String = "toggle",        // BOOLEAN: "toggle" | "split"
-    val stateMode: String = "timestamped", // BOOLEAN: "timestamped" | "daily-reset" | "persist-until-changed"
-    // BOOLEAN goal: "" = no goal, "true" = goal is ON, "false" = goal is OFF
-    val boolGoalValue: String = "",
+    val stateMode: String = "daily-reset",  // BOOLEAN: "timestamped" | "daily-reset" | "persist-until-changed"
+    // BOOLEAN goal
+    val boolGoalType: String = "",         // "" = none | "target" = on/off target | "count" = X times per period
+    val boolGoalValue: String = "",        // for boolGoalType=="target": "true" | "false"
+    val boolGoalCount: String = "",        // for boolGoalType=="count": int
+    val displayName: String = "",         // optional display name, stored in config JSON
+    val goalColorHex: String = "",        // goal-completion colour, stored in config JSON
     val multipleChoiceOptions: List<String> = emptyList(),
+    val allowFreeEntry: Boolean = false,
     val isSaving: Boolean = false,
     val savedSuccessfully: Boolean = false,
     val error: String? = null,
@@ -83,9 +98,13 @@ class CreateMetricViewModel @Inject constructor(
             _uiState.value = state.copy(isSaving = true, error = null)
             try {
                 val config = buildConfig(state)
+                // INTEGER is the accumulate-over-period behaviour of NUMERIC
+                val effectiveInputType = if (
+                    state.inputType == Metric.InputType.NUMERIC && state.accumulate
+                ) Metric.InputType.INTEGER else state.inputType
                 val metric = Metric(
                     name             = state.name.trim(),
-                    inputType        = state.inputType,
+                    inputType        = effectiveInputType,
                     config           = config,
                     unit             = state.unit.trimOrNull(),
                     icon             = state.icon.trimOrNull(),
@@ -113,7 +132,13 @@ class CreateMetricViewModel @Inject constructor(
 
     private suspend fun nextFreeCell(): Pair<Int, Int> {
         val existing = panelRepository.observePanelsWithMetrics().first()
-        val occupied = existing.map { it.panel.gridCol to it.panel.gridRow }.toSet()
+        val occupied = buildSet<Pair<Int, Int>> {
+            existing.forEach { pwm ->
+                for (r in 0 until pwm.panel.gridRowSpan)
+                    for (c in 0 until pwm.panel.gridColSpan)
+                        add((pwm.panel.gridCol + c) to (pwm.panel.gridRow + r))
+            }
+        }
         repeat(1000) { row ->
             for (col in 0 until 4) {
                 if ((col to row) !in occupied) return Pair(col, row)
@@ -127,26 +152,52 @@ class CreateMetricViewModel @Inject constructor(
         when (state.inputType) {
             Metric.InputType.NUMERIC, Metric.InputType.INTEGER -> {
                 state.tapIncrement.toDoubleOrNull()?.let { obj.put("tapIncrement", it) }
-                state.goalValue.toDoubleOrNull()?.let {
-                    obj.put("goalValue", it)
-                    obj.put("goalDirection", state.goalDirection)
-                    obj.put("goalCheckMode", state.goalCheckMode)
+                // Goal
+                when (state.numericGoalType) {
+                    "count"     -> state.goalValue.toIntOrNull()?.let { obj.put("goalCount", it) }
+                    "threshold" -> {
+                        state.goalValue.toDoubleOrNull()?.let { obj.put("goalValue", it) }
+                        obj.put("goalDirection", state.goalDirection)
+                        obj.put("goalCheckMode", state.numericGoalSubtype)
+                    }
+                    "record"    -> obj.put("goalType", "record-${state.numericGoalSubtype}")
                 }
+                // Period
                 obj.put("periodMode", state.periodMode)
-                state.periodHours.toIntOrNull()?.let { obj.put("periodHours", it) }
-                state.periodResetAnchor.trimOrNull()?.let { obj.put("periodResetAnchor", it) }
-                if (state.enableStopwatch) obj.put("enableStopwatch", true)
-                if (state.enableCountdown) {
-                    obj.put("enableCountdown", true)
-                    state.countdownMinutes.toIntOrNull()?.let { obj.put("countdownMinutes", it) }
+                // Convert periodValue + periodUnit → hours
+                val periodHours = state.periodValue.toDoubleOrNull()?.let { v ->
+                    when (state.periodUnit) {
+                        "minutes" -> v / 60.0
+                        "days"    -> v * 24.0
+                        else      -> v  // hours
+                    }
+                }
+                periodHours?.let { obj.put("periodHours", it) }
+                if (state.periodMode == "fixed") {
+                    val anchor = when (state.fixedPeriodType) {
+                        "weekly"  -> "${state.fixedPeriodWeekdays.sorted().joinToString(",")} ${state.fixedPeriodTime}"
+                        "monthly" -> "${state.fixedPeriodDaysOfMonth.sorted().joinToString(",")} ${state.fixedPeriodTime}"
+                        else      -> state.fixedPeriodTime
+                    }
+                    obj.put("periodResetAnchor", anchor)
+                }
+                when (state.timerMode) {
+                    "stopwatch" -> obj.put("enableStopwatch", true)
+                    "countdown" -> {
+                        obj.put("enableCountdown", true)
+                        state.countdownMinutes.toIntOrNull()?.let { obj.put("countdownMinutes", it) }
+                    }
                 }
             }
             Metric.InputType.BOOLEAN -> {
                 obj.put("tapMode",   state.tapMode)
                 obj.put("stateMode", state.stateMode)
-                when (state.boolGoalValue) {
-                    "true"  -> obj.put("goalValue", true)
-                    "false" -> obj.put("goalValue", false)
+                when (state.boolGoalType) {
+                    "target" -> when (state.boolGoalValue) {
+                        "true"  -> obj.put("goalValue", true)
+                        "false" -> obj.put("goalValue", false)
+                    }
+                    "count" -> state.boolGoalCount.toIntOrNull()?.let { obj.put("goalCount", it) }
                 }
             }
             Metric.InputType.STRING, Metric.InputType.SURVEY -> {
@@ -159,8 +210,11 @@ class CreateMetricViewModel @Inject constructor(
                 obj.put("options", arr)
                 state.satisfactionCount.toIntOrNull()?.let { obj.put("satisfactionCount", it) }
                 obj.put("periodMode", state.periodMode)
+                if (state.allowFreeEntry) obj.put("allowFreeEntry", true)
             }
         }
+        if (state.displayName.isNotBlank()) obj.put("displayName", state.displayName.trim())
+        if (state.goalColorHex.isNotBlank()) obj.put("goalColor", state.goalColorHex.trim())
         return obj.toString()
     }
 

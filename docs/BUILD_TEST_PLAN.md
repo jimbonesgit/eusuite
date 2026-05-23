@@ -131,12 +131,22 @@ Only start once Stages 3–7 each have their first 2–3 slices verified.
 
 ## Stage 9 — Compound panels
 
-- [ ] **9.1 Add second metric to a panel** — `PanelEditSheet` lets you attach a second metric.
-- [ ] **9.2 Swipe between metrics** — horizontal swipe inside the compound panel switches metric; each metric's interaction still works.
-- [ ] **9.3 Vertical scroll still works** — vertical drag scrolls the grid; horizontal stays inside the panel.
-- [ ] **9.4 Satisfaction `any`** — satisfied if any contained metric is satisfied.
-- [ ] **9.5 Satisfaction `all`** — only when all satisfied.
-- [ ] **9.6 Satisfaction `proportion`** — fill reflects fraction satisfied.
+Compound panels are managed using the homescreen-folder interaction model (see UI_DESIGN.md — Compound Panel Edit Mode). No popup or slide-to-remove.
+
+- [ ] **9.1 Drag-merge creates compound panel** — in edit mode, drag one panel on top of another; they merge into a compound panel containing both Metrics; dragged panel is removed from the grid.
+- [ ] **9.2 Undo button appears on the panel, not globally** — immediately after merge, a small "Undo" button is overlaid on the compound panel itself (not a bottom snackbar or global toast).
+- [ ] **9.3 Undo button is transient** — disappears automatically after ~3 seconds; also disappears immediately on any further grid interaction.
+- [ ] **9.4 Undo reverses merge** — tapping the undo button restores both panels to their previous positions and sizes.
+- [ ] **9.5 Tap to open in edit mode** — tapping a compound panel in edit mode opens it in-place; contained Metrics appear as draggable sub-cards; surrounding grid dims.
+- [ ] **9.6 Drag sub-card out to extract** — dragging a sub-card beyond the compound panel boundary extracts it as a new standalone panel; compound panel closes.
+- [ ] **9.7 Drag standalone panel in to add** — dragging a standalone panel from the grid into an open compound panel merges its Metric in.
+- [ ] **9.8 Last extraction rejected** — cannot drag out the last sub-card (snaps back); extracting to one Metric converts it to a regular panel.
+- [ ] **9.9 Tap outside to close** — tapping outside (or pressing Back) collapses the open compound panel.
+- [ ] **9.10 Swipe between metrics** — horizontal swipe inside the compound panel switches metric; each metric's interaction still works.
+- [ ] **9.11 Vertical scroll still works** — vertical drag scrolls the grid; horizontal stays inside the panel.
+- [ ] **9.12 Satisfaction `any`** — satisfied if any contained metric is satisfied.
+- [ ] **9.13 Satisfaction `all`** — only when all satisfied.
+- [ ] **9.14 Satisfaction `proportion`** — fill reflects fraction satisfied.
 
 ---
 
@@ -158,13 +168,17 @@ Only start once Stages 3–7 each have their first 2–3 slices verified.
 
 ## Stage 12 — Log / History
 
-- [ ] **12.1 List grouped by date** — pulses + metric entries, newest first.
-- [ ] **12.2 Filter chips** — All / Pulses / per-metric chips filter the list.
-- [ ] **12.3 Entry detail** — tapping an entry expands or navigates to a detail view.
-- [ ] **12.4 Edit in grace** — recent entries show Edit; editing updates the value.
-- [ ] **12.5 Locked entry warning** — old entries require explicit confirm dialog to edit.
-- [ ] **12.6 Delete with confirm** — delete works, confirmation required.
-- [ ] **12.7 Lazy lock on launch** — opening the app marks past-grace entries as locked (single DB write on launch).
+- [ ] **12.1 List grouped by date** — pulses + metric entries + notes + hues + audio, newest first.
+- [ ] **12.2 Entry-type filter chips** — All / Pulse / Word / Hue / Audio filter the list; each shows only matching entry types.
+- [ ] **12.3 Per-metric filter chips** — a second chip row shows metric names; selecting one filters to that metric's entries.
+- [ ] **12.4 Active/Archived/All metric scope** — when archived metrics exist, scope selector chips (Active / Archived / All metrics) appear in the per-metric row to control which metrics are shown as filter chips.
+- [ ] **12.5 Audio entries visible** — audio recordings appear in the list and under the Audio filter chip.
+- [ ] **12.6 Note preview in row** — metric entries with a note attached show the note text (truncated) in the collapsed row without needing to expand.
+- [ ] **12.7 Entry detail** — tapping an entry expands or navigates to a detail view.
+- [ ] **12.8 Edit in grace** — recent entries show Edit; editing updates the value.
+- [ ] **12.9 Locked entry warning** — old entries require explicit confirm dialog to edit.
+- [ ] **12.10 Delete with confirm** — delete works, confirmation required.
+- [ ] **12.11 Lazy lock on launch** — opening the app marks past-grace entries as locked (single DB write on launch).
 
 ---
 

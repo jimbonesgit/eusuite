@@ -206,14 +206,16 @@ Maps Metrics to their Panel(s). Ordered for compound panels.
   "valueMode": "latest | total",
   "trueColorHex": "#D4A017",
   "falseColorHex": "#3A3A3A",
-  "satisfactionMode": "any | all | proportion"
+  "satisfactionMode": "any | all | custom",
+  "satisfactionRule": { "op": "and", "children": [ {"metric": 1}, {"op": "or", "children": [{"metric": 2}, {"metric": 3}]} ] }
 }
 ```
 
 - `showCurrentValue` — whether the current value is visible on the panel face. Applies to all types; when hidden, the panel briefly illuminates then fades on any log to confirm.
 - `valueMode` — for numeric types: show latest single entry, or today's running total
 - `trueColorHex` / `falseColorHex` — BOOLEAN type only; defaults to Metric color / grey if not set
-- `satisfactionMode` — compound panels only: goal indicator reflects `any`, `all`, or `proportion` of constituent Metrics being satisfied. Goal thresholds come from each Metric's own config.
+- `satisfactionMode` — compound panels only: `"any"` (any metric satisfied), `"all"` (all satisfied), or `"custom"` (arbitrary AND/OR rule tree stored in `satisfactionRule`). Goal thresholds come from each Metric's own config.
+- `satisfactionRule` — present when `satisfactionMode` is `"custom"`. A JSON rule tree: a leaf is `{"metric": <id>}`; a group is `{"op": "and"|"or", "children": [...]}`. Nodes can be nested arbitrarily to express any boolean combination.
 
 ---
 

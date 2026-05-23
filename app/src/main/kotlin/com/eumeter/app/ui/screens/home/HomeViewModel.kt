@@ -3,6 +3,7 @@ package com.eumeter.app.ui.screens.home
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.eumeter.app.domain.model.Metric
+import com.eumeter.app.domain.model.Panel
 import com.eumeter.app.domain.model.PanelWithMetrics
 import com.eumeter.app.domain.repository.MetricRepository
 import com.eumeter.app.domain.repository.PanelRepository
@@ -11,6 +12,7 @@ import com.eumeter.app.domain.usecase.ObservePanelsWithLatestEntriesUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -132,6 +134,32 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    /** Removes metricId from the compound panel and creates a new standalone panel for it. */
+    fun splitMetricFromPanel(panelId: Long, metricId: Long) {
+        viewModelScope.launch {
+            val pwm = panelRepository.observePanelsWithMetrics().first()
+                .firstOrNull { it.panel.id == panelId } ?: return@launch
+            val remaining = pwm.metrics.map { it.id }.filter { it != metricId }
+            if (remaining.isNotEmpty()) {
+                panelRepository.updatePanelMetrics(panelId, remaining)
+            } else {
+                // Last metric: just reassign rather than leaving an empty panel.
+                return@launch
+            }
+            // Place the new panel directly below the source panel.
+            val srcPanel = pwm.panel
+            panelRepository.insertPanel(
+                Panel(
+                    gridCol     = srcPanel.gridCol,
+                    gridRow     = srcPanel.gridRow + srcPanel.gridRowSpan,
+                    gridColSpan = 1,
+                    gridRowSpan = 1,
+                ),
+                listOf(metricId),
+            )
+        }
+    }
+
     fun updatePanelGrid(panelId: Long, col: Int, row: Int, colSpan: Int, rowSpan: Int) {
         viewModelScope.launch {
             val panel = panelRepository.getPanelById(panelId) ?: return@launch
@@ -146,9 +174,99 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Moves [draggingId] to the new grid position and bumps [displacedId] to the
+     * first free cell that fits its span (accounting for [draggingId]'s new footprint).
+     */
+    fun movePanelWithDisplacement(
+        draggingId : Long, newCol: Int, newRow: Int, newColSpan: Int, newRowSpan: Int,
+        displacedId: Long,
+    ) {
+        viewModelScope.launch {
+            val dragging  = panelRepository.getPanelById(draggingId)  ?: return@launch
+            val displaced = panelRepository.getPanelById(displacedId) ?: return@launch
+            val allPanels = panelRepository.observePanelsWithMetrics().first()
+            // Occupied cells after the move: all panels except both actors, plus dragging's new footprint.
+            val occupied = buildSet<Pair<Int, Int>> {
+                allPanels.forEach { pwm ->
+                    if (pwm.panel.id == draggingId || pwm.panel.id == displacedId) return@forEach
+                    for (r in 0 until pwm.panel.gridRowSpan)
+                        for (c in 0 until pwm.panel.gridColSpan)
+                            add((pwm.panel.gridCol + c) to (pwm.panel.gridRow + r))
+                }
+                for (r in 0 until newRowSpan)
+                    for (c in 0 until newColSpan)
+                        add((newCol + c) to (newRow + r))
+            }
+            val cs = displaced.gridColSpan
+            val rs = displaced.gridRowSpan
+            // Find the free cell nearest to the displaced panel's current position.
+            val dCol = displaced.gridCol
+            val dRow = displaced.gridRow
+            var freeCol = 0; var freeRow = 0
+            var bestDist = Int.MAX_VALUE
+            for (row in 0..999) {
+                for (col in 0..(com.eumeter.app.ui.components.grid.GRID_COLUMNS - cs)) {
+                    val fits = (0 until rs).all { dr -> (0 until cs).all { dc -> ((col + dc) to (row + dr)) !in occupied } }
+                    if (fits) {
+                        val dist = kotlin.math.abs(col - dCol) + kotlin.math.abs(row - dRow)
+                        if (dist < bestDist) { bestDist = dist; freeCol = col; freeRow = row }
+                        // Once rows are further than best, no closer cell exists below.
+                        if (row - dRow > bestDist) break
+                    }
+                }
+                if (row - dRow > bestDist) break
+            }
+            panelRepository.updatePanel(dragging.copy(gridCol = newCol, gridRow = newRow, gridColSpan = newColSpan, gridRowSpan = newRowSpan))
+            panelRepository.updatePanel(displaced.copy(gridCol = freeCol, gridRow = freeRow))
+        }
+    }
+
     fun updatePanelMetrics(panelId: Long, metricIds: List<Long>) {
         viewModelScope.launch {
             panelRepository.updatePanelMetrics(panelId, metricIds)
+        }
+    }
+
+    private data class MergeUndoState(
+        val deletedPanel          : Panel,
+        val deletedPanelMetricIds : List<Long>,
+        val targetId              : Long,
+        val targetOriginalMetricIds: List<Long>,
+    )
+
+    private var lastMergeUndo: MergeUndoState? = null
+
+    /**
+     * Merges all metrics from [movingId] into [targetId], then deletes [movingId].
+     * Called when the user drag-drops a panel directly onto another with centers aligned.
+     * Stores undo state so the action can be reversed via [undoLastMerge].
+     */
+    fun mergePanelInto(movingId: Long, targetId: Long) {
+        viewModelScope.launch {
+            val allPwm    = panelRepository.observePanelsWithMetrics().first()
+            val movingPwm = allPwm.firstOrNull { it.panel.id == movingId } ?: return@launch
+            val targetPwm = allPwm.firstOrNull { it.panel.id == targetId } ?: return@launch
+            lastMergeUndo = MergeUndoState(
+                deletedPanel           = movingPwm.panel,
+                deletedPanelMetricIds  = movingPwm.metrics.map { it.id },
+                targetId               = targetId,
+                targetOriginalMetricIds = targetPwm.metrics.map { it.id },
+            )
+            val combined  = (targetPwm.metrics.map { it.id } + movingPwm.metrics.map { it.id }).distinct()
+            panelRepository.updatePanelMetrics(targetId, combined)
+            val movingPanel = panelRepository.getPanelById(movingId) ?: return@launch
+            panelRepository.deletePanel(movingPanel)
+        }
+    }
+
+    /** Undoes the last compound (merge) action. No-op if there is nothing to undo. */
+    fun undoLastMerge() {
+        val undo = lastMergeUndo ?: return
+        lastMergeUndo = null
+        viewModelScope.launch {
+            panelRepository.updatePanelMetrics(undo.targetId, undo.targetOriginalMetricIds)
+            panelRepository.insertPanel(undo.deletedPanel, undo.deletedPanelMetricIds)
         }
     }
 
@@ -156,6 +274,25 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             val panel = panelRepository.getPanelById(panelId) ?: return@launch
             panelRepository.updatePanel(panel.copy(displayConfig = displayConfig))
+        }
+    }
+
+    /**
+     * Resizes [panelId] to (finCs × finRs) and moves each displaced panel to its
+     * pre-computed free cell.  [pushes] is a list of (displacedId, newCol, newRow).
+     */
+    fun resizePanelWithPush(
+        panelId : Long, pcol  : Int, prow  : Int,
+        finCs   : Int,  finRs : Int,
+        pushes  : List<Triple<Long, Int, Int>>,
+    ) {
+        viewModelScope.launch {
+            val panel = panelRepository.getPanelById(panelId) ?: return@launch
+            panelRepository.updatePanel(panel.copy(gridCol = pcol, gridRow = prow, gridColSpan = finCs, gridRowSpan = finRs))
+            pushes.forEach { (pushedId, newCol, newRow) ->
+                val pushed = panelRepository.getPanelById(pushedId) ?: return@forEach
+                panelRepository.updatePanel(pushed.copy(gridCol = newCol, gridRow = newRow))
+            }
         }
     }
 

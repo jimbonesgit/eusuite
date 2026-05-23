@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -51,8 +53,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.eumeter.app.data.local.entity.AudioEntity
 import com.eumeter.app.data.local.entity.HueEntity
 import com.eumeter.app.data.local.entity.NoteEntity
+import com.eumeter.app.data.local.entity.NoteType
 import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.MetricEntry
 import com.eumeter.app.domain.model.Pulse
@@ -72,6 +76,7 @@ fun LogScreen(
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
+            .navigationBarsPadding()
             .padding(horizontal = 16.dp),
     ) {
         // ── Header ─────────────────────────────────────────────────────────
@@ -90,46 +95,75 @@ fun LogScreen(
                 Text(state.message, color = MaterialTheme.colorScheme.error)
             }
             is LogUiState.Success -> {
-                // ── Filter chips ───────────────────────────────────────────
+                // ── Filter row: entry kinds (multi-select) ─────────────────
+                val allKinds = LogEntryKind.entries
+                val allSelected = state.filter.kinds.size == allKinds.size
                 LazyRow(
-                    modifier            = Modifier.padding(vertical = 8.dp),
+                    modifier              = Modifier.padding(top = 8.dp, bottom = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     item {
                         FilterChip(
-                            selected = state.filter is LogFilter.All,
-                            onClick  = { viewModel.setFilter(LogFilter.All) },
+                            selected = allSelected,
+                            onClick  = { viewModel.toggleAllKinds() },
                             label    = { Text("All") },
                         )
                     }
-                    item {
+                    items(allKinds) { kind ->
                         FilterChip(
-                            selected = state.filter is LogFilter.Pulses,
-                            onClick  = { viewModel.setFilter(LogFilter.Pulses) },
-                            label    = { Text("Pulse") },
+                            selected = kind in state.filter.kinds,
+                            onClick  = { viewModel.toggleKind(kind) },
+                            label    = { Text(kind.label()) },
                         )
                     }
-                    item {
-                        FilterChip(
-                            selected = state.filter is LogFilter.Notes,
-                            onClick  = { viewModel.setFilter(LogFilter.Notes) },
-                            label    = { Text("Word") },
-                        )
-                    }
-                    item {
-                        FilterChip(
-                            selected = state.filter is LogFilter.Hues,
-                            onClick  = { viewModel.setFilter(LogFilter.Hues) },
-                            label    = { Text("Hue") },
-                        )
-                    }
-                    items(state.metrics) { metric ->
-                        FilterChip(
-                            selected = state.filter is LogFilter.ByMetric &&
-                                (state.filter as LogFilter.ByMetric).metricId == metric.id,
-                            onClick  = { viewModel.setFilter(LogFilter.ByMetric(metric.id, metric.name)) },
-                            label    = { Text(metric.name) },
-                        )
+                }
+
+                // ── Sub-row: per-metric narrow (only when METRIC kind is on) ─
+                if (LogEntryKind.METRIC in state.filter.kinds) {
+                    val hasArchived = state.allMetrics.any { it.isArchived }
+                    LazyRow(
+                        modifier              = Modifier.padding(bottom = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (hasArchived) {
+                            item {
+                                FilterChip(
+                                    selected = state.filter.metricScope is MetricScope.Active,
+                                    onClick  = { viewModel.setMetricScope(MetricScope.Active) },
+                                    label    = { Text("Active") },
+                                )
+                            }
+                            item {
+                                FilterChip(
+                                    selected = state.filter.metricScope is MetricScope.Archived,
+                                    onClick  = { viewModel.setMetricScope(MetricScope.Archived) },
+                                    label    = { Text("Archived") },
+                                )
+                            }
+                            item {
+                                FilterChip(
+                                    selected = state.filter.metricScope is MetricScope.All,
+                                    onClick  = { viewModel.setMetricScope(MetricScope.All) },
+                                    label    = { Text("All metrics") },
+                                )
+                            }
+                            item { Spacer(Modifier.width(4.dp)) }
+                        }
+                        // "All" sub-chip = clear the narrow set, i.e. include every metric in scope.
+                        item {
+                            FilterChip(
+                                selected = state.filter.metricIdNarrow.isEmpty(),
+                                onClick  = { viewModel.clearMetricNarrow() },
+                                label    = { Text("Every metric") },
+                            )
+                        }
+                        items(state.metrics) { metric ->
+                            FilterChip(
+                                selected = metric.id in state.filter.metricIdNarrow,
+                                onClick  = { viewModel.toggleMetricNarrow(metric.id) },
+                                label    = { Text(metric.name) },
+                            )
+                        }
                     }
                 }
 
@@ -142,7 +176,7 @@ fun LogScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else {
-                    LazyColumn {
+                    LazyColumn(contentPadding = PaddingValues(bottom = 96.dp)) {
                         state.days.forEach { day ->
                             item(key = day.dateLabel) {
                                 Text(
@@ -172,6 +206,10 @@ fun LogScreen(
                                     )
                                     is LogEntry.HueLogEntry -> HueRow(
                                         hue        = logEntry.hue,
+                                        timeFormat = timeFormat,
+                                    )
+                                    is LogEntry.AudioLogEntry -> AudioRow(
+                                        audio      = logEntry.audio,
                                         timeFormat = timeFormat,
                                     )
                                 }
@@ -364,6 +402,14 @@ private fun MetricEntryRow(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                entry.note?.takeIf { it.isNotBlank() }?.let {
+                    Text(
+                        text  = "“$it”",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
             }
             // Lock icon is always tappable — locked entries can still be edited after
             // confirming in the dialog that appears via requestEdit.
@@ -520,23 +566,25 @@ private fun TextEditField(entry: MetricEntry, noteText: String, viewModel: LogVi
     }
 }
 
-// ── Note (Word) row ───────────────────────────────────────────────────────────
+// ── Note row (Word or Free note) ──────────────────────────────────────────────
 
 @Composable
 private fun NoteRow(note: NoteEntity, timeFormat: SimpleDateFormat) {
+    val isFreeNote = note.type == NoteType.FREE_NOTE.name
+    val label      = if (isFreeNote) "Free note" else "Word"
     Row(
         modifier          = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.Top,
     ) {
         Text(
             text     = timeFormat.format(Date(note.timestamp)),
             style    = MaterialTheme.typography.labelSmall,
             color    = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(end = 12.dp),
+            modifier = Modifier.padding(end = 12.dp, top = 2.dp),
         )
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text  = "Word",
+                text  = label,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
@@ -544,12 +592,47 @@ private fun NoteRow(note: NoteEntity, timeFormat: SimpleDateFormat) {
                 text  = note.text,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = if (isFreeNote) Int.MAX_VALUE else 3,
             )
         }
     }
 }
 
-// ── Hue row ───────────────────────────────────────────────────────────────────
+// ── Audio row ───────────────────────────────────────────────────────────────────
+
+@Composable
+private fun AudioRow(audio: AudioEntity, timeFormat: SimpleDateFormat) {
+    val durationSec = audio.durationMs / 1000
+    val durationLabel = if (durationSec >= 60)
+        "${durationSec / 60}m ${durationSec % 60}s"
+    else
+        "${durationSec}s"
+    Row(
+        modifier          = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text     = timeFormat.format(Date(audio.timestamp)),
+            style    = MaterialTheme.typography.labelSmall,
+            color    = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(end = 12.dp),
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text  = "Audio",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text  = durationLabel,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+// ── Hue row ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 @Composable
 private fun HueRow(hue: HueEntity, timeFormat: SimpleDateFormat) {
@@ -592,4 +675,15 @@ private fun HueRow(hue: HueEntity, timeFormat: SimpleDateFormat) {
             )
         }
     }
+}
+
+// ── Kind label ────────────────────────────────────────────────────────────────
+
+private fun LogEntryKind.label(): String = when (this) {
+    LogEntryKind.PULSE     -> "Pulses"
+    LogEntryKind.METRIC    -> "Metrics"
+    LogEntryKind.WORD      -> "Words"
+    LogEntryKind.FREE_NOTE -> "Free notes"
+    LogEntryKind.HUE       -> "Hues"
+    LogEntryKind.AUDIO     -> "Audio"
 }

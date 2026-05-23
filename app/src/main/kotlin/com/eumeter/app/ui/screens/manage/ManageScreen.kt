@@ -1,7 +1,12 @@
 package com.eumeter.app.ui.screens.manage
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -9,8 +14,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -18,13 +29,25 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.AddHome
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -35,6 +58,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -49,11 +74,14 @@ fun ManageScreen(
     viewModel: ManageViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val metricIdsWithPanels by viewModel.metricIdsWithPanels.collectAsStateWithLifecycle()
+    var selectedTab by remember { mutableStateOf(0) }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
+            .navigationBarsPadding()
             .padding(horizontal = 16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -71,13 +99,29 @@ fun ManageScreen(
         }
 
         HorizontalDivider()
+
+        val tabLabels = listOf("All", "Active", "Archived")
+        TabRow(selectedTabIndex = selectedTab) {
+            tabLabels.forEachIndexed { index, label ->
+                Tab(
+                    selected = selectedTab == index,
+                    onClick  = { selectedTab = index },
+                    text     = { Text(label) },
+                )
+            }
+        }
         Spacer(Modifier.height(8.dp))
 
         when (val state = uiState) {
             is ManageUiState.Loading -> { /* brief — Room emits almost immediately */ }
             is ManageUiState.Error   -> Text(state.message, color = MaterialTheme.colorScheme.error)
             is ManageUiState.Success -> {
-                if (state.metrics.isEmpty()) {
+                val displayedMetrics = when (selectedTab) {
+                    1    -> state.metrics.filter { !it.isArchived }
+                    2    -> state.metrics.filter { it.isArchived }
+                    else -> state.metrics
+                }
+                if (displayedMetrics.isEmpty()) {
                     Box(
                         modifier         = Modifier.fillMaxWidth().height(200.dp),
                         contentAlignment = Alignment.Center,
@@ -90,12 +134,14 @@ fun ManageScreen(
                         )
                     }
                 } else {
-                    LazyColumn {
-                        items(state.metrics, key = { it.id }) { metric ->
+                    LazyColumn(contentPadding = PaddingValues(bottom = 96.dp)) {
+                        items(displayedMetrics, key = { it.id }) { metric ->
                             MetricListItem(
                                 metric          = metric,
+                                hasPanel        = metric.id in metricIdsWithPanels,
                                 onEdit          = { onEditMetric(metric.id) },
                                 onToggleArchive = { viewModel.toggleArchive(metric) },
+                                onAddToHome     = { viewModel.addToHome(metric.id) },
                             )
                             HorizontalDivider()
                         }
@@ -109,8 +155,10 @@ fun ManageScreen(
 @Composable
 private fun MetricListItem(
     metric: Metric,
+    hasPanel: Boolean,
     onEdit: () -> Unit,
     onToggleArchive: () -> Unit,
+    onAddToHome: () -> Unit,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -132,6 +180,15 @@ private fun MetricListItem(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+        if (!metric.isArchived && !hasPanel) {
+            IconButton(onClick = onAddToHome) {
+                Icon(
+                    imageVector        = Icons.Outlined.AddHome,
+                    contentDescription = "Add to home screen",
+                    tint               = MaterialTheme.colorScheme.primary,
+                )
+            }
         }
         TextButton(onClick = onEdit) { Text("Edit") }
         TextButton(onClick = onToggleArchive) {
@@ -157,9 +214,10 @@ fun MetricDetailScreen(
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
-            .verticalScroll(rememberScrollState())
+            .navigationBarsPadding()
             .imePadding()
-            .padding(16.dp),
+            .verticalScroll(rememberScrollState())
+            .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) {
@@ -219,6 +277,144 @@ fun MetricDetailScreen(
         ) {
             Text(if (state.isSaving) "Saving…" else "Save Changes")
         }
+        Spacer(Modifier.height(96.dp))
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun <T> SegmentedSelector(
+    label   : String,
+    options : List<Pair<T, String>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+) {
+    Text(label, style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Spacer(Modifier.height(4.dp))
+    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+        options.forEachIndexed { i, (value, text) ->
+            SegmentedButton(
+                selected = selected == value,
+                onClick  = { onSelect(value) },
+                shape    = SegmentedButtonDefaults.itemShape(index = i, count = options.size),
+                label    = { Text(text) },
+            )
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+}
+
+/**
+ * Shared period/reset controls used by both NUMERIC and BOOLEAN (reset) metric types.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+internal fun PeriodResetFields(
+    state   : CreateMetricUiState,
+    onUpdate: (CreateMetricUiState.() -> CreateMetricUiState) -> Unit,
+) {
+    SegmentedSelector(
+        label    = "Resets",
+        options  = listOf("fixed" to "Fixed", "rolling" to "Rolling"),
+        selected = state.periodMode,
+        onSelect = { onUpdate { copy(periodMode = it) } },
+    )
+    if (state.periodMode == "rolling") {
+        OutlinedTextField(
+            value         = state.periodValue,
+            onValueChange = { onUpdate { copy(periodValue = it) } },
+            label         = { Text("Every") },
+            singleLine    = true,
+            modifier      = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(6.dp))
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            listOf("minutes" to "Min", "hours" to "Hours", "days" to "Days")
+                .forEachIndexed { i, (v, lbl) ->
+                    SegmentedButton(
+                        selected = state.periodUnit == v,
+                        onClick  = { onUpdate { copy(periodUnit = v) } },
+                        shape    = SegmentedButtonDefaults.itemShape(index = i, count = 3),
+                        label    = { Text(lbl) },
+                    )
+                }
+        }
+    } else {
+        Spacer(Modifier.height(4.dp))
+        SegmentedSelector(
+            label    = "Frequency",
+            options  = listOf("daily" to "Daily", "weekly" to "Weekly", "monthly" to "Monthly"),
+            selected = state.fixedPeriodType,
+            onSelect = { onUpdate { copy(fixedPeriodType = it) } },
+        )
+        OutlinedTextField(
+            value         = state.fixedPeriodTime,
+            onValueChange = { onUpdate { copy(fixedPeriodTime = it) } },
+            label         = { Text("At time (HH:MM)") },
+            singleLine    = true,
+            modifier      = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            "New period starts at this time — e.g. 04:00 means 4am (start of morning, not end of night)",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (state.fixedPeriodType == "weekly") {
+            Spacer(Modifier.height(4.dp))
+            Text("Days", style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(4.dp))
+            Row(
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                listOf("MON" to "Mo", "TUE" to "Tu", "WED" to "We", "THU" to "Th",
+                       "FRI" to "Fr", "SAT" to "Sa", "SUN" to "Su").forEach { (value, label) ->
+                    FilterChip(
+                        selected = value in state.fixedPeriodWeekdays,
+                        onClick  = {
+                            onUpdate {
+                                val newDays = if (value in fixedPeriodWeekdays)
+                                    (fixedPeriodWeekdays - value).ifEmpty { listOf(value) }
+                                else
+                                    fixedPeriodWeekdays + value
+                                copy(fixedPeriodWeekdays = newDays)
+                            }
+                        },
+                        label    = { Text(label) },
+                    )
+                }
+            }
+        }
+        if (state.fixedPeriodType == "monthly") {
+            Spacer(Modifier.height(4.dp))
+            Text("Days", style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(4.dp))
+            androidx.compose.foundation.layout.FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement   = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                (1..31).forEach { day ->
+                    FilterChip(
+                        selected = day in state.fixedPeriodDaysOfMonth,
+                        onClick  = {
+                            onUpdate {
+                                val newDays = if (day in fixedPeriodDaysOfMonth)
+                                    (fixedPeriodDaysOfMonth - day).ifEmpty { listOf(day) }
+                                else
+                                    fixedPeriodDaysOfMonth + day
+                                copy(fixedPeriodDaysOfMonth = newDays)
+                            }
+                        },
+                        label    = { Text(day.toString()) },
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -226,6 +422,7 @@ fun MetricDetailScreen(
  * Type-specific configuration fields shared between CreateMetricScreen and MetricDetailScreen.
  * Also includes the shared description / colorHex / editLockMode fields.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun MetricTypeFields(
     state   : CreateMetricUiState,
@@ -234,103 +431,114 @@ internal fun MetricTypeFields(
     when (state.inputType) {
         Metric.InputType.NUMERIC, Metric.InputType.INTEGER -> {
             OutlinedTextField(
-                value         = state.tapIncrement,
-                onValueChange = { onUpdate { copy(tapIncrement = it) } },
-                label         = { Text("Tap increment") },
+                value         = state.unit,
+                onValueChange = { onUpdate { copy(unit = it) } },
+                label         = { Text("Unit (optional, e.g. min, km)") },
                 singleLine    = true,
                 modifier      = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value         = state.goalValue,
-                onValueChange = { onUpdate { copy(goalValue = it) } },
-                label         = { Text("Goal value (optional)") },
-                singleLine    = true,
-                modifier      = Modifier.fillMaxWidth(),
+            SegmentedSelector(
+                label    = "Number mode",
+                options  = listOf(false to "New entry", true to "Accumulate"),
+                selected = state.accumulate,
+                onSelect = { onUpdate { copy(accumulate = it) } },
             )
-            if (state.goalValue.isNotBlank()) {
-                Spacer(Modifier.height(8.dp))
-                Text("Goal direction", style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("over", "under").forEach { dir ->
-                        TextButton(
-                            onClick = { onUpdate { copy(goalDirection = dir) } },
-                            colors  = if (state.goalDirection == dir)
-                                androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.primary)
-                                else androidx.compose.material3.ButtonDefaults.textButtonColors(),
-                        ) { Text(dir.replaceFirstChar { it.uppercase() }) }
-                    }
-                }
-                Spacer(Modifier.height(4.dp))
-                Text("Check against", style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("latest", "total").forEach { mode ->
-                        TextButton(
-                            onClick = { onUpdate { copy(goalCheckMode = mode) } },
-                            colors  = if (state.goalCheckMode == mode)
-                                androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.primary)
-                                else androidx.compose.material3.ButtonDefaults.textButtonColors(),
-                        ) { Text(mode.replaceFirstChar { it.uppercase() }) }
-                    }
-                }
-            }
             Spacer(Modifier.height(8.dp))
-            Text("Period", style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("rolling", "fixed").forEach { pm ->
-                    TextButton(
-                        onClick = { onUpdate { copy(periodMode = pm) } },
-                        colors  = if (state.periodMode == pm)
-                            androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.primary)
-                            else androidx.compose.material3.ButtonDefaults.textButtonColors(),
-                    ) { Text(pm.replaceFirstChar { it.uppercase() }) }
-                }
-            }
-            if (state.periodMode == "rolling") {
-                OutlinedTextField(
-                    value         = state.periodHours,
-                    onValueChange = { onUpdate { copy(periodHours = it) } },
-                    label         = { Text("Period hours") },
-                    singleLine    = true,
-                    modifier      = Modifier.fillMaxWidth(),
-                )
-            } else {
-                OutlinedTextField(
-                    value         = state.periodResetAnchor,
-                    onValueChange = { onUpdate { copy(periodResetAnchor = it) } },
-                    label         = { Text("Reset anchor (e.g. MON 00:00 or 00:00)") },
-                    singleLine    = true,
-                    modifier      = Modifier.fillMaxWidth(),
-                )
-            }
-            Spacer(Modifier.height(12.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text("Enable stopwatch", style = MaterialTheme.typography.bodyMedium)
-                Switch(
-                    checked         = state.enableStopwatch,
-                    onCheckedChange = { onUpdate { copy(enableStopwatch = it, enableCountdown = if (it) false else enableCountdown) } },
-                )
-            }
+            // Entry method selector
+            val entryMethodOptions = if (state.accumulate) listOf("tap" to "Tap increment", "slider" to "Slider", "free" to "Free entry") else listOf("slider" to "Slider", "free" to "Free entry")
+            SegmentedSelector(
+                label    = "Entry method",
+                options  = entryMethodOptions,
+                selected = state.entryMethod,
+                onSelect = { onUpdate { copy(entryMethod = it) } },
+            )
             Spacer(Modifier.height(4.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text("Enable countdown", style = MaterialTheme.typography.bodyMedium)
-                Switch(
-                    checked         = state.enableCountdown,
-                    onCheckedChange = { onUpdate { copy(enableCountdown = it, enableStopwatch = if (it) false else enableStopwatch) } },
+            if (state.entryMethod == "tap" && state.accumulate) {
+                OutlinedTextField(
+                    value         = state.tapIncrement,
+                    onValueChange = { onUpdate { copy(tapIncrement = it) } },
+                    label         = { Text("Tap increment") },
+                    singleLine    = true,
+                    modifier      = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+            }
+            if (state.entryMethod == "slider") {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value         = state.sliderMin,
+                        onValueChange = { onUpdate { copy(sliderMin = it) } },
+                        label         = { Text("Slider min") },
+                        singleLine    = true,
+                        modifier      = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value         = state.sliderMax,
+                        onValueChange = { onUpdate { copy(sliderMax = it) } },
+                        label         = { Text("Slider max") },
+                        singleLine    = true,
+                        modifier      = Modifier.weight(1f),
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+            SegmentedSelector(
+                label    = "Goal",
+                options  = listOf(
+                    "none"      to "None",
+                    "count"     to "Count",
+                    "threshold" to "Threshold",
+                    "record"    to "Record",
+                ),
+                selected = state.numericGoalType,
+                onSelect = { onUpdate { copy(numericGoalType = it) } },
+            )
+            if (state.numericGoalType == "threshold") {
+                SegmentedSelector(
+                    label    = "Measure",
+                    options  = listOf("latest" to "Latest entry", "total" to "Period total"),
+                    selected = state.numericGoalSubtype,
+                    onSelect = { onUpdate { copy(numericGoalSubtype = it) } },
                 )
             }
-            if (state.enableCountdown) {
+            if (state.numericGoalType == "record") {
+                SegmentedSelector(
+                    label    = "Record",
+                    options  = listOf("high" to "Highest", "low" to "Lowest"),
+                    selected = state.numericGoalSubtype,
+                    onSelect = { onUpdate { copy(numericGoalSubtype = it) } },
+                )
+            }
+            if (state.numericGoalType in setOf("count", "threshold")) {
+                Spacer(Modifier.height(4.dp))
+                OutlinedTextField(
+                    value         = state.goalValue,
+                    onValueChange = { onUpdate { copy(goalValue = it) } },
+                    label         = { Text(if (state.numericGoalType == "count") "Target entries" else "Target value") },
+                    singleLine    = true,
+                    modifier      = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+            }
+            if (state.numericGoalType == "threshold") {
+                SegmentedSelector(
+                    label    = "Direction",
+                    options  = listOf("over" to "Over", "under" to "Under"),
+                    selected = state.goalDirection,
+                    onSelect = { onUpdate { copy(goalDirection = it) } },
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            PeriodResetFields(state = state, onUpdate = onUpdate)
+            Spacer(Modifier.height(8.dp))
+            SegmentedSelector(
+                label    = "Timer",
+                options  = listOf("none" to "None", "stopwatch" to "Stopwatch", "countdown" to "Countdown"),
+                selected = state.timerMode,
+                onSelect = { onUpdate { copy(timerMode = it) } },
+            )
+            if (state.timerMode == "countdown") {
                 Spacer(Modifier.height(4.dp))
                 OutlinedTextField(
                     value         = state.countdownMinutes,
@@ -343,66 +551,116 @@ internal fun MetricTypeFields(
         }
         Metric.InputType.BOOLEAN -> {
             Spacer(Modifier.height(4.dp))
-            Text("Tap mode", style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("toggle" to "Toggle", "split" to "Split (yes/no)").forEach { (value, label) ->
-                    TextButton(
-                        onClick = { onUpdate { copy(tapMode = value) } },
-                        colors  = if (state.tapMode == value)
-                            androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.primary)
-                            else androidx.compose.material3.ButtonDefaults.textButtonColors(),
-                    ) { Text(label) }
-                }
+            // Split tap mode only makes sense when each tap is independently recorded
+            // (i.e. stateMode = timestamped). For daily-reset / persist-until-changed
+            // there is a single current value, so only "toggle" is meaningful.
+            val tapModeOptions = buildList {
+                add("toggle" to "Toggle")
+                if (state.stateMode == "timestamped") add("split" to "Split")
+            }
+            SegmentedSelector(
+                label    = "Tap mode",
+                options  = tapModeOptions,
+                selected = state.tapMode,
+                onSelect = { onUpdate { copy(tapMode = it) } },
+            )
+            Spacer(Modifier.height(4.dp))
+            SegmentedSelector(
+                label    = "State mode",
+                options  = listOf(
+                    "timestamped"           to "Timestamp",
+                    "daily-reset"           to "Reset",
+                    "persist-until-changed" to "Until changed",
+                ),
+                selected = state.stateMode,
+                onSelect = { newMode ->
+                    onUpdate {
+                        copy(
+                            stateMode    = newMode,
+                            // Split tap mode requires timestamped — flip back to toggle otherwise.
+                            tapMode      = if (newMode != "timestamped" && tapMode == "split") "toggle" else tapMode,
+                            // Count goal requires timestamped — clear it otherwise.
+                            boolGoalType = if (newMode != "timestamped" && boolGoalType == "count") "" else boolGoalType,
+                        )
+                    }
+                },
+            )
+            if (state.stateMode == "daily-reset") {
+                Spacer(Modifier.height(4.dp))
+                PeriodResetFields(state = state, onUpdate = onUpdate)
             }
             Spacer(Modifier.height(4.dp))
-            Text("State mode", style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Column {
-                listOf(
-                    "timestamped"           to "Timestamped",
-                    "daily-reset"           to "Daily reset",
-                    "persist-until-changed" to "Persist until changed",
-                ).forEach { (value, label) ->
-                    TextButton(
-                        onClick = { onUpdate { copy(stateMode = value) } },
-                        colors  = if (state.stateMode == value)
-                            androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.primary)
-                            else androidx.compose.material3.ButtonDefaults.textButtonColors(),
-                    ) { Text(label) }
-                }
+            SegmentedSelector(
+                label    = "Goal",
+                options  = buildList {
+                    add("" to "None")
+                    add("target" to "Target")
+                    if (state.stateMode == "timestamped") add("count" to "Count")
+                },
+                selected = state.boolGoalType,
+                onSelect = { newType ->
+                    onUpdate {
+                        copy(
+                            boolGoalType  = newType,
+                            boolGoalValue = if (newType == "target" && boolGoalValue.isBlank()) "true" else boolGoalValue,
+                            boolGoalCount = if (newType == "count" && boolGoalCount.isBlank()) "1" else boolGoalCount,
+                        )
+                    }
+                },
+            )
+            if (state.boolGoalType == "target") {
+                SegmentedSelector(
+                    label    = "Target value",
+                    options  = listOf("true" to "Yes", "false" to "No"),
+                    selected = state.boolGoalValue.ifBlank { "true" },
+                    onSelect = { onUpdate { copy(boolGoalValue = it) } },
+                )
             }
-            Spacer(Modifier.height(4.dp))
-            Text("Goal (optional)", style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("" to "No goal", "true" to "Goal: ON", "false" to "Goal: OFF").forEach { (value, label) ->
-                    TextButton(
-                        onClick = { onUpdate { copy(boolGoalValue = value) } },
-                        colors  = if (state.boolGoalValue == value)
-                            androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.primary)
-                            else androidx.compose.material3.ButtonDefaults.textButtonColors(),
-                    ) { Text(label) }
-                }
+            if (state.boolGoalType == "count") {
+                Spacer(Modifier.height(4.dp))
+                OutlinedTextField(
+                    value         = state.boolGoalCount,
+                    onValueChange = { onUpdate { copy(boolGoalCount = it) } },
+                    label         = { Text("Times per period") },
+                    singleLine    = true,
+                    modifier      = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(4.dp))
             }
         }
         Metric.InputType.MULTIPLE_CHOICE -> {
             Text("Options", style = MaterialTheme.typography.labelLarge)
             Spacer(Modifier.height(4.dp))
             var newOption by remember { mutableStateOf("") }
-            state.multipleChoiceOptions.forEachIndexed { index, option ->
-                Row(
-                    verticalAlignment     = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier              = Modifier.fillMaxWidth(),
-                ) {
-                    Text(text = option, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                    TextButton(onClick = {
-                        onUpdate { copy(multipleChoiceOptions = multipleChoiceOptions.toMutableList().also { it.removeAt(index) }) }
-                    }) { Text("Remove") }
+            androidx.compose.foundation.layout.FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                state.multipleChoiceOptions.forEachIndexed { index, option ->
+                    androidx.compose.material3.AssistChip(
+                        onClick = {},
+                        label = {
+                            Text(
+                                text = option,
+                                maxLines = 2,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.widthIn(max = 160.dp)
+                            )
+                        },
+                        trailingIcon = {
+                            IconButton(onClick = {
+                                onUpdate { copy(multipleChoiceOptions = multipleChoiceOptions.toMutableList().also { it.removeAt(index) }) }
+                            }) {
+                                Icon(Icons.Outlined.Close, contentDescription = "Remove option")
+                            }
+                        },
+                        modifier = Modifier.padding(vertical = 2.dp)
+                    )
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedTextField(
                     value         = newOption,
                     onValueChange = { newOption = it },
@@ -410,16 +668,23 @@ internal fun MetricTypeFields(
                     singleLine    = true,
                     modifier      = Modifier.weight(1f),
                 )
-                TextButton(
+                FilledTonalButton(
                     onClick  = {
                         if (newOption.isNotBlank()) {
                             onUpdate { copy(multipleChoiceOptions = multipleChoiceOptions + newOption.trim()) }
                             newOption = ""
                         }
                     },
+                    enabled = newOption.isNotBlank(),
                     modifier = Modifier.align(Alignment.CenterVertically),
                 ) { Text("Add") }
             }
+            Spacer(Modifier.height(8.dp))
+            FilterChip(
+                selected = state.allowFreeEntry,
+                onClick  = { onUpdate { copy(allowFreeEntry = !allowFreeEntry) } },
+                label    = { Text("Allow free-text entry") },
+            )
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(
                 value         = state.satisfactionCount,
@@ -445,54 +710,77 @@ internal fun MetricTypeFields(
     Spacer(Modifier.height(12.dp))
 
     // ── Shared fields for all types ─────────────────────────────────────────
-    OutlinedTextField(
-        value         = state.description,
-        onValueChange = { onUpdate { copy(description = it) } },
-        label         = { Text("Description (optional)") },
-        singleLine    = false,
-        maxLines      = 3,
-        modifier      = Modifier.fillMaxWidth(),
-    )
-    Spacer(Modifier.height(8.dp))
-    OutlinedTextField(
-        value         = state.icon,
-        onValueChange = { onUpdate { copy(icon = it) } },
-        label         = { Text("Icon name (optional, e.g. fitness_center)") },
-        singleLine    = true,
-        modifier      = Modifier.fillMaxWidth(),
-    )
-    Spacer(Modifier.height(8.dp))
-    OutlinedTextField(
-        value         = state.groupTag,
-        onValueChange = { onUpdate { copy(groupTag = it) } },
-        label         = { Text("Group tag (optional)") },
-        singleLine    = true,
-        modifier      = Modifier.fillMaxWidth(),
-    )
-    Spacer(Modifier.height(8.dp))
-    OutlinedTextField(
-        value         = state.colorHex,
-        onValueChange = { onUpdate { copy(colorHex = it) } },
-        label         = { Text("Colour hex (optional, e.g. #FF8C00)") },
-        singleLine    = true,
-        modifier      = Modifier.fillMaxWidth(),
-    )
-    Spacer(Modifier.height(8.dp))
-    Text("Edit lock", style = MaterialTheme.typography.labelMedium,
+    // Display name (collapsed by default; shown when user taps the button)
+    var showDisplayName by remember { mutableStateOf(state.displayName.isNotBlank()) }
+    if (!showDisplayName) {
+        TextButton(onClick = { showDisplayName = true }) { Text("+ Home screen label (if different from name)") }
+    } else {
+        OutlinedTextField(
+            value         = state.displayName,
+            onValueChange = { onUpdate { copy(displayName = it) } },
+            label         = { Text("Home screen label") },
+            singleLine    = true,
+            modifier      = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(8.dp))
+    }
+
+    // Description (collapsed by default)
+    var showDescription by remember { mutableStateOf(state.description.isNotBlank()) }
+    if (!showDescription) {
+        TextButton(onClick = { showDescription = true }) { Text("+ Description") }
+    } else {
+        OutlinedTextField(
+            value         = state.description,
+            onValueChange = { onUpdate { copy(description = it) } },
+            label         = { Text("Description") },
+            singleLine    = false,
+            maxLines      = 3,
+            modifier      = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(8.dp))
+    }
+
+    // ── Completed colour (primary) ────────────────────────────────────────
+    Text("Completed colour", style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(
+    ColourPickerRow(
+        selectedHex = state.goalColorHex.ifBlank { null },
+        onSelectHex = { hex -> onUpdate { copy(goalColorHex = hex ?: "") } },
+    )
+    Spacer(Modifier.height(8.dp))
+
+    // ── True-state colour (for boolean metrics; optional override) ───────
+    var showAccentColour by remember { mutableStateOf(state.colorHex.isNotBlank()) }
+    if (!showAccentColour) {
+        TextButton(onClick = { showAccentColour = true }) { Text("+ True-state colour") }
+    } else {
+        Row(
+            verticalAlignment     = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier              = Modifier.fillMaxWidth(),
+        ) {
+            Text("True-state colour", style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TextButton(onClick = { onUpdate { copy(colorHex = "") }; showAccentColour = false }) {
+                Text("Remove")
+            }
+        }
+        ColourPickerRow(
+            selectedHex = state.colorHex.ifBlank { null },
+            onSelectHex = { hex -> onUpdate { copy(colorHex = hex ?: "") } },
+        )
+        Spacer(Modifier.height(8.dp))
+    }
+    SegmentedSelector(
+        label    = "Edit lock",
+        options  = listOf(
             Metric.EditLockMode.GRACE_WINDOW    to "Grace window",
             Metric.EditLockMode.ALWAYS_EDITABLE to "Always editable",
-        ).forEach { (mode, label) ->
-            TextButton(
-                onClick = { onUpdate { copy(editLockMode = mode) } },
-                colors  = if (state.editLockMode == mode)
-                    androidx.compose.material3.ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.primary)
-                    else androidx.compose.material3.ButtonDefaults.textButtonColors(),
-            ) { Text(label) }
-        }
-    }
+        ),
+        selected = state.editLockMode,
+        onSelect = { onUpdate { copy(editLockMode = it) } },
+    )
     if (state.editLockMode == Metric.EditLockMode.GRACE_WINDOW) {
         OutlinedTextField(
             value         = state.editGraceMinutes,
@@ -501,5 +789,72 @@ internal fun MetricTypeFields(
             singleLine    = true,
             modifier      = Modifier.fillMaxWidth(),
         )
+    }
+}
+
+// ── Colour picker helpers ─────────────────────────────────────────────────
+
+private val METRIC_COLOUR_PRESETS = listOf(
+    null,        // default — no override
+    "#D4860A",   // amber
+    "#8FD46A",   // green
+    "#5B8FD4",   // blue
+    "#D45B8F",   // pink
+    "#8F5BD4",   // purple
+    "#D4D45B",   // yellow
+    "#D4555B",   // red
+)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ColourPickerRow(
+    selectedHex: String?,
+    onSelectHex: (String?) -> Unit,
+) {
+    androidx.compose.foundation.layout.Column(modifier = Modifier.fillMaxWidth()) {
+    androidx.compose.foundation.layout.FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        METRIC_COLOUR_PRESETS.forEach { hex ->
+            val isSelected = hex == selectedHex
+            val bg = if (hex != null) {
+                try { Color(android.graphics.Color.parseColor(hex)) }
+                catch (_: Exception) { MaterialTheme.colorScheme.surfaceVariant }
+            } else MaterialTheme.colorScheme.surfaceVariant
+            Box(
+                modifier = Modifier
+                    .padding(vertical = 4.dp)
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(bg)
+                    .border(
+                        width = if (isSelected) 2.dp else 0.dp,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        shape = CircleShape,
+                    )
+                    .clickable { onSelectHex(hex) },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (hex == null) Text("✕", style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (isSelected && hex != null) Icon(
+                    Icons.Outlined.Check, contentDescription = null,
+                    modifier = Modifier.size(16.dp), tint = Color.White)
+            }
+        }
+        // Custom swatch — same anchored hue-arc picker UX as PanelEditSheet / home-screen.
+        val isCustom = selectedHex != null && selectedHex !in METRIC_COLOUR_PRESETS
+        com.eumeter.app.ui.components.pulse.internal.HueArcSwatch(
+            currentHex = if (isCustom) selectedHex else null,
+            onCommit   = { hex -> onSelectHex(hex) },
+            onClear    = { onSelectHex(null) },
+        )
+    }
+    com.eumeter.app.ui.components.colour.FavouriteColoursRow(
+        selectedHex = selectedHex,
+        presets     = METRIC_COLOUR_PRESETS,
+        onSelectHex = { hex -> onSelectHex(hex) },
+    )
     }
 }

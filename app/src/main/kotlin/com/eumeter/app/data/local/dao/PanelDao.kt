@@ -44,15 +44,6 @@ interface PanelDao {
     @Query("SELECT * FROM panels WHERE id = :id")
     suspend fun getPanelById(id: Long): PanelEntity?
 
-    @Query(
-        """
-        SELECT * FROM panel_metrics
-        WHERE panelId = :panelId
-        ORDER BY position ASC
-        """
-    )
-    suspend fun getMetricIdsForPanel(panelId: Long): List<PanelMetricEntity>
-
     @Query("SELECT * FROM panel_metrics ORDER BY panelId ASC, position ASC")
     fun observeAllPanelMetrics(): Flow<List<PanelMetricEntity>>
 

@@ -51,4 +51,48 @@ class SettingsDataStore @Inject constructor(
     suspend fun setIsDarkTheme(dark: Boolean) {
         context.dataStore.edit { it[isDarkThemeKey] = dark }
     }
+
+    // ── Favourite colours ─────────────────────────────────────────────────
+    // Stored as a comma-separated list of hex strings ("#RRGGBB,#RRGGBB,...").
+    // Order is preserved (most-recently-saved last).
+
+    private val favouriteColoursKey = stringPreferencesKey("favourite_colours")
+
+    val favouriteColours: Flow<List<String>> = context.dataStore.data
+        .map { prefs ->
+            prefs[favouriteColoursKey]
+                ?.split(',')
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                ?: emptyList()
+        }
+
+    suspend fun addFavouriteColour(hex: String) {
+        val normalised = hex.trim().uppercase()
+        if (!normalised.startsWith("#")) return
+        context.dataStore.edit { prefs ->
+            val current = prefs[favouriteColoursKey]
+                ?.split(',')
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                ?: emptyList()
+            if (normalised !in current.map { it.uppercase() }) {
+                prefs[favouriteColoursKey] = (current + normalised).joinToString(",")
+            }
+        }
+    }
+
+    suspend fun removeFavouriteColour(hex: String) {
+        val normalised = hex.trim().uppercase()
+        context.dataStore.edit { prefs ->
+            val current = prefs[favouriteColoursKey]
+                ?.split(',')
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                ?: emptyList()
+            prefs[favouriteColoursKey] = current
+                .filterNot { it.uppercase() == normalised }
+                .joinToString(",")
+        }
+    }
 }

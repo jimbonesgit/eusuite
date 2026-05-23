@@ -27,9 +27,6 @@ interface PulseDao {
     @Query("SELECT * FROM pulses WHERE id = :id")
     suspend fun getById(id: Long): PulseEntity?
 
-    @Query("SELECT * FROM pulses WHERE timestamp >= :fromEpochMillis ORDER BY timestamp DESC")
-    fun observeSince(fromEpochMillis: Long): Flow<List<PulseEntity>>
-
     @Query("UPDATE pulses SET editLockedAt = :lockedAt WHERE id IN (:ids)")
     suspend fun lockEntries(ids: List<Long>, lockedAt: Long)
 

@@ -1,9 +1,16 @@
 package com.eumeter.app.ui.components.panel
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -13,15 +20,19 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.MetricEntry
 import com.eumeter.app.domain.model.PanelWithMetrics
 import com.eumeter.app.ui.screens.home.HomeViewModel
+import org.json.JSONObject
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -44,6 +55,7 @@ fun PanelCard(
     onDelete: () -> Unit,
     onTimerTap: (metricId: Long) -> Unit = {},
     onTimerStop: (metricId: Long) -> Unit = {},
+    onCompoundTap: () -> Unit = {},
     onLongPress: () -> Unit = {},
     onManualEntry: (metricId: Long, isInteger: Boolean, unit: String, current: String) -> Unit = { _, _, _, _ -> },
     modifier: Modifier = Modifier,
@@ -69,57 +81,179 @@ fun PanelCard(
             onSliderReleaseInt = onSliderReleaseInt,
             onSliderActivate   = onSliderActivate,
             onLongPress        = onLongPress,
-            onGearRelease      = {},
             onManualEntry      = onManualEntry,
             onTimerTap         = { onTimerTap(metrics[0].id) },
             onTimerStop        = { onTimerStop(metrics[0].id) },
             modifier           = modifier,
         )
     } else {
-        val pagerState = rememberPagerState { metrics.size }
+        val displayConfig = panelWithMetrics.panel.displayConfig
+        val showFrontPage = remember(displayConfig) {
+            try { JSONObject(displayConfig).optBoolean("showFrontPage", false) }
+            catch (_: Exception) { false }
+        }
+        // Pages: optional front page at virtual index 0, then each metric in order.
+        val pageItems: List<Metric?> = remember(metrics, showFrontPage) {
+            if (showFrontPage) listOf(null) + metrics else metrics
+        }
+        val totalItems = pageItems.size
+        // Wrap-around carousel: large virtual count starting in the middle.
+        val pagerState = rememberPagerState(initialPage = totalItems * 1000) { totalItems * 2000 }
+        LaunchedEffect(totalItems) { pagerState.scrollToPage(totalItems * 1000) }
         Box(modifier = modifier) {
-        Surface(
-            shape    = MaterialTheme.shapes.medium,
-            color    = MaterialTheme.colorScheme.surfaceVariant,
-            modifier = Modifier.fillMaxSize().combinedClickable(onLongClick = onLongPress, onClick = {}),
-        ) {
-            HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
-                val metric = metrics[page]
-                SingleMetricPanel(
-                    metric            = metric,
-                    latestEntry       = panelWithMetrics.latestEntries[metric.id],
-                    displayConfig     = panelWithMetrics.panel.displayConfig,
-                    timerState        = timerStates[metric.id],
-                    recentlyLogged    = metric.id in recentlyLoggedMetricIds,
-                    periodTotal       = panelWithMetrics.periodTotals[metric.id],
-                    periodCount       = panelWithMetrics.periodCounts[metric.id] ?: 0,
-                    onTapBoolean      = onTapBoolean,
-                    onTapIncrement    = onTapIncrement,
-                    onTapIncrementInt = onTapIncrementInt,
-                    onLogString       = onLogString,
-                    onLogChoice       = onLogChoice,
-                    onSliderRelease    = onSliderRelease,
-                    onSliderReleaseInt = onSliderReleaseInt,
-                    onSliderActivate   = onSliderActivate,
-                    onLongPress        = onLongPress,
-                    onGearRelease      = {},
-                    onManualEntry      = onManualEntry,
-                    onTimerTap         = { onTimerTap(metric.id) },
-                    onTimerStop        = { onTimerStop(metric.id) },
+            Surface(
+                shape    = MaterialTheme.shapes.medium,
+                color    = MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier.fillMaxSize().combinedClickable(onLongClick = onLongPress, onClick = {}),
+            ) {
+                HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
+                    val item = pageItems[page % totalItems]
+                    if (item == null) {
+                        CompoundFrontFace(
+                            panelWithMetrics = panelWithMetrics,
+                            displayConfig    = displayConfig,
+                            onLongPress      = onLongPress,
+                            onTap            = onCompoundTap,
+                        )
+                    } else {
+                        SingleMetricPanel(
+                            metric            = item,
+                            latestEntry       = panelWithMetrics.latestEntries[item.id],
+                            displayConfig     = displayConfig,
+                            timerState        = timerStates[item.id],
+                            recentlyLogged    = item.id in recentlyLoggedMetricIds,
+                            periodTotal       = panelWithMetrics.periodTotals[item.id],
+                            periodCount       = panelWithMetrics.periodCounts[item.id] ?: 0,
+                            onTapBoolean      = onTapBoolean,
+                            onTapIncrement    = onTapIncrement,
+                            onTapIncrementInt = onTapIncrementInt,
+                            onLogString       = onLogString,
+                            onLogChoice       = onLogChoice,
+                            onSliderRelease    = onSliderRelease,
+                            onSliderReleaseInt = onSliderReleaseInt,
+                            onSliderActivate   = onSliderActivate,
+                            onLongPress        = onLongPress,
+                            onManualEntry      = onManualEntry,
+                            onTimerTap         = { onTimerTap(item.id) },
+                            onTimerStop        = { onTimerStop(item.id) },
+                        )
+                    }
+                }
+            }
+            // Compound-satisfied star overlay
+            if (panelWithMetrics.compoundSatisfied) {
+                Text(
+                    text     = "★",
+                    style    = MaterialTheme.typography.labelSmall,
+                    color    = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp),
                 )
             }
         }
-        // Compound-satisfied star overlay
-        if (panelWithMetrics.compoundSatisfied) {
-            Text(
-                text     = "★",
-                style    = MaterialTheme.typography.labelSmall,
-                color    = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(6.dp),
-            )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun CompoundFrontFace(
+    panelWithMetrics: PanelWithMetrics,
+    displayConfig   : String,
+    onLongPress     : () -> Unit,
+    onTap           : () -> Unit = {},
+    modifier        : Modifier = Modifier,
+) {
+    val frontNumericMode = remember(displayConfig) {
+        try { JSONObject(displayConfig).optString("frontNumericMode", "none") }
+        catch (_: Exception) { "none" }
+    }
+    val metrics       = panelWithMetrics.metrics
+    val satisfiedCount = panelWithMetrics.metricSatisfied.values.count { it }
+    val total         = metrics.size
+
+    val numericMetrics = metrics.filter {
+        it.inputType == Metric.InputType.NUMERIC || it.inputType == Metric.InputType.INTEGER
+    }
+    val numericAggregate: Double? = if ((frontNumericMode == "sum" || frontNumericMode == "average") &&
+                                        numericMetrics.isNotEmpty()) {
+        val sum = numericMetrics.sumOf { m ->
+            panelWithMetrics.latestEntries[m.id]?.valueNumeric
+                ?: panelWithMetrics.latestEntries[m.id]?.valueInt?.toDouble()
+                ?: 0.0
         }
+        if (frontNumericMode == "average") sum / numericMetrics.size else sum
+    } else null
+
+    val trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+    val fillColor  = MaterialTheme.colorScheme.primary
+
+    Surface(
+        shape    = MaterialTheme.shapes.medium,
+        color    = MaterialTheme.colorScheme.surfaceVariant,
+        modifier = modifier.fillMaxSize()
+            .combinedClickable(onLongClick = onLongPress, onClick = onTap),
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            Column(
+                modifier            = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (numericAggregate != null) {
+                    val label = if (frontNumericMode == "average") "Avg" else "Sum"
+                    Text(
+                        text  = "$label: ${ "%.4g".format(numericAggregate) }",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                metrics.forEach { metric ->
+                    val entry     = panelWithMetrics.latestEntries[metric.id]
+                    val valueStr  = compoundFrontValueStr(entry)
+                    val satisfied = panelWithMetrics.metricSatisfied[metric.id] ?: false
+                    Row(
+                        modifier             = Modifier.fillMaxWidth(),
+                        verticalAlignment    = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text     = metric.name,
+                            style    = MaterialTheme.typography.labelSmall,
+                            color    = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).padding(end = 4.dp),
+                        )
+                        Text(
+                            text  = valueStr,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (satisfied) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+            }
+            // Satisfaction progress bar at bottom
+            if (total > 0) {
+                val progress = if (panelWithMetrics.compoundSatisfied) 1f
+                               else (satisfiedCount.toFloat() / total).coerceIn(0f, 1f)
+                Canvas(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .height(3.dp),
+                ) {
+                    drawRect(color = trackColor, size = size)
+                    if (progress > 0f) {
+                        drawRect(
+                            color = fillColor,
+                            size  = Size(size.width * progress, size.height),
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -142,7 +276,6 @@ private fun SingleMetricPanel(
     onSliderReleaseInt: (metricId: Long, value: Long) -> Unit,
     onSliderActivate: (metricId: Long, value: Float, min: Float, max: Float, isInteger: Boolean, unit: String) -> Unit,
     onLongPress: () -> Unit,
-    onGearRelease: () -> Unit = {},
     onManualEntry: (metricId: Long, isInteger: Boolean, unit: String, current: String) -> Unit = { _, _, _, _ -> },
     onTimerTap: () -> Unit = {},
     onTimerStop: () -> Unit = {},
@@ -172,7 +305,6 @@ private fun SingleMetricPanel(
                 onSliderRelease  = { value -> onSliderRelease(metric.id, value) },
                 onSliderActivate = { value, min, max -> onSliderActivate(metric.id, value, min, max, false, metric.unit ?: "") },
                 onLongPress      = onLongPress,
-                onGearRelease    = onGearRelease,
                 onManualEntry    = { onManualEntry(metric.id, false, metric.unit ?: "", latestEntry?.valueNumeric?.let { "%.4g".format(it) } ?: "") },
                 onTimerTap       = onTimerTap,
                 onTimerStop      = onTimerStop,
@@ -191,7 +323,6 @@ private fun SingleMetricPanel(
                 onSliderReleaseInt = { value -> onSliderReleaseInt(metric.id, value) },
                 onSliderActivate   = { value, min, max -> onSliderActivate(metric.id, value, min, max, true, metric.unit ?: "") },
                 onLongPress        = onLongPress,
-                onGearRelease      = onGearRelease,
                 onManualEntry      = { onManualEntry(metric.id, true, metric.unit ?: "", latestEntry?.valueInt?.toString() ?: "") },
                 onTimerTap         = onTimerTap,
                 onTimerStop        = onTimerStop,
@@ -225,6 +356,14 @@ private fun SingleMetricPanel(
         Metric.InputType.SURVEY ->
             SurveyPanelPlaceholder(metric = metric, onLongPress = onLongPress, modifier = modifier)
     }
+}
+
+private fun compoundFrontValueStr(entry: MetricEntry?): String = when {
+    entry?.valueNumeric != null -> "%.4g".format(entry.valueNumeric)
+    entry?.valueInt     != null -> "${entry.valueInt}"
+    entry?.valueBool    != null -> if (entry.valueBool == true) "✓" else "✗"
+    entry?.valueText    != null -> entry.valueText.take(14)
+    else                        -> "—"
 }
 
 private fun configTapIncrementNumeric(config: String?): Double =

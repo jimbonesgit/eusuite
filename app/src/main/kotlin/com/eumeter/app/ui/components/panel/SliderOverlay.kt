@@ -1,5 +1,6 @@
 package com.eumeter.app.ui.components.panel
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -38,6 +39,8 @@ fun SliderOverlay(
     modifier : Modifier = Modifier,
 ) {
     val unit = state.unit
+    // Back press cancels the slider without logging.
+    BackHandler { onCancel() }
 
     // Tap-outside scrim
     Box(

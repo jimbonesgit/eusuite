@@ -3,6 +3,7 @@ package com.eumeter.app.di
 import android.content.Context
 import androidx.room.Room
 import com.eumeter.app.data.local.EumeterDatabase
+import com.eumeter.app.data.local.dao.AudioDao
 import com.eumeter.app.data.local.dao.HueDao
 import com.eumeter.app.data.local.dao.MetricDao
 import com.eumeter.app.data.local.dao.MetricEntryDao
@@ -35,11 +36,15 @@ object DatabaseModule {
                 com.eumeter.app.data.local.MIGRATION_1_2,
                 com.eumeter.app.data.local.MIGRATION_2_3,
                 com.eumeter.app.data.local.MIGRATION_3_4,
+                com.eumeter.app.data.local.MIGRATION_4_5,
             )
             .build()
 
     @Provides
     fun providePulseDao(db: EumeterDatabase): PulseDao = db.pulseDao()
+
+    @Provides
+    fun provideAudioDao(db: EumeterDatabase): AudioDao = db.audioDao()
 
     @Provides
     fun provideNoteDao(db: EumeterDatabase): NoteDao = db.noteDao()

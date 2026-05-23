@@ -1,0 +1,12 @@
+package com.eumeter.app.data.local.entity
+
+import androidx.room.Entity
+import androidx.room.PrimaryKey
+
+@Entity(tableName = "audio_recordings")
+data class AudioEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val filePath: String,
+    val durationMs: Long,
+    val timestamp: Long,
+)

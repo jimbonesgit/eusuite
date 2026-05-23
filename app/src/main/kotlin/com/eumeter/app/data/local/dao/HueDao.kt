@@ -22,4 +22,7 @@ interface HueDao {
 
     @Query("SELECT * FROM hues ORDER BY timestamp DESC")
     fun observeAll(): Flow<List<HueEntity>>
+
+    @Query("DELETE FROM hues WHERE id = :id")
+    suspend fun deleteById(id: Long)
 }

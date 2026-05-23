@@ -46,10 +46,14 @@ class MetricDetailViewModel @Inject constructor(
             _uiState.value = state.copy(isSaving = true, error = null)
             try {
                 val config = buildConfig(state)
+                // INTEGER is the accumulate-over-period behaviour of NUMERIC
+                val effectiveInputType = if (
+                    state.inputType == Metric.InputType.NUMERIC && state.accumulate
+                ) Metric.InputType.INTEGER else state.inputType
                 val updated = Metric(
                     id               = metricId,
                     name             = state.name.trim(),
-                    inputType        = state.inputType,
+                    inputType        = effectiveInputType,
                     config           = config,
                     unit             = state.unit.trimOrNull(),
                     icon             = state.icon.trimOrNull(),
@@ -73,31 +77,111 @@ class MetricDetailViewModel @Inject constructor(
             val arr = cfg.optJSONArray("options")
             if (arr != null) repeat(arr.length()) { i -> list.add(arr.getString(i)) }
         }
+        // INTEGER stored in DB = NUMERIC with accumulate=true; show as NUMERIC in the form
+        val effectiveInputType = if (inputType == Metric.InputType.INTEGER)
+            Metric.InputType.NUMERIC else inputType
+        // Convert stored periodHours back to a displayable value+unit
+        val storedHours = cfg.optDouble("periodHours", 24.0)
+        val (periodVal, periodUnit) = when {
+            storedHours < 1.0  -> Pair((storedHours * 60).toInt().toString(), "minutes")
+            storedHours % 24 == 0.0 && storedHours >= 24 -> Pair((storedHours / 24).toInt().toString(), "days")
+            else               -> Pair(storedHours.let {
+                if (it == it.toLong().toDouble()) it.toLong().toString() else it.toString()
+            }, "hours")
+        }
+        val timerMode = when {
+            cfg.optBoolean("enableStopwatch", false) -> "stopwatch"
+            cfg.optBoolean("enableCountdown", false) -> "countdown"
+            else                                      -> "none"
+        }
+        // Fixed period: parse stored anchor string into structured fields
+        val anchor = cfg.optString("periodResetAnchor", "")
+        val anchorParts = anchor.trim().split(" ")
+        val fpType: String
+        val fpWeekdays: List<String>
+        val fpDaysOfMonth: List<Int>
+        val fpTime: String
+        when {
+            anchor.isEmpty() -> {
+                fpType = "daily"; fpWeekdays = listOf("MON"); fpDaysOfMonth = listOf(1); fpTime = "04:00"
+            }
+            anchorParts.size >= 2 && anchorParts[0].all { it.isLetter() || it == ',' } -> {
+                fpType = "weekly"
+                fpWeekdays = anchorParts[0].split(",").map { it.uppercase() }.filter { it.isNotBlank() }.ifEmpty { listOf("MON") }
+                fpDaysOfMonth = listOf(1); fpTime = anchorParts[1]
+            }
+            anchorParts.size >= 2 && anchorParts[0].all { c -> c.isDigit() || c == ',' } -> {
+                fpType = "monthly"; fpWeekdays = listOf("MON")
+                fpDaysOfMonth = anchorParts[0].split(",").mapNotNull { it.toIntOrNull() }.ifEmpty { listOf(1) }
+                fpTime = anchorParts[1]
+            }
+            else -> {
+                fpType = "daily"; fpWeekdays = listOf("MON"); fpDaysOfMonth = listOf(1)
+                fpTime = anchor.ifBlank { "04:00" }
+            }
+        }
+        // Goal: detect type from stored config keys
+        val goalTypeRaw = cfg.optString("goalType", "")
+        val numericGoalType = when {
+            goalTypeRaw.startsWith("record") -> "record"
+            cfg.has("goalCount")             -> "count"
+            cfg.has("goalValue")             -> "threshold"
+            else                             -> "none"
+        }
+        val numericGoalSubtype = when (numericGoalType) {
+            "threshold" -> cfg.optString("goalCheckMode", "latest")
+            "record"    -> goalTypeRaw.removePrefix("record-").ifBlank { "high" }
+            else        -> "latest"
+        }
+        val goalValueStr = when (numericGoalType) {
+            "count"     -> cfg.optInt("goalCount", 1).toString()
+            "threshold" -> cfg.optDouble("goalValue", Double.NaN).takeIf { !it.isNaN() }?.toString() ?: ""
+            else        -> ""
+        }
+        val boolGoalType = when {
+            cfg.has("goalValue") && effectiveInputType == Metric.InputType.BOOLEAN -> "target"
+            cfg.has("goalCount") && effectiveInputType == Metric.InputType.BOOLEAN -> "count"
+            else -> ""
+        }
+        val boolGoalCount = if (cfg.has("goalCount") && effectiveInputType == Metric.InputType.BOOLEAN)
+            cfg.optInt("goalCount", 1).toString() else ""
         return CreateMetricUiState(
             name                  = name,
-            inputType             = inputType,
+            inputType             = effectiveInputType,
             unit                  = unit ?: "",
             icon                  = icon ?: "",
             colorHex              = colorHex ?: "",
             description           = description ?: "",
             groupTag              = groupTag ?: "",
             tapIncrement          = cfg.optDouble("tapIncrement", 1.0).let { if (it == it.toLong().toDouble()) it.toLong().toString() else it.toString() },
-            goalValue             = cfg.optDouble("goalValue", Double.NaN).takeIf { !it.isNaN() }?.toString() ?: "",
+            accumulate            = inputType == Metric.InputType.INTEGER,
+            goalValue             = goalValueStr,
             goalDirection         = cfg.optString("goalDirection", "over"),
             goalCheckMode         = cfg.optString("goalCheckMode", "latest"),
+            numericGoalType       = numericGoalType,
+            numericGoalSubtype    = numericGoalSubtype,
             satisfactionCount     = cfg.optInt("satisfactionCount", 1).toString(),
-            periodMode            = cfg.optString("periodMode", "rolling"),
-            periodHours           = cfg.optInt("periodHours", 24).toString(),
-            periodResetAnchor     = cfg.optString("periodResetAnchor", ""),
+            periodMode            = cfg.optString("periodMode", "fixed"),
+            periodValue           = periodVal,
+            periodUnit            = periodUnit,
+            periodResetAnchor     = anchor,
+            fixedPeriodType       = fpType,
+            fixedPeriodTime       = fpTime,
+            fixedPeriodWeekdays   = fpWeekdays,
+            fixedPeriodDaysOfMonth = fpDaysOfMonth,
             editLockMode          = editLockMode,
             editGraceMinutes      = editGraceMinutes?.toString() ?: "5",
-            enableStopwatch       = cfg.optBoolean("enableStopwatch", false),
-            enableCountdown       = cfg.optBoolean("enableCountdown", false),
+            timerMode             = timerMode,
             countdownMinutes      = cfg.optInt("countdownMinutes", 5).toString(),
             tapMode               = cfg.optString("tapMode", "toggle"),
             stateMode             = cfg.optString("stateMode", "timestamped"),
-            boolGoalValue         = if (cfg.has("goalValue")) cfg.optBoolean("goalValue", true).toString() else "",
+            boolGoalValue         = if (cfg.has("goalValue") && effectiveInputType == Metric.InputType.BOOLEAN) cfg.optBoolean("goalValue", true).toString() else "",
+            boolGoalType          = boolGoalType,
+            boolGoalCount         = boolGoalCount,
+            displayName           = cfg.optString("displayName", ""),
+            goalColorHex          = cfg.optString("goalColor", ""),
             multipleChoiceOptions = options,
+            allowFreeEntry        = cfg.optBoolean("allowFreeEntry", false),
         )
     }
 
@@ -106,26 +190,52 @@ class MetricDetailViewModel @Inject constructor(
         when (state.inputType) {
             Metric.InputType.NUMERIC, Metric.InputType.INTEGER -> {
                 state.tapIncrement.toDoubleOrNull()?.let { obj.put("tapIncrement", it) }
-                state.goalValue.toDoubleOrNull()?.let {
-                    obj.put("goalValue", it)
-                    obj.put("goalDirection", state.goalDirection)
-                    obj.put("goalCheckMode", state.goalCheckMode)
+                // Goal
+                when (state.numericGoalType) {
+                    "count"     -> state.goalValue.toIntOrNull()?.let { obj.put("goalCount", it) }
+                    "threshold" -> {
+                        state.goalValue.toDoubleOrNull()?.let { obj.put("goalValue", it) }
+                        obj.put("goalDirection", state.goalDirection)
+                        obj.put("goalCheckMode", state.numericGoalSubtype)
+                    }
+                    "record"    -> obj.put("goalType", "record-${state.numericGoalSubtype}")
                 }
+                // Period
                 obj.put("periodMode", state.periodMode)
-                state.periodHours.toIntOrNull()?.let { obj.put("periodHours", it) }
-                state.periodResetAnchor.trimOrNull()?.let { obj.put("periodResetAnchor", it) }
-                if (state.enableStopwatch) obj.put("enableStopwatch", true)
-                if (state.enableCountdown) {
-                    obj.put("enableCountdown", true)
-                    state.countdownMinutes.toIntOrNull()?.let { obj.put("countdownMinutes", it) }
+                // Convert periodValue + periodUnit → hours
+                val periodHours = state.periodValue.toDoubleOrNull()?.let { v ->
+                    when (state.periodUnit) {
+                        "minutes" -> v / 60.0
+                        "days"    -> v * 24.0
+                        else      -> v  // hours
+                    }
+                }
+                periodHours?.let { obj.put("periodHours", it) }
+                if (state.periodMode == "fixed") {
+                    val anchor = when (state.fixedPeriodType) {
+                        "weekly"  -> "${state.fixedPeriodWeekdays.sorted().joinToString(",")} ${state.fixedPeriodTime}"
+                        "monthly" -> "${state.fixedPeriodDaysOfMonth.sorted().joinToString(",")} ${state.fixedPeriodTime}"
+                        else      -> state.fixedPeriodTime
+                    }
+                    obj.put("periodResetAnchor", anchor)
+                }
+                when (state.timerMode) {
+                    "stopwatch" -> obj.put("enableStopwatch", true)
+                    "countdown" -> {
+                        obj.put("enableCountdown", true)
+                        state.countdownMinutes.toIntOrNull()?.let { obj.put("countdownMinutes", it) }
+                    }
                 }
             }
             Metric.InputType.BOOLEAN -> {
                 obj.put("tapMode",   state.tapMode)
                 obj.put("stateMode", state.stateMode)
-                when (state.boolGoalValue) {
-                    "true"  -> obj.put("goalValue", true)
-                    "false" -> obj.put("goalValue", false)
+                when (state.boolGoalType) {
+                    "target" -> when (state.boolGoalValue) {
+                        "true"  -> obj.put("goalValue", true)
+                        "false" -> obj.put("goalValue", false)
+                    }
+                    "count" -> state.boolGoalCount.toIntOrNull()?.let { obj.put("goalCount", it) }
                 }
             }
             Metric.InputType.STRING, Metric.InputType.SURVEY -> {
@@ -138,8 +248,11 @@ class MetricDetailViewModel @Inject constructor(
                 obj.put("options", arr)
                 state.satisfactionCount.toIntOrNull()?.let { obj.put("satisfactionCount", it) }
                 obj.put("periodMode", state.periodMode)
+                if (state.allowFreeEntry) obj.put("allowFreeEntry", true)
             }
         }
+        if (state.displayName.isNotBlank()) obj.put("displayName", state.displayName.trim())
+        if (state.goalColorHex.isNotBlank()) obj.put("goalColor", state.goalColorHex.trim())
         return obj.toString()
     }
 

@@ -25,7 +25,7 @@ These are locked and can be built against.
 | Value visibility | Configurable on all panels — all types. Hidden panels illuminate then fade on any log to confirm |
 | Goal/threshold | Per Metric config: BOOLEAN = user-defined true/false goal; NUMERIC/INTEGER = numeric threshold with over/under direction; STRING/MULTIPLE_CHOICE/SURVEY = frequency-based. Panel fill/color animates toward goal |
 | Period reset | All Metrics: configurable rolling window (last N hours) or fixed reset at a custom time (e.g. 06:00 daily, Monday weekly). Defaults to rolling 24h |
-| Compound satisfaction | Compound panels: any / all / proportion of Metrics satisfied for goal indicator |
+| Compound satisfaction | Compound panels: any / all / custom AND/OR rule tree for goal indicator |
 | Slider panel expand | Panel expands as overlay above grid (no reflow) |
 | Compound panel | One Panel can contain multiple Metrics; swipe horizontally within the panel to navigate them |
 | Panel management | Long-press on home to edit/remove + unified Manage screen from corner icon |
@@ -167,9 +167,10 @@ Panels are **view widgets on the home grid** pointing at one or more **Metric** 
 - **Variable grid size** — user-set per panel (e.g. 1×1, 2×1, 1×2, 2×2 within the 4-column grid).
 - **Order fully customizable.**
 - **Resize gesture** — corner drag to resize a panel; neighbours are pushed. Home is a vertically scrolling grid.
-- **Compound panels** — a single panel can contain multiple Metrics, navigated by horizontal swipe within the panel. No extra taps needed.
+- **Compound panels** — a single panel can contain multiple Metrics, navigated by horizontal swipe within the panel. Managed via homescreen-folder interaction in edit mode (see below). No extra taps needed.
 - **Long-press on home** — enters edit mode for on-screen reposition, resize (corner drag), and remove. Scope is spatial/layout only.
 - **Manage screen (corner icon)** — list-based view of all Metrics: rename, reconfigure type/config, archive. Overlapping in surface but distinct in scope from long-press.
+- **Archive ↔ homescreen are tightly coupled** — archiving a Metric immediately removes its panel from the homescreen. Unarchiving restores it. The panel entity is never deleted by archival; the homescreen simply filters out panels whose every Metric is archived. For compound panels, only the archived Metric's slot is removed; the panel stays visible as long as at least one Metric remains active.
 
 ---
 
@@ -242,9 +243,9 @@ Each Metric can have an optional goal in its config. The goal is always user-def
 Periods reset on the configured schedule. `periodMode: rolling` = last N hours always; `periodMode: fixed` = resets at a user-set anchor time (e.g. 06:00 daily). All Metric types support this. Defaults to rolling 24h.
 
 **Compound panel satisfaction display** — set per panel, applies when a panel has multiple Metrics:
-- `any` — satisfied indicator if any Metric in the panel is satisfied
-- `all` — satisfied only when every Metric in the panel is satisfied
-- `proportion` — fill/gradient reflects what fraction of the panel’s Metrics are satisfied
+- `any` — satisfied if any Metric in the panel is satisfied (flat OR shortcut)
+- `all` — satisfied only when every Metric is satisfied (flat AND shortcut)
+- `custom` — arbitrary AND/OR rule tree; UI exposes a nested rule builder where each group has an AND/OR toggle and children can be individual metrics or further nested groups
 
 ---
 
@@ -265,9 +266,35 @@ A Panel pointing at multiple Metrics:
 - Displays the first Metric by default.
 - **Horizontal swipe within the panel** reveals the next Metric's input.
 - Each Metric in the panel follows its own interaction model (tap/hold rules above).
-- Goal indicator on the panel uses the panel’s `satisfactionMode` (any / all / proportion) to reflect how many of its Metrics are satisfied.
+- Goal indicator on the panel uses the panel's `satisfactionMode` (any / all / custom) to determine when the panel is considered satisfied.
 - Use case: one "Exercise" panel containing Running, Cycling, Swimming — no extra taps to switch between them.
 - **Gesture conflict handling:** horizontal swipe within a compound panel is consumed by the panel's pager; vertical scroll is handled by the outer grid. Requires explicit `nestedScrollConnection` / gesture priority implementation — in scope, analogous to Android home screen widgets with horizontal scroll.
+
+#### Compound Panel Edit Mode — Homescreen Folder Model
+
+Managing which Metrics belong to a compound panel uses the same mental model as Android homescreen folders:
+
+**Creating a compound panel:**
+- In edit mode, drag one panel on top of another → they merge into a compound panel. The dragged panel's Metric is added to the target; the dragged panel is removed.
+- Immediately after merge, a small **"Undo"** button appears **overlaid on the compound panel itself** (not in a global snackbar). It is transient — disappears automatically after ~3 seconds, or immediately on any further interaction with the grid. Tapping it reverses the merge: the panels return to their previous positions and sizes.
+
+**Entering a compound panel:**
+- In edit mode, tap a compound panel → the panel **opens in-place**, expanding to reveal its contained Metrics as individual draggable sub-cards arranged inside the panel boundary. The rest of the grid dims.
+
+**Removing a Metric from a compound panel:**
+- With the compound panel open, drag a sub-card out beyond the panel boundary → it is extracted and placed on the grid as a new standalone panel. No slide-to-remove; no popup.
+
+**Adding a Metric to an open compound panel:**
+- Drag any standalone panel from the grid into the open compound panel → its Metric is merged in.
+
+**Closing the compound panel:**
+- Tap anywhere outside the open compound panel boundary, or press Back, to collapse it back to its normal view.
+
+**Compound panel with only one Metric remaining:**
+- If the last extraction would leave zero Metrics the gesture is rejected (sub-card snaps back). If extraction leaves exactly one Metric it becomes a regular (non-compound) panel automatically.
+
+**Other settings (size, colours, display config):**
+- Still accessed via the settings gear icon that appears on panels in edit mode — this opens the `PanelEditSheet` bottom sheet. That sheet no longer includes the compound metric picker (managed spatially instead).
 
 ---
 
@@ -282,7 +309,7 @@ Stored per Panel:
 | Value mode | Latest single entry / Today's running total. For `persist-until-changed` BOOLEAN panels: always shows the last recorded entry regardless of period |
 | False color | Custom hex or default grey |
 | True color (BOOLEAN) | Custom hex or Metric color |
-| Satisfaction mode | (compound panels only) any / all / proportion |
+| Satisfaction mode | (compound panels only) any / all / custom (AND/OR tree) |
 
 ---
 

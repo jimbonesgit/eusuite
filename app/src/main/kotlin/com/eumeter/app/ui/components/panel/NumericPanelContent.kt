@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -48,6 +47,7 @@ import kotlin.math.sqrt
 private const val HOLD_FOR_ICONS_MS   = 250L   // hold this long → show gear + edit icons
 private const val HOLD_FOR_EDIT_MS    = 550L   // hold still this long → enter home edit mode
 private const val TAP_MAX_MS          = 300L
+private const val TAP_MAX_DRIFT_DP    = 16f    // max finger travel to still count as a tap (rejects pager swipes)
 private const val MIN_COMMIT_DP       = 24f
 private const val SCRUBBER_START_DP   = 12f
 private const val STILL_THRESHOLD_DP  = 8f
@@ -60,7 +60,6 @@ private const val ICON_HIT_DP         = 44f    // square hit area for each relea
  * - Quick tap (< 300 ms)  → [onTap]
  * - Hold still ≥ 700 ms   → open edit sheet via [onLongPress]
  * - Hold + horizontal drag → [onSliderActivate] (slider overlay pops up)
- *   - During drag: if released over gear icon → [onLongPress]
  *   - During drag: if released over manual-entry icon → [onManualEntry]
  *   - Otherwise on release: [onSliderRelease] with committed value
  */
@@ -76,7 +75,6 @@ fun NumericPanelContent(
     onSliderRelease : (Double) -> Unit,
     onSliderActivate: (value: Float, min: Float, max: Float) -> Unit,
     onLongPress     : () -> Unit,
-    onGearRelease   : () -> Unit = {},
     onManualEntry   : () -> Unit = {},
     onTimerTap      : () -> Unit = {},
     onTimerStop     : () -> Unit = {},
@@ -94,7 +92,6 @@ fun NumericPanelContent(
     onSliderReleaseInt = { _ -> },
     onSliderActivate   = onSliderActivate,
     onLongPress        = onLongPress,
-    onGearRelease      = onGearRelease,
     onManualEntry      = onManualEntry,
     onTimerTap         = onTimerTap,
     onTimerStop        = onTimerStop,
@@ -113,7 +110,6 @@ fun IntegerPanelContent(
     onSliderReleaseInt : (Long) -> Unit,
     onSliderActivate   : (value: Float, min: Float, max: Float) -> Unit,
     onLongPress        : () -> Unit,
-    onGearRelease      : () -> Unit = {},
     onManualEntry      : () -> Unit = {},
     onTimerTap         : () -> Unit = {},
     onTimerStop        : () -> Unit = {},
@@ -131,7 +127,6 @@ fun IntegerPanelContent(
     onSliderReleaseInt = onSliderReleaseInt,
     onSliderActivate   = onSliderActivate,
     onLongPress        = onLongPress,
-    onGearRelease      = onGearRelease,
     onManualEntry      = onManualEntry,
     onTimerTap         = onTimerTap,
     onTimerStop        = onTimerStop,
@@ -152,7 +147,6 @@ private fun NumericOrIntegerContent(
     onSliderReleaseInt : (Long) -> Unit,
     onSliderActivate   : (value: Float, min: Float, max: Float) -> Unit,
     onLongPress        : () -> Unit,
-    onGearRelease      : () -> Unit = {},
     onManualEntry      : () -> Unit,
     onTimerTap         : () -> Unit,
     onTimerStop        : () -> Unit,
@@ -162,6 +156,7 @@ private fun NumericOrIntegerContent(
     val minCommitPx   = MIN_COMMIT_DP    * density
     val scrubStartPx  = SCRUBBER_START_DP * density
     val stillThreshPx = STILL_THRESHOLD_DP * density
+    val tapSlopPx     = TAP_MAX_DRIFT_DP * density
     val iconHitPx     = ICON_HIT_DP * density
 
     val cfg = remember(metric.config) {
@@ -237,6 +232,7 @@ private fun NumericOrIntegerContent(
                     liveValue = baseValue
                     var sliderOn  = false
                     var editOn    = false
+                    var maxDrift  = 0f
 
                     try {
                         while (true) {
@@ -252,13 +248,11 @@ private fun NumericOrIntegerContent(
 
                                     sliderOn -> {
                                         val hOffset = lastPos.x - startPos.x
-                                        // Hit-test: gear = bottom-right, manual-entry = bottom-left
-                                        val gearX  = panelSize.width.toFloat()  - iconHitPx
+                                        // Hit-test: manual-entry = bottom-left
                                         val editX  = 0f
                                         val iconY  = panelSize.height.toFloat() - iconHitPx
 
                                         when {
-                                            lastPos.x >= gearX && lastPos.y >= iconY -> onGearRelease()
                                             lastPos.x <= editX + iconHitPx && lastPos.y >= iconY -> onManualEntry()
                                             abs(hOffset) >= minCommitPx -> {
                                                 if (isInteger) onSliderReleaseInt(liveValue.roundToInt().toLong())
@@ -267,7 +261,7 @@ private fun NumericOrIntegerContent(
                                         }
                                     }
 
-                                    elapsed < TAP_MAX_MS -> {
+                                    elapsed < TAP_MAX_MS && maxDrift < tapSlopPx -> {
                                         if (enableTimer) onTimerTap()
                                         else onTap()
                                     }
@@ -279,6 +273,7 @@ private fun NumericOrIntegerContent(
                             val hOffset    = lastPos.x - startPos.x
                             val dy         = lastPos.y - startPos.y
                             val totalDrift = sqrt(hOffset * hOffset + dy * dy)
+                            if (totalDrift > maxDrift) maxDrift = totalDrift
 
                             when {
                                 sliderOn -> {
@@ -371,17 +366,8 @@ private fun NumericOrIntegerContent(
                 }
             }
 
-            // Gear icon — bottom-right release target (shows while slider active)
+            // Manual-entry icon — bottom-left release target (shows while slider active)
             if (showIcons) {
-                Icon(
-                    imageVector        = Icons.Outlined.Settings,
-                    contentDescription = "Panel settings",
-                    tint               = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                    modifier           = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(8.dp)
-                        .size(28.dp),
-                )
                 Icon(
                     imageVector        = Icons.Outlined.Edit,
                     contentDescription = "Manual entry",

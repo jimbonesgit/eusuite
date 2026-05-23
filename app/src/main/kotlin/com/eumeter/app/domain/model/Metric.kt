@@ -21,9 +21,9 @@ data class Metric(
         val displayName: String get() = when (this) {
             BOOLEAN         -> "Yes / No"
             NUMERIC         -> "Number"
-            INTEGER         -> "Counter"
+            INTEGER         -> "Number"   // treated as NUMERIC with accumulate; hidden from picker
             STRING          -> "Text"
-            MULTIPLE_CHOICE -> "Multiple choice"
+            MULTIPLE_CHOICE -> "Multiple Choice"
             SURVEY          -> "Survey"
         }
     }

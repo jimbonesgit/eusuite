@@ -18,9 +18,6 @@ interface MetricDao {
     @Update
     suspend fun update(metric: MetricEntity)
 
-    @Delete
-    suspend fun delete(metric: MetricEntity)
-
     @Query("SELECT * FROM metrics WHERE isArchived = 0 ORDER BY name ASC")
     fun observeActive(): Flow<List<MetricEntity>>
 

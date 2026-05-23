@@ -15,9 +15,6 @@ class PulseRepositoryImpl @Inject constructor(
     override fun observeAll(): Flow<List<Pulse>> =
         dao.observeAll().map { list -> list.map { it.toDomain() } }
 
-    override fun observeSince(fromEpochMillis: Long): Flow<List<Pulse>> =
-        dao.observeSince(fromEpochMillis).map { list -> list.map { it.toDomain() } }
-
     override suspend fun getById(id: Long): Pulse? =
         dao.getById(id)?.toDomain()
 

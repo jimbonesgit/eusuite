@@ -4,6 +4,7 @@ import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.eumeter.app.data.local.dao.AudioDao
 import com.eumeter.app.data.local.dao.HueDao
 import com.eumeter.app.data.local.dao.MetricDao
 import com.eumeter.app.data.local.dao.MetricEntryDao
@@ -12,6 +13,7 @@ import com.eumeter.app.data.local.dao.PanelDao
 import com.eumeter.app.data.local.dao.PulseDao
 import com.eumeter.app.data.local.dao.SurveyDao
 import com.eumeter.app.data.local.entity.AnswerEntity
+import com.eumeter.app.data.local.entity.AudioEntity
 import com.eumeter.app.data.local.entity.HueEntity
 import com.eumeter.app.data.local.entity.MetricEntity
 import com.eumeter.app.data.local.entity.MetricEntryEntity
@@ -28,6 +30,7 @@ import com.eumeter.app.data.local.entity.SurveyResponseEntity
         PulseEntity::class,
         NoteEntity::class,
         HueEntity::class,
+        AudioEntity::class,
         MetricEntity::class,
         MetricEntryEntity::class,
         PanelEntity::class,
@@ -37,13 +40,14 @@ import com.eumeter.app.data.local.entity.SurveyResponseEntity
         SurveyResponseEntity::class,
         AnswerEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class EumeterDatabase : RoomDatabase() {
     abstract fun pulseDao(): PulseDao
     abstract fun noteDao(): NoteDao
     abstract fun hueDao(): HueDao
+    abstract fun audioDao(): AudioDao
     abstract fun metricDao(): MetricDao
     abstract fun metricEntryDao(): MetricEntryDao
     abstract fun panelDao(): PanelDao
@@ -71,6 +75,21 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
                 `colorArgb` INTEGER NOT NULL,
                 `timestamp` INTEGER NOT NULL
             )"""
+        )
+    }
+}
+
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `notes` ADD COLUMN `type` TEXT NOT NULL DEFAULT 'WORD'")
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `audio_recordings` (
+                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                `filePath` TEXT NOT NULL,
+                `durationMs` INTEGER NOT NULL,
+                `timestamp` INTEGER NOT NULL
+            )""".trimIndent()
         )
     }
 }

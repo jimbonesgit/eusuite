@@ -1,15 +1,16 @@
 package com.eumeter.app.ui.components.pulse
 
+import android.media.MediaRecorder
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
@@ -28,10 +30,19 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Notes
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -40,9 +51,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -52,36 +65,37 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.eumeter.app.ui.components.pulse.internal.AudioSheet
 import com.eumeter.app.ui.components.pulse.internal.HueButton
 import com.eumeter.app.ui.components.pulse.internal.HueFieldCanvas
 import com.eumeter.app.ui.components.pulse.internal.NoteButton
+import com.eumeter.app.ui.theme.ArcHigh
+import com.eumeter.app.ui.theme.ArcLow
+import com.eumeter.app.ui.theme.ArcMid
 import com.eumeter.app.ui.components.pulse.internal.PostPulseChip
 import com.eumeter.app.ui.components.pulse.internal.PulseArcCanvas
 import com.eumeter.app.ui.components.pulse.internal.PulseButton
-import com.eumeter.app.ui.components.pulse.internal.hueFieldColorAt
+import com.eumeter.app.ui.components.pulse.internal.computeArcAngles
+import com.eumeter.app.ui.components.pulse.internal.hueArcColorAt
+import com.eumeter.app.ui.components.pulse.internal.hueArcContains
 import com.eumeter.app.ui.screens.pulse.EntryOrigin
 import com.eumeter.app.ui.screens.pulse.PendingEntry
 import com.eumeter.app.ui.screens.pulse.PulseViewModel
@@ -91,14 +105,19 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import kotlin.math.atan2
 import kotlin.math.sqrt
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-
+import java.io.File
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PulseOverlay(
     onNavigateToLog: () -> Unit = {},
     onNavigateToHome: () -> Unit = {},
+    isOnHome: Boolean = false,
     onGestureActiveChanged: (Boolean) -> Unit = {},
     onArcAlphaChanged: (Float) -> Unit = {},
     modifier: Modifier = Modifier,
@@ -107,7 +126,7 @@ fun PulseOverlay(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
     // Activity-root view + its on-screen position; needed to translate sheet-popup
-    // coords (which live in a separate window) into root-Box coords (where panelRect lives).
+    // coords (which live in a separate window) into root-Box coords.
     val activityView = LocalView.current
     var rootOnScreen by remember { mutableStateOf(intArrayOf(0, 0)) }
 
@@ -128,12 +147,43 @@ fun PulseOverlay(
     var showWordSheet           by remember { mutableStateOf(false) }
     var showNoteSheet           by remember { mutableStateOf(false) }
     var returnToAnnotationSheet by remember { mutableStateOf(false) }
+
+    // ── Note-button directional-menu state ────────────────────────────────────
+    var noteButtonCenterScreen by remember { mutableStateOf(Offset.Zero) }
+    var noteMenuExpanded       by remember { mutableStateOf(false) }
+    var noteHoveredIndex       by remember { mutableStateOf<Int?>(null) }
+    var showFreeNoteSheet      by remember { mutableStateOf(false) }
+    var showAudioSheet         by remember { mutableStateOf(false) }
+    var audioAutoStart         by remember { mutableStateOf(false) }
     // The entry currently being annotated (set when annotation sheet opens)
     var annotatingEntry by remember { mutableStateOf<PendingEntry?>(null) }
     // Local field state — seeded from annotatingEntry when sheet opens
     var scoreText   by remember { mutableStateOf("") }
     var noteText    by remember { mutableStateOf("") }
     var pickedColor by remember { mutableStateOf(Color.Transparent) }
+
+    // ── Type-specific edit sheet state (AUDIO / FREE_NOTE chip taps) ─────────
+    var showNoteEditSheet     by remember { mutableStateOf(false) }
+    var noteEditText          by remember { mutableStateOf("") }
+    // Non-null when the next AudioSheet save should append to an existing entry
+    var audioReplaceTimestamp    by remember { mutableStateOf<Long?>(null) }
+    // Pre-loaded duration/text when re-opening AudioSheet for an existing entry
+    var audioSheetInitialDurationMs by remember { mutableLongStateOf(0L) }
+    var audioSheetInitialNoteText   by remember { mutableStateOf("") }
+    // Recovered recording from a pending-discard undo
+    var audioSheetRecoveredPath     by remember { mutableStateOf("") }
+    var audioSheetRecoveredMs       by remember { mutableLongStateOf(0L) }
+    // Pending-discard undo chip
+    var discardedAudioPath          by remember { mutableStateOf("") }
+    var discardedAudioMs            by remember { mutableLongStateOf(0L) }
+    var discardedNote               by remember { mutableStateOf("") }
+    var discardedReplaceTs          by remember { mutableStateOf<Long?>(null) }
+    var discardedInitialMs          by remember { mutableLongStateOf(0L) }
+    var showDiscardChip             by remember { mutableStateOf(false) }
+    // Shows briefly after the annotator closes with every field cleared.
+    var showAnnotationDiscardedChip by remember { mutableStateOf(false) }
+    var discardedRecorder           by remember { mutableStateOf<MediaRecorder?>(null) }
+    var audioSheetResumeRecorder    by remember { mutableStateOf<MediaRecorder?>(null) }
 
     // Track which annotation field was last focused so we can restore the IME
     // focus to the same field when the sheet re-opens (e.g. after hue picker).
@@ -143,126 +193,250 @@ fun PulseOverlay(
     // current IME state when leaving the sheet for the hue picker so we can
     // mirror the user's prior keyboard state on return.
     var reopenWithKeyboard by remember { mutableStateOf(true) }
-    val scoreFocusReq    = remember { FocusRequester() }
     val noteFocusReq     = remember { FocusRequester() }
+
+    // ── Pulse tap mode state ────────────────────────────────────────────────────
+    var pulseTapModeActive by remember { mutableStateOf(false) }
+    var tapHasSelection    by remember { mutableStateOf(false) }
+    var lastTapValue       by remember { mutableStateOf<Int?>(null) }  // persists across open/close
 
     // ── Hue panel / drag state ────────────────────────────────────────────────
     var huePanelOpen          by remember { mutableStateOf(false) }
+    var hueTapPreviewPos      by remember { mutableStateOf(Offset.Zero) }  // tap-mode preview
+    var lastHueTapPos         by remember { mutableStateOf(Offset.Zero) }  // persists across open/close
     var isHueGestureActive    by remember { mutableStateOf(false) }
     var hueDragOffset         by remember { mutableStateOf(Offset.Zero) }
     var hueButtonCenterScreen by remember { mutableStateOf(Offset.Zero) }
     var swatchCenterScreen    by remember { mutableStateOf(Offset.Zero) }
     var screenSize            by remember { mutableStateOf(Size.Zero) }
-    // Last observed IME height in px, captured at the moment the user begins
-    // a hue gesture from the annotation sheet swatch. Used as a floor for the
-    // hue panel's bottom position so the panel stays visible while the IME
-    // animates away (otherwise WindowInsets.ime briefly reads 0 and the panel
-    // drops back under the still-visible keyboard).
-    var hueImeFloorPx         by remember { mutableIntStateOf(0) }
 
-    val density             = LocalDensity.current
-    val panelMaxSidePx      = with(density) { 320.dp.toPx() }
-    val panelBottomGapPx    = with(density) { 128.dp.toPx() }
-    val panelHorizPaddingPx = with(density) { 24.dp.toPx() }
-    // Live IME inset (px). When the keyboard is up we lift the hue panel above
-    // it; when down we use the normal bottom gap (which clears the button row).
-    val imeBottomPx         = WindowInsets.ime.getBottom(density)
-    // Effective IME floor used to position the hue panel — takes the larger of
-    // the live inset and the snapshot taken at swatch-down, so the panel stays
-    // above the keyboard region throughout the IME dismissal animation.
-    val effectiveImePx      = maxOf(imeBottomPx, hueImeFloorPx)
-    val panelRect = remember(screenSize, effectiveImePx) {
-        if (screenSize == Size.Zero) Rect.Zero
-        else {
-            val side       = minOf(screenSize.width - panelHorizPaddingPx * 2f, panelMaxSidePx)
-            val left       = (screenSize.width - side) / 2f
-            // If IME is (or was just) visible, sit just above it with a small
-            // gap; otherwise use the standard gap above the button row.
-            val bottomGap  = if (effectiveImePx > 0) effectiveImePx.toFloat() + with(density) { 16.dp.toPx() }
-                             else panelBottomGapPx
-            val bottom     = screenSize.height - bottomGap
-            Rect(left, bottom - side, left + side, bottom)
-        }
+    val density          = LocalDensity.current
+    val hueInnerRadiusPx = with(density) { 40.dp.toPx() }
+    val arcMarginPx      = with(density) { 6.dp.toPx() }
+    // Outer radius: distance from the hue button to the left screen margin, so the
+    // arc's leftmost sweep point lands exactly at the screen edge.
+    val hueOuterRadiusPx = if (hueButtonCenterScreen == Offset.Zero || screenSize == Size.Zero)
+        with(density) { 260.dp.toPx() }
+    else
+        (hueButtonCenterScreen.x - arcMarginPx).coerceAtLeast(with(density) { 200.dp.toPx() })
+
+    // Angular range of the arc — computed from where the button actually is on-screen
+    // so the arc never bleeds off either edge. Falls back to straight-up when not yet measured.
+    val (arcStartDeg, arcSweepDeg) = if (hueButtonCenterScreen == Offset.Zero || screenSize == Size.Zero)
+        270f to 0f
+    else
+        computeArcAngles(hueButtonCenterScreen.x, screenSize.width, hueOuterRadiusPx, arcMarginPx)
+
+    // Cancel button geometry — sits directly above the topmost point of the hue arc.
+    val cancelButtonSizeDp  = 64.dp
+    val cancelButtonSizePx  = with(density) { cancelButtonSizeDp.toPx() }
+    val cancelGapPx         = with(density) { 24.dp.toPx() }
+    val cancelHitPaddingPx  = with(density) { 8.dp.toPx() }
+    val cancelHitRadiusPx   = cancelButtonSizePx / 2f + cancelHitPaddingPx
+    fun cancelCenter(anchor: Offset): Offset = Offset(
+        anchor.x,
+        anchor.y - hueOuterRadiusPx - cancelGapPx - cancelButtonSizePx / 2f,
+    )
+    fun isOverCancel(pos: Offset, anchor: Offset): Boolean {
+        if (pos == Offset.Zero || anchor == Offset.Zero) return false
+        val c  = cancelCenter(anchor)
+        val dx = pos.x - c.x
+        val dy = pos.y - c.y
+        return dx * dx + dy * dy <= cancelHitRadiusPx * cancelHitRadiusPx
     }
-    val fadeFullPx    = with(density) { 80.dp.toPx() }
+
+    val fadeFullPx    = with(density) { 30.dp.toPx() }
     val hueDist       = sqrt(hueDragOffset.x * hueDragOffset.x + hueDragOffset.y * hueDragOffset.y)
     val hueFieldAlpha = when {
         huePanelOpen       -> 1f
         isHueGestureActive -> (hueDist / fadeFullPx).coerceIn(0f, 1f)
         else               -> 0f
     }
-    val hueThumbScreen = hueButtonCenterScreen + hueDragOffset
-    val hueThumbColor  = if (panelRect.isEmpty || !panelRect.contains(hueThumbScreen))
-        pickedColor else hueFieldColorAt(hueThumbScreen, panelRect)
+    val hueThumbScreen    = hueButtonCenterScreen + hueDragOffset
+    var lastHueArcColor   by remember { mutableStateOf(pickedColor) }
+    val hueThumbInsideArc = hueArcContains(hueThumbScreen, hueButtonCenterScreen, hueInnerRadiusPx, hueOuterRadiusPx, arcStartDeg, arcSweepDeg)
+    val hueThumbColor     = when {
+        hueThumbInsideArc ->
+            hueArcColorAt(hueThumbScreen, hueButtonCenterScreen, hueInnerRadiusPx, hueOuterRadiusPx, arcStartDeg, arcSweepDeg)
+        hueTapPreviewPos != Offset.Zero ->
+            hueArcColorAt(hueTapPreviewPos, hueButtonCenterScreen, hueInnerRadiusPx, hueOuterRadiusPx, arcStartDeg, arcSweepDeg)
+        else -> lastHueArcColor
+    }
+    SideEffect { if (hueThumbInsideArc || hueTapPreviewPos != Offset.Zero) lastHueArcColor = hueThumbColor }
 
     // ── Reopen annotation sheet after hue panel closes ────────────────────────
     LaunchedEffect(huePanelOpen) {
+        if (huePanelOpen) {
+            // Restore last tap position so the circle is visible on re-open.
+            if (lastHueTapPos != Offset.Zero) hueTapPreviewPos = lastHueTapPos
+        }
         if (!huePanelOpen && returnToAnnotationSheet) {
             returnToAnnotationSheet = false
             showNoteSheet = true
-            // Hue interaction done — drop the IME-floor snapshot so the next
-            // standalone HueButton pick uses the normal panel anchor.
-            hueImeFloorPx = 0
         }
     }
 
-    // ── Helper: open annotation sheet for a specific entry ────────────────────
+    // ── Helper: open the appropriate edit/annotation sheet for a specific entry ─
     fun openAnnotationSheet(entry: PendingEntry) {
         // Re-fetch latest state from VM in case a previous save updated the entry
         val latest = uiState.pendingEntries.find { it.originTimestamp == entry.originTimestamp } ?: entry
-        scoreText   = latest.pulseScore?.toString() ?: ""
-        noteText    = latest.noteText ?: ""
-        pickedColor = latest.hueColorArgb?.let { Color(it) } ?: Color.Transparent
         annotatingEntry = latest
         // Clear "Saved" chip so the timer resets when the sheet closes again
         savedTimestamps = savedTimestamps - latest.originTimestamp
         viewModel.markAnnotated(latest.originTimestamp)
-        // Fresh open: default behaviour is to surface the keyboard.
-        reopenWithKeyboard = true
-        showNoteSheet = true
+        when (latest.originType) {
+            EntryOrigin.AUDIO -> {
+                audioReplaceTimestamp       = latest.originTimestamp
+                audioSheetInitialDurationMs = latest.audioDurationMs ?: 0L
+                audioSheetInitialNoteText   = latest.noteText ?: ""
+                audioAutoStart              = false
+                showAudioSheet              = true
+            }
+            EntryOrigin.FREE_NOTE -> {
+                noteEditText = latest.noteText ?: ""
+                showNoteEditSheet = true
+            }
+            else -> {
+                scoreText   = latest.pulseScore?.toString() ?: ""
+                noteText    = latest.noteText ?: ""
+                pickedColor = latest.hueColorArgb?.let { Color(it) } ?: Color.Transparent
+                reopenWithKeyboard = true
+                showNoteSheet = true
+            }
+        }
     }
 
     Box(
         modifier = modifier
-            .onSizeChanged {
-                screenSize = Size(it.width.toFloat(), it.height.toFloat())
-            }
+            .onSizeChanged { screenSize = Size(it.width.toFloat(), it.height.toFloat()) }
             .onGloballyPositioned {
                 val loc = IntArray(2)
                 activityView.getLocationOnScreen(loc)
                 rootOnScreen = loc
             },
     ) {
+        // Background hue tint — fills the whole screen with the candidate colour
+        if (hueFieldAlpha > 0f) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(hueThumbColor.copy(alpha = hueFieldAlpha.coerceAtMost(1f))),
+            )
+        }
+
+        // ── Tap-expanded note-button radial menu ──────────────────────────────
+        // Three options fan out from the note button: UP=note, DIAGONAL=word, RIGHT=audio.
+        // A full-screen scrim underneath catches taps-outside to collapse the menu.
+        if (noteMenuExpanded && noteButtonCenterScreen != Offset.Zero) {
+            // Scrim — collapses on tap outside
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(Color.Black.copy(alpha = 0.10f))
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            val d = awaitFirstDown(); d.consume()
+                            while (true) {
+                                val ev = awaitPointerEvent()
+                                val c  = ev.changes.firstOrNull { it.id == d.id } ?: break
+                                c.consume()
+                                if (!c.pressed) { noteMenuExpanded = false; break }
+                            }
+                        }
+                    },
+            )
+            val optSizeDp  = 40.dp
+            val gapPx      = with(density) { 100.dp.toPx() }     // distance from button centre
+            val diagPx     = gapPx * 0.707f                     // 45° component
+            val halfPx     = with(density) { (optSizeDp / 2).toPx() }
+            val cx         = noteButtonCenterScreen.x
+            val cy         = noteButtonCenterScreen.y
+            // Note option — directly UP
+            NoteMenuOption(
+                icon        = Icons.Outlined.Notes,
+                label       = "Note",
+                description = "Open free note",
+                highlighted = noteHoveredIndex == 0,
+                modifier    = Modifier.offset {
+                    IntOffset((cx - halfPx).toInt(), (cy - gapPx - halfPx).toInt())
+                },
+                onClick = { noteMenuExpanded = false; noteHoveredIndex = null; showFreeNoteSheet = true },
+            )
+            // Word option — DIAGONAL (NE)
+            NoteMenuOption(
+                icon        = Icons.Outlined.Edit,
+                label       = "Word",
+                description = "Open word entry",
+                highlighted = noteHoveredIndex == 1,
+                modifier    = Modifier.offset {
+                    IntOffset((cx + diagPx - halfPx).toInt(), (cy - diagPx - halfPx).toInt())
+                },
+                onClick = { noteMenuExpanded = false; noteHoveredIndex = null; showWordSheet = true },
+            )
+            // Audio option — RIGHT
+            NoteMenuOption(
+                icon        = Icons.Outlined.Mic,
+                label       = "Audio",
+                description = "Open audio recorder",
+                highlighted = noteHoveredIndex == 2,
+                modifier    = Modifier.offset {
+                    IntOffset((cx + gapPx - halfPx).toInt(), (cy - halfPx).toInt())
+                },
+                onClick = {
+                    noteMenuExpanded             = false
+                    noteHoveredIndex             = null
+                    audioAutoStart               = false
+                    audioReplaceTimestamp        = null
+                    audioSheetInitialDurationMs  = 0L
+                    audioSheetInitialNoteText    = ""
+                    audioSheetRecoveredPath      = ""
+                    audioSheetRecoveredMs        = 0L
+                    showAudioSheet               = true
+                },
+            )
+        }
+
         // Arc canvas
         AnimatedVisibility(
-            visible  = isGestureActive,
+            visible  = isGestureActive || pulseTapModeActive,
             enter    = fadeIn(tween(120)),
             exit     = fadeOut(tween(200)),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            PulseArcCanvas(value = dragValue, buttonCenter = buttonCenterScreen, gestureAlpha = arcAlpha)
+            PulseArcCanvas(
+                value         = dragValue,
+                buttonCenter  = buttonCenterScreen,
+                gestureAlpha  = if (pulseTapModeActive && !isGestureActive) 1f else arcAlpha,
+                showIndicator = if (pulseTapModeActive && !isGestureActive) tapHasSelection else true,
+            )
         }
 
-        // Hue 2D field
+        // Hue rainbow arc
         HueFieldCanvas(
             alpha          = hueFieldAlpha,
-            panelRect      = panelRect,
-            thumbScreenPos = if (isHueGestureActive) hueThumbScreen else Offset.Zero,
+            anchorScreen   = hueButtonCenterScreen,
+            innerRadiusPx  = hueInnerRadiusPx,
+            outerRadiusPx  = hueOuterRadiusPx,
+            arcStartDeg    = arcStartDeg,
+            arcSweepDeg    = arcSweepDeg,
+            thumbScreenPos = when {
+                isHueGestureActive -> hueThumbScreen
+                huePanelOpen       -> hueTapPreviewPos
+                else               -> Offset.Zero
+            },
             thumbColor     = hueThumbColor,
             modifier       = Modifier.matchParentSize(),
         )
 
-        // Tap-to-commit overlay (panel open, not dragging)
-        if (huePanelOpen && !isHueGestureActive && !panelRect.isEmpty) {
-            val panelLeftDp   = with(density) { panelRect.left.toDp() }
-            val panelTopDp    = with(density) { panelRect.top.toDp() }
-            val panelWidthDp  = with(density) { panelRect.width.toDp() }
-            val panelHeightDp = with(density) { panelRect.height.toDp() }
+        // Tap overlay (panel open, not dragging):
+        //   tap inside arc  → move preview circle, no commit
+        //   tap outside arc → cancel and close
+        //   tap hue button  → commit (handled in HueButton onTap below)
+        if (huePanelOpen && !isHueGestureActive) {
             Box(
                 modifier = Modifier
-                    .offset(x = panelLeftDp, y = panelTopDp)
-                    .size(panelWidthDp, panelHeightDp)
-                    .pointerInput(panelRect) {
+                    .matchParentSize()
+                    .pointerInput(hueButtonCenterScreen, hueInnerRadiusPx, hueOuterRadiusPx, arcStartDeg, arcSweepDeg) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             var lastPos = down.position
@@ -273,16 +447,138 @@ fun PulseOverlay(
                                 lastPos = change.position
                                 change.consume()
                                 if (!change.pressed) {
-                                    val rootPos = Offset(panelRect.left + lastPos.x, panelRect.top + lastPos.y)
-                                    val picked  = hueFieldColorAt(rootPos, panelRect)
-                                    pickedColor = picked
-                                    if (!returnToAnnotationSheet) {
-                                        // Standalone hue tap — always a new entry
-                                        viewModel.logHue(picked.toArgb())
+                                    val insideArc    = hueArcContains(lastPos, hueButtonCenterScreen, hueInnerRadiusPx, hueOuterRadiusPx, arcStartDeg, arcSweepDeg)
+                                    val onCancel     = isOverCancel(lastPos, hueButtonCenterScreen)
+                                    if (onCancel) {
+                                        // Cancel button: clear the selection in both contexts
+                                        if (returnToAnnotationSheet) {
+                                            pickedColor   = Color.Transparent
+                                        }
+                                        lastHueTapPos    = Offset.Zero
+                                        hueTapPreviewPos = Offset.Zero
+                                        huePanelOpen     = false
+                                    } else if (insideArc) {
+                                        // Preview only — circle moves, nothing committed yet
+                                        hueTapPreviewPos = lastPos
+                                        lastHueTapPos    = lastPos
+                                    } else {
+                                        if (returnToAnnotationSheet) {
+                                            // Annotator context: save the last previewed color
+                                            val posToSave = if (hueTapPreviewPos != Offset.Zero) hueTapPreviewPos else lastHueTapPos
+                                            if (posToSave != Offset.Zero) {
+                                                pickedColor  = hueArcColorAt(posToSave, hueButtonCenterScreen, hueInnerRadiusPx, hueOuterRadiusPx, arcStartDeg, arcSweepDeg)
+                                                lastHueTapPos = posToSave
+                                            }
+                                        } else {
+                                            // Home context: remember circle for re-open, but don't commit
+                                            if (hueTapPreviewPos != Offset.Zero) lastHueTapPos = hueTapPreviewPos
+                                        }
+                                        hueTapPreviewPos = Offset.Zero
+                                        huePanelOpen = false
                                     }
-                                    // If returnToAnnotationSheet, sheet reopens via LaunchedEffect
-                                    huePanelOpen = false
                                     break
+                                } else if (hueArcContains(lastPos, hueButtonCenterScreen, hueInnerRadiusPx, hueOuterRadiusPx, arcStartDeg, arcSweepDeg)) {
+                                    // Dragging inside arc — update preview continuously
+                                    hueTapPreviewPos = lastPos
+                                }
+                            }
+                        }
+                    },
+            )
+        }
+
+        // Visible Cancel button — sits directly above the hue arc, anchored to the
+        // hue button center so it tracks the arc's position. Shown whenever the hue
+        // picker is active (tap-panel open OR drag in progress). Glows when the
+        // current finger position is over it and a release would cancel selection.
+        if (huePanelOpen || isHueGestureActive) {
+            val cancelFingerPos = when {
+                isHueGestureActive            -> hueThumbScreen
+                hueTapPreviewPos != Offset.Zero -> hueTapPreviewPos
+                else                          -> Offset.Zero
+            }
+            val cancelHovered = isOverCancel(cancelFingerPos, hueButtonCenterScreen)
+            val cancelScale by animateFloatAsState(
+                targetValue = if (cancelHovered) 1.18f else 1f,
+                animationSpec = tween(120),
+                label = "cancelScale",
+            )
+            val cancelOffsetX = (hueButtonCenterScreen.x - cancelButtonSizePx / 2f).toInt()
+            val cancelOffsetY = (hueButtonCenterScreen.y - hueOuterRadiusPx - cancelGapPx - cancelButtonSizePx).toInt()
+            Surface(
+                onClick = {
+                    if (returnToAnnotationSheet) pickedColor = Color.Transparent
+                    lastHueTapPos    = Offset.Zero
+                    hueTapPreviewPos = Offset.Zero
+                    huePanelOpen     = false
+                },
+                shape         = CircleShape,
+                color         = if (cancelHovered) Color.White.copy(alpha = 0.92f)
+                                else Color.Black.copy(alpha = 0.55f),
+                contentColor  = if (cancelHovered) Color.Black else Color.White,
+                modifier      = Modifier
+                    .offset { IntOffset(cancelOffsetX, cancelOffsetY) }
+                    .scale(cancelScale)
+                    .size(cancelButtonSizeDp)
+                    .border(
+                        width = if (cancelHovered) 3.dp else 0.dp,
+                        color = if (cancelHovered) Color.White else Color.Transparent,
+                        shape = CircleShape,
+                    ),
+            ) {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                    Icon(
+                        imageVector        = Icons.Outlined.Close,
+                        contentDescription = "Cancel hue selection",
+                        modifier           = Modifier.size(32.dp),
+                    )
+                }
+            }
+        }
+
+        // Pulse tap-mode overlay: tap/drag inside arc updates value; tap outside cancels.
+        if (pulseTapModeActive && !isGestureActive) {
+            val arcRadiusPx  = kotlin.math.min(buttonCenterScreen.x, buttonCenterScreen.y) * 0.82f
+            val strokeHalfPx = with(density) { 14.dp.toPx() }
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .pointerInput(buttonCenterScreen, arcRadiusPx, strokeHalfPx) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            down.consume()
+                            while (true) {
+                                val event  = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                change.consume()
+                                if (!change.pressed) {
+                                    val dx   = change.position.x - buttonCenterScreen.x
+                                    val dy   = change.position.y - buttonCenterScreen.y
+                                    val dist = sqrt(dx * dx + dy * dy)
+                                    val onArc = dist >= arcRadiusPx - strokeHalfPx &&
+                                                dist <= arcRadiusPx + strokeHalfPx &&
+                                                pulseArcAngleInRange(dx, dy)
+                                    if (onArc) {
+                                        dragValue = angleToValue(buttonCenterScreen, change.position)
+                                        tapHasSelection = true
+                                        lastTapValue = dragValue
+                                    } else {
+                                        // Outside arc — cancel, keep current value
+                                        pulseTapModeActive = false
+                                        onGestureActiveChanged(false)
+                                    }
+                                    break
+                                } else if (event.type == PointerEventType.Move) {
+                                    val dx   = change.position.x - buttonCenterScreen.x
+                                    val dy   = change.position.y - buttonCenterScreen.y
+                                    val dist = sqrt(dx * dx + dy * dy)
+                                    if (dist >= arcRadiusPx - strokeHalfPx &&
+                                        dist <= arcRadiusPx + strokeHalfPx &&
+                                        pulseArcAngleInRange(dx, dy)) {
+                                        dragValue = angleToValue(buttonCenterScreen, change.position)
+                                        tapHasSelection = true
+                                        lastTapValue = dragValue
+                                    }
                                 }
                             }
                         }
@@ -305,9 +601,11 @@ fun PulseOverlay(
                 key(entry.originTimestamp) {
                     if (!entry.hasBeenAnnotated) {
                         val label = when (entry.originType) {
-                            EntryOrigin.PULSE -> "Pulse ${entry.pulseScore}  ·  tap to annotate"
-                            EntryOrigin.NOTE  -> "Word  ·  tap to annotate"
-                            EntryOrigin.HUE   -> "Hue  ·  tap to annotate"
+                            EntryOrigin.PULSE     -> "Pulse ${entry.pulseScore}  ·  tap to annotate"
+                            EntryOrigin.NOTE      -> "Word  ·  tap to annotate"
+                            EntryOrigin.HUE       -> "Hue  ·  tap to annotate"
+                            EntryOrigin.FREE_NOTE -> "Note  ·  tap to edit"
+                            EntryOrigin.AUDIO     -> "Audio  ·  tap to edit"
                         }
                         PostPulseChip(
                             label         = label,
@@ -317,14 +615,61 @@ fun PulseOverlay(
                         )
                     }
                     if (savedTimestamps.contains(entry.originTimestamp)) {
+                        val savedLabel = when (entry.originType) {
+                            EntryOrigin.FREE_NOTE, EntryOrigin.AUDIO -> "Saved  ·  tap to edit"
+                            else -> "Saved"
+                        }
                         PostPulseChip(
-                            label         = "Saved",
+                            label         = savedLabel,
                             onTap         = { openAnnotationSheet(entry) },
                             onExpire      = { viewModel.dismissEntry(entry.originTimestamp) },
                             autoDismissMs = 4_000L,
                         )
                     }
                 }
+            }
+
+            // Brief "Discarded" chip after an annotator close that wiped all fields.
+            if (showAnnotationDiscardedChip) {
+                PostPulseChip(
+                    label         = "Discarded",
+                    onTap         = {},
+                    onExpire      = { showAnnotationDiscardedChip = false },
+                    autoDismissMs = 3_000L,
+                )
+            }
+
+            // Discard-undo chip — same position/appearance as the other chips above
+            if (showDiscardChip) {
+                PostPulseChip(
+                    label         = "Discarded \u00b7 tap to recover",
+                    autoDismissMs = 3100L,
+                    onTap         = {
+                        showDiscardChip             = false
+                        audioReplaceTimestamp       = discardedReplaceTs
+                        audioSheetInitialDurationMs = discardedInitialMs
+                        audioSheetInitialNoteText   = discardedNote
+                        audioAutoStart              = false
+                        audioSheetRecoveredPath     = discardedAudioPath
+                        audioSheetRecoveredMs       = discardedAudioMs
+                        audioSheetResumeRecorder    = discardedRecorder
+                        discardedRecorder           = null
+                        showAudioSheet              = true
+                    },
+                    onExpire      = {
+                        discardedRecorder?.let { r ->
+                            try { r.stop() } catch (_: Exception) {}
+                            r.release()
+                        }
+                        discardedRecorder       = null
+                        val path = discardedAudioPath
+                        if (path.isNotEmpty()) File(path).takeIf { it.exists() }?.delete()
+                        discardedAudioPath      = ""
+                        audioSheetRecoveredPath = ""
+                        audioSheetRecoveredMs   = 0L
+                        showDiscardChip         = false
+                    },
+                )
             }
 
             // Button row
@@ -335,16 +680,81 @@ fun PulseOverlay(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment     = Alignment.CenterVertically,
             ) {
-                // Word button — always creates a new word entry
+                // Note button — drag reveals radial menu, release on option fires it; tap toggles menu
                 NoteButton(
-                    hasRecentPulse = false,
-                    onOpen         = { showWordSheet = true },
-                    onDragProgress = { onArcAlphaChanged(it) },
+                    hasRecentPulse     = false,
+                    onTap              = { noteMenuExpanded = !noteMenuExpanded },
+                    onDragMenuReveal   = { noteMenuExpanded = true },
+                    onDragUpdate       = { dragPos ->
+                        if (noteMenuExpanded && noteButtonCenterScreen != Offset.Zero) {
+                            val gapPx    = with(density) { 100.dp.toPx() }
+                            val diagPx   = gapPx * 0.707f
+                            val cancelPx = with(density) { 70.dp.toPx() }
+                            val cx       = noteButtonCenterScreen.x
+                            val cy       = noteButtonCenterScreen.y
+                            val ddx      = dragPos.x - cx
+                            val ddy      = dragPos.y - cy
+                            if (ddx * ddx + ddy * ddy < cancelPx * cancelPx) {
+                                noteHoveredIndex = null
+                            } else {
+                                fun dist2(ox: Float, oy: Float): Float {
+                                    val dx = dragPos.x - ox; val dy = dragPos.y - oy
+                                    return dx * dx + dy * dy
+                                }
+                                val d0 = dist2(cx,          cy - gapPx)
+                                val d1 = dist2(cx + diagPx, cy - diagPx)
+                                val d2 = dist2(cx + gapPx,  cy)
+                                noteHoveredIndex = when {
+                                    d0 <= d1 && d0 <= d2 -> 0
+                                    d1 <= d2             -> 1
+                                    else                 -> 2
+                                }
+                            }
+                        }
+                    },
+                    onDragReleaseAt    = { releasePos, _ ->
+                        noteMenuExpanded = false
+                        noteHoveredIndex = null
+                        if (noteButtonCenterScreen != Offset.Zero) {
+                            val cx        = noteButtonCenterScreen.x
+                            val cy        = noteButtonCenterScreen.y
+                            // Cancel if the finger returned close to the button centre
+                            val cancelR   = with(density) { 70.dp.toPx() }
+                            val rdx       = releasePos.x - cx
+                            val rdy       = releasePos.y - cy
+                            if (rdx * rdx + rdy * rdy >= cancelR * cancelR) {
+                                val gapPx  = with(density) { 100.dp.toPx() }
+                                val diagPx = gapPx * 0.707f
+                                fun dist2(ox: Float, oy: Float): Float {
+                                    val dx = releasePos.x - ox; val dy = releasePos.y - oy
+                                    return dx * dx + dy * dy
+                                }
+                                val d0 = dist2(cx,          cy - gapPx)
+                                val d1 = dist2(cx + diagPx, cy - diagPx)
+                                val d2 = dist2(cx + gapPx,  cy)
+                                when {
+                                    d0 <= d1 && d0 <= d2 -> showFreeNoteSheet = true
+                                    d1 <= d2             -> showWordSheet = true
+                                    else                 -> {
+                                        audioAutoStart              = true
+                                        audioReplaceTimestamp       = null
+                                        audioSheetInitialDurationMs = 0L
+                                        audioSheetInitialNoteText   = ""
+                                        audioSheetRecoveredPath     = ""
+                                        audioSheetRecoveredMs       = 0L
+                                        showAudioSheet              = true
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    onButtonPositioned = { noteButtonCenterScreen = it },
+                    onDragProgress     = { onArcAlphaChanged(it) },
                 )
 
                 // Pulse button
                 PulseButton(
-                    isActive           = isGestureActive,
+                    isActive           = isGestureActive || pulseTapModeActive,
                     onButtonPositioned = { offset -> buttonCenterScreen = offset },
                     onGestureStart     = {
                         isGestureActive = true; dragValue = 50; dragOffset = Offset.Zero
@@ -360,7 +770,32 @@ fun PulseOverlay(
                         onArcAlphaChanged((d / (cancelRadiusPx * 2f)).coerceIn(0f, 1f))
                     },
                     onDoubleTap        = onNavigateToLog,
-                    onSingleTap        = onNavigateToHome,
+                    onSingleTap        = {
+                        if (!isOnHome) {
+                            onNavigateToHome()
+                        } else if (pulseTapModeActive) {
+                            // Commit only if user actually selected a value
+                            val hadSelection   = tapHasSelection
+                            pulseTapModeActive = false
+                            tapHasSelection    = false
+                            onGestureActiveChanged(false)
+                            if (hadSelection) {
+                                lastTapValue = dragValue
+                                viewModel.logPulse(dragValue)
+                            }
+                        } else {
+                            // Enter tap mode — preselect last tap value if any
+                            val seed = lastTapValue
+                            if (seed != null) {
+                                dragValue       = seed
+                                tapHasSelection = true
+                            } else {
+                                tapHasSelection = false
+                            }
+                            pulseTapModeActive = true
+                            onGestureActiveChanged(true)
+                        }
+                    },
                     onGestureEnd       = { committed ->
                         isGestureActive = false
                         onGestureActiveChanged(false); onArcAlphaChanged(0f)
@@ -371,19 +806,48 @@ fun PulseOverlay(
                 // Hue button — always creates a new hue entry
                 HueButton(
                     isActive           = isHueGestureActive || huePanelOpen,
-                    onTap              = { huePanelOpen = !huePanelOpen },
+                    onTap              = {
+                        if (huePanelOpen) {
+                            // Commit: use current preview, or fall back to last remembered position
+                            val posToCommit = if (hueTapPreviewPos != Offset.Zero) hueTapPreviewPos else lastHueTapPos
+                            if (posToCommit != Offset.Zero) {
+                                val picked = hueArcColorAt(posToCommit, hueButtonCenterScreen, hueInnerRadiusPx, hueOuterRadiusPx, arcStartDeg, arcSweepDeg)
+                                pickedColor   = picked
+                                if (returnToAnnotationSheet) {
+                                    // Annotator: remember selection so re-opening shows it.
+                                    lastHueTapPos = posToCommit
+                                } else {
+                                    // Home: register the hue and clear selection so next open is fresh.
+                                    viewModel.logHue(picked.toArgb())
+                                    lastHueTapPos = Offset.Zero
+                                }
+                            }
+                            hueTapPreviewPos = Offset.Zero
+                            huePanelOpen = false
+                        } else {
+                            huePanelOpen = true
+                        }
+                    },
                     onButtonPositioned = { hueButtonCenterScreen = it },
                     onGestureStart     = {
                         isHueGestureActive = true; hueDragOffset = Offset.Zero
                     },
                     onDrag             = { hueDragOffset = it },
                     onGestureEnd       = { committed ->
-                        val thumb       = hueButtonCenterScreen + hueDragOffset
-                        val insidePanel = !panelRect.isEmpty && panelRect.contains(thumb)
-                        if (committed && insidePanel) {
-                            val picked = hueFieldColorAt(thumb, panelRect)
+                        val thumb     = hueButtonCenterScreen + hueDragOffset
+                        val onCancel  = isOverCancel(thumb, hueButtonCenterScreen)
+                        val insideArc = hueArcContains(thumb, hueButtonCenterScreen, hueInnerRadiusPx, hueOuterRadiusPx, arcStartDeg, arcSweepDeg)
+                        if (onCancel) {
+                            // Released over the cancel button — discard, don't commit.
+                            lastHueTapPos    = Offset.Zero
+                            hueTapPreviewPos = Offset.Zero
+                        } else if (committed && insideArc) {
+                            val picked = hueArcColorAt(thumb, hueButtonCenterScreen, hueInnerRadiusPx, hueOuterRadiusPx, arcStartDeg, arcSweepDeg)
                             pickedColor = picked
                             viewModel.logHue(picked.toArgb())
+                            // Drag-commit on home: ensure no leftover selection state for next open.
+                            lastHueTapPos    = Offset.Zero
+                            hueTapPreviewPos = Offset.Zero
                         }
                         isHueGestureActive = false; hueDragOffset = Offset.Zero
                     },
@@ -409,12 +873,27 @@ fun PulseOverlay(
                 val score     = scoreText.trim().toIntOrNull()
                 val note      = noteText.trim().ifBlank { null }
                 val colorArgb = if (pickedColor.alpha > 0f) pickedColor.toArgb() else null
+                // If every field is blank the entry is fully empty — discard it
+                // entirely rather than showing "Saved". Audio entries never reach
+                // this path (they have their own sheet), so only score/note/color count.
+                val everythingGone = score == null && note == null && colorArgb == null
+                if (everythingGone) {
+                    viewModel.discardEntry(entry.originTimestamp)
+                    showAnnotationDiscardedChip = true
+                    pendingDismiss = true
+                    return@closer
+                }
+                // Partial clear: delete each removed field from the DB.
+                if (score == null && entry.pulseScore != null) viewModel.clearScore(entry.originTimestamp)
+                if (note == null && entry.noteText != null) viewModel.clearNote(entry.originTimestamp)
+                if (colorArgb == null && entry.hueColorArgb != null) viewModel.clearHue(entry.originTimestamp)
                 if (score != null || note != null || colorArgb != null) {
                     viewModel.saveAnnotation(entry.originTimestamp, score, note, colorArgb)
                 }
                 savedTimestamps = savedTimestamps + entry.originTimestamp
                 pendingDismiss = true
             }
+            BackHandler { commitAndClose() }
             // Run the slide-down → hide → reset flow.
             LaunchedEffect(pendingDismiss, sheetHeightPx) {
                 if (pendingDismiss && sheetHeightPx > 0) {
@@ -469,7 +948,6 @@ fun PulseOverlay(
             )
 
             val noteFocus            = noteFocusReq
-            val scoreFocus           = scoreFocusReq
             val sheetFocusManager    = LocalFocusManager.current
             val sheetKeyboardCtrl    = LocalSoftwareKeyboardController.current
             // Live IME-open state read at this level (BEFORE the wrapper consumes
@@ -477,16 +955,18 @@ fun PulseOverlay(
             // the keyboard should reappear after a hue round-trip.
             val imeBottomPxOuter = WindowInsets.ime.getBottom(density)
             val imeOpenLive      = androidx.compose.runtime.rememberUpdatedState(imeBottomPxOuter > 0)
-            // Wrapper Box applies IME padding when the keyboard is up, nav-bar
-            // padding when it's down. We pick one or the other (not both stacked)
-            // so the Surface sits flush against whichever bottom inset is current.
+            // KEYBOARD FIX: windowInsetsPadding with ime.union(navigationBars) is the
+            // correct approach — it takes max(IME, navBar) at the bottom edge, covering
+            // both keyboard-open and keyboard-closed without double-stacking.
+            // DO NOT change to imePadding() alone or navigationBarsPadding() alone — either
+            // causes the keyboard to cover the annotator sheet in some states.
+            // DO NOT stack both modifiers separately — that double-counts when keyboard is open.
+            // Any change here MUST be tested: open annotator sheet → tap note field → keyboard
+            // should push the sheet up, not hide behind it.
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .then(
-                        if (imeBottomPxOuter > 0) Modifier.imePadding()
-                        else Modifier.navigationBarsPadding()
-                    ),
+                    .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)),
             ) {
             Surface(
                 modifier = Modifier
@@ -548,23 +1028,83 @@ fun PulseOverlay(
                                 ),
                         )
                     }
-                    // Score field (pulse) on top
-                    OutlinedTextField(
-                        value           = scoreText,
-                        onValueChange   = { scoreText = it },
-                        placeholder     = { Text("pulse") },
-                        singleLine      = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier        = Modifier
-                            .fillMaxWidth()
-                            .focusRequester(scoreFocus)
-                            .onFocusChanged { if (it.isFocused) lastFocusedField = "score" },
-                    )
-                    // Word + hue swatch side by side. The swatch is the SAME
-                    // tap-or-drag affordance as before — tap opens the full
-                    // 2D hue field, drag pulls it out continuously — just
-                    // moved out of its own row to share the row with the
-                    // word field so the sheet is shorter.
+                    // Pulse horizontal slider — drag left/right to set 1-100
+                    val pulseDisplayValue = scoreText.trim().toIntOrNull()
+                    var sliderBarWidthPx by remember { mutableIntStateOf(0) }
+                    Row(
+                        modifier              = Modifier.fillMaxWidth(),
+                        verticalAlignment     = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        // Clear score button
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp, 56.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .clickable { scoreText = "" },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text  = "×",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = if (pulseDisplayValue != null)
+                                    MaterialTheme.colorScheme.onSurface
+                                else
+                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(56.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Brush.horizontalGradient(listOf(ArcLow, ArcMid, ArcHigh)))
+                                .onSizeChanged { sliderBarWidthPx = it.width }
+                                .pointerInput(Unit) {
+                                    awaitEachGesture {
+                                        val down = awaitFirstDown()
+                                        down.consume()
+                                        if (sliderBarWidthPx > 0) {
+                                            val t = (down.position.x / sliderBarWidthPx).coerceIn(0f, 1f)
+                                            scoreText = ((t * 99f).toInt() + 1).coerceIn(1, 100).toString()
+                                        }
+                                        while (true) {
+                                            val event  = awaitPointerEvent()
+                                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                            change.consume()
+                                            if (!change.pressed) break
+                                            if (event.type == PointerEventType.Move && sliderBarWidthPx > 0) {
+                                                val t = (change.position.x / sliderBarWidthPx).coerceIn(0f, 1f)
+                                                scoreText = ((t * 99f).toInt() + 1).coerceIn(1, 100).toString()
+                                            }
+                                        }
+                                    }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (pulseDisplayValue != null && sliderBarWidthPx > 0) {
+                                Canvas(modifier = Modifier.fillMaxSize()) {
+                                    val t = (pulseDisplayValue - 1) / 99f
+                                    val x = t * size.width
+                                    drawLine(
+                                        color       = Color.White.copy(alpha = 0.55f),
+                                        start       = Offset(x, 0f),
+                                    end         = Offset(x, size.height),
+                                    strokeWidth = 3.dp.toPx(),
+                                )
+                            }
+                        }
+                        Text(
+                            text  = pulseDisplayValue?.toString() ?: "pulse",
+                            style = if (pulseDisplayValue != null) MaterialTheme.typography.titleLarge
+                                    else MaterialTheme.typography.bodyMedium,
+                            color = if (pulseDisplayValue != null) Color.White
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        }  // closes slider Box
+                    }  // closes Row
+                    // Word + hue swatch side by side.
                     Row(
                         modifier              = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -610,11 +1150,6 @@ fun PulseOverlay(
                                         // sheet through the hue picker we can restore
                                         // the keyboard to its prior state on return.
                                         reopenWithKeyboard = imeOpenLive.value
-                                        // Snapshot the live IME height as a position
-                                        // floor for the hue panel; otherwise the panel
-                                        // would drop under the still-animating keyboard
-                                        // the instant WindowInsets.ime reads 0.
-                                        hueImeFloorPx = imeBottomPxOuter
                                         sheetKeyboardCtrl?.hide()
                                         sheetFocusManager.clearFocus(force = true)
                                         var lastPointerPos = down.position
@@ -628,12 +1163,8 @@ fun PulseOverlay(
                                                 if (activated) {
                                                     isHueGestureActive = false
                                                     hueDragOffset = Offset.Zero
-                                                    hueImeFloorPx = 0
                                                     if (reopenWithKeyboard) {
-                                                        when (lastFocusedField) {
-                                                            "score" -> scoreFocusReq.requestFocus()
-                                                            else    -> noteFocusReq.requestFocus()
-                                                        }
+                                                        noteFocusReq.requestFocus()
                                                     }
                                                 }
                                                 break
@@ -641,21 +1172,21 @@ fun PulseOverlay(
                                             change.consume()
                                             if (!change.pressed) {
                                                 if (activated) {
-                                                    val thumb = swatchCenterScreen + hueDragOffset
-                                                    if (!panelRect.isEmpty && panelRect.contains(thumb)) {
-                                                        pickedColor = hueFieldColorAt(thumb, panelRect)
+                                                    val thumb        = swatchCenterScreen + hueDragOffset
+                                                    val onCancel     = isOverCancel(thumb, swatchCenterScreen)
+                                                    if (onCancel) {
+                                                        pickedColor = Color.Transparent
+                                                    } else if (hueArcContains(thumb, swatchCenterScreen, hueInnerRadiusPx, hueOuterRadiusPx, arcStartDeg, arcSweepDeg)) {
+                                                        pickedColor = hueArcColorAt(thumb, swatchCenterScreen, hueInnerRadiusPx, hueOuterRadiusPx, arcStartDeg, arcSweepDeg)
                                                     }
                                                     isHueGestureActive = false
                                                     hueDragOffset = Offset.Zero
-                                                    hueImeFloorPx = 0
                                                     if (reopenWithKeyboard) {
-                                                        when (lastFocusedField) {
-                                                            "score" -> scoreFocusReq.requestFocus()
-                                                            else    -> noteFocusReq.requestFocus()
-                                                        }
+                                                        noteFocusReq.requestFocus()
                                                     }
                                                 } else {
                                                     returnToAnnotationSheet = true
+                                                    hueButtonCenterScreen = swatchCenterScreen
                                                     showNoteSheet = false
                                                     huePanelOpen = true
                                                 }
@@ -695,21 +1226,29 @@ fun PulseOverlay(
                 }
             }
             }
-            // Restore focus to whichever field was last focused, but only if the
-            // keyboard was up before we left the sheet (e.g. for the hue picker).
-            // If the user had the keyboard dismissed, leave it dismissed.
+            // Restore focus to note field if keyboard was up when sheet re-opens.
             LaunchedEffect(Unit) {
                 if (reopenWithKeyboard) {
-                    when (lastFocusedField) {
-                        "score" -> scoreFocusReq.requestFocus()
-                        else    -> noteFocusReq.requestFocus()
-                    }
+                    noteFocusReq.requestFocus()
                 }
             }
         }
     }
 
-    // ── Simple word sheet (Word button) ───────────────────────────────────────
+    // ── Back-press: close whichever overlay is open ───────────────────────────
+    BackHandler(enabled = noteMenuExpanded || showWordSheet || showFreeNoteSheet || showAudioSheet || showNoteEditSheet || huePanelOpen || pulseTapModeActive) {
+        when {
+            noteMenuExpanded   -> noteMenuExpanded = false
+            showWordSheet      -> showWordSheet = false
+            showFreeNoteSheet  -> showFreeNoteSheet = false
+            showAudioSheet     -> showAudioSheet = false
+            showNoteEditSheet  -> showNoteEditSheet = false
+            huePanelOpen       -> { hueTapPreviewPos = Offset.Zero; huePanelOpen = false }
+            pulseTapModeActive -> { pulseTapModeActive = false; onGestureActiveChanged(false) }
+        }
+    }
+
+    // ── Simple word sheet (drag-diagonal / Word) ──────────────────────────────
     if (showWordSheet) {
         var wordText       by remember { mutableStateOf("") }
         val wordFocus      = remember { FocusRequester() }
@@ -726,6 +1265,7 @@ fun PulseOverlay(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
+                    .imePadding()  // keyboard must not cover sheet — see annotator keyboard fix above
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -751,8 +1291,169 @@ fun PulseOverlay(
                 }
             }
         }
-        LaunchedEffect(Unit) { wordFocus.requestFocus() }
+        LaunchedEffect(Unit) { delay(100); wordFocus.requestFocus() }
     }
+
+    // ── Free-note sheet (drag-up / Note) ─────────────────────────────────────
+    if (showFreeNoteSheet) {
+        var freeNoteText  by remember { mutableStateOf("") }
+        val freeNoteFocus = remember { FocusRequester() }
+        val freeNoteState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = {
+                val trimmed = freeNoteText.trim()
+                if (trimmed.isNotBlank()) viewModel.logFreeNote(trimmed)
+                showFreeNoteSheet = false
+            },
+            sheetState = freeNoteState,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .imePadding()  // keyboard must not cover sheet — see annotator keyboard fix above
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                OutlinedTextField(
+                    value         = freeNoteText,
+                    onValueChange = { freeNoteText = it },
+                    placeholder   = { Text("What's on your mind?") },
+                    singleLine    = false,
+                    maxLines      = 8,
+                    modifier      = Modifier.fillMaxWidth().focusRequester(freeNoteFocus),
+                )
+                Row(
+                    horizontalArrangement = Arrangement.End,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    FilledTonalButton(onClick = {
+                        val trimmed = freeNoteText.trim()
+                        if (trimmed.isNotBlank()) viewModel.logFreeNote(trimmed)
+                        freeNoteText = ""
+                        showFreeNoteSheet = false
+                    }) { Text("Save") }
+                }
+            }
+        }
+        LaunchedEffect(Unit) { delay(100); freeNoteFocus.requestFocus() }
+    }
+
+    // ── Audio recording sheet (drag-right / Audio) ────────────────────────────
+    if (showAudioSheet) {
+        val addToTs = audioReplaceTimestamp
+        AudioSheet(
+            autoStart           = audioAutoStart,
+            initialDurationMs   = audioSheetInitialDurationMs,
+            initialNoteText     = audioSheetInitialNoteText,
+            recoveredAudioPath  = audioSheetRecoveredPath,
+            recoveredDurationMs = audioSheetRecoveredMs,
+            resumeRecorder      = audioSheetResumeRecorder,
+            onDiscardPending    = { path, ms, note, recorder ->
+                discardedAudioPath = path
+                discardedAudioMs   = ms
+                discardedNote      = note
+                discardedReplaceTs = audioReplaceTimestamp
+                discardedInitialMs = audioSheetInitialDurationMs
+                discardedRecorder  = recorder
+                showDiscardChip    = true
+            },
+            onSave            = { path, ms, text ->
+                if (addToTs != null) {
+                    // Edit mode: add new segment if there is one, save text separately.
+                    if (path.isNotEmpty() && ms > 500L) {
+                        viewModel.addAudioSegment(addToTs, path, ms)
+                    }
+                    if (!text.isNullOrBlank()) {
+                        viewModel.saveAnnotation(addToTs, null, text, null)
+                    }
+                    savedTimestamps       = savedTimestamps + addToTs
+                    audioReplaceTimestamp = null
+                } else if (path.isNotEmpty()) {
+                    viewModel.logAudio(path, ms, text)
+                }
+            },
+            onDismiss = {
+                // Reset initial params so the next fresh open starts clean.
+                audioSheetInitialDurationMs = 0L
+                audioSheetInitialNoteText   = ""
+                audioSheetResumeRecorder    = null
+                // Keep recoveredPath/Ms if a discard chip is pending — the chip
+                // needs them to reopen the sheet.
+                if (!showDiscardChip) {
+                    audioSheetRecoveredPath = ""
+                    audioSheetRecoveredMs   = 0L
+                }
+                showAudioSheet = false
+            },
+        )
+    }
+
+    // ── Note edit sheet (chip tap on FREE_NOTE entry) ─────────────────────────
+    // Simpler than the full annotator: just free text.
+    if (showNoteEditSheet) {
+        val noteEditEntry  = annotatingEntry
+        val noteEditFocus  = remember { FocusRequester() }
+        val noteEditState  = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = {
+                val text = noteEditText.trim()
+                if (noteEditEntry != null) {
+                    if (text.isNotBlank()) {
+                        viewModel.saveAnnotation(noteEditEntry.originTimestamp, null, text, null)
+                        savedTimestamps = savedTimestamps + noteEditEntry.originTimestamp
+                    } else if (noteEditEntry.noteText != null) {
+                        // Note cleared — entry is now fully empty; discard it.
+                        viewModel.discardEntry(noteEditEntry.originTimestamp)
+                        showAnnotationDiscardedChip = true
+                    }
+                }
+                showNoteEditSheet = false
+            },
+            sheetState = noteEditState,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                OutlinedTextField(
+                    value         = noteEditText,
+                    onValueChange = { noteEditText = it },
+                    placeholder   = { Text("What's on your mind?") },
+                    singleLine    = false,
+                    maxLines      = 10,
+                    modifier      = Modifier.fillMaxWidth().focusRequester(noteEditFocus),
+                )
+                Row(
+                    horizontalArrangement = Arrangement.End,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    FilledTonalButton(onClick = {
+                        val text = noteEditText.trim()
+                        if (noteEditEntry != null) {
+                            if (text.isNotBlank()) {
+                                viewModel.saveAnnotation(noteEditEntry.originTimestamp, null, text, null)
+                                savedTimestamps = savedTimestamps + noteEditEntry.originTimestamp
+                            } else if (noteEditEntry.noteText != null) {
+                                // Note cleared — entry is now fully empty; discard it.
+                                viewModel.discardEntry(noteEditEntry.originTimestamp)
+                                showAnnotationDiscardedChip = true
+                            }
+                        }
+                        showNoteEditSheet = false
+                    }) { Text("Save") }
+                }
+            }
+        }
+        LaunchedEffect(Unit) { delay(100); noteEditFocus.requestFocus() }
+    }
+
 }
 
 private fun angleToValue(origin: Offset, touch: Offset): Int {
@@ -762,4 +1463,62 @@ private fun angleToValue(origin: Offset, touch: Offset): Int {
     val rotated  = ((-135f - angleDeg) + 360f) % 360f
     val clamped  = rotated.coerceIn(0f, 270f)
     return ((clamped / 270f) * 99f + 1f).toInt().coerceIn(1, 100)
+}
+
+/**
+ * Returns true if [dx]/[dy] (relative to button centre) falls within the angular
+ * range swept by the pulse arc — 135° clockwise for 270° ending at 45° (canvas coords).
+ * The excluded notch is 45° < θ < 135° (upper-right quadrant).
+ */
+private fun pulseArcAngleInRange(dx: Float, dy: Float): Boolean {
+    var deg = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat()
+    if (deg < 0f) deg += 360f
+    return deg >= 135f || deg <= 45f
+}
+
+/**
+ * One circular option button for the note-button radial menu.
+ * Positioned by [modifier] (typically via [Modifier.offset]).
+ */
+@Composable
+private fun NoteMenuOption(
+    icon: ImageVector,
+    label: String,
+    description: String,
+    onClick: () -> Unit,
+    highlighted: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    val scale by animateFloatAsState(
+        targetValue = if (highlighted) 1.35f else 1f,
+        animationSpec = tween(120),
+        label = "noteOptionScale",
+    )
+    Column(
+        modifier            = modifier.scale(scale),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        FilledTonalIconButton(
+            onClick  = onClick,
+            colors   = if (highlighted)
+                androidx.compose.material3.IconButtonDefaults.filledIconButtonColors()
+            else
+                androidx.compose.material3.IconButtonDefaults.filledTonalIconButtonColors(),
+            modifier = Modifier.size(40.dp),
+        ) {
+            Icon(
+                imageVector        = icon,
+                contentDescription = description,
+            )
+        }
+        Text(
+            text  = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (highlighted)
+                MaterialTheme.colorScheme.onSurface
+            else
+                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+        )
+    }
 }

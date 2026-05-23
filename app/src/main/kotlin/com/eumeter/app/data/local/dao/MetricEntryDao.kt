@@ -21,9 +21,6 @@ interface MetricEntryDao {
     @Delete
     suspend fun delete(entry: MetricEntryEntity)
 
-    @Query("SELECT * FROM metric_entries WHERE metricId = :metricId ORDER BY timestamp DESC")
-    fun observeForMetric(metricId: Long): Flow<List<MetricEntryEntity>>
-
     @Query("SELECT * FROM metric_entries ORDER BY timestamp DESC")
     fun observeAll(): Flow<List<MetricEntryEntity>>
 
@@ -39,16 +36,6 @@ interface MetricEntryDao {
         """
     )
     suspend fun getLatestForMetric(metricId: Long): MetricEntryEntity?
-
-    @Query(
-        """
-        SELECT * FROM metric_entries
-        WHERE metricId = :metricId
-          AND timestamp >= :fromEpochMillis
-        ORDER BY timestamp DESC
-        """
-    )
-    suspend fun getEntriesSince(metricId: Long, fromEpochMillis: Long): List<MetricEntryEntity>
 
     @Query(
         """

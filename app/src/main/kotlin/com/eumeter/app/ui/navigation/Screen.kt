@@ -16,11 +16,6 @@ sealed class Screen(val route: String) {
     data object Manage   : Screen("manage")
     data object Settings : Screen("settings")
 
-    // ── Log sub-routes ────────────────────────────────────────────────────────
-    data object EntryDetail : Screen("log/entry/{entryId}") {
-        fun route(entryId: Long) = "log/entry/$entryId"
-    }
-
     // ── Manage sub-routes ─────────────────────────────────────────────────────
     data object MetricDetail : Screen("manage/metric/{metricId}") {
         fun route(metricId: Long) = "manage/metric/$metricId"

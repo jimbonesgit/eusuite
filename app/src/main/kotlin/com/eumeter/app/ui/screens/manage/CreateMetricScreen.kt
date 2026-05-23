@@ -1,13 +1,16 @@
 package com.eumeter.app.ui.screens.manage
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -19,13 +22,11 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -53,93 +54,94 @@ fun CreateMetricScreen(
         if (state.savedSuccessfully) onBack()
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .imePadding()
-            .padding(16.dp),
+    androidx.compose.material3.ModalBottomSheet(
+        onDismissRequest  = onBack,
+        contentWindowInsets = { WindowInsets(0) },
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
-            }
-            Text("New Metric", style = MaterialTheme.typography.titleLarge)
-        }
-
-        Spacer(Modifier.height(16.dp))
-
-        OutlinedTextField(
-            value         = state.name,
-            onValueChange = { viewModel.update { copy(name = it) } },
-            label         = { Text("Name") },
-            singleLine    = true,
-            modifier      = Modifier.fillMaxWidth(),
-            isError       = state.error != null && state.name.isBlank(),
-        )
-
-        Spacer(Modifier.height(12.dp))
-
-        // Input type picker
-        var typeMenuExpanded by remember { mutableStateOf(false) }
-        ExposedDropdownMenuBox(
-            expanded         = typeMenuExpanded,
-            onExpandedChange = { typeMenuExpanded = it },
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            OutlinedTextField(
-                value         = state.inputType.displayName,
-                onValueChange = {},
-                readOnly      = true,
-                label         = { Text("Type") },
-                trailingIcon  = { ExposedDropdownMenuDefaults.TrailingIcon(typeMenuExpanded) },
-                modifier      = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
-            )
-            ExposedDropdownMenu(
-                expanded         = typeMenuExpanded,
-                onDismissRequest = { typeMenuExpanded = false },
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Metric.InputType.entries
-                    .filter { it != Metric.InputType.SURVEY }
-                    .forEach { type ->
-                        DropdownMenuItem(
-                            text    = { Text(type.displayName) },
-                            onClick = {
-                                viewModel.update { copy(inputType = type) }
-                                typeMenuExpanded = false
-                            },
-                        )
-                    }
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
+                }
+                Text("New Metric", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
             }
+
+            Spacer(Modifier.height(12.dp))
+
+            OutlinedTextField(
+                value         = state.name,
+                onValueChange = { viewModel.update { copy(name = it) } },
+                label         = { Text("Name") },
+                singleLine    = true,
+                modifier      = Modifier.fillMaxWidth(),
+                isError       = state.error != null && state.name.isBlank(),
+            )
+
+            Spacer(Modifier.height(12.dp))
+
+            // Input type picker
+            var typeMenuExpanded by remember { mutableStateOf(false) }
+            ExposedDropdownMenuBox(
+                expanded         = typeMenuExpanded,
+                onExpandedChange = { typeMenuExpanded = it },
+            ) {
+                OutlinedTextField(
+                    value         = state.inputType.displayName,
+                    onValueChange = {},
+                    readOnly      = true,
+                    label         = { Text("Type") },
+                    trailingIcon  = { ExposedDropdownMenuDefaults.TrailingIcon(typeMenuExpanded) },
+                    modifier      = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
+                )
+                ExposedDropdownMenu(
+                    expanded         = typeMenuExpanded,
+                    onDismissRequest = { typeMenuExpanded = false },
+                ) {
+                    Metric.InputType.entries
+                        .filter { it != Metric.InputType.INTEGER }
+                        .forEach { type ->
+                            DropdownMenuItem(
+                                text    = { Text(type.displayName) },
+                                onClick = {
+                                    viewModel.update { copy(inputType = type) }
+                                    typeMenuExpanded = false
+                                },
+                            )
+                        }
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            // Type-specific + shared config fields (goal, period, editLock, description, etc.)
+            MetricTypeFields(state = state, onUpdate = viewModel::update)
+
+            state.error?.let { err ->
+                Spacer(Modifier.height(8.dp))
+                Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+
+            Spacer(Modifier.height(24.dp))
+
+            FilledTonalButton(
+                onClick  = viewModel::save,
+                enabled  = !state.isSaving,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(if (state.isSaving) "Saving…" else "Create Metric & Panel")
+            }
+            Spacer(Modifier.height(32.dp))
         }
-
-        Spacer(Modifier.height(12.dp))
-
-        OutlinedTextField(
-            value         = state.unit,
-            onValueChange = { viewModel.update { copy(unit = it) } },
-            label         = { Text("Unit (optional, e.g. min, km)") },
-            singleLine    = true,
-            modifier      = Modifier.fillMaxWidth(),
-        )
-
-        Spacer(Modifier.height(12.dp))
-
-        // Type-specific + shared config fields (goal, period, editLock, description, etc.)
-        MetricTypeFields(state = state, onUpdate = viewModel::update)
-
-        state.error?.let { err ->
-            Spacer(Modifier.height(8.dp))
-            Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-        }
-
-        Spacer(Modifier.height(24.dp))
-
-        FilledTonalButton(
-            onClick  = viewModel::save,
-            enabled  = !state.isSaving,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(if (state.isSaving) "Saving…" else "Create Metric & Panel")
-        }
-    }}
+    }
+}
