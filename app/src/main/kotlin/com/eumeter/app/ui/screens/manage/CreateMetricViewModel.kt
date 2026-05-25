@@ -22,7 +22,11 @@ data class CreateMetricUiState(
     val inputType: Metric.InputType = Metric.InputType.BOOLEAN,
     val unit: String = "",
     val icon: String = "",
-    val colorHex: String = "",
+    // Two-slot colour model (see docs/design-system/COLOUR.md).
+    // `completeColorHex` defaults to amber; `incompleteColorHex` is opt-in via the
+    // "+ add incomplete colour" button and defaults to warm grey when not set.
+    val completeColorHex: String = "",
+    val incompleteColorHex: String = "",
     val description: String = "",
     val groupTag: String = "",
     val tapIncrement: String = "1",
@@ -50,12 +54,12 @@ data class CreateMetricUiState(
     val countdownMinutes: String = "5",
     val tapMode: String = "toggle",        // BOOLEAN: "toggle" | "split"
     val stateMode: String = "daily-reset",  // BOOLEAN: "timestamped" | "daily-reset" | "persist-until-changed"
+    val tapMeans: String = "true",         // BOOLEAN (stateMode=timestamped, tapMode=toggle): "true" | "false"
     // BOOLEAN goal
     val boolGoalType: String = "",         // "" = none | "target" = on/off target | "count" = X times per period
     val boolGoalValue: String = "",        // for boolGoalType=="target": "true" | "false"
     val boolGoalCount: String = "",        // for boolGoalType=="count": int
     val displayName: String = "",         // optional display name, stored in config JSON
-    val goalColorHex: String = "",        // goal-completion colour, stored in config JSON
     val multipleChoiceOptions: List<String> = emptyList(),
     val allowFreeEntry: Boolean = false,
     val isSaving: Boolean = false,
@@ -108,7 +112,8 @@ class CreateMetricViewModel @Inject constructor(
                     config           = config,
                     unit             = state.unit.trimOrNull(),
                     icon             = state.icon.trimOrNull(),
-                    colorHex         = state.colorHex.trimOrNull(),
+                    completeColorHex   = state.completeColorHex.trimOrNull(),
+                    incompleteColorHex = state.incompleteColorHex.trimOrNull(),
                     description      = state.description.trimOrNull(),
                     groupTag         = state.groupTag.trimOrNull(),
                     editLockMode     = state.editLockMode,
@@ -192,6 +197,9 @@ class CreateMetricViewModel @Inject constructor(
             Metric.InputType.BOOLEAN -> {
                 obj.put("tapMode",   state.tapMode)
                 obj.put("stateMode", state.stateMode)
+                if (state.stateMode == "timestamped" && state.tapMode == "toggle") {
+                    obj.put("tapMeans", state.tapMeans)
+                }
                 when (state.boolGoalType) {
                     "target" -> when (state.boolGoalValue) {
                         "true"  -> obj.put("goalValue", true)
@@ -214,7 +222,6 @@ class CreateMetricViewModel @Inject constructor(
             }
         }
         if (state.displayName.isNotBlank()) obj.put("displayName", state.displayName.trim())
-        if (state.goalColorHex.isNotBlank()) obj.put("goalColor", state.goalColorHex.trim())
         return obj.toString()
     }
 

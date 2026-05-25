@@ -38,6 +38,7 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -66,12 +67,20 @@ fun HueArcSwatch(
     onCommit: (String) -> Unit,
     onClear: () -> Unit,
     modifier: Modifier = Modifier,
+    swatchSizeDp: androidx.compose.ui.unit.Dp = 32.dp,
 ) {
     val density       = LocalDensity.current
     val configuration = LocalConfiguration.current
+    val hostView      = LocalView.current
 
     // Swatch centre in window coordinates (used as the arc anchor inside the popup).
     var swatchPosWindow by remember { mutableStateOf(Offset.Zero) }
+    // Translation host-window-coords → popup-window-coords. Compose Popup runs in its own
+    // Android window which spans the full screen (above status bar) while the host window
+    // sits below system bars. Drawing at swatchPosWindow inside the popup without this
+    // correction lands ~statusBarHeight above the actual swatch. We capture both windows'
+    // on-screen origins and store the delta, refreshed every time the popup opens.
+    var hostToPopupDelta by remember { mutableStateOf(Offset.Zero) }
 
     // Picker state — same shape as PanelEditSheet.
     var huePanelOpen     by remember { mutableStateOf(false) }
@@ -101,14 +110,19 @@ fun HueArcSwatch(
         computeArcAngles(swatchPosWindow.x, windowWidthPx, hueOuterR, arcMarginPx)
     val arcStartDeg     = arcAngles.first
     val arcSweepDeg     = arcAngles.second
+    // Window-space anchor for the underlying-swatch drag-release commit handler.
     val hueThumbScreen  = swatchPosWindow + hueDragOffset
+    // Popup-local anchor + thumb. All popup-internal drawing and tap input uses these.
+    // hueTapPreviewPos is captured from popup-local pointer events, so it is already local.
+    val anchorLocal     = swatchPosWindow + hostToPopupDelta
+    val hueThumbLocal   = anchorLocal + hueDragOffset
     val hueThumbInsideArc = isHueDragActive &&
-        hueArcContains(hueThumbScreen, swatchPosWindow, hueInnerR, hueOuterR, arcStartDeg, arcSweepDeg)
+        hueArcContains(hueThumbLocal, anchorLocal, hueInnerR, hueOuterR, arcStartDeg, arcSweepDeg)
     val hueThumbColor = when {
         hueThumbInsideArc ->
-            hueArcColorAt(hueThumbScreen, swatchPosWindow, hueInnerR, hueOuterR, arcStartDeg, arcSweepDeg)
+            hueArcColorAt(hueThumbLocal, anchorLocal, hueInnerR, hueOuterR, arcStartDeg, arcSweepDeg)
         hueTapPreviewPos != Offset.Zero ->
-            hueArcColorAt(hueTapPreviewPos, swatchPosWindow, hueInnerR, hueOuterR, arcStartDeg, arcSweepDeg)
+            hueArcColorAt(hueTapPreviewPos, anchorLocal, hueInnerR, hueOuterR, arcStartDeg, arcSweepDeg)
         else -> lastHueArcColor
     }
     SideEffect {
@@ -139,19 +153,27 @@ fun HueArcSwatch(
         return dx * dx + dy * dy <= cancelHitRadiusPx * cancelHitRadiusPx
     }
 
-    // Swatch background — lights up with live previewed colour while the picker is active.
+    // Swatch background. While the picker is active the entire screen
+    // behind the popup gets tinted with the candidate colour — if we also
+    // tinted the swatch itself with that same colour it would disappear into
+    // the background and stop reading as a tappable "select" button. So while
+    // the picker is live we deliberately use a neutral surface fill (with a
+    // contrasting border) so the button stays visible against the flooded
+    // background, while still committing the previewed colour on tap.
     val customBg = when {
-        pickerLive -> hueThumbColor
-        isCustom   ->
-            try { Color(android.graphics.Color.parseColor(currentHex!!)) }
-            catch (_: Exception) { MaterialTheme.colorScheme.surfaceVariant }
+        pickerLive -> MaterialTheme.colorScheme.surface
+        isCustom   -> com.eumeter.app.ui.util.parseColorOrDefault(currentHex, MaterialTheme.colorScheme.surfaceVariant)
         else       -> MaterialTheme.colorScheme.surfaceVariant
     }
+    // While picker is live, tint the inner palette/check icon with onSurface
+    // (it sits on a neutral fill now, not the previewed colour). Otherwise the
+    // historic white-on-colour rendering still applies.
+    val swatchIconTint = if (pickerLive) MaterialTheme.colorScheme.onSurface else Color.White
 
     Box(
         modifier = modifier
             .padding(vertical = 4.dp)
-            .size(32.dp)
+            .size(swatchSizeDp)
             .clip(CircleShape)
             .background(customBg)
             .border(
@@ -225,11 +247,14 @@ fun HueArcSwatch(
             },
         contentAlignment = Alignment.Center,
     ) {
+        // Scale inner glyphs to the swatch — keeps proportions at any size.
+        val innerIconSize  = swatchSizeDp * 0.5f
+        val innerCheckSize = swatchSizeDp * 0.45f
         when {
             huePanelOpen -> Icon(Icons.Outlined.Palette, contentDescription = "Commit colour",
-                modifier = Modifier.size(18.dp), tint = Color.White)
+                modifier = Modifier.size(innerIconSize), tint = swatchIconTint)
             isCustom     -> Icon(Icons.Outlined.Check, contentDescription = null,
-                modifier = Modifier.size(16.dp), tint = Color.White)
+                modifier = Modifier.size(innerCheckSize), tint = swatchIconTint)
             else         -> Text("…", style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -258,25 +283,81 @@ fun HueArcSwatch(
             },
             properties = PopupProperties(focusable = huePanelOpen && !isHueDragActive),
         ) {
-            Box(modifier = Modifier.size(windowWidthDp, windowHeightDp)) {
+            // LocalView inside a Popup is the popup's own root view, distinct from hostView.
+            val popupView = LocalView.current
+            Box(
+                modifier = Modifier
+                    .size(windowWidthDp, windowHeightDp)
+                    .onGloballyPositioned {
+                        // Resolve both windows' on-screen origins and compute the host→popup
+                        // delta. Compose Popup runs in a separate Android window that spans
+                        // the full screen (above the status bar) while the host window sits
+                        // below system bars; without this translation, anchors land
+                        // ~statusBarHeight too high inside the popup.
+                        val popupOnScreen = IntArray(2)
+                        val hostOnScreen  = IntArray(2)
+                        popupView.getLocationOnScreen(popupOnScreen)
+                        hostView.getLocationOnScreen(hostOnScreen)
+                        hostToPopupDelta = Offset(
+                            (hostOnScreen[0] - popupOnScreen[0]).toFloat(),
+                            (hostOnScreen[1] - popupOnScreen[1]).toFloat(),
+                        )
+                    },
+            ) {
+                // Full-screen background tint — fills the entire screen with
+                // the candidate colour so users can preview the selection in a
+                // large area, matching the home-screen hue-entry experience.
+                if (hueFieldAlpha > 0f) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .background(hueThumbColor.copy(alpha = hueFieldAlpha.coerceAtMost(1f))),
+                    )
+                }
+
                 HueFieldCanvas(
                     alpha          = hueFieldAlpha,
-                    anchorScreen   = swatchPosWindow,
+                    anchorScreen   = anchorLocal,
                     innerRadiusPx  = hueInnerR,
                     outerRadiusPx  = hueOuterR,
                     arcStartDeg    = arcStartDeg,
                     arcSweepDeg    = arcSweepDeg,
-                    thumbScreenPos = if (isHueDragActive) hueThumbScreen else hueTapPreviewPos,
+                    thumbScreenPos = if (isHueDragActive) hueThumbLocal else hueTapPreviewPos,
                     thumbColor     = hueThumbColor,
                     modifier       = Modifier.matchParentSize(),
                 )
+
+                // ── Always-visible "select" indicator at the swatch position.
+                // The host-window swatch sits beneath this popup window and is
+                // visually covered by the arc / tinted background; rendering an
+                // explicit palette glyph here in the popup gives the user a
+                // clear, unambiguous commit target during the picker session.
+                val indicatorSizePx = with(density) { swatchSizeDp.toPx() }
+                val indicatorOffsetX = (anchorLocal.x - indicatorSizePx / 2f).toInt()
+                val indicatorOffsetY = (anchorLocal.y - indicatorSizePx / 2f).toInt()
+                Box(
+                    modifier = Modifier
+                        .offset { IntOffset(indicatorOffsetX, indicatorOffsetY) }
+                        .size(swatchSizeDp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surface)
+                        .border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector        = Icons.Outlined.Palette,
+                        contentDescription = "Commit colour",
+                        tint               = MaterialTheme.colorScheme.onSurface,
+                        modifier           = Modifier.size(swatchSizeDp * 0.5f),
+                    )
+                }
 
                 // Tap-mode overlay: arc preview, tap centre Palette icon to commit, tap X to clear.
                 if (huePanelOpen && !isHueDragActive) {
                     Box(
                         modifier = Modifier
                             .matchParentSize()
-                            .pointerInput(swatchPosWindow, hueInnerR, hueOuterR, arcStartDeg, arcSweepDeg) {
+                            .pointerInput(anchorLocal, hueInnerR, hueOuterR, arcStartDeg, arcSweepDeg) {
                                 awaitEachGesture {
                                     val down = awaitFirstDown(requireUnconsumed = false)
                                     var lastPos = down.position
@@ -287,11 +368,16 @@ fun HueArcSwatch(
                                         lastPos = change.position
                                         change.consume()
                                         if (!change.pressed) {
-                                            val insideArc = hueArcContains(lastPos, swatchPosWindow, hueInnerR, hueOuterR, arcStartDeg, arcSweepDeg)
-                                            val dx = lastPos.x - swatchPosWindow.x
-                                            val dy = lastPos.y - swatchPosWindow.y
-                                            val onSwatch = sqrt((dx * dx + dy * dy).toDouble()).toFloat() < 20.dp.toPx()
-                                            val onCancel = isOverCancel(lastPos, swatchPosWindow)
+                                            val insideArc = hueArcContains(lastPos, anchorLocal, hueInnerR, hueOuterR, arcStartDeg, arcSweepDeg)
+                                            val dx = lastPos.x - anchorLocal.x
+                                            val dy = lastPos.y - anchorLocal.y
+                                            // Generous hit zone: visible swatch is 32dp wide (16dp radius);
+                                            // we go out to the arc's inner radius minus a small gap so the
+                                            // entire empty centre between swatch and arc is a valid commit
+                                            // target. Anything closer to centre than the arc counts.
+                                            val centreHitR = (hueInnerR - 4.dp.toPx()).coerceAtLeast(28.dp.toPx())
+                                            val onSwatch = sqrt((dx * dx + dy * dy).toDouble()).toFloat() < centreHitR
+                                            val onCancel = isOverCancel(lastPos, anchorLocal)
                                             if (onCancel) {
                                                 onClear()
                                                 lastHueTapPos    = Offset.Zero
@@ -300,7 +386,7 @@ fun HueArcSwatch(
                                             } else if (onSwatch) {
                                                 val pos = if (hueTapPreviewPos != Offset.Zero) hueTapPreviewPos else Offset.Zero
                                                 if (pos != Offset.Zero) {
-                                                    val picked = hueArcColorAt(pos, swatchPosWindow, hueInnerR, hueOuterR, arcStartDeg, arcSweepDeg)
+                                                    val picked = hueArcColorAt(pos, anchorLocal, hueInnerR, hueOuterR, arcStartDeg, arcSweepDeg)
                                                     onCommit("#%02X%02X%02X".format(
                                                         (picked.red   * 255).toInt(),
                                                         (picked.green * 255).toInt(),
@@ -319,7 +405,7 @@ fun HueArcSwatch(
                                                 huePanelOpen     = false
                                             }
                                             break
-                                        } else if (hueArcContains(lastPos, swatchPosWindow, hueInnerR, hueOuterR, arcStartDeg, arcSweepDeg)) {
+                                        } else if (hueArcContains(lastPos, anchorLocal, hueInnerR, hueOuterR, arcStartDeg, arcSweepDeg)) {
                                             hueTapPreviewPos = lastPos
                                             lastHueTapPos    = lastPos
                                         }
@@ -331,18 +417,18 @@ fun HueArcSwatch(
 
                 // Cancel button — clears the custom selection entirely.
                 val cancelFingerPos = when {
-                    isHueDragActive                 -> hueThumbScreen
+                    isHueDragActive                 -> hueThumbLocal
                     hueTapPreviewPos != Offset.Zero -> hueTapPreviewPos
                     else                            -> Offset.Zero
                 }
-                val cancelHovered = isOverCancel(cancelFingerPos, swatchPosWindow)
+                val cancelHovered = isOverCancel(cancelFingerPos, anchorLocal)
                 val cancelScale by animateFloatAsState(
                     targetValue   = if (cancelHovered) 1.18f else 1f,
                     animationSpec = tween(120),
                     label         = "cancelScale",
                 )
-                val cancelOffsetX = (swatchPosWindow.x - cancelButtonSizePx / 2f).toInt()
-                val cancelOffsetY = (swatchPosWindow.y - hueOuterR - cancelGapPx - cancelButtonSizePx).toInt()
+                val cancelOffsetX = (anchorLocal.x - cancelButtonSizePx / 2f).toInt()
+                val cancelOffsetY = (anchorLocal.y - hueOuterR - cancelGapPx - cancelButtonSizePx).toInt()
                 Surface(
                     onClick = {
                         onClear()

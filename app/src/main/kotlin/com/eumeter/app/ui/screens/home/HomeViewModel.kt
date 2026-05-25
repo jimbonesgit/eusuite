@@ -13,9 +13,12 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.stateIn
@@ -349,6 +352,10 @@ class HomeViewModel @Inject constructor(
     private val _timerStates = MutableStateFlow<Map<Long, TimerState>>(emptyMap())
     val timerStates: StateFlow<Map<Long, TimerState>> = _timerStates.asStateFlow()
 
+    private val _countdownFinished = MutableSharedFlow<Long>(extraBufferCapacity = 1)
+    /** Emits the metricId each time a countdown reaches zero and auto-logs. */
+    val countdownFinished: SharedFlow<Long> = _countdownFinished.asSharedFlow()
+
     private val timerJobs = mutableMapOf<Long, Job>()
 
     fun startTimer(metricId: Long, targetMs: Long? = null) {
@@ -372,6 +379,7 @@ class HomeViewModel @Inject constructor(
                     else
                         logMetricEntry(metricId = metricId, valueInt = secs)
                     markRecentlyLogged(metricId)
+                    _countdownFinished.tryEmit(metricId)
                     timerJobs.remove(metricId)
                     break
                 }

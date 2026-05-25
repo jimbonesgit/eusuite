@@ -25,9 +25,11 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.MetricEntry
+import com.eumeter.app.ui.util.activeColor
 import org.json.JSONObject
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -84,9 +86,11 @@ fun StringPanelContent(
         ) {
             Column {
                 Text(
-                    text  = metric.name,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text     = metric.name,
+                    style    = MaterialTheme.typography.labelLarge,
+                    color    = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 val display = latestEntry?.valueText
                 if (display != null) {
@@ -100,7 +104,8 @@ fun StringPanelContent(
             }
             // Goal progress bar
             if (satisfactionCount > 0) {
-                val goalColor = MaterialTheme.colorScheme.primary
+                val goalMet    = periodCount >= satisfactionCount
+                val goalColor  = metric.activeColor(goalMet)
                 val trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
                 val progress = (periodCount.toFloat() / satisfactionCount).coerceIn(0f, 1f)
                 Canvas(

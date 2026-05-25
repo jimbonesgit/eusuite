@@ -1,0 +1,215 @@
+package com.eumeter.app.ui.gesture
+
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.Density
+import kotlinx.coroutines.withTimeout
+
+/**
+ * Implementation of the single-pointer state machine from docs/GESTURE_SPEC.md §1.
+ *
+ * Every transition is time × drift only. The machine emits [PanelGestureEvent]s
+ * and is guaranteed to finish each pointer-down with exactly one terminal event.
+ *
+ * Phase A: this Modifier exists but is **not yet wired up to any panel**.
+ * Phase B onward will route panels through it.
+ */
+fun Modifier.panelGestures(
+    key: Any? = Unit,
+    onEvent: (PanelGestureEvent) -> Unit,
+): Modifier = this.pointerInput(key) {
+    val density: Density = this
+    val tapMaxDriftPx   = with(density) { GestureSpec.TAP_MAX_DRIFT_DP.toPx() }
+    val dragActivatePx  = with(density) { GestureSpec.DRAG_ACTIVATE_DP.toPx() }
+    val dragCommitPx    = with(density) { GestureSpec.DRAG_COMMIT_DP.toPx() }
+
+    awaitEachGesture {
+        // ── DOWN ──────────────────────────────────────────────────────────
+        val down = awaitFirstDownInternal()
+        val downPos     = down.position
+        val downTimeMs  = System.currentTimeMillis()
+        var maxDriftPx  = 0f
+        var state       = MachineState.PRESSING
+        var editEmitted = false
+
+        // Loop until terminal. Every iteration: compute the next timeout that
+        // could drive a state transition, await one pointer event or timeout,
+        // then advance the state machine.
+        while (true) {
+            val elapsed = System.currentTimeMillis() - downTimeMs
+
+            // What deadline could trigger a transition next?
+            val nextDeadlineMs: Long = when (state) {
+                MachineState.PRESSING       -> minOf(GestureSpec.HOLD_OVERLAY_MS, GestureSpec.TAP_MAX_MS + 1)
+                MachineState.OVERLAY_OPEN   -> GestureSpec.HOLD_EDIT_MS
+                else                        -> Long.MAX_VALUE
+            }
+            val timeoutMs = (nextDeadlineMs - elapsed).coerceAtLeast(0L)
+
+            val event: PointerEvent? = when {
+                nextDeadlineMs == Long.MAX_VALUE -> awaitPointerEvent()
+                timeoutMs == 0L                   -> null
+                else -> try {
+                    withTimeout(timeoutMs) { awaitPointerEvent() }
+                } catch (_: PointerEventTimeoutCancellationException) { null }
+            }
+
+            val nowMs = System.currentTimeMillis() - downTimeMs
+
+            if (event == null) {
+                // Timeout-driven transition.
+                when (state) {
+                    MachineState.PRESSING -> {
+                        if (nowMs >= GestureSpec.HOLD_OVERLAY_MS) {
+                            state = MachineState.OVERLAY_OPEN
+                            onEvent(PanelGestureEvent.OverlayOpen(downPos))
+                        }
+                        // (TAP_MAX_MS passing while still down does nothing on
+                        //  its own; the gesture is no longer a candidate tap,
+                        //  but it can still become Overlay/Edit/Drag.)
+                    }
+                    MachineState.OVERLAY_OPEN -> {
+                        if (nowMs >= GestureSpec.HOLD_EDIT_MS && !editEmitted) {
+                            editEmitted = true
+                            state = MachineState.EDIT_PENDING
+                            onEvent(PanelGestureEvent.EditMode)
+                        }
+                    }
+                    else -> { /* no time-driven transitions */ }
+                }
+                continue
+            }
+
+            val change = event.changes.firstOrNull { it.id == down.id }
+            if (change == null) {
+                // Second pointer arrived — §2.7: cancel the first.
+                if (event.changes.any { it.id != down.id && it.pressed }) {
+                    onEvent(PanelGestureEvent.Cancel)
+                    return@awaitEachGesture
+                }
+                continue
+            }
+
+            // Parent stole (pager / scroll consumed the change) — §2.1 / §2.4.
+            if (change.isConsumed) {
+                onEvent(PanelGestureEvent.Cancel)
+                return@awaitEachGesture
+            }
+
+            val drift = (change.position - downPos).getDistance()
+            if (drift > maxDriftPx) maxDriftPx = drift
+            val totalDrift = change.position - downPos
+
+            // Once the machine has claimed the gesture (overlay drag or
+            // edit-pending), consume changes so parent pager / scroll cannot
+            // steal mid-interaction.
+            if (state == MachineState.OVERLAY_DRAG || state == MachineState.EDIT_PENDING) {
+                change.consume()
+            }
+
+            if (!change.pressed) {
+                // ── UP — resolve to a terminal ──────────────────────────
+                when (state) {
+                    MachineState.PRESSING -> {
+                        if (nowMs <= GestureSpec.TAP_MAX_MS && maxDriftPx <= tapMaxDriftPx) {
+                            onEvent(PanelGestureEvent.Tap)
+                        } else {
+                            // Held past tap window but no overlay yet (race
+                            // where up arrived just as HOLD_OVERLAY_MS hit) —
+                            // or moved past tap-drift without activating drag.
+                            // Either way, nothing committable.
+                            onEvent(PanelGestureEvent.Cancel)
+                        }
+                    }
+                    MachineState.DRAG_OUT -> {
+                        onEvent(PanelGestureEvent.DragOutRelease(totalDrift, change.position))
+                    }
+                    MachineState.OVERLAY_OPEN -> {
+                        // Overlay was visible, finger never drifted — §2.6.
+                        onEvent(PanelGestureEvent.OverlayCancel)
+                    }
+                    MachineState.OVERLAY_DRAG -> {
+                        if (maxDriftPx >= dragCommitPx) {
+                            onEvent(PanelGestureEvent.OverlayCommit(totalDrift, change.position))
+                        } else {
+                            onEvent(PanelGestureEvent.OverlayCancel)
+                        }
+                    }
+                    MachineState.EDIT_PENDING -> {
+                        // Edit-mode was already emitted on threshold.
+                        // The up just terminates this gesture cleanly.
+                    }
+                }
+                return@awaitEachGesture
+            }
+
+            // ── Still pressed — check drift-driven transitions ──────────
+            when (state) {
+                MachineState.PRESSING -> when {
+                    drift > dragActivatePx && nowMs < GestureSpec.HOLD_OVERLAY_MS -> {
+                        state = MachineState.DRAG_OUT
+                        onEvent(PanelGestureEvent.DragOutStart(downPos))
+                        onEvent(PanelGestureEvent.DragMove(totalDrift, change.position))
+                    }
+                    nowMs >= GestureSpec.HOLD_OVERLAY_MS -> {
+                        // Time-driven, but the event arrived before the
+                        // timeout fired. Promote now.
+                        state = MachineState.OVERLAY_OPEN
+                        onEvent(PanelGestureEvent.OverlayOpen(downPos))
+                        // Re-evaluate this same change against OVERLAY_OPEN
+                        // rules (drift may have crossed activate already).
+                        if (drift > dragActivatePx) {
+                            state = MachineState.OVERLAY_DRAG
+                            onEvent(PanelGestureEvent.OverlayDragStart(downPos))
+                            onEvent(PanelGestureEvent.DragMove(totalDrift, change.position))
+                        }
+                    }
+                }
+                MachineState.OVERLAY_OPEN -> when {
+                    drift > dragActivatePx -> {
+                        state = MachineState.OVERLAY_DRAG
+                        onEvent(PanelGestureEvent.OverlayDragStart(downPos))
+                        onEvent(PanelGestureEvent.DragMove(totalDrift, change.position))
+                    }
+                    nowMs >= GestureSpec.HOLD_EDIT_MS && !editEmitted -> {
+                        editEmitted = true
+                        state = MachineState.EDIT_PENDING
+                        onEvent(PanelGestureEvent.EditMode)
+                    }
+                }
+                MachineState.DRAG_OUT, MachineState.OVERLAY_DRAG -> {
+                    onEvent(PanelGestureEvent.DragMove(totalDrift, change.position))
+                }
+                MachineState.EDIT_PENDING -> {
+                    // Edit mode already emitted — ignore further drift.
+                }
+            }
+
+            // If we transitioned INTO a claiming state this iteration,
+            // consume the current change so parents don't see the drift.
+            if (state == MachineState.OVERLAY_DRAG || state == MachineState.EDIT_PENDING) {
+                change.consume()
+            }
+        }
+    }
+}
+
+// awaitFirstDown is a member of AwaitPointerEventScope, but its default
+// requireUnconsumed=true matches what we want here. Exposed as a tiny helper
+// so the machine reads cleanly.
+private suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.awaitFirstDownInternal(): PointerInputChange =
+    awaitFirstDown(requireUnconsumed = true)
+
+private enum class MachineState {
+    PRESSING,        // still pre-overlay
+    OVERLAY_OPEN,    // overlay visible, finger still
+    DRAG_OUT,        // drift past activate before overlay opened
+    OVERLAY_DRAG,    // drift past activate after overlay opened
+    EDIT_PENDING,    // edit-mode emitted, waiting for up
+}

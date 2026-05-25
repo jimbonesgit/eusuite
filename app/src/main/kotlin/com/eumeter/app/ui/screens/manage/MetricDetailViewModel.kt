@@ -57,7 +57,8 @@ class MetricDetailViewModel @Inject constructor(
                     config           = config,
                     unit             = state.unit.trimOrNull(),
                     icon             = state.icon.trimOrNull(),
-                    colorHex         = state.colorHex.trimOrNull(),
+                    completeColorHex   = state.completeColorHex.trimOrNull(),
+                    incompleteColorHex = state.incompleteColorHex.trimOrNull(),
                     description      = state.description.trimOrNull(),
                     groupTag         = state.groupTag.trimOrNull(),
                     editLockMode     = state.editLockMode,
@@ -150,7 +151,8 @@ class MetricDetailViewModel @Inject constructor(
             inputType             = effectiveInputType,
             unit                  = unit ?: "",
             icon                  = icon ?: "",
-            colorHex              = colorHex ?: "",
+            completeColorHex      = completeColorHex ?: "",
+            incompleteColorHex    = incompleteColorHex ?: "",
             description           = description ?: "",
             groupTag              = groupTag ?: "",
             tapIncrement          = cfg.optDouble("tapIncrement", 1.0).let { if (it == it.toLong().toDouble()) it.toLong().toString() else it.toString() },
@@ -175,11 +177,11 @@ class MetricDetailViewModel @Inject constructor(
             countdownMinutes      = cfg.optInt("countdownMinutes", 5).toString(),
             tapMode               = cfg.optString("tapMode", "toggle"),
             stateMode             = cfg.optString("stateMode", "timestamped"),
+            tapMeans              = cfg.optString("tapMeans", "true"),
             boolGoalValue         = if (cfg.has("goalValue") && effectiveInputType == Metric.InputType.BOOLEAN) cfg.optBoolean("goalValue", true).toString() else "",
             boolGoalType          = boolGoalType,
             boolGoalCount         = boolGoalCount,
             displayName           = cfg.optString("displayName", ""),
-            goalColorHex          = cfg.optString("goalColor", ""),
             multipleChoiceOptions = options,
             allowFreeEntry        = cfg.optBoolean("allowFreeEntry", false),
         )
@@ -230,6 +232,9 @@ class MetricDetailViewModel @Inject constructor(
             Metric.InputType.BOOLEAN -> {
                 obj.put("tapMode",   state.tapMode)
                 obj.put("stateMode", state.stateMode)
+                if (state.stateMode == "timestamped" && state.tapMode == "toggle") {
+                    obj.put("tapMeans", state.tapMeans)
+                }
                 when (state.boolGoalType) {
                     "target" -> when (state.boolGoalValue) {
                         "true"  -> obj.put("goalValue", true)
@@ -252,7 +257,6 @@ class MetricDetailViewModel @Inject constructor(
             }
         }
         if (state.displayName.isNotBlank()) obj.put("displayName", state.displayName.trim())
-        if (state.goalColorHex.isNotBlank()) obj.put("goalColor", state.goalColorHex.trim())
         return obj.toString()
     }
 

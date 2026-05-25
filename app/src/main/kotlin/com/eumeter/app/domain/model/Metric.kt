@@ -8,7 +8,14 @@ data class Metric(
     val config: String? = null,
     val unit: String? = null,
     val icon: String? = null,
-    val colorHex: String? = null,
+    // Two-slot colour model (see docs/design-system/COLOUR.md):
+    //   completeColorHex   — shown when the metric's goal is met (default amber).
+    //   incompleteColorHex — shown when there is a goal and it is not met
+    //                        (default warm grey — the legacy `BoolFalseDefault`).
+    // For metrics with no goal defined, renderers should fall back to the
+    // complete colour (the metric's identity colour).
+    val completeColorHex: String? = null,
+    val incompleteColorHex: String? = null,
     val description: String? = null,
     val groupTag: String? = null,
     val editLockMode: EditLockMode = EditLockMode.GRACE_WINDOW,

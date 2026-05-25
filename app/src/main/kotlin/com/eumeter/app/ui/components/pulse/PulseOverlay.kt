@@ -38,17 +38,18 @@ import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Notes
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -162,6 +163,11 @@ fun PulseOverlay(
     var noteText    by remember { mutableStateOf("") }
     var pickedColor by remember { mutableStateOf(Color.Transparent) }
 
+    // ── Hex-entry dialog state (alternative to picking colour via hue arc) ────────────────────
+    var showHexDialog by remember { mutableStateOf(false) }
+    var hexInput      by remember { mutableStateOf("") }
+    var hexError      by remember { mutableStateOf(false) }
+
     // ── Type-specific edit sheet state (AUDIO / FREE_NOTE chip taps) ─────────
     var showNoteEditSheet     by remember { mutableStateOf(false) }
     var noteEditText          by remember { mutableStateOf("") }
@@ -243,6 +249,56 @@ fun PulseOverlay(
         val dx = pos.x - c.x
         val dy = pos.y - c.y
         return dx * dx + dy * dy <= cancelHitRadiusPx * cancelHitRadiusPx
+    }
+
+    // Hex-entry button — placed at the SAME radial distance from the hue anchor
+    // as the cancel ("X") button, but on a 45° upper-left diagonal (roughly
+    // bisecting the left half of the arc sweep). Slightly smaller than the X so
+    // it doesn't visually compete. Drag/tap onto it opens a free hex colour
+    // entry dialog.
+    val hexButtonSizeDp = 48.dp
+    val hexButtonSizePx = with(density) { hexButtonSizeDp.toPx() }
+    val hexHitRadiusPx  = hexButtonSizePx / 2f + cancelHitPaddingPx
+    // Distance from anchor to X-button CENTER — reused so hex sits on the same
+    // ring around the anchor (i.e., same radial distance from arc centre).
+    val hexRingRadiusPx = hueOuterRadiusPx + cancelGapPx + cancelButtonSizePx / 2f
+    // 135° in math convention = upper-left diagonal (cos = -√2/2, sin = +√2/2).
+    val hexAngleRad = Math.toRadians(135.0)
+    fun hexCenter(anchor: Offset): Offset {
+        val dx = (hexRingRadiusPx * kotlin.math.cos(hexAngleRad)).toFloat()
+        val dy = -(hexRingRadiusPx * kotlin.math.sin(hexAngleRad)).toFloat() // screen y is down
+        return Offset(anchor.x + dx, anchor.y + dy)
+    }
+    fun isOverHex(pos: Offset, anchor: Offset): Boolean {
+        if (pos == Offset.Zero || anchor == Offset.Zero) return false
+        val c  = hexCenter(anchor)
+        val dx = pos.x - c.x
+        val dy = pos.y - c.y
+        return dx * dx + dy * dy <= hexHitRadiusPx * hexHitRadiusPx
+    }
+
+    // Apply a hex string (with or without '#') as the picked colour, using the same
+    // commit pathway as the hue arc: log a new hue on Home, or stage it for the
+    // annotation sheet. Returns false if the input cannot be parsed.
+    fun applyHexColor(raw: String): Boolean {
+        val cleaned = raw.trim().removePrefix("#")
+        val normalized = when (cleaned.length) {
+            3    -> "#" + cleaned.map { "$it$it" }.joinToString("")
+            6, 8 -> "#$cleaned"
+            else -> return false
+        }
+        val argb = try { android.graphics.Color.parseColor(normalized) } catch (_: Exception) { return false }
+        val opaque = if (cleaned.length == 8) argb else (argb or 0xFF000000.toInt())
+        val picked = Color(opaque)
+        if (returnToAnnotationSheet) {
+            pickedColor = picked
+        } else {
+            viewModel.logHue(picked.toArgb())
+        }
+        lastHueTapPos    = Offset.Zero
+        hueTapPreviewPos = Offset.Zero
+        huePanelOpen     = false
+        return true
     }
 
     val fadeFullPx    = with(density) { 30.dp.toPx() }
@@ -449,6 +505,7 @@ fun PulseOverlay(
                                 if (!change.pressed) {
                                     val insideArc    = hueArcContains(lastPos, hueButtonCenterScreen, hueInnerRadiusPx, hueOuterRadiusPx, arcStartDeg, arcSweepDeg)
                                     val onCancel     = isOverCancel(lastPos, hueButtonCenterScreen)
+                                    val onHex        = isOverHex(lastPos, hueButtonCenterScreen)
                                     if (onCancel) {
                                         // Cancel button: clear the selection in both contexts
                                         if (returnToAnnotationSheet) {
@@ -457,6 +514,13 @@ fun PulseOverlay(
                                         lastHueTapPos    = Offset.Zero
                                         hueTapPreviewPos = Offset.Zero
                                         huePanelOpen     = false
+                                    } else if (onHex) {
+                                        // Hex button: close the picker and open a free hex entry dialog
+                                        hueTapPreviewPos = Offset.Zero
+                                        huePanelOpen     = false
+                                        hexInput  = ""
+                                        hexError  = false
+                                        showHexDialog = true
                                     } else if (insideArc) {
                                         // Preview only — circle moves, nothing committed yet
                                         hueTapPreviewPos = lastPos
@@ -531,6 +595,48 @@ fun PulseOverlay(
                         imageVector        = Icons.Outlined.Close,
                         contentDescription = "Cancel hue selection",
                         modifier           = Modifier.size(32.dp),
+                    )
+                }
+            }
+
+            // Hex-entry button — sibling of the cancel button. Same operational and
+            // visual behaviour (tap or drag-release), but instead of clearing the
+            // selection it opens a free hex colour entry dialog.
+            val hexHovered = isOverHex(cancelFingerPos, hueButtonCenterScreen)
+            val hexScale by animateFloatAsState(
+                targetValue   = if (hexHovered) 1.18f else 1f,
+                animationSpec = tween(120),
+                label         = "hexScale",
+            )
+            val hexCenterPx = hexCenter(hueButtonCenterScreen)
+            val hexOffsetX  = (hexCenterPx.x - hexButtonSizePx / 2f).toInt()
+            val hexOffsetY  = (hexCenterPx.y - hexButtonSizePx / 2f).toInt()
+            Surface(
+                onClick = {
+                    hueTapPreviewPos = Offset.Zero
+                    huePanelOpen     = false
+                    hexInput  = ""
+                    hexError  = false
+                    showHexDialog = true
+                },
+                shape         = CircleShape,
+                color         = if (hexHovered) Color.White.copy(alpha = 0.92f)
+                                else Color.Black.copy(alpha = 0.55f),
+                contentColor  = if (hexHovered) Color.Black else Color.White,
+                modifier      = Modifier
+                    .offset { IntOffset(hexOffsetX, hexOffsetY) }
+                    .scale(hexScale)
+                    .size(hexButtonSizeDp)
+                    .border(
+                        width = if (hexHovered) 3.dp else 0.dp,
+                        color = if (hexHovered) Color.White else Color.Transparent,
+                        shape = CircleShape,
+                    ),
+            ) {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                    Text(
+                        text  = "#",
+                        style = MaterialTheme.typography.titleMedium,
                     )
                 }
             }
@@ -836,11 +942,19 @@ fun PulseOverlay(
                     onGestureEnd       = { committed ->
                         val thumb     = hueButtonCenterScreen + hueDragOffset
                         val onCancel  = isOverCancel(thumb, hueButtonCenterScreen)
+                        val onHex     = isOverHex(thumb, hueButtonCenterScreen)
                         val insideArc = hueArcContains(thumb, hueButtonCenterScreen, hueInnerRadiusPx, hueOuterRadiusPx, arcStartDeg, arcSweepDeg)
                         if (onCancel) {
                             // Released over the cancel button — discard, don't commit.
                             lastHueTapPos    = Offset.Zero
                             hueTapPreviewPos = Offset.Zero
+                        } else if (onHex) {
+                            // Released over the hex button — open free hex entry dialog.
+                            lastHueTapPos    = Offset.Zero
+                            hueTapPreviewPos = Offset.Zero
+                            hexInput  = ""
+                            hexError  = false
+                            showHexDialog = true
                         } else if (committed && insideArc) {
                             val picked = hueArcColorAt(thumb, hueButtonCenterScreen, hueInnerRadiusPx, hueOuterRadiusPx, arcStartDeg, arcSweepDeg)
                             pickedColor = picked
@@ -1174,8 +1288,13 @@ fun PulseOverlay(
                                                 if (activated) {
                                                     val thumb        = swatchCenterScreen + hueDragOffset
                                                     val onCancel     = isOverCancel(thumb, swatchCenterScreen)
+                                                    val onHex        = isOverHex(thumb, swatchCenterScreen)
                                                     if (onCancel) {
                                                         pickedColor = Color.Transparent
+                                                    } else if (onHex) {
+                                                        hexInput  = ""
+                                                        hexError  = false
+                                                        showHexDialog = true
                                                     } else if (hueArcContains(thumb, swatchCenterScreen, hueInnerRadiusPx, hueOuterRadiusPx, arcStartDeg, arcSweepDeg)) {
                                                         pickedColor = hueArcColorAt(thumb, swatchCenterScreen, hueInnerRadiusPx, hueOuterRadiusPx, arcStartDeg, arcSweepDeg)
                                                     }
@@ -1252,14 +1371,12 @@ fun PulseOverlay(
     if (showWordSheet) {
         var wordText       by remember { mutableStateOf("") }
         val wordFocus      = remember { FocusRequester() }
-        val wordSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = {
+        InlineBottomSheet(
+            onDismiss = {
                 val trimmed = wordText.trim()
                 if (trimmed.isNotBlank()) viewModel.logNote(trimmed)
                 showWordSheet = false
             },
-            sheetState = wordSheetState,
         ) {
             Column(
                 modifier = Modifier
@@ -1298,14 +1415,12 @@ fun PulseOverlay(
     if (showFreeNoteSheet) {
         var freeNoteText  by remember { mutableStateOf("") }
         val freeNoteFocus = remember { FocusRequester() }
-        val freeNoteState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = {
+        InlineBottomSheet(
+            onDismiss = {
                 val trimmed = freeNoteText.trim()
                 if (trimmed.isNotBlank()) viewModel.logFreeNote(trimmed)
                 showFreeNoteSheet = false
             },
-            sheetState = freeNoteState,
         ) {
             Column(
                 modifier = Modifier
@@ -1395,9 +1510,8 @@ fun PulseOverlay(
     if (showNoteEditSheet) {
         val noteEditEntry  = annotatingEntry
         val noteEditFocus  = remember { FocusRequester() }
-        val noteEditState  = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = {
+        InlineBottomSheet(
+            onDismiss = {
                 val text = noteEditText.trim()
                 if (noteEditEntry != null) {
                     if (text.isNotBlank()) {
@@ -1411,7 +1525,6 @@ fun PulseOverlay(
                 }
                 showNoteEditSheet = false
             },
-            sheetState = noteEditState,
         ) {
             Column(
                 modifier = Modifier
@@ -1452,6 +1565,55 @@ fun PulseOverlay(
             }
         }
         LaunchedEffect(Unit) { delay(100); noteEditFocus.requestFocus() }
+    }
+
+    // Free hex-colour entry dialog — opened from the hex button on the hue picker.
+    // Accepts 3-, 6-, or 8-digit hex (with or without leading '#'). Commits via the
+    // same code path as a successful hue-arc pick.
+    if (showHexDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                showHexDialog = false
+                hexInput = ""
+                hexError = false
+            },
+            title = { Text("Enter hex colour") },
+            text  = {
+                Column {
+                    OutlinedTextField(
+                        value         = hexInput,
+                        onValueChange = { v ->
+                            hexInput = v.take(9)
+                            hexError = false
+                        },
+                        singleLine    = true,
+                        label         = { Text("Hex (e.g. #FF8800)") },
+                        isError       = hexError,
+                        supportingText = if (hexError) {
+                            { Text("Not a valid hex colour") }
+                        } else null,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (applyHexColor(hexInput)) {
+                        showHexDialog = false
+                        hexInput = ""
+                        hexError = false
+                    } else {
+                        hexError = true
+                    }
+                }) { Text("OK") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showHexDialog = false
+                    hexInput = ""
+                    hexError = false
+                }) { Text("Cancel") }
+            },
+        )
     }
 
 }
@@ -1520,5 +1682,48 @@ private fun NoteMenuOption(
             else
                 MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
         )
+    }
+}
+
+/**
+ * Inline bottom-sheet replacement for [androidx.compose.material3.ModalBottomSheet].
+ *
+ * Material3's ModalBottomSheet renders inside its own Android `Dialog` window,
+ * which sits z-above the activity's content window. That hides the always-
+ * visible pulse / note / hue button row owned by [PulseOverlay]. This helper
+ * keeps the sheet in the same composition so the parent's later-composed
+ * button row stays on top (here it also reserves a bottom strip so the
+ * sibling buttons remain visible regardless of compose order).
+ */
+@Composable
+private fun InlineBottomSheet(
+    onDismiss: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .navigationBarsPadding()
+            .padding(bottom = 104.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.45f))
+                .clickable(
+                    indication        = null,
+                    interactionSource = remember { MutableInteractionSource() },
+                ) { onDismiss() },
+        )
+        Surface(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth(),
+            shape          = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            color          = MaterialTheme.colorScheme.surfaceContainerLow,
+            tonalElevation = 4.dp,
+        ) {
+            content()
+        }
     }
 }

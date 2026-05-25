@@ -7,11 +7,13 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -28,15 +30,23 @@ import androidx.compose.animation.core.tween
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.lerp as colorLerp
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import com.eumeter.app.ui.util.TimerOption
+import com.eumeter.app.ui.util.computeTimerOptionPositions
+import com.eumeter.app.ui.util.parseTimerOptions
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.MetricEntry
+import com.eumeter.app.ui.gesture.PanelGestureEvent
+import com.eumeter.app.ui.gesture.panelGestures
+import com.eumeter.app.ui.util.activeColor
 import com.eumeter.app.ui.screens.home.HomeViewModel
 import org.json.JSONObject
 import kotlin.math.abs
@@ -76,26 +86,36 @@ fun NumericPanelContent(
     onSliderActivate: (value: Float, min: Float, max: Float) -> Unit,
     onLongPress     : () -> Unit,
     onManualEntry   : () -> Unit = {},
-    onTimerTap      : () -> Unit = {},
-    onTimerStop     : () -> Unit = {},
-    modifier        : Modifier = Modifier,
+    onTimerTap              : () -> Unit = {},
+    onTimerStop             : () -> Unit = {},
+    onTimerCancel           : () -> Unit = {},
+    onTimerMenuDragReveal   : () -> Unit = {},
+    onTimerMenuDragUpdate   : (Offset) -> Unit = {},
+    onTimerMenuDragRelease  : (Offset) -> Unit = {},
+    onTimerButtonPositioned : (Offset) -> Unit = {},
+    modifier                : Modifier = Modifier,
 ) = NumericOrIntegerContent(
-    metric             = metric,
-    latestEntry        = latestEntry,
-    isInteger          = false,
-    timerState         = timerState,
-    displayConfig      = displayConfig,
-    recentlyLogged     = recentlyLogged,
-    periodTotal        = periodTotal,
-    onTap              = onTap,
-    onSliderRelease    = onSliderRelease,
-    onSliderReleaseInt = { _ -> },
-    onSliderActivate   = onSliderActivate,
-    onLongPress        = onLongPress,
-    onManualEntry      = onManualEntry,
-    onTimerTap         = onTimerTap,
-    onTimerStop        = onTimerStop,
-    modifier           = modifier,
+    metric                  = metric,
+    latestEntry             = latestEntry,
+    isInteger               = false,
+    timerState              = timerState,
+    displayConfig           = displayConfig,
+    recentlyLogged          = recentlyLogged,
+    periodTotal             = periodTotal,
+    onTap                   = onTap,
+    onSliderRelease         = onSliderRelease,
+    onSliderReleaseInt      = { _ -> },
+    onSliderActivate        = onSliderActivate,
+    onLongPress             = onLongPress,
+    onManualEntry           = onManualEntry,
+    onTimerTap              = onTimerTap,
+    onTimerStop             = onTimerStop,
+    onTimerCancel           = onTimerCancel,
+    onTimerMenuDragReveal   = onTimerMenuDragReveal,
+    onTimerMenuDragUpdate   = onTimerMenuDragUpdate,
+    onTimerMenuDragRelease  = onTimerMenuDragRelease,
+    onTimerButtonPositioned = onTimerButtonPositioned,
+    modifier                = modifier,
 )
 
 @Composable
@@ -111,26 +131,36 @@ fun IntegerPanelContent(
     onSliderActivate   : (value: Float, min: Float, max: Float) -> Unit,
     onLongPress        : () -> Unit,
     onManualEntry      : () -> Unit = {},
-    onTimerTap         : () -> Unit = {},
-    onTimerStop        : () -> Unit = {},
-    modifier           : Modifier = Modifier,
+    onTimerTap              : () -> Unit = {},
+    onTimerStop             : () -> Unit = {},
+    onTimerCancel           : () -> Unit = {},
+    onTimerMenuDragReveal   : () -> Unit = {},
+    onTimerMenuDragUpdate   : (Offset) -> Unit = {},
+    onTimerMenuDragRelease  : (Offset) -> Unit = {},
+    onTimerButtonPositioned : (Offset) -> Unit = {},
+    modifier                : Modifier = Modifier,
 ) = NumericOrIntegerContent(
-    metric             = metric,
-    latestEntry        = latestEntry,
-    isInteger          = true,
-    timerState         = timerState,
-    displayConfig      = displayConfig,
-    recentlyLogged     = recentlyLogged,
-    periodTotal        = periodTotal,
-    onTap              = onTap,
-    onSliderRelease    = { _ -> },
-    onSliderReleaseInt = onSliderReleaseInt,
-    onSliderActivate   = onSliderActivate,
-    onLongPress        = onLongPress,
-    onManualEntry      = onManualEntry,
-    onTimerTap         = onTimerTap,
-    onTimerStop        = onTimerStop,
-    modifier           = modifier,
+    metric                  = metric,
+    latestEntry             = latestEntry,
+    isInteger               = true,
+    timerState              = timerState,
+    displayConfig           = displayConfig,
+    recentlyLogged          = recentlyLogged,
+    periodTotal             = periodTotal,
+    onTap                   = onTap,
+    onSliderRelease         = { _ -> },
+    onSliderReleaseInt      = onSliderReleaseInt,
+    onSliderActivate        = onSliderActivate,
+    onLongPress             = onLongPress,
+    onManualEntry           = onManualEntry,
+    onTimerTap              = onTimerTap,
+    onTimerStop             = onTimerStop,
+    onTimerCancel           = onTimerCancel,
+    onTimerMenuDragReveal   = onTimerMenuDragReveal,
+    onTimerMenuDragUpdate   = onTimerMenuDragUpdate,
+    onTimerMenuDragRelease  = onTimerMenuDragRelease,
+    onTimerButtonPositioned = onTimerButtonPositioned,
+    modifier                = modifier,
 )
 
 @Composable
@@ -148,9 +178,14 @@ private fun NumericOrIntegerContent(
     onSliderActivate   : (value: Float, min: Float, max: Float) -> Unit,
     onLongPress        : () -> Unit,
     onManualEntry      : () -> Unit,
-    onTimerTap         : () -> Unit,
-    onTimerStop        : () -> Unit,
-    modifier           : Modifier = Modifier,
+    onTimerTap              : () -> Unit,
+    onTimerStop             : () -> Unit,
+    onTimerCancel           : () -> Unit,
+    onTimerMenuDragReveal   : () -> Unit,
+    onTimerMenuDragUpdate   : (Offset) -> Unit,
+    onTimerMenuDragRelease  : (Offset) -> Unit,
+    onTimerButtonPositioned : (Offset) -> Unit,
+    modifier                : Modifier = Modifier,
 ) {
     val density = LocalDensity.current.density
     val minCommitPx   = MIN_COMMIT_DP    * density
@@ -162,7 +197,11 @@ private fun NumericOrIntegerContent(
     val cfg = remember(metric.config) {
         try { JSONObject(metric.config ?: "{}") } catch (_: Exception) { JSONObject() }
     }
-    val enableTimer = cfg.optBoolean("enableStopwatch", false) || cfg.optBoolean("enableCountdown", false)
+    val timerOptions  = remember(displayConfig) { parseTimerOptions(displayConfig) }
+    val enableTimer   = timerOptions.isNotEmpty()
+    // Single-timer backward-compat helpers
+    val isCountdown   = timerOptions.size == 1 && timerOptions[0].targetMs != null
+    val countdownSecs = (timerOptions.firstOrNull()?.targetMs ?: 0L) / 1000L
 
     val (minF, maxF) = remember(metric.config, isInteger) {
         if (isInteger) {
@@ -206,6 +245,7 @@ private fun NumericOrIntegerContent(
     var showIcons by remember { mutableStateOf(false) }
     var sliderActive by remember { mutableStateOf(false) }
     var liveValue by remember { mutableStateOf(0f) }
+    var baseValue by remember { mutableStateOf(0f) }
 
     val surfaceColor by animateColorAsState(
         targetValue   = if (recentlyLogged) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
@@ -220,89 +260,58 @@ private fun NumericOrIntegerContent(
         modifier = modifier
             .fillMaxSize()
             .onGloballyPositioned { panelSize = it.size }
-            .pointerInput(metric.id) {
-                awaitEachGesture {
-                    val down      = awaitFirstDown()
-                    down.consume()
-                    val startPos  = down.position
-                    val startTime = System.currentTimeMillis()
-                    var lastPos   = startPos
-                    val baseValue = if (isInteger) displayInt?.toFloat() ?: 0f
+            .panelGestures(key = metric.id) { event ->
+                when (event) {
+                    is PanelGestureEvent.Tap -> {
+                        if (enableTimer) onTimerTap() else onTap()
+                    }
+                    is PanelGestureEvent.OverlayOpen -> {
+                        showIcons = true
+                    }
+                    is PanelGestureEvent.OverlayDragStart -> {
+                        baseValue = if (isInteger) displayInt?.toFloat() ?: 0f
                                     else displayNumeric?.toFloat() ?: 0f
-                    liveValue = baseValue
-                    var sliderOn  = false
-                    var editOn    = false
-                    var maxDrift  = 0f
-
-                    try {
-                        while (true) {
-                            val event   = awaitPointerEvent()
-                            val change  = event.changes.firstOrNull { it.id == down.id }
-                            val elapsed = System.currentTimeMillis() - startTime
-
-                            // ── finger lifted ──────────────────────────────────────
-                            if (change == null || !change.pressed) {
-                                showIcons = false
-                                when {
-                                    editOn -> { /* already handled */ }
-
-                                    sliderOn -> {
-                                        val hOffset = lastPos.x - startPos.x
-                                        // Hit-test: manual-entry = bottom-left
-                                        val editX  = 0f
-                                        val iconY  = panelSize.height.toFloat() - iconHitPx
-
-                                        when {
-                                            lastPos.x <= editX + iconHitPx && lastPos.y >= iconY -> onManualEntry()
-                                            abs(hOffset) >= minCommitPx -> {
-                                                if (isInteger) onSliderReleaseInt(liveValue.roundToInt().toLong())
-                                                else onSliderRelease(liveValue.toDouble())
-                                            }
-                                        }
-                                    }
-
-                                    elapsed < TAP_MAX_MS && maxDrift < tapSlopPx -> {
-                                        if (enableTimer) onTimerTap()
-                                        else onTap()
-                                    }
-                                }
-                                break
-                            }
-
-                            lastPos = change.position
-                            val hOffset    = lastPos.x - startPos.x
-                            val dy         = lastPos.y - startPos.y
-                            val totalDrift = sqrt(hOffset * hOffset + dy * dy)
-                            if (totalDrift > maxDrift) maxDrift = totalDrift
-
-                            when {
-                                sliderOn -> {
-                                    val range     = (maxF - minF).coerceAtLeast(1f)
-                                    val pxPerUnit = (size.width / range).coerceAtLeast(0.5f)
-                                    liveValue = (baseValue + hOffset / pxPerUnit).coerceIn(minF, maxF)
-                                    change.consume()
-                                }
-
-                                editOn -> change.consume()
-
-                                elapsed >= HOLD_FOR_EDIT_MS && totalDrift < stillThreshPx -> {
-                                    editOn = true
-                                    showIcons = false
-                                    onLongPress()
-                                    change.consume()
-                                }
-
-                                elapsed >= HOLD_FOR_ICONS_MS && abs(hOffset) >= scrubStartPx -> {
-                                    sliderOn = true
-                                    liveValue = baseValue
-                                    sliderActive = true
-                                    showIcons = true
-                                    onSliderActivate(liveValue, minF, maxF)
-                                    change.consume()
-                                }
-                            }
+                        liveValue = baseValue
+                        sliderActive = true
+                        showIcons = true
+                        onSliderActivate(liveValue, minF, maxF)
+                    }
+                    is PanelGestureEvent.DragMove -> {
+                        if (sliderActive) {
+                            val width = panelSize.width.toFloat().coerceAtLeast(1f)
+                            val range = (maxF - minF).coerceAtLeast(1f)
+                            val pxPerUnit = (width / range).coerceAtLeast(0.5f)
+                            liveValue = (baseValue + event.totalDrift.x / pxPerUnit).coerceIn(minF, maxF)
                         }
-                    } finally {
+                    }
+                    is PanelGestureEvent.OverlayCommit -> {
+                        // Hit-test the manual-entry icon (bottom-left square).
+                        val pos = event.position
+                        val iconY = panelSize.height.toFloat() - iconHitPx
+                        if (pos.x <= iconHitPx && pos.y >= iconY) {
+                            onManualEntry()
+                        } else {
+                            if (isInteger) onSliderReleaseInt(liveValue.roundToInt().toLong())
+                            else onSliderRelease(liveValue.toDouble())
+                        }
+                        sliderActive = false
+                        showIcons = false
+                    }
+                    is PanelGestureEvent.OverlayCancel -> {
+                        sliderActive = false
+                        showIcons = false
+                    }
+                    is PanelGestureEvent.EditMode -> {
+                        onLongPress()
+                        sliderActive = false
+                        showIcons = false
+                    }
+                    is PanelGestureEvent.Cancel,
+                    is PanelGestureEvent.DragOutStart -> {
+                        sliderActive = false
+                        showIcons = false
+                    }
+                    is PanelGestureEvent.DragOutRelease -> {
                         sliderActive = false
                         showIcons = false
                     }
@@ -316,37 +325,135 @@ private fun NumericOrIntegerContent(
             ) {
                 Column {
                     Text(
-                        text  = metric.name,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text     = metric.name,
+                        style    = MaterialTheme.typography.labelLarge,
+                        color    = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    if (enableTimer && timerState != null) {
-                        val secs    = timerState.elapsedMs / 1000L
-                        val target  = timerState.targetMs
-                        val display = if (target != null) {
-                            val rem = (target - timerState.elapsedMs).coerceAtLeast(0) / 1000L
-                            formatTimerSecs(rem)
+                    if (enableTimer) {
+                        if (timerState != null) {
+                            val secs    = timerState.elapsedMs / 1000L
+                            val target  = timerState.targetMs
+                            val display = if (target != null) {
+                                val rem = (target - timerState.elapsedMs).coerceAtLeast(0) / 1000L
+                                formatTimerSecs(rem)
+                            } else {
+                                formatTimerSecs(secs)
+                            }
+                            val stateLabel = when {
+                                timerState.isRunning -> "●"
+                                timerState.elapsedMs > 0 -> "⏸"
+                                else -> "▶"
+                            }
+                            val isPaused = !timerState.isRunning && timerState.elapsedMs > 0
+                            @OptIn(ExperimentalFoundationApi::class)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier.combinedClickable(
+                                        onClick     = onTimerTap,
+                                        onLongClick = onTimerStop,
+                                    ),
+                                ) {
+                                    Text(
+                                        text  = "$stateLabel $display",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = (if (timerState.isRunning) MaterialTheme.colorScheme.primary
+                                                 else MaterialTheme.colorScheme.onSurface).copy(alpha = valueAlpha),
+                                    )
+                                }
+                                if (isPaused) {
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(start = 8.dp)
+                                            .combinedClickable(
+                                                onClick     = {},
+                                                onLongClick = onTimerCancel,
+                                            ),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector        = Icons.Outlined.Close,
+                                            contentDescription = "Cancel timer",
+                                            modifier           = Modifier.size(16.dp),
+                                            tint               = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                                        )
+                                    }
+                                }
+                            }
                         } else {
-                            formatTimerSecs(secs)
-                        }
-                        val stateLabel = when {
-                            timerState.isRunning -> "●"
-                            timerState.elapsedMs > 0 -> "⏸"
-                            else -> "▶"
-                        }
-                        @OptIn(ExperimentalFoundationApi::class)
-                        Box(
-                            modifier = Modifier.combinedClickable(
-                                onClick     = onTimerTap,
-                                onLongClick = onTimerStop,
-                            ),
-                        ) {
-                            Text(
-                                text  = "$stateLabel $display",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = (if (timerState.isRunning) MaterialTheme.colorScheme.primary
-                                         else MaterialTheme.colorScheme.onSurface).copy(alpha = valueAlpha),
-                            )
+                            // Idle — timer configured but not yet started
+                            if (timerOptions.size >= 2) {
+                                // Multiple timers: tap or drag to select which to start
+                                val timerDragThreshPx = with(LocalDensity.current) { 60.dp.toPx() }
+                                var timerButtonCenter by remember { mutableStateOf(Offset.Zero) }
+                                Box(
+                                    modifier = Modifier
+                                        .onGloballyPositioned { coords ->
+                                            val p = coords.positionInRoot()
+                                            val s = coords.size
+                                            val c = Offset(p.x + s.width / 2f, p.y + s.height / 2f)
+                                            timerButtonCenter = c
+                                            onTimerButtonPositioned(c)
+                                        }
+                                        .pointerInput(Unit) {
+                                            awaitEachGesture {
+                                                val down = awaitFirstDown()
+                                                down.consume()
+                                                var menuRevealed = false
+                                                while (true) {
+                                                    val event  = awaitPointerEvent()
+                                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                                    if (!change.pressed) {
+                                                        if (menuRevealed) {
+                                                            val dx = change.position.x - down.position.x
+                                                            val dy = change.position.y - down.position.y
+                                                            onTimerMenuDragRelease(timerButtonCenter + Offset(dx, dy))
+                                                        } else {
+                                                            onTimerTap()
+                                                        }
+                                                        change.consume()
+                                                        break
+                                                    }
+                                                    if (event.type == PointerEventType.Move) {
+                                                        val dx   = change.position.x - down.position.x
+                                                        val dy   = change.position.y - down.position.y
+                                                        val dist = sqrt(dx * dx + dy * dy)
+                                                        if (!menuRevealed && dist >= timerDragThreshPx) {
+                                                            menuRevealed = true
+                                                            onTimerMenuDragReveal()
+                                                        } else if (menuRevealed) {
+                                                            onTimerMenuDragUpdate(timerButtonCenter + Offset(dx, dy))
+                                                        }
+                                                        change.consume()
+                                                    }
+                                                }
+                                            }
+                                        },
+                                ) {
+                                    Text(
+                                        text  = "▶ ···",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+                                    )
+                                }
+                            } else {
+                                // Single timer
+                                val idleDisplay = if (isCountdown) formatTimerSecs(countdownSecs) else "00:00"
+                                @OptIn(ExperimentalFoundationApi::class)
+                                Box(
+                                    modifier = Modifier.combinedClickable(
+                                        onClick     = onTimerTap,
+                                        onLongClick = onTimerStop,
+                                    ),
+                                ) {
+                                    Text(
+                                        text  = "▶ $idleDisplay",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+                                    )
+                                }
+                            }
                         }
                     } else {
                         val valueText = when {
@@ -402,7 +509,8 @@ private fun NumericOrIntegerContent(
                     label         = "goal_progress",
                 )
                 val dimColor     = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
-                val primaryColor = MaterialTheme.colorScheme.primary
+                val isMet        = goalProgress >= 1f
+                val primaryColor = metric.activeColor(isMet)
                 val barColor     = colorLerp(dimColor, primaryColor, animProgress)
                 Canvas(
                     modifier = Modifier

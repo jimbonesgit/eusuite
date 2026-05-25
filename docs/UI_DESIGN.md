@@ -27,7 +27,7 @@ These are locked and can be built against.
 | Period reset | All Metrics: configurable rolling window (last N hours) or fixed reset at a custom time (e.g. 06:00 daily, Monday weekly). Defaults to rolling 24h |
 | Compound satisfaction | Compound panels: any / all / custom AND/OR rule tree for goal indicator |
 | Slider panel expand | Panel expands as overlay above grid (no reflow) |
-| Compound panel | One Panel can contain multiple Metrics; swipe horizontally within the panel to navigate them |
+| Compound panel | **Folders at heart.** A panel containing multiple Metrics. Front panel optionally shows summary/aggregate info (the folder's cover). Two navigation modes: (1) **swipe** — horizontal swipe to move between Metrics in place; (2) **tap mode** — tap the front panel to open folder-style, expanding each Metric for direct access. Mode is per-panel config. |
 | Panel management | Long-press on home to edit/remove + unified Manage screen from corner icon |
 | Panel config | Grid size + position; show/hide value; value mode (latest or today's total); goal; boolean color states |
 | Boolean colors | False = grey (or custom); True = Metric color (or custom). Both configurable |
@@ -45,7 +45,7 @@ These are locked and can be built against.
 | Boolean persist-until-changed display | `persist-until-changed` panels query the **last entry regardless of period** for both display and goal check (not period-bounded) |
 | Empty home state | When no panels exist, home shows a welcome/prompt screen directing user to create their first panel — no blank grid |
 | Long-press vs Manage screen scope | Long-press on home = on-screen reposition, resize (corner drag), remove — spatial only. Manage screen = list-based per-Metric config (name, type, config, archive) |
-| Compound swipe vs grid scroll | Horizontal swipe within a compound panel is prioritised (consumed by panel's pager); vertical scroll handled by outer grid. Requires explicit gesture handling — in scope |
+| Compound swipe vs grid scroll | Horizontal swipe within a compound panel (swipe mode) is prioritised (consumed by panel's pager); vertical scroll handled by outer grid. Requires explicit gesture handling — in scope. Tap mode avoids this conflict entirely — tap opens the folder, no swipe interception needed. |
 
 ---
 
@@ -167,7 +167,7 @@ Panels are **view widgets on the home grid** pointing at one or more **Metric** 
 - **Variable grid size** — user-set per panel (e.g. 1×1, 2×1, 1×2, 2×2 within the 4-column grid).
 - **Order fully customizable.**
 - **Resize gesture** — corner drag to resize a panel; neighbours are pushed. Home is a vertically scrolling grid.
-- **Compound panels** — a single panel can contain multiple Metrics, navigated by horizontal swipe within the panel. Managed via homescreen-folder interaction in edit mode (see below). No extra taps needed.
+- **Compound panels** — a single panel can contain multiple Metrics. **Mental model: a folder.** The front panel is the folder cover — it can optionally display summary/aggregate info about its contents (e.g. a combined goal indicator, a count of satisfied metrics). Navigation is either by horizontal swipe within the panel, or by tap-to-open (folder mode) where tapping the front panel opens each Metric for direct access. Managed via homescreen-folder interaction in edit mode (see below).
 - **Long-press on home** — enters edit mode for on-screen reposition, resize (corner drag), and remove. Scope is spatial/layout only.
 - **Manage screen (corner icon)** — list-based view of all Metrics: rename, reconfigure type/config, archive. Overlapping in surface but distinct in scope from long-press.
 - **Archive ↔ homescreen are tightly coupled** — archiving a Metric immediately removes its panel from the homescreen. Unarchiving restores it. The panel entity is never deleted by archival; the homescreen simply filters out panels whose every Metric is archived. For compound panels, only the archived Metric's slot is removed; the panel stays visible as long as at least one Metric remains active.
@@ -262,15 +262,34 @@ Both true and false colors are independently customizable per panel.
 
 ### Compound Panel ✅
 
+> **Core mental model: a folder.** A compound panel is essentially a folder of Metrics. The front panel is the folder cover — it exists to give you access to its contents, and optionally to summarise them. The summary (goal indicator, aggregate value, combined state) is front matter on the folder: useful, but secondary to the folder's primary purpose of grouping and providing access. Keeping this model in mind prevents compound panels from becoming confusing — they are folders first, dashboards second.
+
 A Panel pointing at multiple Metrics:
-- Displays the first Metric by default.
-- **Horizontal swipe within the panel** reveals the next Metric's input.
+- Displays the front panel (folder cover) by default. The front panel can show a summary/aggregate of its Metrics (goal indicator, count of satisfied, a representative value) — all optional and configurable.
 - Each Metric in the panel follows its own interaction model (tap/hold rules above).
 - Goal indicator on the panel uses the panel's `satisfactionMode` (any / all / custom) to determine when the panel is considered satisfied.
-- Use case: one "Exercise" panel containing Running, Cycling, Swimming — no extra taps to switch between them.
-- **Gesture conflict handling:** horizontal swipe within a compound panel is consumed by the panel's pager; vertical scroll is handled by the outer grid. Requires explicit `nestedScrollConnection` / gesture priority implementation — in scope, analogous to Android home screen widgets with horizontal scroll.
+- Use case: one "Exercise" panel containing Running, Cycling, Swimming.
+
+#### Navigation Modes
+
+Two modes for moving between the Metrics inside a compound panel, configured per panel:
+
+**Swipe mode** (existing)
+- Horizontal swipe within the panel reveals the next Metric's input in place.
+- Pager model — Metrics are pages; swipe left/right to cycle.
+- Front panel is Metric 1 (or a dedicated summary page if configured).
+- **Gesture conflict:** horizontal swipe consumed by the panel's pager; vertical scroll handled by outer grid. Requires explicit `nestedScrollConnection` / gesture priority — in scope, analogous to Android home screen widgets with horizontal scroll.
+
+**Tap mode (folder open)**
+- Tapping the front panel of the compound panel **opens it like a folder**: the panel expands to reveal each contained Metric as a directly accessible item.
+- Each Metric is presented inline, ready for its normal interaction (tap/hold/slide).
+- Mirrors the homescreen folder open animation — opens in-place from the panel's position.
+- Close: tap anywhere outside the open compound panel, or press Back, to collapse back to the front panel.
+- Use case: when the user wants a single tap to reach any Metric inside without swiping past others.
 
 #### Compound Panel Edit Mode — Homescreen Folder Model
+
+> The edit-mode interactions below are deliberately consistent with the folder mental model: compound panels behave like folders not just conceptually but in their spatial/gestural vocabulary. Creating, opening, and reorganising compound panels should feel exactly like working with folders on a home screen.
 
 Managing which Metrics belong to a compound panel uses the same mental model as Android homescreen folders:
 

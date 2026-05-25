@@ -3,11 +3,11 @@ package com.eumeter.app.ui.components.panel
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,6 +31,8 @@ import androidx.compose.ui.unit.dp
 import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.MetricEntry
 import com.eumeter.app.domain.model.PanelWithMetrics
+import com.eumeter.app.ui.gesture.PanelGestureEvent
+import com.eumeter.app.ui.gesture.panelGestures
 import com.eumeter.app.ui.screens.home.HomeViewModel
 import org.json.JSONObject
 
@@ -55,6 +57,11 @@ fun PanelCard(
     onDelete: () -> Unit,
     onTimerTap: (metricId: Long) -> Unit = {},
     onTimerStop: (metricId: Long) -> Unit = {},
+    onTimerCancel: (metricId: Long) -> Unit = {},
+    onTimerMenuDragReveal: (metricId: Long) -> Unit = {},
+    onTimerMenuDragUpdate: (metricId: Long, Offset) -> Unit = { _, _ -> },
+    onTimerMenuDragRelease: (metricId: Long, Offset) -> Unit = { _, _ -> },
+    onTimerButtonPositioned: (metricId: Long, Offset) -> Unit = { _, _ -> },
     onCompoundTap: () -> Unit = {},
     onLongPress: () -> Unit = {},
     onManualEntry: (metricId: Long, isInteger: Boolean, unit: String, current: String) -> Unit = { _, _, _, _ -> },
@@ -82,74 +89,151 @@ fun PanelCard(
             onSliderActivate   = onSliderActivate,
             onLongPress        = onLongPress,
             onManualEntry      = onManualEntry,
-            onTimerTap         = { onTimerTap(metrics[0].id) },
-            onTimerStop        = { onTimerStop(metrics[0].id) },
-            modifier           = modifier,
+            onTimerTap              = { onTimerTap(metrics[0].id) },
+            onTimerStop             = { onTimerStop(metrics[0].id) },
+            onTimerCancel           = { onTimerCancel(metrics[0].id) },
+            onTimerMenuDragReveal   = { onTimerMenuDragReveal(metrics[0].id) },
+            onTimerMenuDragUpdate   = { pos -> onTimerMenuDragUpdate(metrics[0].id, pos) },
+            onTimerMenuDragRelease  = { pos -> onTimerMenuDragRelease(metrics[0].id, pos) },
+            onTimerButtonPositioned = { center -> onTimerButtonPositioned(metrics[0].id, center) },
+            modifier                = modifier,
         )
     } else {
-        val displayConfig = panelWithMetrics.panel.displayConfig
-        val showFrontPage = remember(displayConfig) {
-            try { JSONObject(displayConfig).optBoolean("showFrontPage", false) }
-            catch (_: Exception) { false }
+        val displayConfig  = panelWithMetrics.panel.displayConfig
+        val navigationMode = remember(displayConfig) {
+            try { JSONObject(displayConfig).optString("navigationMode", "swipe") }
+            catch (_: Exception) { "swipe" }
         }
-        // Pages: optional front page at virtual index 0, then each metric in order.
-        val pageItems: List<Metric?> = remember(metrics, showFrontPage) {
-            if (showFrontPage) listOf(null) + metrics else metrics
-        }
-        val totalItems = pageItems.size
-        // Wrap-around carousel: large virtual count starting in the middle.
-        val pagerState = rememberPagerState(initialPage = totalItems * 1000) { totalItems * 2000 }
-        LaunchedEffect(totalItems) { pagerState.scrollToPage(totalItems * 1000) }
-        Box(modifier = modifier) {
-            Surface(
-                shape    = MaterialTheme.shapes.medium,
-                color    = MaterialTheme.colorScheme.surfaceVariant,
-                modifier = Modifier.fillMaxSize().combinedClickable(onLongClick = onLongPress, onClick = {}),
-            ) {
-                HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
-                    val item = pageItems[page % totalItems]
-                    if (item == null) {
-                        CompoundFrontFace(
-                            panelWithMetrics = panelWithMetrics,
-                            displayConfig    = displayConfig,
-                            onLongPress      = onLongPress,
-                            onTap            = onCompoundTap,
-                        )
-                    } else {
-                        SingleMetricPanel(
-                            metric            = item,
-                            latestEntry       = panelWithMetrics.latestEntries[item.id],
-                            displayConfig     = displayConfig,
-                            timerState        = timerStates[item.id],
-                            recentlyLogged    = item.id in recentlyLoggedMetricIds,
-                            periodTotal       = panelWithMetrics.periodTotals[item.id],
-                            periodCount       = panelWithMetrics.periodCounts[item.id] ?: 0,
-                            onTapBoolean      = onTapBoolean,
-                            onTapIncrement    = onTapIncrement,
-                            onTapIncrementInt = onTapIncrementInt,
-                            onLogString       = onLogString,
-                            onLogChoice       = onLogChoice,
-                            onSliderRelease    = onSliderRelease,
-                            onSliderReleaseInt = onSliderReleaseInt,
-                            onSliderActivate   = onSliderActivate,
-                            onLongPress        = onLongPress,
-                            onManualEntry      = onManualEntry,
-                            onTimerTap         = { onTimerTap(item.id) },
-                            onTimerStop        = { onTimerStop(item.id) },
-                        )
-                    }
-                }
-            }
-            // Compound-satisfied star overlay
-            if (panelWithMetrics.compoundSatisfied) {
-                Text(
-                    text     = "★",
-                    style    = MaterialTheme.typography.labelSmall,
-                    color    = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(6.dp),
+        if (navigationMode == "tap") {
+            // Tap (folder) mode: show the front face only; tapping opens the folder overlay.
+            Box(modifier = modifier) {
+                CompoundFrontFace(
+                    panelWithMetrics = panelWithMetrics,
+                    displayConfig    = displayConfig,
+                    onLongPress      = onLongPress,
+                    onTap            = onCompoundTap,
                 )
+            }
+        } else {
+            // Swipe mode: horizontal pager with optional front summary page.
+            CompoundSlidingPanel(
+                panelWithMetrics        = panelWithMetrics,
+                metrics                 = metrics,
+                displayConfig           = displayConfig,
+                timerStates             = timerStates,
+                recentlyLoggedMetricIds = recentlyLoggedMetricIds,
+                onTapBoolean            = onTapBoolean,
+                onTapIncrement          = onTapIncrement,
+                onTapIncrementInt       = onTapIncrementInt,
+                onLogString             = onLogString,
+                onLogChoice             = onLogChoice,
+                onSliderRelease         = onSliderRelease,
+                onSliderReleaseInt      = onSliderReleaseInt,
+                onSliderActivate        = onSliderActivate,
+                onLongPress             = onLongPress,
+                onManualEntry           = onManualEntry,
+                onTimerTap              = onTimerTap,
+                onTimerStop             = onTimerStop,
+                onTimerCancel           = onTimerCancel,
+                onTimerMenuDragReveal   = onTimerMenuDragReveal,
+                onTimerMenuDragUpdate   = onTimerMenuDragUpdate,
+                onTimerMenuDragRelease  = onTimerMenuDragRelease,
+                onTimerButtonPositioned = onTimerButtonPositioned,
+                onCompoundTap           = onCompoundTap,
+                modifier                = modifier,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun CompoundSlidingPanel(
+    panelWithMetrics        : PanelWithMetrics,
+    metrics                 : List<Metric>,
+    displayConfig           : String,
+    timerStates             : Map<Long, HomeViewModel.TimerState>,
+    recentlyLoggedMetricIds : Set<Long>,
+    onTapBoolean      : (metricId: Long, current: Boolean?) -> Unit,
+    onTapIncrement    : (metricId: Long, current: Double?, increment: Double) -> Unit,
+    onTapIncrementInt : (metricId: Long, current: Long?, increment: Long) -> Unit,
+    onLogString       : (metricId: Long, text: String) -> Unit,
+    onLogChoice       : (metricId: Long, selected: String) -> Unit,
+    onSliderRelease   : (metricId: Long, value: Double) -> Unit,
+    onSliderReleaseInt: (metricId: Long, value: Long) -> Unit,
+    onSliderActivate  : (metricId: Long, value: Float, min: Float, max: Float, isInteger: Boolean, unit: String) -> Unit,
+    onLongPress       : () -> Unit,
+    onManualEntry     : (metricId: Long, isInteger: Boolean, unit: String, current: String) -> Unit,
+    onTimerTap        : (metricId: Long) -> Unit,
+    onTimerStop       : (metricId: Long) -> Unit,
+    onTimerCancel     : (metricId: Long) -> Unit,
+    onTimerMenuDragReveal   : (metricId: Long) -> Unit,
+    onTimerMenuDragUpdate   : (metricId: Long, Offset) -> Unit,
+    onTimerMenuDragRelease  : (metricId: Long, Offset) -> Unit,
+    onTimerButtonPositioned : (metricId: Long, Offset) -> Unit,
+    onCompoundTap     : () -> Unit,
+    modifier          : Modifier = Modifier,
+) {
+    val showFrontPage = remember(displayConfig) {
+        try { JSONObject(displayConfig).optBoolean("showFrontPage", false) }
+        catch (_: Exception) { false }
+    }
+    // Pages: optional front page at virtual index 0, then each metric in order.
+    val pageItems: List<Metric?> = remember(metrics, showFrontPage) {
+        if (showFrontPage) listOf(null) + metrics else metrics
+    }
+    val totalItems = pageItems.size
+    // Wrap-around carousel: large virtual count starting in the middle.
+    val pagerState = rememberPagerState(initialPage = totalItems * 1000) { totalItems * 2000 }
+    LaunchedEffect(totalItems) { pagerState.scrollToPage(totalItems * 1000) }
+    Box(modifier = modifier) {
+        Surface(
+            shape    = MaterialTheme.shapes.medium,
+            color    = MaterialTheme.colorScheme.surfaceVariant,
+            modifier = Modifier.fillMaxSize().panelGestures(key = panelWithMetrics.panel.id) { event ->
+                // Compound sliding panel: only edit-mode is meaningful at the
+                // outer surface. Horizontal drift is consumed by the inner
+                // HorizontalPager, which the state machine sees as Cancel.
+                if (event is PanelGestureEvent.EditMode) onLongPress()
+            },
+        ) {
+            HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
+                val item = pageItems[page % totalItems]
+                if (item == null) {
+                    CompoundFrontFace(
+                        panelWithMetrics = panelWithMetrics,
+                        displayConfig    = displayConfig,
+                        onLongPress      = onLongPress,
+                        onTap            = onCompoundTap,
+                    )
+                } else {
+                    SingleMetricPanel(
+                        metric            = item,
+                        latestEntry       = panelWithMetrics.latestEntries[item.id],
+                        displayConfig     = displayConfig,
+                        timerState        = timerStates[item.id],
+                        recentlyLogged    = item.id in recentlyLoggedMetricIds,
+                        periodTotal       = panelWithMetrics.periodTotals[item.id],
+                        periodCount       = panelWithMetrics.periodCounts[item.id] ?: 0,
+                        onTapBoolean      = onTapBoolean,
+                        onTapIncrement    = onTapIncrement,
+                        onTapIncrementInt = onTapIncrementInt,
+                        onLogString       = onLogString,
+                        onLogChoice       = onLogChoice,
+                        onSliderRelease    = onSliderRelease,
+                        onSliderReleaseInt = onSliderReleaseInt,
+                        onSliderActivate   = onSliderActivate,
+                        onLongPress        = onLongPress,
+                        onManualEntry      = onManualEntry,
+                        onTimerTap              = { onTimerTap(item.id) },
+                        onTimerStop             = { onTimerStop(item.id) },
+                        onTimerCancel           = { onTimerCancel(item.id) },
+                        onTimerMenuDragReveal   = { onTimerMenuDragReveal(item.id) },
+                        onTimerMenuDragUpdate   = { pos -> onTimerMenuDragUpdate(item.id, pos) },
+                        onTimerMenuDragRelease  = { pos -> onTimerMenuDragRelease(item.id, pos) },
+                        onTimerButtonPositioned = { center -> onTimerButtonPositioned(item.id, center) },
+                    )
+                }
             }
         }
     }
@@ -192,7 +276,13 @@ private fun CompoundFrontFace(
         shape    = MaterialTheme.shapes.medium,
         color    = MaterialTheme.colorScheme.surfaceVariant,
         modifier = modifier.fillMaxSize()
-            .combinedClickable(onLongClick = onLongPress, onClick = onTap),
+            .panelGestures(key = panelWithMetrics.panel.id to "front") { event ->
+                when (event) {
+                    is PanelGestureEvent.Tap      -> onTap()
+                    is PanelGestureEvent.EditMode -> onLongPress()
+                    else                          -> Unit
+                }
+            },
     ) {
         Box(Modifier.fillMaxSize()) {
             Column(
@@ -259,7 +349,7 @@ private fun CompoundFrontFace(
 }
 
 @Composable
-private fun SingleMetricPanel(
+internal fun SingleMetricPanel(
     metric: Metric,
     latestEntry: MetricEntry?,
     displayConfig: String,
@@ -279,6 +369,11 @@ private fun SingleMetricPanel(
     onManualEntry: (metricId: Long, isInteger: Boolean, unit: String, current: String) -> Unit = { _, _, _, _ -> },
     onTimerTap: () -> Unit = {},
     onTimerStop: () -> Unit = {},
+    onTimerCancel: () -> Unit = {},
+    onTimerMenuDragReveal   : () -> Unit = {},
+    onTimerMenuDragUpdate   : (Offset) -> Unit = {},
+    onTimerMenuDragRelease  : (Offset) -> Unit = {},
+    onTimerButtonPositioned : (Offset) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     when (metric.inputType) {
@@ -306,9 +401,14 @@ private fun SingleMetricPanel(
                 onSliderActivate = { value, min, max -> onSliderActivate(metric.id, value, min, max, false, metric.unit ?: "") },
                 onLongPress      = onLongPress,
                 onManualEntry    = { onManualEntry(metric.id, false, metric.unit ?: "", latestEntry?.valueNumeric?.let { "%.4g".format(it) } ?: "") },
-                onTimerTap       = onTimerTap,
-                onTimerStop      = onTimerStop,
-                modifier         = modifier,
+                onTimerTap              = onTimerTap,
+                onTimerStop             = onTimerStop,
+                onTimerCancel           = onTimerCancel,
+                onTimerMenuDragReveal   = onTimerMenuDragReveal,
+                onTimerMenuDragUpdate   = onTimerMenuDragUpdate,
+                onTimerMenuDragRelease  = onTimerMenuDragRelease,
+                onTimerButtonPositioned = onTimerButtonPositioned,
+                modifier                = modifier,
             )
 
         Metric.InputType.INTEGER ->
@@ -324,9 +424,14 @@ private fun SingleMetricPanel(
                 onSliderActivate   = { value, min, max -> onSliderActivate(metric.id, value, min, max, true, metric.unit ?: "") },
                 onLongPress        = onLongPress,
                 onManualEntry      = { onManualEntry(metric.id, true, metric.unit ?: "", latestEntry?.valueInt?.toString() ?: "") },
-                onTimerTap         = onTimerTap,
-                onTimerStop        = onTimerStop,
-                modifier           = modifier,
+                onTimerTap              = onTimerTap,
+                onTimerStop             = onTimerStop,
+                onTimerCancel           = onTimerCancel,
+                onTimerMenuDragReveal   = onTimerMenuDragReveal,
+                onTimerMenuDragUpdate   = onTimerMenuDragUpdate,
+                onTimerMenuDragRelease  = onTimerMenuDragRelease,
+                onTimerButtonPositioned = onTimerButtonPositioned,
+                modifier                = modifier,
             )
 
         Metric.InputType.STRING ->

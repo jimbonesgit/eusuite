@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -54,17 +53,30 @@ fun CreateMetricScreen(
         if (state.savedSuccessfully) onBack()
     }
 
-    androidx.compose.material3.ModalBottomSheet(
-        onDismissRequest  = onBack,
-        contentWindowInsets = { WindowInsets(0) },
+    // Rendered as a regular in-NavHost screen (NOT a ModalBottomSheet).
+    // ModalBottomSheet lives in its own Android Window, which would sit above
+    // the root-level `PulseOverlay` and obstruct the always-visible
+    // note/pulse/hue buttons — including the home-via-pulse-tap shortcut.
+    // Keeping this inside the NavHost lets PulseOverlay (z-above the host)
+    // remain on top, per the design rule that those buttons are always
+    // available on every screen.
+    androidx.compose.material3.Surface(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+        color = MaterialTheme.colorScheme.background,
     ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
+                .fillMaxSize()
+                .statusBarsPadding()
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .imePadding()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+                // Leave room at the bottom for the always-visible pulse / note
+                // / hue button row so content can't scroll under them.
+                .padding(bottom = 112.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Row(

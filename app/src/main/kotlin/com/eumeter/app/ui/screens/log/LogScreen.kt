@@ -5,6 +5,8 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +29,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.AlertDialog
@@ -48,6 +52,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -62,7 +69,6 @@ import com.eumeter.app.domain.model.MetricEntry
 import com.eumeter.app.domain.model.Pulse
 import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 
 @Composable
 fun LogScreen(
@@ -70,7 +76,7 @@ fun LogScreen(
     viewModel: LogViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+    val timeFormat = com.eumeter.app.ui.util.DateFormatting.timeFormat()
 
     Column(
         modifier = Modifier
@@ -171,7 +177,7 @@ fun LogScreen(
                 if (state.days.isEmpty()) {
                     Spacer(Modifier.height(64.dp))
                     Text(
-                        text  = "Nothing logged yet.",
+                        text  = "No entries.",
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -607,33 +613,168 @@ private fun AudioRow(audio: AudioEntity, timeFormat: SimpleDateFormat) {
         "${durationSec / 60}m ${durationSec % 60}s"
     else
         "${durationSec}s"
-    Row(
-        modifier          = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text     = timeFormat.format(Date(audio.timestamp)),
-            style    = MaterialTheme.typography.labelSmall,
-            color    = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(end = 12.dp),
-        )
-        Column(modifier = Modifier.weight(1f)) {
+    var expanded by remember { mutableStateOf(false) }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier          = Modifier
+                .fillMaxWidth()
+                .clickable { expanded = !expanded }
+                .padding(vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
-                text  = "Audio",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
+                text     = timeFormat.format(Date(audio.timestamp)),
+                style    = MaterialTheme.typography.labelSmall,
+                color    = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(end = 12.dp),
             )
-            Text(
-                text  = durationLabel,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text  = "Audio",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text  = durationLabel,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        AnimatedVisibility(
+            visible = expanded,
+            enter   = expandVertically(),
+            exit    = shrinkVertically(),
+        ) {
+            AudioPlayer(
+                filePath   = audio.filePath,
+                durationMs = audio.durationMs,
+                modifier   = Modifier.padding(start = 56.dp, end = 8.dp, bottom = 8.dp),
             )
         }
     }
 }
 
+// ── Audio player ──────────────────────────────────────────────────────────────
+//
+// Minimal inline player: play/pause toggle + draggable position slider.
+// Holds a single MediaPlayer instance tied to the composable's lifecycle.
+
+@Composable
+private fun AudioPlayer(
+    filePath: String,
+    durationMs: Long,
+    modifier: Modifier = Modifier,
+) {
+    val player = remember(filePath) { android.media.MediaPlayer() }
+    var prepared  by remember(filePath) { mutableStateOf(false) }
+    var isPlaying by remember(filePath) { mutableStateOf(false) }
+    var positionMs by remember(filePath) { mutableStateOf(0) }
+    // While the user is actively dragging the slider, suppress the playback-position
+    // poller so the thumb doesn't jump back and forth.
+    var scrubbing by remember(filePath) { mutableStateOf(false) }
+    var scrubMs    by remember(filePath) { mutableStateOf(0f) }
+
+    // Initialise the MediaPlayer for the current file.
+    androidx.compose.runtime.LaunchedEffect(filePath) {
+        try {
+            player.reset()
+            player.setDataSource(filePath)
+            player.setOnCompletionListener {
+                isPlaying  = false
+                positionMs = 0
+                try { it.seekTo(0) } catch (_: Exception) {}
+            }
+            player.prepare()
+            prepared = true
+        } catch (_: Exception) {
+            prepared = false
+        }
+    }
+
+    // Release the MediaPlayer when leaving composition or when the file changes.
+    androidx.compose.runtime.DisposableEffect(filePath) {
+        onDispose {
+            try { if (player.isPlaying) player.stop() } catch (_: Exception) {}
+            try { player.release() } catch (_: Exception) {}
+        }
+    }
+
+    // Poll current position while playing.
+    androidx.compose.runtime.LaunchedEffect(isPlaying, scrubbing) {
+        while (isPlaying && !scrubbing) {
+            try { positionMs = player.currentPosition } catch (_: Exception) {}
+            kotlinx.coroutines.delay(100L)
+        }
+    }
+
+    val totalMs   = if (durationMs > 0) durationMs.toInt() else (if (prepared) player.duration else 1)
+    val sliderVal = if (scrubbing) scrubMs else positionMs.toFloat().coerceAtMost(totalMs.toFloat())
+
+    Row(
+        modifier          = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(
+            onClick = {
+                if (!prepared) return@IconButton
+                if (isPlaying) {
+                    try { player.pause() } catch (_: Exception) {}
+                    isPlaying = false
+                } else {
+                    try {
+                        player.start()
+                        isPlaying = true
+                    } catch (_: Exception) {}
+                }
+            },
+            enabled = prepared,
+        ) {
+            Icon(
+                imageVector        = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                contentDescription = if (isPlaying) "Pause" else "Play",
+            )
+        }
+        Text(
+            text     = formatMs(sliderVal.toInt()),
+            style    = MaterialTheme.typography.labelSmall,
+            color    = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(end = 6.dp),
+        )
+        androidx.compose.material3.Slider(
+            value         = sliderVal,
+            onValueChange = { v ->
+                scrubbing = true
+                scrubMs   = v
+            },
+            onValueChangeFinished = {
+                try { player.seekTo(scrubMs.toInt()) } catch (_: Exception) {}
+                positionMs = scrubMs.toInt()
+                scrubbing  = false
+            },
+            valueRange    = 0f..totalMs.toFloat().coerceAtLeast(1f),
+            enabled       = prepared,
+            modifier      = Modifier.weight(1f),
+        )
+        Text(
+            text     = formatMs(totalMs),
+            style    = MaterialTheme.typography.labelSmall,
+            color    = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 6.dp),
+        )
+    }
+}
+
+private fun formatMs(ms: Int): String {
+    val totalSec = ms / 1000
+    val m = totalSec / 60
+    val s = totalSec % 60
+    return "%d:%02d".format(m, s)
+}
+
 // ── Hue row ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun HueRow(hue: HueEntity, timeFormat: SimpleDateFormat) {
     val color = Color(hue.colorArgb)
@@ -642,8 +783,21 @@ private fun HueRow(hue: HueEntity, timeFormat: SimpleDateFormat) {
         (color.green * 255).toInt(),
         (color.blue  * 255).toInt(),
     )
+    val clipboard = LocalClipboardManager.current
+    val context   = LocalContext.current
     Row(
-        modifier          = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        modifier          = Modifier
+            .fillMaxWidth()
+            .combinedClickable(
+                onClick     = {},
+                onLongClick = {
+                    clipboard.setText(AnnotatedString(hex))
+                    android.widget.Toast
+                        .makeText(context, "Copied $hex", android.widget.Toast.LENGTH_SHORT)
+                        .show()
+                },
+            )
+            .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -683,7 +837,7 @@ private fun LogEntryKind.label(): String = when (this) {
     LogEntryKind.PULSE     -> "Pulses"
     LogEntryKind.METRIC    -> "Metrics"
     LogEntryKind.WORD      -> "Words"
-    LogEntryKind.FREE_NOTE -> "Free notes"
+    LogEntryKind.FREE_NOTE -> "Notes"
     LogEntryKind.HUE       -> "Hues"
     LogEntryKind.AUDIO     -> "Audio"
 }

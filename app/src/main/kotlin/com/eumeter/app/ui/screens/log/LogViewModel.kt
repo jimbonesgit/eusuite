@@ -24,15 +24,13 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 import javax.inject.Inject
 
 // ── Filters ───────────────────────────────────────────────────────────────────
 
 /** A single entry kind. Multi-select; the filter shows the union of selected kinds. */
-enum class LogEntryKind { PULSE, METRIC, WORD, FREE_NOTE, HUE, AUDIO }
+enum class LogEntryKind { METRIC, PULSE, WORD, HUE, AUDIO, FREE_NOTE }
 
 /**
  * Composable filter:
@@ -113,7 +111,7 @@ class LogViewModel @Inject constructor(
     private data class Interaction(val expandedKey: String?, val pendingLockKey: String?)
     private val _interaction = MutableStateFlow(Interaction(null, null))
 
-    private val dateFormat = SimpleDateFormat("EEEE, d MMMM", Locale.getDefault())
+    private val dateFormat = com.eumeter.app.ui.util.DateFormatting.dayFormat()
 
     init {
         viewModelScope.launch {
@@ -203,9 +201,18 @@ class LogViewModel @Inject constructor(
 
     fun toggleKind(kind: LogEntryKind) {
         _filter.value = _filter.value.let {
-            val next = if (kind in it.kinds) it.kinds - kind else it.kinds + kind
-            // Clear metric narrow if METRIC is being deselected.
-            val nextNarrow = if (kind == LogEntryKind.METRIC && kind !in next) emptySet() else it.metricIdNarrow
+            val all = LogEntryKind.entries.toSet()
+            val next = when {
+                // "All" is conceptually an alternative to the specific chips. Tapping a
+                // specific chip while "All" is active switches the selection FROM all TO
+                // just that one kind — what you tap is what you see — instead of the
+                // counter-intuitive behaviour of deselecting that single kind.
+                it.kinds == all   -> setOf(kind)
+                kind in it.kinds  -> it.kinds - kind
+                else              -> it.kinds + kind
+            }
+            // Clear metric narrow if METRIC is no longer selected.
+            val nextNarrow = if (LogEntryKind.METRIC !in next) emptySet() else it.metricIdNarrow
             it.copy(kinds = next, metricIdNarrow = nextNarrow)
         }
     }

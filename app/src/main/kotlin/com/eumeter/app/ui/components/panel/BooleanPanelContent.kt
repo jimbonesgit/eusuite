@@ -6,13 +6,14 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -26,8 +27,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.MetricEntry
-import com.eumeter.app.ui.theme.BoolFalseDefault
-import com.eumeter.app.ui.theme.BoolTrueDefault
+import com.eumeter.app.ui.gesture.PanelGestureEvent
+import com.eumeter.app.ui.gesture.panelGestures
+import com.eumeter.app.ui.util.completeColor
+import com.eumeter.app.ui.util.incompleteColor
 import org.json.JSONObject
 
 /**
@@ -57,6 +60,12 @@ fun BooleanPanelContent(
     }
     val tapMode = metricCfg.optString("tapMode", "toggle")
     val isSplit = tapMode == "split"
+    val stateMode = metricCfg.optString("stateMode", "timestamped")
+    // In timestamped+toggle each tap logs a fixed value (no prior state to flip).
+    // Default "true" if unset for backward compatibility.
+    val toggleTapValue: Boolean? = if (stateMode == "timestamped" && tapMode == "toggle") {
+        metricCfg.optString("tapMeans", "true") != "false"
+    } else null
 
     val isTrue = latestEntry?.valueBool == true
 
@@ -75,26 +84,47 @@ fun BooleanPanelContent(
         try { JSONObject(displayConfig).optBoolean("showValue", true) }
         catch (_: Exception) { true }
     }
+    // Timestamped Boolean: every tap is an independent event, so the panel must
+    // not stay lit indefinitely. The background and value glyph illuminate during
+    // the recentlyLogged pulse window, then fade to a neutral resting state.
+    val isTimestamped = stateMode == "timestamped"
     val valueAlpha by animateFloatAsState(
         targetValue   = when {
+            isTimestamped  -> if (recentlyLogged) 1f else 0f
             showValue      -> 1f
             recentlyLogged -> 1f
             else           -> 0f
         },
-        animationSpec = tween(if (!showValue && !recentlyLogged) 800 else 0),
+        animationSpec = tween(
+            when {
+                isTimestamped && !recentlyLogged -> 600
+                !showValue && !recentlyLogged    -> 800
+                else                             -> 0
+            }
+        ),
         label         = "bool_value_alpha",
     )
-    val accentColor = metric.colorHex?.let { parseColor(it) } ?: BoolTrueDefault
-    val falseColor = remember(displayConfig) {
-        try {
-            val hex = JSONObject(displayConfig).optString("falseColorHex", "")
-            if (hex.isNotBlank()) parseColor(hex) else null
-        } catch (_: Exception) { null }
-    } ?: BoolFalseDefault
+    val accentColor = metric.completeColor()
+    val falseColor  = metric.incompleteColor()
 
+    // Goal-met → complete slot; otherwise → incomplete slot.
+    // Boolean panels with no goal configured behave as before: the value itself
+    // drives which slot is shown (true → complete, false → incomplete). This
+    // keeps the existing two-tone visual without introducing a third state.
+    val isComplete = if (goalSet) goalMet else isTrue
+
+    val neutralColor = MaterialTheme.colorScheme.surfaceVariant
     val backgroundColor by animateColorAsState(
-        targetValue   = if (isTrue) accentColor else falseColor,
-        animationSpec = tween(300),
+        targetValue   = when {
+            // Timestamped: pulse to the accent (complete) colour on every
+            // tap regardless of value, then fade to neutral. Each tap is an
+            // independent record; the accent flash signals "kept".
+            isTimestamped && recentlyLogged  -> accentColor
+            isTimestamped                    -> neutralColor
+            isComplete                       -> accentColor
+            else                             -> falseColor
+        },
+        animationSpec = tween(if (isTimestamped && !recentlyLogged) 600 else 300),
         label         = "bool_bg",
     )
 
@@ -110,19 +140,25 @@ fun BooleanPanelContent(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .combinedClickable(
-                            onClick      = { onTap(false) },
-                            onLongClick  = onLongPress,
-                        ),
+                        .panelGestures(key = metric.id to "false") { event ->
+                            when (event) {
+                                is PanelGestureEvent.Tap      -> onTap(false)
+                                is PanelGestureEvent.EditMode -> onLongPress()
+                                else                          -> Unit
+                            }
+                        },
                 )
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .combinedClickable(
-                            onClick      = { onTap(true) },
-                            onLongClick  = onLongPress,
-                        ),
+                        .panelGestures(key = metric.id to "true") { event ->
+                            when (event) {
+                                is PanelGestureEvent.Tap      -> onTap(true)
+                                is PanelGestureEvent.EditMode -> onLongPress()
+                                else                          -> Unit
+                            }
+                        },
                 )
             }
             // Faint divider line down the centre
@@ -148,19 +184,27 @@ fun BooleanPanelContent(
                     color    = Color.White.copy(alpha = 0.6f * valueAlpha),
                     modifier = Modifier.align(Alignment.CenterEnd),
                 )
-                Text(
-                    text     = metric.name,
-                    style    = MaterialTheme.typography.labelLarge,
-                    color    = Color.White.copy(alpha = 0.9f),
-                    modifier = Modifier.align(Alignment.BottomStart),
-                )
-                if (goalSet) {
+                // Name + optional goal star share the bottom row so they never overlap
+                Row(
+                    modifier             = Modifier.align(Alignment.BottomStart).fillMaxWidth(),
+                    verticalAlignment    = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
                     Text(
-                        text     = if (goalMet) "★" else "☆",
-                        style    = MaterialTheme.typography.labelSmall,
-                        color    = Color.White.copy(alpha = if (goalMet) 1f else 0.35f),
-                        modifier = Modifier.align(Alignment.BottomEnd),
+                        text     = metric.name,
+                        style    = MaterialTheme.typography.labelLarge,
+                        color    = Color.White.copy(alpha = 0.9f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false).padding(end = if (goalSet) 4.dp else 0.dp),
                     )
+                    if (goalSet) {
+                        Text(
+                            text  = if (goalMet) "★" else "☆",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = if (goalMet) 1f else 0.35f),
+                        )
+                    }
                 }
             }
         } else {
@@ -168,42 +212,49 @@ fun BooleanPanelContent(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .combinedClickable(
-                        onClick     = { onTap(null) },   // null → view model will toggle
-                        onLongClick = onLongPress,
-                    )
+                    .panelGestures(key = metric.id to "toggle") { event ->
+                        when (event) {
+                            // null → view model toggles; non-null → log fixed value
+                            is PanelGestureEvent.Tap      -> onTap(toggleTapValue)
+                            is PanelGestureEvent.EditMode -> onLongPress()
+                            else                          -> Unit
+                        }
+                    }
                     .padding(16.dp),
             ) {
                 if (isTrue) {
+                    // headlineLarge (32sp) keeps the checkmark prominent but gives the name room
                     Text(
                         text     = "✓",
-                        style    = MaterialTheme.typography.displayMedium,
+                        style    = MaterialTheme.typography.headlineLarge,
                         color    = Color.White.copy(alpha = 0.9f * valueAlpha),
                         modifier = Modifier.align(Alignment.Center),
                     )
                 }
-                Text(
-                    text     = metric.name,
-                    style    = MaterialTheme.typography.labelLarge,
-                    color    = Color.White.copy(alpha = 0.9f),
-                    modifier = Modifier.align(Alignment.BottomStart),
-                )
-                if (goalSet) {
+                // Name + optional goal star share the bottom row so they never overlap
+                Row(
+                    modifier             = Modifier.align(Alignment.BottomStart).fillMaxWidth(),
+                    verticalAlignment    = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
                     Text(
-                        text     = if (goalMet) "★" else "☆",
-                        style    = MaterialTheme.typography.labelSmall,
-                        color    = Color.White.copy(alpha = if (goalMet) 1f else 0.35f),
-                        modifier = Modifier.align(Alignment.BottomEnd),
+                        text     = metric.name,
+                        style    = MaterialTheme.typography.labelLarge,
+                        color    = Color.White.copy(alpha = 0.9f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false).padding(end = if (goalSet) 4.dp else 0.dp),
                     )
+                    if (goalSet) {
+                        Text(
+                            text  = if (goalMet) "★" else "☆",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = if (goalMet) 1f else 0.35f),
+                        )
+                    }
                 }
             }
         }
     }
-}
-
-private fun parseColor(hex: String): Color = try {
-    Color(android.graphics.Color.parseColor(if (hex.startsWith("#")) hex else "#$hex"))
-} catch (_: Exception) {
-    BoolTrueDefault
 }
 

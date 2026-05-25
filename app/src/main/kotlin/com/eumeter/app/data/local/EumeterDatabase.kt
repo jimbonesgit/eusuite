@@ -40,7 +40,7 @@ import com.eumeter.app.data.local.entity.SurveyResponseEntity
         SurveyResponseEntity::class,
         AnswerEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 abstract class EumeterDatabase : RoomDatabase() {
@@ -111,5 +111,60 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
         )
         db.execSQL("DROP TABLE `pulses`")
         db.execSQL("ALTER TABLE `pulses_new` RENAME TO `pulses`")
+    }
+}
+
+/**
+ * v5 → v6: collapse the legacy boolean-specific colour fields into the two-slot
+ * model from docs/design-system/COLOUR.md.
+ *
+ *   metrics.colorHex                 → metrics.incompleteColorHex   (verbatim copy)
+ *   config JSON {"goalColor":"…"}     → metrics.completeColorHex     (substring extract)
+ *
+ * The `goalColor` key is left dormant inside `config` JSON — the ViewModels rebuild
+ * the JSON from scratch on next save, so it will drop out naturally.
+ */
+val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS `metrics_new` (
+                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                `name` TEXT NOT NULL,
+                `inputType` TEXT NOT NULL,
+                `surveyId` INTEGER,
+                `config` TEXT,
+                `unit` TEXT,
+                `icon` TEXT,
+                `completeColorHex` TEXT,
+                `incompleteColorHex` TEXT,
+                `description` TEXT,
+                `groupTag` TEXT,
+                `editLockMode` TEXT NOT NULL,
+                `editGraceMinutes` INTEGER,
+                `isArchived` INTEGER NOT NULL
+            )""".trimIndent()
+        )
+        db.execSQL(
+            """
+            INSERT INTO `metrics_new` (
+                `id`, `name`, `inputType`, `surveyId`, `config`, `unit`, `icon`,
+                `completeColorHex`, `incompleteColorHex`,
+                `description`, `groupTag`, `editLockMode`, `editGraceMinutes`, `isArchived`
+            )
+            SELECT
+                `id`, `name`, `inputType`, `surveyId`, `config`, `unit`, `icon`,
+                CASE
+                    WHEN `config` IS NOT NULL
+                         AND INSTR(`config`, '"goalColor":"') > 0
+                    THEN SUBSTR(`config`, INSTR(`config`, '"goalColor":"') + 13, 7)
+                    ELSE NULL
+                END AS `completeColorHex`,
+                `colorHex` AS `incompleteColorHex`,
+                `description`, `groupTag`, `editLockMode`, `editGraceMinutes`, `isArchived`
+            FROM `metrics`
+            """.trimIndent()
+        )
+        db.execSQL("DROP TABLE `metrics`")
+        db.execSQL("ALTER TABLE `metrics_new` RENAME TO `metrics`")
     }
 }

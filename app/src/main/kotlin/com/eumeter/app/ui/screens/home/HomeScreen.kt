@@ -40,10 +40,9 @@ import com.eumeter.app.domain.model.PanelWithMetrics
 import com.eumeter.app.ui.components.grid.PanelGridItem
 import com.eumeter.app.ui.components.grid.PanelGridLayout
 import com.eumeter.app.ui.components.panel.PanelCard
+import com.eumeter.app.ui.components.panel.SingleMetricPanel
 import com.eumeter.app.ui.components.panel.SliderOverlay
-import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 import androidx.compose.foundation.layout.BoxWithConstraints
 import com.eumeter.app.ui.components.grid.GRID_COLUMNS
 import kotlin.math.roundToInt
@@ -102,9 +101,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.widthIn
 import com.eumeter.app.ui.components.panel.PanelEditSheet
@@ -115,6 +112,17 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import kotlin.math.abs
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import com.eumeter.app.ui.util.computeTimerOptionPositions
+import com.eumeter.app.ui.util.hitTestTimerMenu
+import com.eumeter.app.ui.util.parseTimerOptions
+import com.eumeter.app.ui.util.parseTimerOptions
 
 @Composable
 fun HomeScreen(
@@ -132,16 +140,40 @@ fun HomeScreen(
     val editModeActive         by viewModel.editModeActive.collectAsStateWithLifecycle()
     // Close app when back is pressed on the home screen (root destination).
     val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
+    val context  = androidx.compose.ui.platform.LocalContext.current
+
+    // Play configured sound when a countdown finishes.
+    LaunchedEffect(Unit) {
+        viewModel.countdownFinished.collect { metricId ->
+            val panels = (viewModel.uiState.value as? HomeUiState.Success)?.panels ?: return@collect
+            val panel  = panels.firstOrNull { it.metrics.any { m -> m.id == metricId } } ?: return@collect
+            val sound  = try { org.json.JSONObject(panel.panel.displayConfig).optString("timerSound", "none") }
+                         catch (_: Exception) { "none" }
+            com.eumeter.app.ui.util.playTimerSound(context, sound)
+        }
+    }
 
     // Hoisted so it survives the toggle between scrollable/non-scrollable modes.
     val scrollState = rememberScrollState()
     var compoundManageId by remember { mutableStateOf<Long?>(null) }
+    var folderOpenLogId  by remember { mutableStateOf<Long?>(null) }
+    // settingsPanelId drives the gear-icon PanelEditSheet. Lifted up here so the
+    // sheet renders at the screen root (otherwise it nests inside HomePanelGrid
+    // → verticalScroll Column and Box.fillMaxSize collapses to wrap-content).
+    var settingsPanelId  by remember { mutableStateOf<Long?>(null) }
     val recentlyLoggedMetricIds by viewModel.recentlyLoggedMetricIds.collectAsStateWithLifecycle()
     val manualEntryState by viewModel.manualEntryState.collectAsStateWithLifecycle()
 
-    // Back: close compound folder first, then exit edit-mode, then exit app.
+    // Timer menu state — populated when user opens multi-timer selection
+    var timerMenuMetricId by remember { mutableStateOf<Long?>(null) }
+    var timerMenuDragPos  by remember { mutableStateOf(Offset.Zero) }
+    val timerButtonCenters = remember { mutableStateMapOf<Long, Offset>() }
+
+    // Back: close timer menu first, then folder-access overlay, then compound manage, then exit edit-mode, then exit app.
     BackHandler(enabled = true) {
         when {
+            timerMenuMetricId != null -> { timerMenuMetricId = null; timerMenuDragPos = Offset.Zero }
+            folderOpenLogId  != null -> folderOpenLogId  = null
             compoundManageId != null -> compoundManageId = null
             editModeActive           -> viewModel.exitEditMode()
             else                     -> activity?.finish()
@@ -158,9 +190,11 @@ fun HomeScreen(
             // fillMaxWidth() and grows to its natural height (panels usually fit on screen).
             .let {
                 if (editModeActive) it.fillMaxWidth()
-                // Tapping any empty space (no panel) opens add-panel menu.
-                // The scroll gesture is separate and won't interfere — clickable only fires on tap.
-                else it.fillMaxSize().verticalScroll(scrollState).clickable { onCreatePanel() }
+                // No global clickable here — taps on panels must NEVER fire onCreatePanel.
+                // Add-panel-on-empty-tap is handled inside HomePanelGrid via a hit-tested
+                // pointerInput that only fires when the tap lands outside every panel,
+                // plus the dedicated "+ add a panel" zone below the grid.
+                else it.fillMaxSize().verticalScroll(scrollState)
             }
             .padding(horizontal = 16.dp),
     ) {
@@ -192,6 +226,14 @@ fun HomeScreen(
                         viewModel               = viewModel,
                         onCreatePanel           = onCreatePanel,
                         onCompoundTap           = { panelId -> compoundManageId = panelId },
+                        onFolderOpen            = { panelId -> folderOpenLogId  = panelId },
+                        onEditMetric            = onEditMetric,
+                        timerButtonCenters      = timerButtonCenters,
+                        onTimerMenuOpen         = { mid -> timerMenuMetricId = mid; timerMenuDragPos = Offset.Zero },
+                        onTimerMenuDragUpdate   = { pos -> timerMenuDragPos = pos },
+                        onTimerMenuClose        = { timerMenuMetricId = null; timerMenuDragPos = Offset.Zero },
+                        onTimerButtonPositioned = { metricId, center -> timerButtonCenters[metricId] = center },
+                        onOpenSettings          = { panelId -> settingsPanelId = panelId },
                     )
                 }
             }
@@ -228,17 +270,126 @@ fun HomeScreen(
         )
     }
 
+    // Timer menu overlay — shown when user selects a multi-timer panel
+    run {
+        val menuMetricId = timerMenuMetricId
+        if (menuMetricId != null) {
+            val allPanels = (uiState as? HomeUiState.Success)?.panels ?: emptyList()
+            val menuPanel = allPanels.firstOrNull { it.metrics.any { m -> m.id == menuMetricId } }
+            val options   = if (menuPanel != null) parseTimerOptions(menuPanel.panel.displayConfig) else emptyList()
+            val center    = timerButtonCenters[menuMetricId] ?: Offset.Zero
+            if (options.isNotEmpty() && center != Offset.Zero) {
+                val menuDensity  = LocalDensity.current
+                val gapPx        = with(menuDensity) { 80.dp.toPx() }
+                val cancelPx     = with(menuDensity) { 56.dp.toPx() }
+                val halfOptPx    = with(menuDensity) { 20.dp.toPx() }
+                val optPositions = computeTimerOptionPositions(center, options.size, gapPx)
+                val hoveredIndex = if (timerMenuDragPos != Offset.Zero) {
+                    hitTestTimerMenu(timerMenuDragPos, center, options.size, gapPx, cancelPx)
+                } else null
+                // Scrim — consumes taps to dismiss
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.10f))
+                        .pointerInput(menuMetricId) {
+                            awaitEachGesture {
+                                val d = awaitFirstDown()
+                                d.consume()
+                                while (true) {
+                                    val ev = awaitPointerEvent()
+                                    val c  = ev.changes.firstOrNull { it.id == d.id } ?: break
+                                    c.consume()
+                                    if (!c.pressed) {
+                                        timerMenuMetricId = null
+                                        timerMenuDragPos  = Offset.Zero
+                                        break
+                                    }
+                                }
+                            }
+                        },
+                )
+                // Option buttons — positioned at absolute screen coords
+                options.forEachIndexed { i, option ->
+                    val pos = optPositions[i]
+                    TimerMenuOption(
+                        label       = option.label,
+                        highlighted = hoveredIndex == i,
+                        modifier    = Modifier.offset {
+                            IntOffset((pos.x - halfOptPx).toInt(), (pos.y - halfOptPx).toInt())
+                        },
+                        onClick     = {
+                            timerMenuMetricId = null
+                            timerMenuDragPos  = Offset.Zero
+                            viewModel.startTimer(menuMetricId, option.targetMs)
+                        },
+                    )
+                }
+            } else {
+                // No center tracked yet or empty options — dismiss
+                timerMenuMetricId = null
+            }
+        }
+    }
+
+    // Folder-access log overlay — tap mode: user tapped a compound panel to open it like a folder
+    val logFolderId = folderOpenLogId
+    if (logFolderId != null) {
+        val panels = (uiState as? HomeUiState.Success)?.panels ?: emptyList()
+        val target = panels.firstOrNull { it.panel.id == logFolderId }
+        if (target != null) {
+            CompoundFolderAccessOverlay(
+                panelWithMetrics        = target,
+                timerStates             = timerStates,
+                recentlyLoggedMetricIds = recentlyLoggedMetricIds,
+                onClose                 = { folderOpenLogId = null },
+                onTapBoolean            = { metricId, explicitValue ->
+                    viewModel.tapBoolean(metricId, target.latestEntries[metricId]?.valueBool, explicitValue)
+                },
+                onTapIncrement          = { metricId, current, increment ->
+                    viewModel.tapIncrementNumeric(metricId, current, increment)
+                },
+                onTapIncrementInt       = { metricId, current, increment ->
+                    viewModel.tapIncrement(metricId, current, increment)
+                },
+                onLogString             = { metricId, text -> viewModel.logString(metricId, text) },
+                onLogChoice             = { metricId, selected -> viewModel.logMultipleChoice(metricId, selected) },
+                onSliderActivate        = { metricId, value, min, max, isInteger, unit ->
+                    viewModel.activateSlider(metricId, value, min, max, isInteger, unit)
+                },
+                onManualEntry           = { metricId, isInteger, unit, current ->
+                    viewModel.activateManualEntry(metricId, isInteger, unit, current)
+                },
+                onTimerTap              = { metricId ->
+                    val s       = timerStates[metricId]
+                    val metric  = target.metrics.firstOrNull { it.id == metricId }
+                    val options = parseTimerOptions(target.panel.displayConfig)
+                    when {
+                        s?.isRunning == true -> viewModel.pauseTimer(metricId)
+                        s != null            -> viewModel.startTimer(metricId, null)
+                        options.size > 1     -> { timerMenuMetricId = metricId; timerMenuDragPos = Offset.Zero }
+                        else                 -> viewModel.startTimer(metricId, options.firstOrNull()?.targetMs)
+                    }
+                },
+                onTimerStop             = { metricId -> viewModel.stopAndLogTimer(metricId) },
+                onTimerCancel           = { metricId -> viewModel.resetTimer(metricId) },
+            )
+        } else {
+            folderOpenLogId = null
+        }
+    }
+
     // Compound folder overlay — shows when user taps a compound panel
     val compoundPanelId = compoundManageId
-    if (compoundPanelId != null) {
-        val panels = (uiState as? HomeUiState.Success)?.panels ?: emptyList()
+    if (compoundPanelId != null) {        val panels = (uiState as? HomeUiState.Success)?.panels ?: emptyList()
         val target = panels.firstOrNull { it.panel.id == compoundPanelId }
         if (target != null) {
             CompoundFolderOverlay(
                 panelWithMetrics = target,
-                onClose   = { compoundManageId = null },
-                onReorder = { ids -> viewModel.updatePanelMetrics(compoundPanelId, ids); compoundManageId = null },
-                onPullOut = { metricId -> viewModel.splitMetricFromPanel(compoundPanelId, metricId); compoundManageId = null },
+                onClose       = { compoundManageId = null },
+                onReorder     = { ids -> viewModel.updatePanelMetrics(compoundPanelId, ids); compoundManageId = null },
+                onPullOut     = { metricId -> viewModel.splitMetricFromPanel(compoundPanelId, metricId); compoundManageId = null },
+                onEditMetric  = { metricId -> compoundManageId = null; onEditMetric(metricId) },
             )
         } else {
             compoundManageId = null
@@ -263,6 +414,42 @@ fun HomeScreen(
                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                 contentColor   = MaterialTheme.colorScheme.onPrimaryContainer,
             )
+        }
+        // Panel edit sheet — rendered at screen-root level so its fillMaxSize
+        // actually fills the screen. settingsPanelId is set by the gear tap in
+        // EditPanelGrid (via HomePanelGrid.onOpenSettings).
+        val settingsId = settingsPanelId
+        if (settingsId != null) {
+            val allPanels = (uiState as? HomeUiState.Success)?.panels ?: emptyList()
+            val targetPwm = allPanels.firstOrNull { it.panel.id == settingsId }
+            if (targetPwm == null) {
+                settingsPanelId = null
+            } else if (targetPwm.metrics.size == 1) {
+                // Single-metric panel — editing IS metric editing. Route to the
+                // full metric editor; size is adjustable via drag, no extra sheet needed.
+                val onlyMetricId = targetPwm.metrics[0].id
+                LaunchedEffect(settingsId, onlyMetricId) {
+                    settingsPanelId = null
+                    onEditMetric(onlyMetricId)
+                }
+            } else {
+                PanelEditSheet(
+                    panelWithMetrics      = targetPwm,
+                    allMetrics            = allMetrics,
+                    onDismiss             = { settingsPanelId = null },
+                    onSizeChange          = { col, row ->
+                        viewModel.updatePanelGrid(targetPwm.panel.id, targetPwm.panel.gridCol, targetPwm.panel.gridRow, col, row)
+                    },
+                    onMetricsChange       = { ids -> viewModel.updatePanelMetrics(targetPwm.panel.id, ids) },
+                    onDisplayConfigChange = { cfg -> viewModel.updatePanelDisplayConfig(targetPwm.panel.id, cfg) },
+                    onDelete              = { viewModel.removePanel(targetPwm.panel.id) },
+                    onEditMetric          = { metricId ->
+                        // Keep settingsPanelId set so the sheet reopens when the
+                        // metric editor pops back to HomeScreen.
+                        onEditMetric(metricId)
+                    },
+                )
+            }
         }
     } // end blank-tap Box
 }
@@ -367,13 +554,23 @@ private fun HomePanelGrid(
     viewModel               : HomeViewModel,
     onCreatePanel           : () -> Unit,
     onCompoundTap           : (Long) -> Unit,
+    onFolderOpen            : (Long) -> Unit,
+    onEditMetric            : (Long) -> Unit,
+    timerButtonCenters      : Map<Long, Offset>,
+    onTimerMenuOpen         : (metricId: Long) -> Unit,
+    onTimerMenuDragUpdate   : (dragPos: Offset) -> Unit,
+    onTimerMenuClose        : () -> Unit,
+    onTimerButtonPositioned : (metricId: Long, Offset) -> Unit,
+    onOpenSettings          : (panelId: Long) -> Unit,
 ) {
     val density       = androidx.compose.ui.platform.LocalDensity.current
     val haptics       = LocalHapticFeedback.current
     val gapPx         = with(density) { 8.dp.toPx() }
     val cellHeightPx  = with(density) { 96.dp.toPx() }
 
-    var settingsId       by remember { mutableStateOf<Long?>(null) }
+    // settingsId lifted to HomeScreen so PanelEditSheet renders at screen root and
+    // its fillMaxSize() actually reaches the full screen (otherwise this composable
+    // sits inside a verticalScroll Column and the sheet collapses to wrap-content).
     var undoPanelId       by remember { mutableStateOf<Long?>(null) }
     var editFolderPanelId by remember { mutableStateOf<Long?>(null) }
 
@@ -417,7 +614,11 @@ private fun HomePanelGrid(
       modifier = Modifier.fillMaxWidth(),
     ) {
     Column(modifier = Modifier.fillMaxWidth()) {
-        if (editModeActive) {
+        // While a transition drag from normal mode is in progress (tDragId != null),
+        // keep the normal-grid branch mounted even after editModeActive flips. That
+        // way the per-tile pointerInput coroutine driving the drag stays alive across
+        // the mode swap — release commits the drop, THEN EditPanelGrid takes over.
+        if (editModeActive && tDragId == null) {
             EditPanelGrid(
                 panels            = panels,
                 externalDragId    = tDragId,
@@ -433,7 +634,7 @@ private fun HomePanelGrid(
                     editFolderPanelId = null
                 },
                 onRemove          = { id -> viewModel.removePanel(id) },
-                onOpenSettings    = { id -> settingsId = id },
+                onOpenSettings    = { id -> onOpenSettings(id) },
                 onResizeWithPush  = { panelId, pcol, prow, finCs, finRs, pushes ->
                     viewModel.resizePanelWithPush(panelId, pcol, prow, finCs, finRs, pushes)
                 },
@@ -446,6 +647,7 @@ private fun HomePanelGrid(
                     editFolderPanelId = null
                 },
                 onReorderMetrics  = { panelId, ids -> viewModel.updatePanelMetrics(panelId, ids) },
+                onEditMetric      = onEditMetric,
                 undoPanelId       = undoPanelId,
                 onUndoMerge       = { viewModel.undoLastMerge(); undoPanelId = null },
                 onDismissUndo     = { undoPanelId = null },
@@ -465,6 +667,13 @@ private fun HomePanelGrid(
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
+                                .graphicsLayer {
+                                    // Hide the originating tile while it's being dragged
+                                    // in the transition overlay, so the user doesn't see
+                                    // two copies (one anchored at the old grid slot, one
+                                    // floating under the finger).
+                                    alpha = if (tDragId == pwm.panel.id) 0f else 1f
+                                }
                                 .pointerInput(pwm.panel.id) {
                                     awaitEachGesture {
                                         val down = awaitFirstDown(
@@ -472,8 +681,14 @@ private fun HomePanelGrid(
                                             pass              = PointerEventPass.Initial,
                                         )
                                         val startPos     = down.position // tile-local
-                                        val longPressMs  = viewConfiguration.longPressTimeoutMillis
-                                        val slopPx       = viewConfiguration.touchSlop * 2f
+                                        // Aligned with GestureSpec: long-press fires at
+                                        // HOLD_EDIT_MS (still hold), drift past
+                                        // TAP_MAX_DRIFT_DP releases the gesture to scroll/
+                                        // tap/slider handlers inside the panel.
+                                        val longPressMs  = com.eumeter.app.ui.gesture.GestureSpec.HOLD_EDIT_MS
+                                        val slopPx       = with(density) {
+                                            com.eumeter.app.ui.gesture.GestureSpec.TAP_MAX_DRIFT_DP.toPx()
+                                        }
 
                                         // Wait for long-press to fire WITHOUT consuming, so
                                         // a quick tap or a clear scroll-drag still works.
@@ -482,9 +697,14 @@ private fun HomePanelGrid(
                                         while (true) {
                                             val remaining = deadline - System.currentTimeMillis()
                                             if (remaining <= 0L) { triggered = true; break }
-                                            val ev = kotlinx.coroutines.withTimeoutOrNull(remaining) {
-                                                awaitPointerEvent(PointerEventPass.Initial)
-                                            } ?: run { triggered = true; null }
+                                            val ev = try {
+                                                withTimeout(remaining) {
+                                                    awaitPointerEvent(PointerEventPass.Initial)
+                                                }
+                                            } catch (_: androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException) {
+                                                triggered = true
+                                                null
+                                            }
                                             if (triggered) break
                                             val ch = ev?.changes?.firstOrNull { it.id == down.id }
                                             if (ch == null || !ch.pressed) break // released / cancelled
@@ -509,6 +729,13 @@ private fun HomePanelGrid(
                                         tFingerX     = tileX + startPos.x
                                         tFingerY     = tileY + startPos.y
 
+                                        // Flip into edit mode IMMEDIATELY so the user sees
+                                        // the homescreen-style edit UI while still holding
+                                        // the tile. The normal grid stays mounted (gated
+                                        // by `tDragId == null` above) so this coroutine
+                                        // keeps tracking the finger through to release.
+                                        viewModel.enterEditMode()
+
                                         while (true) {
                                             val ev = awaitPointerEvent(PointerEventPass.Initial)
                                             val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
@@ -528,7 +755,6 @@ private fun HomePanelGrid(
                                                     PanelGhostState.INVALID  -> {}
                                                 }
                                                 tDragId = null
-                                                viewModel.enterEditMode()
                                                 break
                                             }
                                         }
@@ -569,16 +795,43 @@ private fun HomePanelGrid(
                             onDisplayConfigChange = { config -> viewModel.updatePanelDisplayConfig(pwm.panel.id, config) },
                             onDelete          = { viewModel.removePanel(pwm.panel.id) },
                             onTimerTap        = { metricId ->
-                                val s           = timerStates[metricId]
-                                val metric      = pwm.metrics.firstOrNull { it.id == metricId }
-                                val cfg         = try { org.json.JSONObject(metric?.config ?: "{}") } catch (_: Exception) { org.json.JSONObject() }
-                                val isCountdown = cfg.optBoolean("enableCountdown", false)
-                                val targetMs    = if (isCountdown) cfg.optInt("countdownMinutes", 5).toLong() * 60_000L else null
-                                if (s?.isRunning == true) viewModel.pauseTimer(metricId)
-                                else viewModel.startTimer(metricId, targetMs)
+                                val s       = timerStates[metricId]
+                                val options = parseTimerOptions(pwm.panel.displayConfig)
+                                when {
+                                    s?.isRunning == true -> viewModel.pauseTimer(metricId)
+                                    s != null            -> viewModel.startTimer(metricId, null)
+                                    options.size > 1     -> onTimerMenuOpen(metricId)
+                                    else                 -> viewModel.startTimer(metricId, options.firstOrNull()?.targetMs)
+                                }
                             },
                             onTimerStop   = { metricId -> viewModel.stopAndLogTimer(metricId) },
-                            onCompoundTap = { if (!editModeActive) onCompoundTap(pwm.panel.id) },
+                            onTimerCancel = { metricId -> viewModel.resetTimer(metricId) },
+                            onTimerMenuDragReveal   = { metricId -> onTimerMenuOpen(metricId) },
+                            onTimerMenuDragUpdate   = { _, pos -> onTimerMenuDragUpdate(pos) },
+                            onTimerMenuDragRelease  = { metricId, releasePos ->
+                                val options = parseTimerOptions(pwm.panel.displayConfig)
+                                val butCenter = timerButtonCenters[metricId] ?: Offset.Zero
+                                if (butCenter != Offset.Zero && options.isNotEmpty()) {
+                                    val gapPx    = with(density) { 80.dp.toPx() }
+                                    val cancelPx = with(density) { 56.dp.toPx() }
+                                    val idx = hitTestTimerMenu(releasePos, butCenter, options.size, gapPx, cancelPx)
+                                    if (idx != null) viewModel.startTimer(metricId, options[idx].targetMs)
+                                }
+                                onTimerMenuClose()
+                            },
+                            onTimerButtonPositioned = { metricId, center ->
+                                onTimerButtonPositioned(metricId, center)
+                            },
+                            onCompoundTap = {
+                                if (!editModeActive) {
+                                    val navMode = try {
+                                        org.json.JSONObject(pwm.panel.displayConfig)
+                                            .optString("navigationMode", "swipe")
+                                    } catch (_: Exception) { "swipe" }
+                                    if (navMode == "tap") onFolderOpen(pwm.panel.id)
+                                    else onCompoundTap(pwm.panel.id)
+                                }
+                            },
                             onLongPress   = {
                                 // Fallback only: the per-tile pointerInput above normally
                                 // claims the long-press first. This fires if the user
@@ -594,13 +847,54 @@ private fun HomePanelGrid(
                     },
                 )
             }
-            PanelGridLayout(items = items)
+            PanelGridLayout(
+                items     = items,
+                modifier  = Modifier.pointerInput(panelsLatest, colStride, rowStride, cellWidthPx, cellHeightPx, gapPx) {
+                    // Empty-space tap → create new panel. Runs on the Final pass so panels'
+                    // own pointer handlers see every event first. We also hit-test against
+                    // panel rectangles: if the down lands on any panel, we bail entirely so
+                    // we can never compete with in-panel interactions (taps, holds, drags,
+                    // sliders, etc.). Only a clean tap (small drift, short time) on the
+                    // dead-space gaps between panels triggers onCreatePanel.
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
+                        val dx = down.position.x
+                        val dy = down.position.y
+                        val onPanel = panelsLatest.any { p ->
+                            val tx = p.panel.gridCol * colStride
+                            val ty = p.panel.gridRow * rowStride
+                            val tw = p.panel.gridColSpan * cellWidthPx + (p.panel.gridColSpan - 1) * gapPx
+                            val th = p.panel.gridRowSpan * cellHeightPx + (p.panel.gridRowSpan - 1) * gapPx
+                            dx >= tx && dx <= tx + tw && dy >= ty && dy <= ty + th
+                        }
+                        if (onPanel) return@awaitEachGesture
+                        val tapMaxDriftPx = with(density) { com.eumeter.app.ui.gesture.GestureSpec.TAP_MAX_DRIFT_DP.toPx() }
+                        val deadline = System.currentTimeMillis() + com.eumeter.app.ui.gesture.GestureSpec.TAP_MAX_MS
+                        var isTap = true
+                        while (true) {
+                            val remaining = deadline - System.currentTimeMillis()
+                            if (remaining <= 0L) { isTap = false; break }
+                            val ev = try {
+                                withTimeout(remaining) { awaitPointerEvent(PointerEventPass.Final) }
+                            } catch (_: androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException) {
+                                isTap = false; null
+                            }
+                            if (!isTap) break
+                            val ch = ev?.changes?.firstOrNull { it.id == down.id } ?: break
+                            if ((ch.position - down.position).getDistance() > tapMaxDriftPx) isTap = false
+                            if (!ch.pressed) break
+                        }
+                        if (isTap) onCreatePanel()
+                    }
+                },
+            )
         }
 
         Box(
             modifier         = Modifier
                 .fillMaxWidth()
-                .height(160.dp),
+                .height(160.dp)
+                .let { if (!editModeActive) it.clickable { onCreatePanel() } else it },
             contentAlignment = Alignment.Center,
         ) {
             Text(
@@ -657,38 +951,8 @@ private fun HomePanelGrid(
     }
     } // end Box (parent gesture surface)
   } // end BoxWithConstraints
-
-    val targetId = settingsId
-    if (targetId != null) {
-        val targetPwm = panels.firstOrNull { it.panel.id == targetId }
-        if (targetPwm == null) {
-            settingsId = null
-        } else if (targetPwm.metrics.size == 1) {
-            // Single-metric panel — editing IS metric editing. Route to the
-            // full metric editor; size is adjustable via drag, no extra sheet needed.
-            val onlyMetricId = targetPwm.metrics[0].id
-            LaunchedEffect(targetId, onlyMetricId) {
-                settingsId = null
-                onEditMetric(onlyMetricId)
-            }
-        } else {
-            PanelEditSheet(
-                panelWithMetrics      = targetPwm,
-                allMetrics            = allMetrics,
-                onDismiss             = { settingsId = null },
-                onSizeChange          = { col, row ->
-                    viewModel.updatePanelGrid(targetPwm.panel.id, targetPwm.panel.gridCol, targetPwm.panel.gridRow, col, row)
-                },
-                onMetricsChange       = { ids -> viewModel.updatePanelMetrics(targetPwm.panel.id, ids) },
-                onDisplayConfigChange = { cfg -> viewModel.updatePanelDisplayConfig(targetPwm.panel.id, cfg) },
-                onDelete              = { viewModel.removePanel(targetPwm.panel.id) },
-                onEditMetric          = { metricId ->
-                    settingsId = null
-                    onEditMetric(metricId)
-                },
-            )
-        }
-    }
+    // NB: PanelEditSheet is now rendered at the HomeScreen root level so it can
+    // actually fill the screen. See HomeScreen for the call site.
 }
 
 
@@ -697,9 +961,10 @@ private fun HomePanelGrid(
 @Composable
 private fun CompoundFolderOverlay(
     panelWithMetrics: PanelWithMetrics,
-    onClose   : () -> Unit,
-    onReorder : (List<Long>) -> Unit,
-    onPullOut : (metricId: Long) -> Unit,
+    onClose       : () -> Unit,
+    onReorder     : (List<Long>) -> Unit,
+    onPullOut     : (metricId: Long) -> Unit,
+    onEditMetric  : (metricId: Long) -> Unit,
 ) {
     val density = LocalDensity.current
     var order by remember(panelWithMetrics.metrics) { mutableStateOf(panelWithMetrics.metrics.map { it.id }) }
@@ -717,12 +982,23 @@ private fun CompoundFolderOverlay(
             .clickable { onClose() },
         contentAlignment = Alignment.Center,
     ) {
-        Surface(
-            shape    = MaterialTheme.shapes.large,
-            tonalElevation = 4.dp,
+        // NB: deliberately NOT using `Surface` here — Surface always clips its
+        // content to the supplied shape, which would hide the dragged metric
+        // row the moment it leaves the folder horizontally (the detach-out
+        // affordance). Hand-rolled Box with shadow(clip = false) + background
+        // gives the same visual but lets the dragged row stay fully opaque
+        // outside the folder bounds so users can see they're about to drop
+        // it out to its own panel.
+        val folderShape = MaterialTheme.shapes.large
+        Box(
             modifier = Modifier
                 .widthIn(max = 340.dp)
                 .padding(horizontal = 24.dp)
+                .shadow(elevation = 4.dp, shape = folderShape, clip = false)
+                .background(
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = folderShape,
+                )
                 // Consume all pointer events so taps inside the card don't trigger scrim
                 .pointerInput(Unit) {
                     awaitEachGesture { awaitFirstDown(requireUnconsumed = false).also { it.consume() } }
@@ -778,11 +1054,34 @@ private fun CompoundFolderOverlay(
                             .padding(vertical = 4.dp),
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(metric.name, style = MaterialTheme.typography.bodyMedium)
+                            // Explicit white — this Box uses .background() rather than a
+                            // Surface, so LocalContentColor never gets switched to
+                            // onSurface and Text falls back to Color.Black. Also: when
+                            // the row is dragged sideways out of the folder it sits over
+                            // the dark scrim/homescreen, where only white reads.
+                            Text(
+                                text  = metric.name,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color.White,
+                            )
                             if (valueStr.isNotBlank()) {
-                                Text(valueStr, style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    text  = valueStr,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White.copy(alpha = 0.7f),
+                                )
                             }
+                        }
+                        IconButton(
+                            onClick  = { onEditMetric(metricId) },
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Icon(
+                                imageVector        = Icons.Outlined.Settings,
+                                contentDescription = "Edit metric",
+                                tint               = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier           = Modifier.size(20.dp),
+                            )
                         }
                         Icon(
                             imageVector        = Icons.Outlined.DragHandle,
@@ -837,6 +1136,107 @@ private fun CompoundFolderOverlay(
     }
 }
 
+// ── Compound folder access overlay — tap mode: open folder for direct logging ─
+// Shown in normal (non-edit) mode when the user taps a compound panel configured
+// with navigationMode = "tap". Each metric is presented as an interactive panel
+// item so the user can log directly without swiping.
+@Composable
+private fun CompoundFolderAccessOverlay(
+    panelWithMetrics        : PanelWithMetrics,
+    timerStates             : Map<Long, HomeViewModel.TimerState>,
+    recentlyLoggedMetricIds : Set<Long>,
+    onClose          : () -> Unit,
+    onTapBoolean     : (metricId: Long, current: Boolean?) -> Unit,
+    onTapIncrement   : (metricId: Long, current: Double?, increment: Double) -> Unit,
+    onTapIncrementInt: (metricId: Long, current: Long?, increment: Long) -> Unit,
+    onLogString      : (metricId: Long, text: String) -> Unit,
+    onLogChoice      : (metricId: Long, selected: String) -> Unit,
+    onSliderActivate : (metricId: Long, value: Float, min: Float, max: Float, isInteger: Boolean, unit: String) -> Unit,
+    onManualEntry    : (metricId: Long, isInteger: Boolean, unit: String, current: String) -> Unit,
+    onTimerTap       : (metricId: Long) -> Unit,
+    onTimerStop      : (metricId: Long) -> Unit,
+    onTimerCancel    : (metricId: Long) -> Unit,
+) {
+    BackHandler { onClose() }
+    // Full-screen scrim — tap outside to close
+    Box(
+        modifier         = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.6f))
+            .clickable { onClose() },
+        contentAlignment = Alignment.Center,
+    ) {
+        val folderShape = MaterialTheme.shapes.large
+        Box(
+            modifier = Modifier
+                .widthIn(max = 380.dp)
+                .padding(horizontal = 24.dp)
+                .shadow(elevation = 4.dp, shape = folderShape, clip = false)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh, shape = folderShape)
+                // Consume pointer events inside the card so taps don't propagate to the scrim
+                .pointerInput(Unit) {
+                    awaitEachGesture { awaitFirstDown(requireUnconsumed = false).also { it.consume() } }
+                },
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(top = 16.dp, bottom = 12.dp),
+            ) {
+                // Header
+                Row(
+                    modifier              = Modifier.fillMaxWidth(),
+                    verticalAlignment     = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text  = panelWithMetrics.metrics.firstOrNull()?.name?.let { it } ?: "Panel",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    IconButton(onClick = onClose) {
+                        Icon(Icons.Outlined.Close, contentDescription = "Close")
+                    }
+                }
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                // One interactive row per metric
+                panelWithMetrics.metrics.forEach { metric ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(88.dp)
+                            .padding(vertical = 4.dp),
+                    ) {
+                        SingleMetricPanel(
+                            metric            = metric,
+                            latestEntry       = panelWithMetrics.latestEntries[metric.id],
+                            displayConfig     = panelWithMetrics.panel.displayConfig,
+                            timerState        = timerStates[metric.id],
+                            recentlyLogged    = metric.id in recentlyLoggedMetricIds,
+                            periodTotal       = panelWithMetrics.periodTotals[metric.id],
+                            periodCount       = panelWithMetrics.periodCounts[metric.id] ?: 0,
+                            onTapBoolean      = onTapBoolean,
+                            onTapIncrement    = onTapIncrement,
+                            onTapIncrementInt = onTapIncrementInt,
+                            onLogString       = onLogString,
+                            onLogChoice       = onLogChoice,
+                            onSliderRelease   = { _, _ -> /* handled by SliderOverlay via onSliderActivate */ },
+                            onSliderReleaseInt = { _, _ -> },
+                            onSliderActivate  = onSliderActivate,
+                            onLongPress       = onClose,
+                            onManualEntry     = onManualEntry,
+                            onTimerTap        = { onTimerTap(metric.id) },
+                            onTimerStop       = { onTimerStop(metric.id) },
+                            onTimerCancel     = { onTimerCancel(metric.id) },
+                            modifier          = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 // ──────────────────────────────────────────────────────────────────────────────
 // Edit-mode grid: ONE pointerInput at the root handles all gestures.
 // Tiles are purely visual (no nested pointerInputs to fight). On DOWN we
@@ -863,6 +1263,7 @@ private fun EditPanelGrid(
     onCloseFolder     : () -> Unit = {},
     onExtractMetric   : (panelId: Long, metricId: Long) -> Unit = { _, _ -> },
     onReorderMetrics  : (panelId: Long, metricIds: List<Long>) -> Unit = { _, _ -> },
+    onEditMetric      : (metricId: Long) -> Unit = {},
     undoPanelId       : Long? = null,
     onUndoMerge       : () -> Unit = {},
     onDismissUndo     : () -> Unit = {},
@@ -1265,10 +1666,11 @@ private fun EditPanelGrid(
                 val fp_w    = folderTargetPwm.panel.gridColSpan * cellWidthPx + (folderTargetPwm.panel.gridColSpan - 1) * gapPx
                 val fp_h    = folderTargetPwm.panel.gridRowSpan * cellHeightPx + (folderTargetPwm.panel.gridRowSpan - 1) * gapPx
                 EditFolderPopup(
-                    pwm       = folderTargetPwm,
-                    onClose   = onCloseFolder,
-                    onExtract = { metricId -> onExtractMetric(folderTargetPwm.panel.id, metricId) },
-                    onReorder = { ids -> onReorderMetrics(folderTargetPwm.panel.id, ids) },
+                    pwm          = folderTargetPwm,
+                    onClose      = onCloseFolder,
+                    onExtract    = { metricId -> onExtractMetric(folderTargetPwm.panel.id, metricId) },
+                    onEditMetric = { metricId -> onEditMetric(metricId) },
+                    onReorder    = { ids -> onReorderMetrics(folderTargetPwm.panel.id, ids) },
                     modifier  = Modifier
                         .offset {
                             IntOffset(fp_left.roundToInt(), (fp_top + fp_h + gapPx).roundToInt())
@@ -1463,7 +1865,7 @@ private fun timeAwareGreeting(): String {
 }
 
 private fun todayDateString(): String =
-    SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date())
+    com.eumeter.app.ui.util.DateFormatting.dayFormat().format(Date())
 
 // ── Panel grid drag helpers ───────────────────────────────────────────────────
 
@@ -1594,11 +1996,12 @@ private fun panelResizePushFor(
 // No scrim — tapping anywhere outside closes it (gesture surface handles that).
 @Composable
 private fun EditFolderPopup(
-    pwm      : PanelWithMetrics,
-    onClose  : () -> Unit,
-    onExtract: (metricId: Long) -> Unit,
-    onReorder: (List<Long>) -> Unit = {},
-    modifier : Modifier = Modifier,
+    pwm          : PanelWithMetrics,
+    onClose      : () -> Unit,
+    onExtract    : (metricId: Long) -> Unit,
+    onEditMetric : (metricId: Long) -> Unit = {},
+    onReorder    : (List<Long>) -> Unit = {},
+    modifier     : Modifier = Modifier,
 ) {
     var order        by remember(pwm.metrics) { mutableStateOf(pwm.metrics.map { it.id }) }
     var dragIndex    by remember { mutableStateOf(-1) }
@@ -1607,14 +2010,19 @@ private fun EditFolderPopup(
     var itemHeightPx by remember { mutableStateOf(56f) }
     var popupWidthPx by remember { mutableStateOf(1f) }
 
-    Surface(
-        shape           = MaterialTheme.shapes.medium,
-        tonalElevation  = 6.dp,
-        shadowElevation = 8.dp,
-        modifier        = modifier
+    // NB: deliberately NOT using `Surface` here — Surface clips content to its
+    // shape, which would hide a dragged row the moment it leaves the popup bounds
+    // (the detach-out affordance). Box with shadow(clip = false) + background
+    // gives the same visual but lets the dragged row stay fully opaque while
+    // flying outside the container.
+    val popupShape = MaterialTheme.shapes.medium
+    Box(
+        modifier = modifier
             .onSizeChanged { popupWidthPx = it.width.toFloat() }
-            // Consume all pointer events inside the popup so they don't fall
-            // through to the gesture surface (which would close the folder).
+            .shadow(elevation = 8.dp, shape = popupShape, clip = false)
+            .background(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = popupShape)
+            // Consume all pointer events so taps inside don't fall through to the
+            // gesture surface (which would close the folder).
             .pointerInput(Unit) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false).also { it.consume() }
@@ -1668,8 +2076,25 @@ private fun EditFolderPopup(
                     Text(
                         text     = metric.name,
                         style    = MaterialTheme.typography.bodyMedium,
+                        // Box.background() (no Surface) means LocalContentColor stays
+                        // at the default (Color.Black). Forcing white keeps the name
+                        // readable on the folder background AND on the homescreen
+                        // scrim when this row is dragged sideways out of the popup.
+                        color    = Color.White,
                         modifier = Modifier.weight(1f),
                     )
+                    // Gear icon — opens metric editor
+                    IconButton(
+                        onClick  = { onEditMetric(metricId) },
+                        modifier = Modifier.size(32.dp),
+                    ) {
+                        Icon(
+                            imageVector        = Icons.Outlined.Settings,
+                            contentDescription = "Edit metric",
+                            tint               = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier           = Modifier.size(16.dp),
+                        )
+                    }
                     // Tap to detach
                     if (order.size > 1) {
                         IconButton(
@@ -1735,6 +2160,43 @@ private fun EditFolderPopup(
                 TextButton(onClick = onClose) { Text("Close") }
             }
         }
+    }
+}
+
+@Composable
+private fun TimerMenuOption(
+    label      : String,
+    highlighted: Boolean,
+    onClick    : () -> Unit,
+    modifier   : Modifier = Modifier,
+) {
+    val scale by animateFloatAsState(if (highlighted) 1.35f else 1f, tween(120), label = "timerOptScale")
+    Column(
+        modifier              = modifier.scale(scale),
+        horizontalAlignment   = androidx.compose.ui.Alignment.CenterHorizontally,
+        verticalArrangement   = Arrangement.spacedBy(4.dp),
+    ) {
+        FilledTonalIconButton(
+            onClick = onClick,
+            colors  = if (highlighted)
+                          IconButtonDefaults.filledIconButtonColors()
+                      else
+                          IconButtonDefaults.filledTonalIconButtonColors(),
+            modifier = Modifier.size(40.dp),
+        ) {
+            Text(
+                text  = label.take(4),
+                style = MaterialTheme.typography.labelSmall,
+            )
+        }
+        Text(
+            text  = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (highlighted)
+                        MaterialTheme.colorScheme.onSurface
+                    else
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+        )
     }
 }
 

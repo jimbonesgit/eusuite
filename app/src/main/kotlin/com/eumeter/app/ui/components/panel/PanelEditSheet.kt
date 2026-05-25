@@ -3,6 +3,7 @@ package com.eumeter.app.ui.components.panel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,9 +19,11 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
@@ -36,7 +40,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -44,13 +47,17 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.eumeter.app.ui.util.TimerEditItem
+import com.eumeter.app.ui.util.parseTimerEditItems
+import com.eumeter.app.ui.util.timerLabel
+import com.eumeter.app.ui.util.timerOptionsToJson
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,6 +67,7 @@ import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.Panel
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -77,21 +85,17 @@ import com.eumeter.app.ui.components.pulse.internal.HueFieldCanvas
 import com.eumeter.app.ui.components.pulse.internal.computeArcAngles
 import com.eumeter.app.ui.components.pulse.internal.hueArcColorAt
 import com.eumeter.app.ui.components.pulse.internal.hueArcContains
+import com.eumeter.app.ui.screens.manage.SegmentedSelector
+import com.eumeter.app.ui.util.COLOUR_PRESETS
+import com.eumeter.app.ui.util.parseColorOrDefault
 import com.eumeter.app.domain.model.PanelWithMetrics
 import com.eumeter.app.domain.model.SatRule
 import org.json.JSONObject
 
-// Preset swatches shown in the color section
-private val COLOR_SWATCHES = listOf(
-    null,                // "default" — no override
-    "#D4860A",          // AmberGlow
-    "#8FD46A",          // bioluminescent green
-    "#5B8FD4",          // cool blue
-    "#D45B8F",          // pink
-    "#8F5BD4",          // purple
-    "#D4D45B",          // yellow
-    "#D4555B",          // red
-)
+// Preset swatches shown in the color section — shared with ManageScreen via
+// ui/util/ColorUtils.kt. Kept as a private alias so existing references in
+// this file (FavouriteColoursRow.presets, hex-in-set checks) keep reading.
+private val COLOR_SWATCHES: List<String?> = COLOUR_PRESETS
 
 /**
  * Bottom sheet shown when the user long-presses a panel.
@@ -110,7 +114,6 @@ fun PanelEditSheet(
     onEditMetric: (Long) -> Unit,
 ) {
     val panel = panelWithMetrics.panel
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
 
     // Parse existing displayConfig
     val cfg = remember(panel.displayConfig) {
@@ -125,7 +128,6 @@ fun PanelEditSheet(
     }
     var showValue      by remember { mutableStateOf(cfg.optBoolean("showValue", true)) }
     var colorHex       by remember { mutableStateOf<String?>(cfg.optString("colorHex").ifBlank { null }) }
-    var falseColorHex  by remember { mutableStateOf<String?>(cfg.optString("falseColorHex").ifBlank { null }) }
     var valueMode      by remember { mutableStateOf(cfg.optString("valueMode", "latest")) }
 
     // Full period config — matches metric creation screen format
@@ -176,11 +178,12 @@ fun PanelEditSheet(
     var fixedPeriodTime2     by remember { mutableStateOf(initFixedTime) }
     var fixedPeriodWeekdays2    by remember { mutableStateOf(initFixedWeekdays) }
     var fixedPeriodDaysOfMonth2 by remember { mutableStateOf(initFixedDaysOfMonth) }
-    var enableStopwatch by remember { mutableStateOf(cfg.optBoolean("enableStopwatch", false)) }
-    var enableCountdown by remember { mutableStateOf(cfg.optBoolean("enableCountdown", false)) }
-    var countdownMinutes by remember { mutableStateOf(cfg.optInt("countdownMinutes", 5)) }
+    val initialTimers = remember(panel.displayConfig) { parseTimerEditItems(panel.displayConfig) }
+    val timers        = remember { mutableStateListOf<TimerEditItem>().apply { addAll(initialTimers) } }
+    var timerSound    by remember { mutableStateOf(cfg.optString("timerSound", "none")) }
 
     val isCompound by remember { derivedStateOf { selectedMetricIds.size > 1 } }
+    var navigationMode   by remember { mutableStateOf(cfg.optString("navigationMode", "swipe")) }
     var showFrontPage    by remember { mutableStateOf(cfg.optBoolean("showFrontPage", false)) }
     var satisfactionMode by remember { mutableStateOf(cfg.optString("satisfactionMode", "all")) }
     var satisfactionRule by remember {
@@ -211,9 +214,7 @@ fun PanelEditSheet(
     // Persisted preview position per swatch — restored on re-open so the existing
     // choice is indicated. Same pattern as PulseOverlay.lastHueTapPos.
     var lastPanelHueTapPos by remember { mutableStateOf(Offset.Zero) }
-    var lastFalseHueTapPos by remember { mutableStateOf(Offset.Zero) }
     var colorSwatchPos   by remember { mutableStateOf(Offset.Zero) }
-    var falseSwatchPos   by remember { mutableStateOf(Offset.Zero) }
     var containerRootPos by remember { mutableStateOf(Offset.Zero) }
     var containerWidthPx by remember { mutableStateOf(0f) }
     val hueInnerR        = with(density) { 40.dp.toPx() }
@@ -272,7 +273,6 @@ fun PanelEditSheet(
         val out = JSONObject()
         out.put("showValue", showValue)
         colorHex?.let { out.put("colorHex", it) }
-        falseColorHex?.let { out.put("falseColorHex", it) }
         out.put("valueMode", valueMode)
         // Period — new format matching metric config (periodMode = "rolling"/"fixed")
         out.put("periodMode", periodMode2)
@@ -293,12 +293,12 @@ fun PanelEditSheet(
             }
             out.put("periodResetAnchor", anchor)
         }
-        if (enableStopwatch) out.put("enableStopwatch", true)
-        if (enableCountdown) {
-            out.put("enableCountdown", true)
-            out.put("countdownMinutes", countdownMinutes)
+        if (timers.isNotEmpty()) {
+            out.put("timers", timerOptionsToJson(timers))
         }
+        if (timerSound != "none") out.put("timerSound", timerSound)
         if (isCompound) {
+            out.put("navigationMode", navigationMode)
             out.put("satisfactionMode", satisfactionMode)
             if (satisfactionMode == "custom") out.put("satisfactionRule", satisfactionRule.toJson())
             if (showFrontPage) out.put("showFrontPage", true)
@@ -313,10 +313,32 @@ fun PanelEditSheet(
         onMetricsChange(selectedMetricIds)
     }
 
-    ModalBottomSheet(
-        onDismissRequest = { onDismiss() },
-        sheetState       = sheetState,
-    ) {
+    // Inline bottom-aligned sheet (NOT a Material3 ModalBottomSheet, which
+    // would render in its own Android Window and obstruct the always-visible
+    // pulse/note/hue buttons living in the root-level PulseOverlay). Scrim
+    // dismisses on tap; the sheet itself sits at the bottom with rounded top
+    // corners and a tonal background. Pulse buttons (z-above this Box in the
+    // root composition) remain tappable on top of the sheet.
+    Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.45f))
+                .clickable(
+                    indication         = null,
+                    interactionSource  = remember { MutableInteractionSource() },
+                ) { onDismiss() },
+        )
+        Surface(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .fillMaxHeight(0.92f),
+            shape          = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            color          = MaterialTheme.colorScheme.surfaceContainerLow,
+            tonalElevation = 4.dp,
+        ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -325,13 +347,48 @@ fun PanelEditSheet(
                     containerWidthPx = coords.size.width.toFloat()
                 },
         ) {
+        // Swipe-down-to-dismiss drag handle. Aligned to the top of the (anchor)
+        // Box; the scrolling Column below leaves padding-top to clear it. Its
+        // gesture detector lives outside the scroll so swipe-down on the handle
+        // never competes with internal scrolling. Changes are pushed live via
+        // pushSize/pushMetrics/pushDisplay so dismiss == save.
+        val dismissThresholdPx = with(density) { 80.dp.toPx() }
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .height(28.dp)
+                .pointerInput(Unit) {
+                    var accumDown = 0f
+                    detectVerticalDragGestures(
+                        onDragStart = { accumDown = 0f },
+                        onDragEnd   = {
+                            if (accumDown > dismissThresholdPx) onDismiss()
+                            accumDown = 0f
+                        },
+                        onDragCancel = { accumDown = 0f },
+                        onVerticalDrag = { _, dy ->
+                            if (dy > 0f) accumDown += dy else accumDown = (accumDown + dy).coerceAtLeast(0f)
+                        },
+                    )
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(40.dp)
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)),
+            )
+        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp),
+                .padding(top = 28.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text("Panel settings", style = MaterialTheme.typography.titleMedium)
@@ -436,6 +493,27 @@ fun PanelEditSheet(
 
             // ── Compound front page ───────────────────────────────────────────
             if (isCompound) {
+                SheetSection(title = "Folder navigation") {
+                    Text(
+                        text  = "How to access metrics inside this folder:",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(
+                            "swipe" to "Swipe",
+                            "tap"   to "Tap to open",
+                        ).forEach { (key, label) ->
+                            FilterChip(
+                                selected = navigationMode == key,
+                                onClick  = { navigationMode = key; pushDisplayConfig() },
+                                label    = { Text(label) },
+                            )
+                        }
+                    }
+                }
+                HorizontalDivider()
                 SheetSection(title = "Shared front page") {
                     SwitchRow(
                         label           = "Show front summary page",
@@ -514,10 +592,7 @@ fun PanelEditSheet(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     COLOR_SWATCHES.forEach { hex ->
                         val isSelected = hex == colorHex
-                        val bg = if (hex != null) {
-                            try { Color(android.graphics.Color.parseColor(hex)) }
-                            catch (_: Exception) { MaterialTheme.colorScheme.surfaceVariant }
-                        } else MaterialTheme.colorScheme.surfaceVariant
+                        val bg = parseColorOrDefault(hex, MaterialTheme.colorScheme.surfaceVariant)
                         Box(
                             modifier = Modifier
                                 .padding(vertical = 4.dp)
@@ -539,188 +614,53 @@ fun PanelEditSheet(
                                 modifier = Modifier.size(16.dp), tint = Color.White)
                         }
                     }
-                    // Custom colour swatch — tap to open the hue arc (same as home screen)
-                    val isCustomPanel    = colorHex != null && colorHex !in COLOR_SWATCHES
-                    val panelPickerLive  = hueActiveFor == "panel" &&
-                        (isHueDragActive || (huePanelOpen && hueTapPreviewPos != Offset.Zero))
-                    val customPanelBg = when {
-                        panelPickerLive -> hueThumbColor
-                        isCustomPanel   ->
-                            try { Color(android.graphics.Color.parseColor(colorHex!!)) }
-                            catch (_: Exception) { MaterialTheme.colorScheme.surfaceVariant }
-                        else            -> MaterialTheme.colorScheme.surfaceVariant
-                    }
-                    Box(
-                        modifier = Modifier
-                            .padding(vertical = 4.dp)
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(customPanelBg)
-                            .border(
-                                width = if (isCustomPanel || hueActiveFor == "panel") 2.dp else 0.dp,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                shape = CircleShape,
-                            )
-                            .onGloballyPositioned { coords ->
-                                val center = coords.positionInRoot() +
-                                    Offset(coords.size.width / 2f, coords.size.height / 2f)
-                                colorSwatchPos = center - containerRootPos
-                            }
-                            .pointerInput(Unit) {
-                                awaitEachGesture {
-                                    val down         = awaitFirstDown()
-                                    down.consume()
-                                    val anchor       = colorSwatchPos
-                                    val buttonCenter = Offset(size.width / 2f, size.height / 2f)
-                                    val downTimeMs   = System.currentTimeMillis()
-                                    var activated    = false
-                                    while (true) {
-                                        val event   = awaitPointerEvent()
-                                        val change  = event.changes.firstOrNull { it.id == down.id }
-                                        val elapsed = System.currentTimeMillis() - downTimeMs
-                                        if (change == null) {
-                                            if (activated) {
-                                                isHueDragActive = false
-                                                hueDragOffset   = Offset.Zero
-                                            }
-                                            break
-                                        }
-                                        change.consume()
-                                        if (!change.pressed) {
-                                            if (activated) {
-                                                val thumb = anchor + hueDragOffset
-                                                if (isOverCancel(thumb, anchor)) {
-                                                    // released over cancel — clear the custom selection
-                                                    colorHex            = null
-                                                    lastPanelHueTapPos  = Offset.Zero
-                                                    pushDisplayConfig()
-                                                } else if (hueArcContains(thumb, anchor, hueInnerR, hueOuterR, arcStartDeg, arcSweepDeg)) {
-                                                    val picked = hueArcColorAt(thumb, anchor, hueInnerR, hueOuterR, arcStartDeg, arcSweepDeg)
-                                                    colorHex = "#%02X%02X%02X".format(
-                                                        (picked.red   * 255).toInt(),
-                                                        (picked.green * 255).toInt(),
-                                                        (picked.blue  * 255).toInt(),
-                                                    )
-                                                    lastPanelHueTapPos = thumb
-                                                    pushDisplayConfig()
-                                                }
-                                                isHueDragActive  = false
-                                                hueDragOffset    = Offset.Zero
-                                                hueActiveFor     = null
-                                            } else {
-                                                // quick tap — open tap mode (arc stays open for subsequent arc taps)
-                                                hueAnchor        = anchor
-                                                hueActiveFor     = "panel"
-                                                hueTapPreviewPos = lastPanelHueTapPos
-                                                huePanelOpen     = true
-                                            }
-                                            break
-                                        }
-                                        if (event.type == PointerEventType.Move) {
-                                            if (!activated && elapsed >= 120L) {
-                                                activated       = true
-                                                hueAnchor       = anchor
-                                                hueActiveFor    = "panel"
-                                                isHueDragActive = true
-                                                hueDragOffset   = Offset.Zero
-                                            }
-                                            if (activated) {
-                                                hueDragOffset = change.position - buttonCenter
-                                            }
-                                        } else if (!activated && elapsed >= 120L) {
-                                            activated       = true
-                                            hueAnchor       = anchor
-                                            hueActiveFor    = "panel"
-                                            isHueDragActive = true
-                                            hueDragOffset   = Offset.Zero
-                                        }
-                                    }
-                                }
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        val panelPickerOpen = hueActiveFor == "panel" && huePanelOpen
-                        when {
-                            panelPickerOpen   -> Icon(Icons.Outlined.Palette, contentDescription = "Commit colour",
-                                modifier = Modifier.size(18.dp), tint = Color.White)
-                            isCustomPanel     -> Icon(Icons.Outlined.Check, contentDescription = null,
-                                modifier = Modifier.size(16.dp), tint = Color.White)
-                            else              -> Text("…", style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
                 }
+                // Large custom-colour swatch + favourites pane. The arc-picker
+                // swatch is rendered as the leading content of the favourites
+                // row so it pairs visually with the save-star button, with a
+                // vertical divider separating the picker-pair from the saved
+                // favourites flowing on the right.
+                val isCustomPanel    = colorHex != null && colorHex !in COLOR_SWATCHES
+                val panelPickerLive  = hueActiveFor == "panel" &&
+                    (isHueDragActive || (huePanelOpen && hueTapPreviewPos != Offset.Zero))
+                // While the picker is live the whole screen behind it is
+                // flooded with the candidate colour — use a neutral fill for
+                // the swatch itself so the "select" button stays visible.
+                val customPanelBg = when {
+                    panelPickerLive -> MaterialTheme.colorScheme.surface
+                    isCustomPanel   -> parseColorOrDefault(colorHex, MaterialTheme.colorScheme.surfaceVariant)
+                    else            -> MaterialTheme.colorScheme.surfaceVariant
+                }
+                val panelSwatchIconTint =
+                    if (panelPickerLive) MaterialTheme.colorScheme.onSurface else Color.White
                 com.eumeter.app.ui.components.colour.FavouriteColoursRow(
                     selectedHex = colorHex,
                     presets     = COLOR_SWATCHES,
                     onSelectHex = { hex -> colorHex = hex; pushDisplayConfig() },
-                )
-            }
-            HorizontalDivider()
-
-            // ── Boolean: false-state colour ───────────────────────────────────
-            if (hasBoolean) {
-                SheetSection(title = "False-state colour") {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        COLOR_SWATCHES.forEach { hex ->
-                            val isSelected = hex == falseColorHex
-                            val bg = if (hex != null) {
-                                try { Color(android.graphics.Color.parseColor(hex)) }
-                                catch (_: Exception) { MaterialTheme.colorScheme.surfaceVariant }
-                            } else MaterialTheme.colorScheme.surfaceVariant
-                            Box(
-                                modifier = Modifier
-                                    .padding(vertical = 4.dp)
-                                    .size(32.dp)
-                                    .clip(CircleShape)
-                                    .background(bg)
-                                    .border(
-                                        width = if (isSelected) 2.dp else 0.dp,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        shape = CircleShape,
-                                    )
-                                    .clickable { falseColorHex = hex; pushDisplayConfig() },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (hex == null) Text("✕", style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                if (isSelected && hex != null) Icon(
-                                    Icons.Outlined.Check, contentDescription = null,
-                                    modifier = Modifier.size(16.dp), tint = Color.White)
-                            }
-                        }
-                        // Custom colour swatch — tap to open the hue arc (same as home screen)
-                        val isCustomFalse    = falseColorHex != null && falseColorHex !in COLOR_SWATCHES
-                        val falsePickerLive  = hueActiveFor == "false" &&
-                            (isHueDragActive || (huePanelOpen && hueTapPreviewPos != Offset.Zero))
-                        val customFalseBg = when {
-                            falsePickerLive -> hueThumbColor
-                            isCustomFalse   ->
-                                try { Color(android.graphics.Color.parseColor(falseColorHex!!)) }
-                                catch (_: Exception) { MaterialTheme.colorScheme.surfaceVariant }
-                            else            -> MaterialTheme.colorScheme.surfaceVariant
-                        }
+                    alwaysShow  = true,
+                    paneLayout  = true,
+                    leadingContent = {
                         Box(
                             modifier = Modifier
                                 .padding(vertical = 4.dp)
-                                .size(32.dp)
+                                .size(64.dp)
                                 .clip(CircleShape)
-                                .background(customFalseBg)
+                                .background(customPanelBg)
                                 .border(
-                                    width = if (isCustomFalse || hueActiveFor == "false") 2.dp else 0.dp,
+                                    width = if (isCustomPanel || hueActiveFor == "panel") 2.dp else 0.dp,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     shape = CircleShape,
                                 )
                                 .onGloballyPositioned { coords ->
                                     val center = coords.positionInRoot() +
                                         Offset(coords.size.width / 2f, coords.size.height / 2f)
-                                    falseSwatchPos = center - containerRootPos
+                                    colorSwatchPos = center - containerRootPos
                                 }
                                 .pointerInput(Unit) {
                                     awaitEachGesture {
                                         val down         = awaitFirstDown()
                                         down.consume()
-                                        val anchor       = falseSwatchPos
+                                        val anchor       = colorSwatchPos
                                         val buttonCenter = Offset(size.width / 2f, size.height / 2f)
                                         val downTimeMs   = System.currentTimeMillis()
                                         var activated    = false
@@ -741,27 +681,27 @@ fun PanelEditSheet(
                                                     val thumb = anchor + hueDragOffset
                                                     if (isOverCancel(thumb, anchor)) {
                                                         // released over cancel — clear the custom selection
-                                                        falseColorHex      = null
-                                                        lastFalseHueTapPos = Offset.Zero
+                                                        colorHex            = null
+                                                        lastPanelHueTapPos  = Offset.Zero
                                                         pushDisplayConfig()
                                                     } else if (hueArcContains(thumb, anchor, hueInnerR, hueOuterR, arcStartDeg, arcSweepDeg)) {
                                                         val picked = hueArcColorAt(thumb, anchor, hueInnerR, hueOuterR, arcStartDeg, arcSweepDeg)
-                                                        falseColorHex = "#%02X%02X%02X".format(
+                                                        colorHex = "#%02X%02X%02X".format(
                                                             (picked.red   * 255).toInt(),
                                                             (picked.green * 255).toInt(),
                                                             (picked.blue  * 255).toInt(),
                                                         )
-                                                        lastFalseHueTapPos = thumb
+                                                        lastPanelHueTapPos = thumb
                                                         pushDisplayConfig()
                                                     }
                                                     isHueDragActive  = false
                                                     hueDragOffset    = Offset.Zero
                                                     hueActiveFor     = null
                                                 } else {
-                                                    // quick tap — open tap mode
+                                                    // quick tap — open tap mode (arc stays open for subsequent arc taps)
                                                     hueAnchor        = anchor
-                                                    hueActiveFor     = "false"
-                                                    hueTapPreviewPos = lastFalseHueTapPos
+                                                    hueActiveFor     = "panel"
+                                                    hueTapPreviewPos = lastPanelHueTapPos
                                                     huePanelOpen     = true
                                                 }
                                                 break
@@ -770,7 +710,7 @@ fun PanelEditSheet(
                                                 if (!activated && elapsed >= 120L) {
                                                     activated       = true
                                                     hueAnchor       = anchor
-                                                    hueActiveFor    = "false"
+                                                    hueActiveFor    = "panel"
                                                     isHueDragActive = true
                                                     hueDragOffset   = Offset.Zero
                                                 }
@@ -780,7 +720,7 @@ fun PanelEditSheet(
                                             } else if (!activated && elapsed >= 120L) {
                                                 activated       = true
                                                 hueAnchor       = anchor
-                                                hueActiveFor    = "false"
+                                                hueActiveFor    = "panel"
                                                 isHueDragActive = true
                                                 hueDragOffset   = Offset.Zero
                                             }
@@ -789,25 +729,20 @@ fun PanelEditSheet(
                                 },
                             contentAlignment = Alignment.Center,
                         ) {
-                            val falsePickerOpen = hueActiveFor == "false" && huePanelOpen
+                            val panelPickerOpen = hueActiveFor == "panel" && huePanelOpen
                             when {
-                                falsePickerOpen -> Icon(Icons.Outlined.Palette, contentDescription = "Commit colour",
-                                    modifier = Modifier.size(18.dp), tint = Color.White)
-                                isCustomFalse   -> Icon(Icons.Outlined.Check, contentDescription = null,
-                                    modifier = Modifier.size(16.dp), tint = Color.White)
-                                else            -> Text("…", style = MaterialTheme.typography.labelSmall,
+                                panelPickerOpen   -> Icon(Icons.Outlined.Palette, contentDescription = "Commit colour",
+                                    modifier = Modifier.size(32.dp), tint = panelSwatchIconTint)
+                                isCustomPanel     -> Icon(Icons.Outlined.Check, contentDescription = null,
+                                    modifier = Modifier.size(28.dp), tint = panelSwatchIconTint)
+                                else              -> Text("…", style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
-                    }
-                    com.eumeter.app.ui.components.colour.FavouriteColoursRow(
-                        selectedHex = falseColorHex,
-                        presets     = COLOR_SWATCHES,
-                        onSelectHex = { hex -> falseColorHex = hex; pushDisplayConfig() },
-                    )
-                }
-                HorizontalDivider()
+                    },
+                )
             }
+            HorizontalDivider()
 
             // ── Value display mode (NUMERIC / INTEGER only) ───────────────────
             if (hasNumericOrInteger) {
@@ -827,21 +762,12 @@ fun PanelEditSheet(
 
             // ── Reset period ──────────────────────────────────────────────────
             SheetSection(title = "Reset period") {
-                // Rolling / Fixed toggle
-                Text("Resets", style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(4.dp))
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    listOf("rolling" to "Rolling", "fixed" to "Fixed").forEachIndexed { i, (v, lbl) ->
-                        SegmentedButton(
-                            selected = periodMode2 == v,
-                            onClick  = { periodMode2 = v; pushDisplayConfig() },
-                            shape    = SegmentedButtonDefaults.itemShape(index = i, count = 2),
-                            label    = { Text(lbl) },
-                        )
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
+                SegmentedSelector(
+                    label    = "Resets",
+                    options  = listOf("rolling" to "Rolling", "fixed" to "Fixed"),
+                    selected = periodMode2,
+                    onSelect = { periodMode2 = it; pushDisplayConfig() },
+                )
 
                 if (periodMode2 == "rolling") {
                     OutlinedTextField(
@@ -852,33 +778,19 @@ fun PanelEditSheet(
                         modifier      = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(6.dp))
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        listOf("minutes" to "Min", "hours" to "Hours", "days" to "Days")
-                            .forEachIndexed { i, (v, lbl) ->
-                                SegmentedButton(
-                                    selected = periodUnit2 == v,
-                                    onClick  = { periodUnit2 = v; pushDisplayConfig() },
-                                    shape    = SegmentedButtonDefaults.itemShape(index = i, count = 3),
-                                    label    = { Text(lbl) },
-                                )
-                            }
-                    }
+                    SegmentedSelector(
+                        label    = null,
+                        options  = listOf("minutes" to "Min", "hours" to "Hours", "days" to "Days"),
+                        selected = periodUnit2,
+                        onSelect = { periodUnit2 = it; pushDisplayConfig() },
+                    )
                 } else {
-                    // Fixed period type
-                    Text("Frequency", style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.height(4.dp))
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        listOf("daily" to "Daily", "weekly" to "Weekly", "monthly" to "Monthly")
-                            .forEachIndexed { i, (v, lbl) ->
-                                SegmentedButton(
-                                    selected = fixedPeriodType2 == v,
-                                    onClick  = { fixedPeriodType2 = v; pushDisplayConfig() },
-                                    shape    = SegmentedButtonDefaults.itemShape(index = i, count = 3),
-                                    label    = { Text(lbl) },
-                                )
-                            }
-                    }
+                    SegmentedSelector(
+                        label    = "Frequency",
+                        options  = listOf("daily" to "Daily", "weekly" to "Weekly", "monthly" to "Monthly"),
+                        selected = fixedPeriodType2,
+                        onSelect = { fixedPeriodType2 = it; pushDisplayConfig() },
+                    )
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
                         value         = fixedPeriodTime2,
@@ -949,42 +861,83 @@ fun PanelEditSheet(
             // ── Timer (INTEGER / NUMERIC panels only) ─────────────────────────
             if (hasNumericOrInteger) {
                 SheetSection(title = "Timer") {
-                    SwitchRow(
-                        label          = "Stopwatch",
-                        checked        = enableStopwatch,
-                        onCheckedChange = {
-                            enableStopwatch = it
-                            if (it) enableCountdown = false
-                            pushDisplayConfig()
-                        },
-                    )
-                    SwitchRow(
-                        label          = "Countdown",
-                        checked        = enableCountdown,
-                        onCheckedChange = {
-                            enableCountdown = it
-                            if (it) enableStopwatch = false
-                            pushDisplayConfig()
-                        },
-                    )
-                    if (enableCountdown) {
+                    timers.forEachIndexed { i, item ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier          = Modifier.padding(vertical = 2.dp),
+                        ) {
+                            Text(
+                                text     = if (item.type == "stopwatch") "Stopwatch" else timerLabel("countdown", item.minutes),
+                                style    = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (item.type == "countdown") {
+                                StepperRow(
+                                    value         = item.minutes,
+                                    min           = 1,
+                                    max           = 999,
+                                    step          = 1,
+                                    onValueChange = { timers[i] = item.copy(minutes = it); pushDisplayConfig() },
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text("min", style = MaterialTheme.typography.labelSmall)
+                                Spacer(Modifier.width(4.dp))
+                            }
+                            IconButton(
+                                onClick  = { timers.removeAt(i); pushDisplayConfig() },
+                                modifier = Modifier.size(32.dp),
+                            ) {
+                                Icon(
+                                    imageVector        = Icons.Outlined.Close,
+                                    contentDescription = "Remove timer",
+                                    modifier           = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (timers.none { it.type == "stopwatch" }) {
+                            FilterChip(
+                                selected = false,
+                                onClick  = { timers.add(TimerEditItem("stopwatch", 0)); pushDisplayConfig() },
+                                label    = { Text("+ Stopwatch") },
+                            )
+                        }
+                        FilterChip(
+                            selected = false,
+                            onClick  = { timers.add(TimerEditItem("countdown", 5)); pushDisplayConfig() },
+                            label    = { Text("+ Countdown") },
+                        )
+                    }
+                    // Sound picker — shown only when at least one countdown is configured
+                    if (timers.any { it.type == "countdown" }) {
+                        val soundCtx = androidx.compose.ui.platform.LocalContext.current
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier          = Modifier.padding(top = 4.dp),
                         ) {
                             Text(
-                                "Duration (minutes):",
+                                "Sound:",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Spacer(Modifier.width(8.dp))
-                            StepperRow(
-                                value         = countdownMinutes,
-                                min           = 1,
-                                max           = 999,
-                                step          = 1,
-                                onValueChange = { countdownMinutes = it; pushDisplayConfig() },
-                            )
+                            listOf(
+                                "none"         to "None",
+                                "notification" to "Chime",
+                                "alarm"        to "Alarm",
+                            ).forEach { (value, label) ->
+                                FilterChip(
+                                    selected = timerSound == value,
+                                    onClick  = {
+                                        timerSound = value
+                                        pushDisplayConfig()
+                                        if (value != "none") com.eumeter.app.ui.util.playTimerSound(soundCtx, value)
+                                    },
+                                    label    = { Text(label) },
+                                    modifier = Modifier.padding(end = 4.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -1030,6 +983,29 @@ fun PanelEditSheet(
                 thumbColor     = hueThumbColor,
                 modifier       = Modifier.matchParentSize(),
             )
+            // Always-visible "select" indicator at the swatch position so the
+            // commit target is unambiguous during the picker session (the host
+            // swatch is otherwise covered by the arc / tinted background).
+            val pickerSwatchSizeDp = 64.dp
+            val indicatorSizePx    = with(density) { pickerSwatchSizeDp.toPx() }
+            val indicatorOffsetX   = (hueAnchor.x - indicatorSizePx / 2f).toInt()
+            val indicatorOffsetY   = (hueAnchor.y - indicatorSizePx / 2f).toInt()
+            Box(
+                modifier = Modifier
+                    .offset { IntOffset(indicatorOffsetX, indicatorOffsetY) }
+                    .size(pickerSwatchSizeDp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector        = Icons.Outlined.Palette,
+                    contentDescription = "Commit colour",
+                    tint               = MaterialTheme.colorScheme.onSurface,
+                    modifier           = Modifier.size(32.dp),
+                )
+            }
             // Tap-mode overlay: taps in arc preview; tap on swatch commits; outside closes
             if (huePanelOpen && !isHueDragActive) {
                 Box(
@@ -1053,13 +1029,8 @@ fun PanelEditSheet(
                                         val onCancel = isOverCancel(lastPos, hueAnchor)
                                         if (onCancel) {
                                             // tap on cancel button = clear the custom selection
-                                            if (hueActiveFor == "panel") {
-                                                colorHex           = null
-                                                lastPanelHueTapPos = Offset.Zero
-                                            } else {
-                                                falseColorHex      = null
-                                                lastFalseHueTapPos = Offset.Zero
-                                            }
+                                            colorHex           = null
+                                            lastPanelHueTapPos = Offset.Zero
                                             pushDisplayConfig()
                                             hueTapPreviewPos = Offset.Zero
                                             huePanelOpen     = false
@@ -1069,23 +1040,13 @@ fun PanelEditSheet(
                                             val pos = if (hueTapPreviewPos != Offset.Zero) hueTapPreviewPos else Offset.Zero
                                             if (pos != Offset.Zero) {
                                                 val picked = hueArcColorAt(pos, hueAnchor, hueInnerR, hueOuterR, arcStartDeg, arcSweepDeg)
-                                                if (hueActiveFor == "panel") {
-                                                    colorHex = "#%02X%02X%02X".format(
-                                                        (picked.red   * 255).toInt(),
-                                                        (picked.green * 255).toInt(),
-                                                        (picked.blue  * 255).toInt(),
-                                                    )
-                                                    lastPanelHueTapPos = pos
-                                                    pushDisplayConfig()
-                                                } else {
-                                                    falseColorHex = "#%02X%02X%02X".format(
-                                                        (picked.red   * 255).toInt(),
-                                                        (picked.green * 255).toInt(),
-                                                        (picked.blue  * 255).toInt(),
-                                                    )
-                                                    lastFalseHueTapPos = pos
-                                                    pushDisplayConfig()
-                                                }
+                                                colorHex = "#%02X%02X%02X".format(
+                                                    (picked.red   * 255).toInt(),
+                                                    (picked.green * 255).toInt(),
+                                                    (picked.blue  * 255).toInt(),
+                                                )
+                                                lastPanelHueTapPos = pos
+                                                pushDisplayConfig()
                                             }
                                             hueTapPreviewPos = Offset.Zero
                                             huePanelOpen     = false
@@ -1093,8 +1054,7 @@ fun PanelEditSheet(
                                         } else if (insideArc) {
                                             // tap inside arc = update preview (not commit)
                                             hueTapPreviewPos = lastPos
-                                            if (hueActiveFor == "panel") lastPanelHueTapPos = lastPos
-                                            else                          lastFalseHueTapPos = lastPos
+                                            lastPanelHueTapPos = lastPos
                                         } else {
                                             // tap outside arc = dismiss without clearing
                                             hueTapPreviewPos = Offset.Zero
@@ -1104,8 +1064,7 @@ fun PanelEditSheet(
                                         break
                                     } else if (hueArcContains(lastPos, hueAnchor, hueInnerR, hueOuterR, arcStartDeg, arcSweepDeg)) {
                                         hueTapPreviewPos = lastPos
-                                        if (hueActiveFor == "panel") lastPanelHueTapPos = lastPos
-                                        else                          lastFalseHueTapPos = lastPos
+                                        lastPanelHueTapPos = lastPos
                                     }
                                 }
                             }
@@ -1129,13 +1088,8 @@ fun PanelEditSheet(
             Surface(
                 onClick = {
                     // Surface cancel button = clear the custom selection
-                    if (hueActiveFor == "panel") {
-                        colorHex           = null
-                        lastPanelHueTapPos = Offset.Zero
-                    } else if (hueActiveFor == "false") {
-                        falseColorHex      = null
-                        lastFalseHueTapPos = Offset.Zero
-                    }
+                    colorHex           = null
+                    lastPanelHueTapPos = Offset.Zero
                     pushDisplayConfig()
                     hueTapPreviewPos = Offset.Zero
                     huePanelOpen     = false
@@ -1166,8 +1120,9 @@ fun PanelEditSheet(
                 }
             }
         }
-        } // end Box
-    }
+        } // end inner Box (hue-overlay container)
+        } // end Surface (bottom sheet body)
+    } // end outer Box (scrim + sheet)
 }
 
 // ── Shared helpers ────────────────────────────────────────────────────────────
@@ -1272,6 +1227,7 @@ private fun RuleGroupEditor(
                         Text(
                             text     = metric?.name ?: "Unknown",
                             style    = MaterialTheme.typography.bodyMedium,
+                            color    = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.weight(1f),
                         )
                         IconButton(onClick = {
@@ -1309,7 +1265,12 @@ private fun RuleGroupEditor(
                 ) {
                     metrics.forEach { m ->
                         DropdownMenuItem(
-                            text    = { Text(m.name) },
+                            text    = {
+                                Text(
+                                    text  = m.name,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            },
                             onClick = {
                                 showPicker = false
                                 onUpdate(group.copy(children = group.children + SatRule.Leaf(m.id)))

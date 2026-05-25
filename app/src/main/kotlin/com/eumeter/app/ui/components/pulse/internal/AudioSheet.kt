@@ -12,18 +12,24 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.outlined.Mic
@@ -33,11 +39,10 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -51,6 +56,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -93,7 +99,9 @@ fun AudioSheet(
 ) {
     val context        = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
-    val sheetState     = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    // Inline bottom sheet — see PanelEditSheet for rationale (avoid the
+    // separate Android Window of Material3's ModalBottomSheet so the
+    // always-visible root-level pulse buttons remain on top).
 
     // ── Permission ────────────────────────────────────────────────────────────
     var permissionGranted by remember { mutableStateOf(false) }
@@ -315,10 +323,35 @@ fun AudioSheet(
     // In edit mode (initialDurationMs > 0), swiping the sheet away should
     // always save so text edits aren't silently lost.
     val isEditMode = initialDurationMs > 0L
-    ModalBottomSheet(
-        onDismissRequest = { finalizeAndClose(save = hasRecordedContent || isEditMode) },
-        sheetState       = sheetState,
+    val dismissNow: () -> Unit = { finalizeAndClose(save = hasRecordedContent || isEditMode) }
+    // Outer Box leaves a bottom strip uncovered so the always-visible pulse /
+    // note / hue buttons in the parent PulseOverlay (which composes this sheet
+    // AFTER the button row, i.e. above it z-order) remain unobstructed.
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .navigationBarsPadding()
+            .padding(bottom = 104.dp),
     ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.45f))
+                .clickable(
+                    indication        = null,
+                    interactionSource = remember { MutableInteractionSource() },
+                ) { dismissNow() },
+        )
+        Surface(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .fillMaxHeight(0.92f),
+            shape          = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            color          = MaterialTheme.colorScheme.surfaceContainerLow,
+            tonalElevation = 4.dp,
+        ) {
         Column(
             modifier            = Modifier
                 .fillMaxWidth()
@@ -495,6 +528,7 @@ fun AudioSheet(
                     }
                 }
             }
-        }
-    }
+        } // end Column
+        } // end Surface
+    } // end outer Box (scrim + sheet)
 }

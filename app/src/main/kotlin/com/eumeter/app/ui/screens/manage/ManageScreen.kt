@@ -17,10 +17,15 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -219,6 +224,39 @@ fun MetricDetailScreen(
             .verticalScroll(rememberScrollState())
             .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
     ) {
+        // Swipe-down-to-save drag handle. Calls save(); on success the existing
+        // savedSuccessfully LaunchedEffect closes via onBack. If save fails the
+        // error surfaces in the UI just like the explicit Save button.
+        val density = LocalDensity.current
+        val dismissThresholdPx = with(density) { 80.dp.toPx() }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(28.dp)
+                .pointerInput(Unit) {
+                    var accumDown = 0f
+                    detectVerticalDragGestures(
+                        onDragStart = { accumDown = 0f },
+                        onDragEnd   = {
+                            if (accumDown > dismissThresholdPx) viewModel.save()
+                            accumDown = 0f
+                        },
+                        onDragCancel = { accumDown = 0f },
+                        onVerticalDrag = { _, dy ->
+                            if (dy > 0f) accumDown += dy else accumDown = (accumDown + dy).coerceAtLeast(0f)
+                        },
+                    )
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(40.dp)
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)),
+            )
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
@@ -250,17 +288,8 @@ fun MetricDetailScreen(
 
         Spacer(Modifier.height(12.dp))
 
-        OutlinedTextField(
-            value         = state.unit,
-            onValueChange = { viewModel.update { copy(unit = it) } },
-            label         = { Text("Unit (optional)") },
-            singleLine    = true,
-            modifier      = Modifier.fillMaxWidth(),
-        )
-
-        Spacer(Modifier.height(12.dp))
-
         // Delegate type-specific fields to the same composable used by CreateMetricScreen
+        // (unit lives inside that composable, scoped to numeric types only)
         MetricTypeFields(state = state, onUpdate = viewModel::update)
 
         state.error?.let { err ->
@@ -284,14 +313,16 @@ fun MetricDetailScreen(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun <T> SegmentedSelector(
-    label   : String,
+    label   : String?,
     options : List<Pair<T, String>>,
     selected: T,
     onSelect: (T) -> Unit,
 ) {
-    Text(label, style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Spacer(Modifier.height(4.dp))
+    if (label != null) {
+        Text(label, style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(4.dp))
+    }
     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
         options.forEachIndexed { i, (value, text) ->
             SegmentedButton(
@@ -420,7 +451,7 @@ internal fun PeriodResetFields(
 
 /**
  * Type-specific configuration fields shared between CreateMetricScreen and MetricDetailScreen.
- * Also includes the shared description / colorHex / editLockMode fields.
+ * Also includes the shared description / colour / editLockMode fields.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -551,20 +582,6 @@ internal fun MetricTypeFields(
         }
         Metric.InputType.BOOLEAN -> {
             Spacer(Modifier.height(4.dp))
-            // Split tap mode only makes sense when each tap is independently recorded
-            // (i.e. stateMode = timestamped). For daily-reset / persist-until-changed
-            // there is a single current value, so only "toggle" is meaningful.
-            val tapModeOptions = buildList {
-                add("toggle" to "Toggle")
-                if (state.stateMode == "timestamped") add("split" to "Split")
-            }
-            SegmentedSelector(
-                label    = "Tap mode",
-                options  = tapModeOptions,
-                selected = state.tapMode,
-                onSelect = { onUpdate { copy(tapMode = it) } },
-            )
-            Spacer(Modifier.height(4.dp))
             SegmentedSelector(
                 label    = "State mode",
                 options  = listOf(
@@ -585,9 +602,56 @@ internal fun MetricTypeFields(
                     }
                 },
             )
-            if (state.stateMode == "daily-reset") {
-                Spacer(Modifier.height(4.dp))
-                PeriodResetFields(state = state, onUpdate = onUpdate)
+            // Tap mode only matters in timestamped state mode — in reset / until-changed
+            // there is a single current value, so only "toggle" is meaningful and the
+            // control is hidden. Group all state-mode-specific options in a tonal
+            // panel so it's visually clear they are consequences of the State mode
+            // choice above.
+            val stateModeLabel = when (state.stateMode) {
+                "timestamped" -> "Timestamp"
+                "daily-reset" -> "Reset"
+                else          -> ""
+            }
+            if (state.stateMode == "timestamped" || state.stateMode == "daily-reset") {
+                Spacer(Modifier.height(8.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                            shape = RoundedCornerShape(8.dp),
+                        )
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                ) {
+                    Text(
+                        text  = "Options for $stateModeLabel",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    if (state.stateMode == "timestamped") {
+                        SegmentedSelector(
+                            label    = "Tap mode",
+                            options  = listOf("toggle" to "Toggle", "split" to "Split"),
+                            selected = state.tapMode,
+                            onSelect = { onUpdate { copy(tapMode = it) } },
+                        )
+                        // In timestamped+toggle there is no prior state to flip, so each
+                        // tap must represent a fixed value. Let the user choose what.
+                        if (state.tapMode == "toggle") {
+                            Spacer(Modifier.height(4.dp))
+                            SegmentedSelector(
+                                label    = "Tap means",
+                                options  = listOf("true" to "Yes", "false" to "No"),
+                                selected = state.tapMeans.ifBlank { "true" },
+                                onSelect = { onUpdate { copy(tapMeans = it) } },
+                            )
+                        }
+                    }
+                    if (state.stateMode == "daily-reset") {
+                        PeriodResetFields(state = state, onUpdate = onUpdate)
+                    }
+                }
             }
             Spacer(Modifier.height(4.dp))
             SegmentedSelector(
@@ -741,34 +805,39 @@ internal fun MetricTypeFields(
         Spacer(Modifier.height(8.dp))
     }
 
-    // ── Completed colour (primary) ────────────────────────────────────────
-    Text("Completed colour", style = MaterialTheme.typography.labelMedium,
+    // ── Complete colour (always visible — defaults to amber) ─────────────
+    // See docs/design-system/COLOUR.md. This slot is the metric's "goal-met"
+    // colour, applied to every panel renderer when the goal is satisfied (or
+    // as the metric's identity colour for metrics without a goal).
+    Text("Complete colour", style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant)
     ColourPickerRow(
-        selectedHex = state.goalColorHex.ifBlank { null },
-        onSelectHex = { hex -> onUpdate { copy(goalColorHex = hex ?: "") } },
+        selectedHex = state.completeColorHex.ifBlank { null },
+        onSelectHex = { hex -> onUpdate { copy(completeColorHex = hex ?: "") } },
     )
     Spacer(Modifier.height(8.dp))
 
-    // ── True-state colour (for boolean metrics; optional override) ───────
-    var showAccentColour by remember { mutableStateOf(state.colorHex.isNotBlank()) }
-    if (!showAccentColour) {
-        TextButton(onClick = { showAccentColour = true }) { Text("+ True-state colour") }
+    // ── Incomplete colour (opt-in — defaults to warm grey) ───────────────
+    // Hidden behind a "+ add incomplete colour" button. Shown by panels when
+    // there is a goal and it is not yet met.
+    var showIncompleteColour by remember { mutableStateOf(state.incompleteColorHex.isNotBlank()) }
+    if (!showIncompleteColour) {
+        TextButton(onClick = { showIncompleteColour = true }) { Text("+ add incomplete colour") }
     } else {
         Row(
             verticalAlignment     = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier              = Modifier.fillMaxWidth(),
         ) {
-            Text("True-state colour", style = MaterialTheme.typography.labelMedium,
+            Text("Incomplete colour", style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            TextButton(onClick = { onUpdate { copy(colorHex = "") }; showAccentColour = false }) {
+            TextButton(onClick = { onUpdate { copy(incompleteColorHex = "") }; showIncompleteColour = false }) {
                 Text("Remove")
             }
         }
         ColourPickerRow(
-            selectedHex = state.colorHex.ifBlank { null },
-            onSelectHex = { hex -> onUpdate { copy(colorHex = hex ?: "") } },
+            selectedHex = state.incompleteColorHex.ifBlank { null },
+            onSelectHex = { hex -> onUpdate { copy(incompleteColorHex = hex ?: "") } },
         )
         Spacer(Modifier.height(8.dp))
     }
@@ -793,17 +862,8 @@ internal fun MetricTypeFields(
 }
 
 // ── Colour picker helpers ─────────────────────────────────────────────────
-
-private val METRIC_COLOUR_PRESETS = listOf(
-    null,        // default — no override
-    "#D4860A",   // amber
-    "#8FD46A",   // green
-    "#5B8FD4",   // blue
-    "#D45B8F",   // pink
-    "#8F5BD4",   // purple
-    "#D4D45B",   // yellow
-    "#D4555B",   // red
-)
+// Preset list lives in ui/util/ColorUtils.kt (shared with PanelEditSheet).
+private val METRIC_COLOUR_PRESETS: List<String?> = com.eumeter.app.ui.util.COLOUR_PRESETS
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -812,49 +872,60 @@ private fun ColourPickerRow(
     onSelectHex: (String?) -> Unit,
 ) {
     androidx.compose.foundation.layout.Column(modifier = Modifier.fillMaxWidth()) {
-    androidx.compose.foundation.layout.FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        METRIC_COLOUR_PRESETS.forEach { hex ->
-            val isSelected = hex == selectedHex
-            val bg = if (hex != null) {
-                try { Color(android.graphics.Color.parseColor(hex)) }
-                catch (_: Exception) { MaterialTheme.colorScheme.surfaceVariant }
-            } else MaterialTheme.colorScheme.surfaceVariant
-            Box(
-                modifier = Modifier
-                    .padding(vertical = 4.dp)
-                    .size(32.dp)
-                    .clip(CircleShape)
-                    .background(bg)
-                    .border(
-                        width = if (isSelected) 2.dp else 0.dp,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        shape = CircleShape,
-                    )
-                    .clickable { onSelectHex(hex) },
-                contentAlignment = Alignment.Center,
-            ) {
-                if (hex == null) Text("✕", style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (isSelected && hex != null) Icon(
-                    Icons.Outlined.Check, contentDescription = null,
-                    modifier = Modifier.size(16.dp), tint = Color.White)
+        // ── Presets ────────────────────────────────────────────────────
+        androidx.compose.foundation.layout.FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier              = Modifier.fillMaxWidth(),
+        ) {
+            METRIC_COLOUR_PRESETS.forEach { hex ->
+                val isSelected = hex == selectedHex
+                val bg = com.eumeter.app.ui.util.parseColorOrDefault(hex, MaterialTheme.colorScheme.surfaceVariant)
+                Box(
+                    modifier = Modifier
+                        .padding(vertical = 4.dp)
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(bg)
+                        .border(
+                            width = if (isSelected) 2.dp else 0.dp,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            shape = CircleShape,
+                        )
+                        .clickable { onSelectHex(hex) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (hex == null) Text("✕", style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (isSelected && hex != null) Icon(
+                        Icons.Outlined.Check, contentDescription = null,
+                        modifier = Modifier.size(16.dp), tint = Color.White)
+                }
             }
         }
-        // Custom swatch — same anchored hue-arc picker UX as PanelEditSheet / home-screen.
-        val isCustom = selectedHex != null && selectedHex !in METRIC_COLOUR_PRESETS
-        com.eumeter.app.ui.components.pulse.internal.HueArcSwatch(
-            currentHex = if (isCustom) selectedHex else null,
-            onCommit   = { hex -> onSelectHex(hex) },
-            onClear    = { onSelectHex(null) },
+
+        // ── Custom zone (visually separated from presets) ──────────────
+        Spacer(Modifier.height(12.dp))
+        Text(
+            text  = "Custom",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-    }
-    com.eumeter.app.ui.components.colour.FavouriteColoursRow(
-        selectedHex = selectedHex,
-        presets     = METRIC_COLOUR_PRESETS,
-        onSelectHex = { hex -> onSelectHex(hex) },
-    )
+        Spacer(Modifier.height(4.dp))
+        val isCustom = selectedHex != null && selectedHex !in METRIC_COLOUR_PRESETS
+        com.eumeter.app.ui.components.colour.FavouriteColoursRow(
+            selectedHex = selectedHex,
+            presets     = METRIC_COLOUR_PRESETS,
+            onSelectHex = { hex -> onSelectHex(hex) },
+            alwaysShow  = true,
+            paneLayout  = true,
+            leadingContent = {
+                com.eumeter.app.ui.components.pulse.internal.HueArcSwatch(
+                    currentHex   = if (isCustom) selectedHex else null,
+                    onCommit     = { hex -> onSelectHex(hex) },
+                    onClear      = { onSelectHex(null) },
+                    swatchSizeDp = 64.dp,
+                )
+            },
+        )
     }
 }

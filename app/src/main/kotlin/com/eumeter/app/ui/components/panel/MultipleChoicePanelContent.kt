@@ -1,8 +1,6 @@
 package com.eumeter.app.ui.components.panel
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,15 +25,16 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.MetricEntry
+import com.eumeter.app.ui.gesture.PanelGestureEvent
+import com.eumeter.app.ui.gesture.panelGestures
+import com.eumeter.app.ui.util.activeColor
 import org.json.JSONArray
 import org.json.JSONObject
-import kotlin.math.sqrt
-import kotlin.math.abs
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.Color
@@ -43,10 +42,7 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.foundation.layout.widthIn
 
-private const val MC_HOLD_OVERLAY_MS  = 350L   // hold this long → options overlay
-private const val MC_HOLD_EDIT_MS     = 600L   // hold this long without drift → enter edit mode
-private const val MC_COMMIT_MIN_DP    = 20f    // must drift at least this far to commit
-private const val MC_STILL_DP         = 8f     // max drift to be "holding still"
+private const val MC_OPTION_ITEM_HEIGHT_DP = 48f
 
 @Composable
 fun MultipleChoicePanelContent(
@@ -89,10 +85,9 @@ fun MultipleChoicePanelContent(
     )
 
     val density            = LocalDensity.current.density
-    val commitMinPx        = MC_COMMIT_MIN_DP * density
-    val stillThreshPx      = MC_STILL_DP      * density
-    val optionItemHeightPx = 48f * density
+    val optionItemHeightPx = MC_OPTION_ITEM_HEIGHT_DP * density
     var showTapMenu by remember { mutableStateOf(false) }
+    var holdAnchorY by remember { mutableStateOf(0f) }
 
     val surfaceColor by animateColorAsState(
         targetValue   = if (recentlyLogged) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
@@ -106,82 +101,52 @@ fun MultipleChoicePanelContent(
         color    = surfaceColor,
         modifier = modifier
             .fillMaxSize()
-            .pointerInput(options) {
-                awaitEachGesture {
-                    val down      = awaitFirstDown()
-                    down.consume()
-                    val startPos  = down.position
-                    val startTime = System.currentTimeMillis()
-                    var held               = false
-                    var editOn             = false
-                    var lastDrag           = startPos
-                    var holdAnchorY        = 0f
-                    var hasDraggedSinceHold = false
-
-                    try {
-                        do {
-                            val event   = awaitPointerEvent()
-                            val change  = event.changes.firstOrNull { it.id == down.id }
-                            val elapsed = System.currentTimeMillis() - startTime
-
-                            if (change == null || !change.pressed) {
-                                // Finger lifted
-                                if (held && !editOn && hasDraggedSinceHold && hoveredIndex >= 0) {
-                                    if (allowFreeEntry && hoveredIndex == options.size) {
-                                        showFreeTextDialog = true
-                                    } else if (hoveredIndex < options.size) {
-                                        onLogChoice(options[hoveredIndex])
-                                    }
-                                } else if (!held && !editOn && options.isNotEmpty()) {
-                                    // Quick tap -> show options popup
-                                    val dx = lastDrag.x - startPos.x
-                                    val dy = lastDrag.y - startPos.y
-                                    if (kotlin.math.sqrt(dx * dx + dy * dy) < commitMinPx) {
-                                        showTapMenu = true
-                                    }
-                                }
-                                break
+            .panelGestures(key = metric.id) { event ->
+                when (event) {
+                    is PanelGestureEvent.Tap -> {
+                        if (options.isNotEmpty()) showTapMenu = true
+                    }
+                    is PanelGestureEvent.OverlayOpen -> {
+                        if (options.isNotEmpty()) {
+                            showOverlay  = true
+                            holdAnchorY  = event.position.y
+                            hoveredIndex = 0
+                        }
+                    }
+                    is PanelGestureEvent.OverlayDragStart -> {
+                        // No-op — overlay already open from OverlayOpen.
+                    }
+                    is PanelGestureEvent.DragMove -> {
+                        if (showOverlay && options.isNotEmpty()) {
+                            val optionCount = options.size + if (allowFreeEntry) 1 else 0
+                            val deltaY      = event.position.y - holdAnchorY
+                            hoveredIndex = (deltaY / optionItemHeightPx).toInt()
+                                .coerceIn(0, (optionCount - 1).coerceAtLeast(0))
+                        }
+                    }
+                    is PanelGestureEvent.OverlayCommit -> {
+                        if (hoveredIndex >= 0) {
+                            if (allowFreeEntry && hoveredIndex == options.size) {
+                                showFreeTextDialog = true
+                            } else if (hoveredIndex < options.size) {
+                                onLogChoice(options[hoveredIndex])
                             }
-
-                            lastDrag = change.position
-                            val driftX = lastDrag.x - startPos.x
-                            val driftY = lastDrag.y - startPos.y
-                            val drift  = sqrt(driftX * driftX + driftY * driftY)
-
-                            when {
-                                editOn -> change.consume()
-
-                                // Very long still hold → edit sheet
-                                elapsed >= MC_HOLD_EDIT_MS && drift < stillThreshPx -> {
-                                    editOn = true
-                                    showOverlay  = false
-                                    hoveredIndex = -1
-                                    onLongPress()
-                                    change.consume()
-                                }
-
-                                // Standard hold → show options popup (only if there are options)
-                                !held && elapsed >= MC_HOLD_OVERLAY_MS && options.isNotEmpty() -> {
-                                    held               = true
-                                    showOverlay        = true
-                                    holdAnchorY        = lastDrag.y
-                                    hoveredIndex       = 0
-                                    hasDraggedSinceHold = false
-                                }
-
-                                held && options.isNotEmpty() -> {
-                                    val optionCount = options.size + if (allowFreeEntry) 1 else 0
-                                    val deltaY      = lastDrag.y - holdAnchorY
-                                    hoveredIndex    = (deltaY / optionItemHeightPx).toInt()
-                                        .coerceIn(0, optionCount - 1).coerceAtLeast(0)
-                                    if (kotlin.math.abs(lastDrag.y - holdAnchorY) > stillThreshPx) {
-                                        hasDraggedSinceHold = true
-                                    }
-                                    change.consume()
-                                }
-                            }
-                        } while (true)
-                    } finally {
+                        }
+                        showOverlay  = false
+                        hoveredIndex = -1
+                    }
+                    is PanelGestureEvent.OverlayCancel -> {
+                        showOverlay  = false
+                        hoveredIndex = -1
+                    }
+                    is PanelGestureEvent.EditMode -> {
+                        showOverlay  = false
+                        hoveredIndex = -1
+                        onLongPress()
+                    }
+                    is PanelGestureEvent.Cancel,
+                    is PanelGestureEvent.DragOutStart,
+                    is PanelGestureEvent.DragOutRelease -> {
                         showOverlay  = false
                         hoveredIndex = -1
                     }
@@ -195,9 +160,11 @@ fun MultipleChoicePanelContent(
             ) {
                 Column {
                     Text(
-                        text  = metric.name,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text     = metric.name,
+                        style    = MaterialTheme.typography.labelLarge,
+                        color    = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     val display = latestEntry?.valueText
                     if (display != null) {
@@ -211,7 +178,8 @@ fun MultipleChoicePanelContent(
             }
             // Goal progress bar
             if (satisfactionCount > 0) {
-                val goalColor  = MaterialTheme.colorScheme.primary
+                val goalMet    = periodCount >= satisfactionCount
+                val goalColor  = metric.activeColor(goalMet)
                 val trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
                 val progress   = (periodCount.toFloat() / satisfactionCount).coerceIn(0f, 1f)
                 Canvas(
