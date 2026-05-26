@@ -294,10 +294,6 @@ private fun NumericOrIntegerContent(
     val logMax = remember(maxF, useLogScale) {
         if (useLogScale) kotlin.math.ln(maxF.toDouble()) else 0.0
     }
-    // True when the slider range has integer boundaries — applies to both INTEGER
-    // (accumulate) and NUMERIC metrics whose min/max are whole numbers. Drives
-    // display format, step snapping, and rounding consistently for both types.
-    val isIntegerRange = !useLogScale && minF % 1f == 0f && maxF % 1f == 0f
     // allowDecimals: explicit user choice stored in config; falls back to the
     // type flag for backward compat (INTEGER = no decimals, NUMERIC = decimals).
     val allowDecimals = remember(metric.config, isInteger) {
@@ -310,8 +306,7 @@ private fun NumericOrIntegerContent(
         try { JSONObject(metric.config ?: "{}").optBoolean("accumulate", isInteger) }
         catch (_: Exception) { isInteger }
     }
-    // Override isIntegerRange to respect the explicit allowDecimals setting.
-    @Suppress("NAME_SHADOWING")
+    // isIntegerRange: driven by the explicit allowDecimals setting (not a min/max heuristic).
     val isIntegerRange = !allowDecimals && !useLogScale
     fun fracToValue(frac: Float): Float {
         val f = frac.coerceIn(0f, 1f)
