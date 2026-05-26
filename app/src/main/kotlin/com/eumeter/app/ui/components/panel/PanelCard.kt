@@ -34,6 +34,7 @@ import com.eumeter.app.domain.model.PanelWithMetrics
 import com.eumeter.app.ui.gesture.PanelGestureEvent
 import com.eumeter.app.ui.gesture.panelGestures
 import com.eumeter.app.ui.screens.home.HomeViewModel
+import com.eumeter.app.ui.theme.BoolFalseDefault
 import org.json.JSONObject
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -100,23 +101,11 @@ fun PanelCard(
         )
     } else {
         val displayConfig  = panelWithMetrics.panel.displayConfig
-        val navigationMode = remember(displayConfig) {
-            try { JSONObject(displayConfig).optString("navigationMode", "swipe") }
-            catch (_: Exception) { "swipe" }
-        }
-        if (navigationMode == "tap") {
-            // Tap (folder) mode: show the front face only; tapping opens the folder overlay.
-            Box(modifier = modifier) {
-                CompoundFrontFace(
-                    panelWithMetrics = panelWithMetrics,
-                    displayConfig    = displayConfig,
-                    onLongPress      = onLongPress,
-                    onTap            = onCompoundTap,
-                )
-            }
-        } else {
-            // Swipe mode: horizontal pager with optional front summary page.
-            CompoundSlidingPanel(
+        // Compound panels always use the swipe pager. If the front
+        // summary page is enabled it acts as both a summary AND a
+        // tap target that opens the folder grid (see CompoundFrontFace
+        // onTap = onCompoundTap below).
+        CompoundSlidingPanel(
                 panelWithMetrics        = panelWithMetrics,
                 metrics                 = metrics,
                 displayConfig           = displayConfig,
@@ -142,7 +131,6 @@ fun PanelCard(
                 onCompoundTap           = onCompoundTap,
                 modifier                = modifier,
             )
-        }
     }
 }
 
@@ -189,7 +177,9 @@ private fun CompoundSlidingPanel(
     Box(modifier = modifier) {
         Surface(
             shape    = MaterialTheme.shapes.medium,
-            color    = MaterialTheme.colorScheme.surfaceVariant,
+            // Universal incomplete-slot grey (see docs/design-system/COLOUR.md)
+            // so compound panels match the resting colour of single-metric panels.
+            color    = BoolFalseDefault,
             modifier = Modifier.fillMaxSize().panelGestures(key = panelWithMetrics.panel.id) { event ->
                 // Compound sliding panel: only edit-mode is meaningful at the
                 // outer surface. Horizontal drift is consumed by the inner
@@ -260,11 +250,17 @@ private fun CompoundFrontFace(
         it.inputType == Metric.InputType.NUMERIC || it.inputType == Metric.InputType.INTEGER
     }
     val numericAggregate: Double? = if ((frontNumericMode == "sum" || frontNumericMode == "average") &&
-                                        numericMetrics.isNotEmpty()) {
-        val sum = numericMetrics.sumOf { m ->
-            panelWithMetrics.latestEntries[m.id]?.valueNumeric
-                ?: panelWithMetrics.latestEntries[m.id]?.valueInt?.toDouble()
-                ?: 0.0
+        numericMetrics.isNotEmpty()) {
+        val sum = if (frontNumericMode == "sum") {
+            numericMetrics.sumOf { m ->
+                panelWithMetrics.periodTotals[m.id] ?: 0.0
+            }
+        } else {
+            numericMetrics.sumOf { m ->
+                panelWithMetrics.latestEntries[m.id]?.valueNumeric
+                    ?: panelWithMetrics.latestEntries[m.id]?.valueInt?.toDouble()
+                    ?: 0.0
+            }
         }
         if (frontNumericMode == "average") sum / numericMetrics.size else sum
     } else null
@@ -274,7 +270,8 @@ private fun CompoundFrontFace(
 
     Surface(
         shape    = MaterialTheme.shapes.medium,
-        color    = MaterialTheme.colorScheme.surfaceVariant,
+        // Universal incomplete-slot grey — see docs/design-system/COLOUR.md.
+        color    = BoolFalseDefault,
         modifier = modifier.fillMaxSize()
             .panelGestures(key = panelWithMetrics.panel.id to "front") { event ->
                 when (event) {
@@ -291,6 +288,19 @@ private fun CompoundFrontFace(
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
+                val panelName = try {
+                    JSONObject(panelWithMetrics.panel.displayConfig).optString("panelName", "")
+                } catch (_: Exception) { "" }
+                if (panelName.isNotBlank()) {
+                    Text(
+                        text = panelName,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(bottom = 2.dp)
+                    )
+                }
                 if (numericAggregate != null) {
                     val label = if (frontNumericMode == "average") "Avg" else "Sum"
                     Text(
@@ -466,7 +476,7 @@ internal fun SingleMetricPanel(
 private fun compoundFrontValueStr(entry: MetricEntry?): String = when {
     entry?.valueNumeric != null -> "%.4g".format(entry.valueNumeric)
     entry?.valueInt     != null -> "${entry.valueInt}"
-    entry?.valueBool    != null -> if (entry.valueBool == true) "✓" else "✗"
+    entry?.valueBool    != null -> if (entry.valueBool == true) "yes" else "no"
     entry?.valueText    != null -> entry.valueText.take(14)
     else                        -> "—"
 }

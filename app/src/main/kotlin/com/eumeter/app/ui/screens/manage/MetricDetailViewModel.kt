@@ -46,9 +46,10 @@ class MetricDetailViewModel @Inject constructor(
             _uiState.value = state.copy(isSaving = true, error = null)
             try {
                 val config = buildConfig(state)
-                // INTEGER is the accumulate-over-period behaviour of NUMERIC
+                // INTEGER = no decimal precision; NUMERIC = allows decimals.
+                // accumulate is now stored separately in config, orthogonal to storage type.
                 val effectiveInputType = if (
-                    state.inputType == Metric.InputType.NUMERIC && state.accumulate
+                    state.inputType == Metric.InputType.NUMERIC && !state.allowDecimals
                 ) Metric.InputType.INTEGER else state.inputType
                 val updated = Metric(
                     id               = metricId,
@@ -156,7 +157,18 @@ class MetricDetailViewModel @Inject constructor(
             description           = description ?: "",
             groupTag              = groupTag ?: "",
             tapIncrement          = cfg.optDouble("tapIncrement", 1.0).let { if (it == it.toLong().toDouble()) it.toLong().toString() else it.toString() },
-            accumulate            = inputType == Metric.InputType.INTEGER,
+            accumulate            = cfg.optBoolean("accumulate", inputType == Metric.InputType.INTEGER),
+            allowDecimals         = cfg.optBoolean("allowDecimals", inputType != Metric.InputType.INTEGER),
+            entryMethod           = cfg.optString(
+                "entryMethod",
+                // Back-compat default: accumulating NUMERIC (= INTEGER) was
+                // historically tap-increment; everything else defaulted to
+                // slider. Keeps pre-existing metrics behaving as before.
+                if (inputType == Metric.InputType.INTEGER) "tap" else "slider",
+            ),
+            sliderMin             = cfg.optDouble("min", 0.0).let { if (it == it.toLong().toDouble()) it.toLong().toString() else it.toString() },
+            sliderMax             = cfg.optDouble("max", 100.0).let { if (it == it.toLong().toDouble()) it.toLong().toString() else it.toString() },
+            sliderScale           = cfg.optString("sliderScale", "linear"),
             goalValue             = goalValueStr,
             goalDirection         = cfg.optString("goalDirection", "over"),
             goalCheckMode         = cfg.optString("goalCheckMode", "latest"),
@@ -191,7 +203,15 @@ class MetricDetailViewModel @Inject constructor(
         val obj = JSONObject()
         when (state.inputType) {
             Metric.InputType.NUMERIC, Metric.InputType.INTEGER -> {
+                if (state.accumulate) obj.put("accumulate", true)
+                if (!state.allowDecimals) obj.put("allowDecimals", false)
                 state.tapIncrement.toDoubleOrNull()?.let { obj.put("tapIncrement", it) }
+                obj.put("entryMethod", state.entryMethod)
+                if (state.entryMethod == "slider") {
+                    state.sliderMin.toDoubleOrNull()?.let { obj.put("min", it) }
+                    state.sliderMax.toDoubleOrNull()?.let { obj.put("max", it) }
+                    obj.put("sliderScale", state.sliderScale)
+                }
                 // Goal
                 when (state.numericGoalType) {
                     "count"     -> state.goalValue.toIntOrNull()?.let { obj.put("goalCount", it) }
@@ -245,19 +265,45 @@ class MetricDetailViewModel @Inject constructor(
             }
             Metric.InputType.STRING, Metric.InputType.SURVEY -> {
                 state.satisfactionCount.toIntOrNull()?.let { obj.put("satisfactionCount", it) }
-                obj.put("periodMode", state.periodMode)
+                writePeriodConfig(obj, state)
             }
             Metric.InputType.MULTIPLE_CHOICE -> {
                 val arr = JSONArray()
                 state.multipleChoiceOptions.forEach { arr.put(it) }
                 obj.put("options", arr)
                 state.satisfactionCount.toIntOrNull()?.let { obj.put("satisfactionCount", it) }
-                obj.put("periodMode", state.periodMode)
+                writePeriodConfig(obj, state)
                 if (state.allowFreeEntry) obj.put("allowFreeEntry", true)
             }
         }
         if (state.displayName.isNotBlank()) obj.put("displayName", state.displayName.trim())
         return obj.toString()
+    }
+
+    /**
+     * Write the user-defined reset-period to [obj]: periodMode, periodHours,
+     * and (when fixed) periodResetAnchor. Mirrors the numeric branch so that
+     * STRING / SURVEY / MULTIPLE_CHOICE "entries in period" goals work with a
+     * real, user-configured period rather than the default 24-hour fallback.
+     */
+    private fun writePeriodConfig(obj: JSONObject, state: CreateMetricUiState) {
+        obj.put("periodMode", state.periodMode)
+        val periodHours = state.periodValue.toDoubleOrNull()?.let { v ->
+            when (state.periodUnit) {
+                "minutes" -> v / 60.0
+                "days"    -> v * 24.0
+                else      -> v  // hours
+            }
+        }
+        periodHours?.let { obj.put("periodHours", it) }
+        if (state.periodMode == "fixed") {
+            val anchor = when (state.fixedPeriodType) {
+                "weekly"  -> "${state.fixedPeriodWeekdays.sorted().joinToString(",")} ${state.fixedPeriodTime}"
+                "monthly" -> "${state.fixedPeriodDaysOfMonth.sorted().joinToString(",")} ${state.fixedPeriodTime}"
+                else      -> state.fixedPeriodTime
+            }
+            obj.put("periodResetAnchor", anchor)
+        }
     }
 
     private fun String.trimOrNull(): String? = trim().ifBlank { null }

@@ -64,7 +64,7 @@ fun SliderOverlay(
             tonalElevation = 8.dp,
             modifier       = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 32.dp)
+                .padding(horizontal = 8.dp, vertical = 24.dp)
                 .pointerInput(Unit) {
                     // Consume all pointer events inside the card so the scrim UP check
                     // never sees events that originated and ended within the card.

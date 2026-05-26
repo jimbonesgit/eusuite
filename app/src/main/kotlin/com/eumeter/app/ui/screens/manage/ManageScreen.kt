@@ -1,6 +1,8 @@
 package com.eumeter.app.ui.screens.manage
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,6 +22,13 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
@@ -58,8 +67,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,6 +81,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.eumeter.app.domain.model.Metric
+import kotlinx.coroutines.launch
 
 @Composable
 fun ManageScreen(
@@ -211,42 +223,96 @@ fun MetricDetailScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
+    // ── Swipe-down-to-save ─────────────────────────────────────────────────────
+    // Drag down anywhere on the scrolling form (while it's at its top) to
+    // pull the screen down, and release past the threshold to save. On
+    // release past threshold we animate the screen sliding the rest of the
+    // way off-screen (matching the gesture direction) before calling save();
+    // the existing savedSuccessfully LaunchedEffect then triggers onBack().
+    val density = LocalDensity.current
+    val dismissThresholdPx = with(density) { 80.dp.toPx() }
+    var pulledDown by remember { mutableFloatStateOf(0f) }
+    var containerHeightPx by remember { mutableFloatStateOf(0f) }
+    var isDismissing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
     LaunchedEffect(state.savedSuccessfully) {
         if (state.savedSuccessfully) onBack()
+    }
+    val nestedScrollConn = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (isDismissing) return Offset.Zero
+                if (source == NestedScrollSource.UserInput && available.y < 0f && pulledDown > 0f) {
+                    val consume = kotlin.math.max(available.y, -pulledDown)
+                    pulledDown += consume
+                    return Offset(0f, consume)
+                }
+                return Offset.Zero
+            }
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (isDismissing) return Offset.Zero
+                if (source == NestedScrollSource.UserInput && available.y > 0f) {
+                    pulledDown += available.y
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+        }
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .onSizeChanged { containerHeightPx = it.height.toFloat() }
+            .graphicsLayer { translationY = pulledDown }
+            .nestedScroll(nestedScrollConn)
+            .pointerInput(Unit) {
+                // Observer-only: detect when all pointers lift and decide
+                // whether to animate-and-save (past threshold) or snap back.
+                awaitPointerEventScope {
+                    while (true) {
+                        val ev = awaitPointerEvent(PointerEventPass.Final)
+                        val allUp = ev.changes.all { !it.pressed }
+                        if (allUp && pulledDown > 0f && !isDismissing) {
+                            if (pulledDown > dismissThresholdPx) {
+                                isDismissing = true
+                                val from = pulledDown
+                                val to   = if (containerHeightPx > 0f) containerHeightPx else from + 1200f
+                                scope.launch {
+                                    animate(
+                                        initialValue = from,
+                                        targetValue  = to,
+                                        animationSpec = tween(durationMillis = 220),
+                                    ) { v, _ -> pulledDown = v }
+                                    viewModel.save()
+                                }
+                            } else {
+                                val from = pulledDown
+                                scope.launch {
+                                    animate(
+                                        initialValue = from,
+                                        targetValue  = 0f,
+                                        animationSpec = tween(durationMillis = 180),
+                                    ) { v, _ -> pulledDown = v }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
     ) {
-        // Swipe-down-to-save drag handle. Calls save(); on success the existing
-        // savedSuccessfully LaunchedEffect closes via onBack. If save fails the
-        // error surfaces in the UI just like the explicit Save button.
-        val density = LocalDensity.current
-        val dismissThresholdPx = with(density) { 80.dp.toPx() }
+        // Visual drag handle — swipe gesture is handled by the
+        // NestedScrollConnection above; this is purely an affordance.
         Box(
-            modifier = Modifier
+            modifier         = Modifier
                 .fillMaxWidth()
-                .height(28.dp)
-                .pointerInput(Unit) {
-                    var accumDown = 0f
-                    detectVerticalDragGestures(
-                        onDragStart = { accumDown = 0f },
-                        onDragEnd   = {
-                            if (accumDown > dismissThresholdPx) viewModel.save()
-                            accumDown = 0f
-                        },
-                        onDragCancel = { accumDown = 0f },
-                        onVerticalDrag = { _, dy ->
-                            if (dy > 0f) accumDown += dy else accumDown = (accumDown + dy).coerceAtLeast(0f)
-                        },
-                    )
-                },
+                .height(28.dp),
             contentAlignment = Alignment.Center,
         ) {
             Box(
@@ -277,12 +343,16 @@ fun MetricDetailScreen(
 
         Spacer(Modifier.height(12.dp))
 
-        // Type is read-only in edit mode (changing type would corrupt entries)
+        // Type is read-only in edit mode (changing type would corrupt entries).
+        // Disabled (greyed) so it's clearly intentional rather than looking
+        // tappable but inert.
         OutlinedTextField(
             value         = state.inputType.displayName,
             onValueChange = {},
             readOnly      = true,
+            enabled       = false,
             label         = { Text("Type") },
+            supportingText = { Text("Type can't be changed after creation") },
             modifier      = Modifier.fillMaxWidth(),
         )
 
@@ -347,7 +417,7 @@ internal fun PeriodResetFields(
 ) {
     SegmentedSelector(
         label    = "Resets",
-        options  = listOf("fixed" to "Fixed", "rolling" to "Rolling"),
+        options  = listOf("never" to "Never", "rolling" to "Rolling", "fixed" to "Fixed"),
         selected = state.periodMode,
         onSelect = { onUpdate { copy(periodMode = it) } },
     )
@@ -371,7 +441,7 @@ internal fun PeriodResetFields(
                     )
                 }
         }
-    } else {
+    } else if (state.periodMode == "fixed") {
         Spacer(Modifier.height(4.dp))
         SegmentedSelector(
             label    = "Frequency",
@@ -476,6 +546,13 @@ internal fun MetricTypeFields(
                 onSelect = { onUpdate { copy(accumulate = it) } },
             )
             Spacer(Modifier.height(8.dp))
+            SegmentedSelector(
+                label    = "Decimal values",
+                options  = listOf(true to "Allow decimals", false to "Integers only"),
+                selected = state.allowDecimals,
+                onSelect = { onUpdate { copy(allowDecimals = it) } },
+            )
+            Spacer(Modifier.height(8.dp))
             // Entry method selector
             val entryMethodOptions = if (state.accumulate) listOf("tap" to "Tap increment", "slider" to "Slider", "free" to "Free entry") else listOf("slider" to "Slider", "free" to "Free entry")
             SegmentedSelector(
@@ -513,7 +590,21 @@ internal fun MetricTypeFields(
                     )
                 }
                 Spacer(Modifier.height(8.dp))
+                // Slider scale: linear (default) or log. Log requires min > 0
+                // at runtime; the panel falls back to linear if min ≤ 0.
+                SegmentedSelector(
+                    label    = "Slider scale",
+                    options  = listOf("linear" to "Linear", "log" to "Log"),
+                    selected = state.sliderScale,
+                    onSelect = { onUpdate { copy(sliderScale = it) } },
+                )
+                Spacer(Modifier.height(8.dp))
             }
+            // Reset interval comes before the goal — matches the Boolean editor
+            // ordering so the user sees "every <period>" framing before being
+            // asked what counts as success within that period.
+            PeriodResetFields(state = state, onUpdate = onUpdate)
+            Spacer(Modifier.height(8.dp))
             SegmentedSelector(
                 label    = "Goal",
                 options  = listOf(
@@ -560,8 +651,6 @@ internal fun MetricTypeFields(
                     onSelect = { onUpdate { copy(goalDirection = it) } },
                 )
             }
-            Spacer(Modifier.height(8.dp))
-            PeriodResetFields(state = state, onUpdate = onUpdate)
             Spacer(Modifier.height(8.dp))
             SegmentedSelector(
                 label    = "Timer",
@@ -750,6 +839,9 @@ internal fun MetricTypeFields(
                 label    = { Text("Allow free-text entry") },
             )
             Spacer(Modifier.height(8.dp))
+            // Reset interval before goal — matches Boolean editor ordering.
+            PeriodResetFields(state = state, onUpdate = onUpdate)
+            Spacer(Modifier.height(8.dp))
             OutlinedTextField(
                 value         = state.satisfactionCount,
                 onValueChange = { onUpdate { copy(satisfactionCount = it) } },
@@ -759,6 +851,9 @@ internal fun MetricTypeFields(
             )
         }
         Metric.InputType.STRING -> {
+            Spacer(Modifier.height(8.dp))
+            // Reset interval before goal — matches Boolean editor ordering.
+            PeriodResetFields(state = state, onUpdate = onUpdate)
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(
                 value         = state.satisfactionCount,
@@ -822,7 +917,7 @@ internal fun MetricTypeFields(
     // there is a goal and it is not yet met.
     var showIncompleteColour by remember { mutableStateOf(state.incompleteColorHex.isNotBlank()) }
     if (!showIncompleteColour) {
-        TextButton(onClick = { showIncompleteColour = true }) { Text("+ add incomplete colour") }
+        TextButton(onClick = { showIncompleteColour = true }) { Text("+ add custom incomplete colour") }
     } else {
         Row(
             verticalAlignment     = Alignment.CenterVertically,

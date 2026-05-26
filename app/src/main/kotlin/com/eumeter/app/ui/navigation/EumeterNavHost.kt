@@ -1,5 +1,10 @@
 package com.eumeter.app.ui.navigation
 
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.navigation.NavHostController
@@ -18,9 +23,17 @@ import com.eumeter.app.ui.screens.settings.SettingsScreen
 @Composable
 fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifier) {
     NavHost(
-        navController    = navController,
-        startDestination = Screen.Home.route,
-        modifier         = modifier,
+        navController      = navController,
+        startDestination   = Screen.Home.route,
+        modifier           = modifier,
+        // Default: no transition. Individual destinations opt in to a
+        // slide where it makes sense. Keeping siblings stationary means
+        // the underlying screen stays visible (no black flash) while
+        // the foreground screen slides in/out.
+        enterTransition    = { EnterTransition.None },
+        exitTransition     = { ExitTransition.None },
+        popEnterTransition = { EnterTransition.None },
+        popExitTransition  = { ExitTransition.None },
     ) {
         composable(Screen.Home.route) {
             HomeScreen(
@@ -44,7 +57,14 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
             )
         }
 
-        composable(Screen.CreateMetric.route) {
+        composable(
+            route             = Screen.CreateMetric.route,
+            // Slides up from the bottom on open, slides back down on
+            // close. Underlying screen (Home / Manage) sits still
+            // behind it thanks to the NavHost None defaults.
+            enterTransition   = { slideInVertically(tween(280)) { fullHeight -> fullHeight } },
+            popExitTransition = { slideOutVertically(tween(240)) { fullHeight -> fullHeight } },
+        ) {
             CreateMetricScreen(onBack = { navController.popBackStack() })
         }
 

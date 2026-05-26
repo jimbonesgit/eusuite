@@ -60,10 +60,18 @@ class HomeViewModel @Inject constructor(
      * Log a boolean value.
      * If [explicitValue] is non-null, log that value directly (for split-tap).
      * If null, toggle the current value (for simple whole-panel tap).
+     *
+     * [currentValue] is only a hint from the UI closure. It can be stale
+     * because panelGestures' pointerInput captures the first composition's
+     * lambda (key = metric.id to "toggle" doesn't restart between recompositions),
+     * so subsequent taps would re-read the original snapshot. We re-query the
+     * latest entry from the repo to guarantee a true toggle each tap — same
+     * pattern as tapIncrement / tapIncrementNumeric.
      */
     fun tapBoolean(metricId: Long, currentValue: Boolean?, explicitValue: Boolean? = null) {
         viewModelScope.launch {
-            val next = explicitValue ?: !(currentValue ?: false)
+            val latest = metricRepository.getLatestEntry(metricId)?.valueBool ?: currentValue
+            val next   = explicitValue ?: !(latest ?: false)
             logMetricEntry(metricId = metricId, valueBool = next)
             markRecentlyLogged(metricId)
         }
@@ -130,12 +138,39 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Snapshot of a recently removed panel so the user can undo the deletion.
+     * Captures both the [Panel] (for grid placement) and the metric IDs that
+     * were assigned to it so re-insert restores the original metric set.
+     */
+    data class RemovedPanelSnapshot(val panel: Panel, val metricIds: List<Long>)
+
+    private val _lastRemovedPanel = MutableStateFlow<RemovedPanelSnapshot?>(null)
+    val lastRemovedPanel: StateFlow<RemovedPanelSnapshot?> = _lastRemovedPanel.asStateFlow()
+
     fun removePanel(panelId: Long) {
         viewModelScope.launch {
-            val panel = panelRepository.getPanelById(panelId) ?: return@launch
-            panelRepository.deletePanel(panel)
+            val pwm = panelRepository.observePanelsWithMetrics().first()
+                .firstOrNull { it.panel.id == panelId } ?: return@launch
+            _lastRemovedPanel.value = RemovedPanelSnapshot(
+                panel      = pwm.panel,
+                metricIds  = pwm.metrics.map { it.id },
+            )
+            panelRepository.deletePanel(pwm.panel)
         }
     }
+
+    /** Re-inserts the most recently removed panel with its original metrics. */
+    fun undoLastRemove() {
+        val snap = _lastRemovedPanel.value ?: return
+        _lastRemovedPanel.value = null
+        viewModelScope.launch {
+            panelRepository.insertPanel(snap.panel, snap.metricIds)
+        }
+    }
+
+    /** Clears the pending remove-undo without restoring. */
+    fun clearRemoveUndo() { _lastRemovedPanel.value = null }
 
     /** Removes metricId from the compound panel and creates a new standalone panel for it. */
     fun splitMetricFromPanel(panelId: Long, metricId: Long) {
@@ -473,7 +508,11 @@ class HomeViewModel @Inject constructor(
         _recentlyLoggedMetricIds.value = _recentlyLoggedMetricIds.value + metricId
         recentlyLoggedJobs[metricId]?.cancel()
         recentlyLoggedJobs[metricId] = viewModelScope.launch {
-            delay(1500L)
+            // Just long enough for the snap-to-peak frame to register before
+            // we hand off to the long fade. Keeping this near-zero means the
+            // panel never "sits" at peak — it begins decaying immediately,
+            // so a rapid follow-up tap still produces a perceptible flash.
+            delay(50L)
             _recentlyLoggedMetricIds.value = _recentlyLoggedMetricIds.value - metricId
             recentlyLoggedJobs.remove(metricId)
         }

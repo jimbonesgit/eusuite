@@ -2,6 +2,7 @@ package com.eumeter.app.ui.screens.manage
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,7 +13,9 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -36,6 +39,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -51,6 +63,34 @@ fun CreateMetricScreen(
 
     LaunchedEffect(state.savedSuccessfully) {
         if (state.savedSuccessfully) onBack()
+    }
+
+    // ── Swipe-down-to-cancel ──────────────────────────────────────────────
+    // Drag down anywhere on the scrolling form (while it's at its top) to
+    // pull the screen down, and release past the threshold to dismiss
+    // without saving. The ViewModel is scoped to this NavBackStackEntry, so
+    // closing and re-opening "New Metric" yields a fresh, empty form.
+    val density = LocalDensity.current
+    val dismissThresholdPx = with(density) { 80.dp.toPx() }
+    var pulledDown by remember { mutableStateOf(0f) }
+    val nestedScrollConn = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && available.y < 0f && pulledDown > 0f) {
+                    val consume = kotlin.math.max(available.y, -pulledDown)
+                    pulledDown += consume
+                    return Offset(0f, consume)
+                }
+                return Offset.Zero
+            }
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && available.y > 0f) {
+                    pulledDown += available.y
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+        }
     }
 
     // Rendered as a regular in-NavHost screen (NOT a ModalBottomSheet).
@@ -69,6 +109,22 @@ fun CreateMetricScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .graphicsLayer { translationY = pulledDown }
+                .nestedScroll(nestedScrollConn)
+                .pointerInput(Unit) {
+                    // Observer-only: detect when all pointers lift and decide
+                    // whether to dismiss (past threshold) or snap back.
+                    awaitPointerEventScope {
+                        while (true) {
+                            val ev = awaitPointerEvent(PointerEventPass.Final)
+                            val allUp = ev.changes.all { !it.pressed }
+                            if (allUp && pulledDown > 0f) {
+                                if (pulledDown > dismissThresholdPx) onBack()
+                                else pulledDown = 0f
+                            }
+                        }
+                    }
+                }
                 .statusBarsPadding()
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
@@ -79,6 +135,22 @@ fun CreateMetricScreen(
                 .padding(bottom = 112.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            // Visual drag handle — swipe gesture is handled by the
+            // NestedScrollConnection above; this is purely an affordance.
+            Box(
+                modifier         = Modifier
+                    .fillMaxWidth()
+                    .height(28.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(40.dp)
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)),
+                )
+            }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()

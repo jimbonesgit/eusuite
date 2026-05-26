@@ -113,7 +113,11 @@ fun BooleanPanelContent(
     // keeps the existing two-tone visual without introducing a third state.
     val isComplete = if (goalSet) goalMet else isTrue
 
-    val neutralColor = MaterialTheme.colorScheme.surfaceVariant
+    // Universal resting colour — see docs/design-system/COLOUR.md.
+    // Same value (metric.incompleteColor(), default BoolFalseDefault) as Numeric /
+    // String / MultipleChoice panels, so timestamped-Boolean fades back to the
+    // exact same grey those panels rest at after a log flash.
+    val neutralColor = falseColor
     val backgroundColor by animateColorAsState(
         targetValue   = when {
             // Timestamped: pulse to the accent (complete) colour on every
@@ -124,7 +128,7 @@ fun BooleanPanelContent(
             isComplete                       -> accentColor
             else                             -> falseColor
         },
-        animationSpec = tween(if (isTimestamped && !recentlyLogged) 600 else 300),
+        animationSpec = tween(if (isTimestamped && !recentlyLogged) 2500 else 300),
         label         = "bool_bg",
     )
 
@@ -170,21 +174,9 @@ fun BooleanPanelContent(
                     strokeWidth = 1.5f,
                 )
             }
-            // Labels
+            // Labels — name + optional goal star only; the divider line alone
+            // distinguishes the two tap halves (left = false, right = true).
             Box(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-                Text(
-                    text     = "✗",
-                    style    = MaterialTheme.typography.titleLarge,
-                    color    = Color.White.copy(alpha = 0.6f * valueAlpha),
-                    modifier = Modifier.align(Alignment.CenterStart),
-                )
-                Text(
-                    text     = "✓",
-                    style    = MaterialTheme.typography.titleLarge,
-                    color    = Color.White.copy(alpha = 0.6f * valueAlpha),
-                    modifier = Modifier.align(Alignment.CenterEnd),
-                )
-                // Name + optional goal star share the bottom row so they never overlap
                 Row(
                     modifier             = Modifier.align(Alignment.BottomStart).fillMaxWidth(),
                     verticalAlignment    = Alignment.CenterVertically,
@@ -222,15 +214,8 @@ fun BooleanPanelContent(
                     }
                     .padding(16.dp),
             ) {
-                if (isTrue) {
-                    // headlineLarge (32sp) keeps the checkmark prominent but gives the name room
-                    Text(
-                        text     = "✓",
-                        style    = MaterialTheme.typography.headlineLarge,
-                        color    = Color.White.copy(alpha = 0.9f * valueAlpha),
-                        modifier = Modifier.align(Alignment.Center),
-                    )
-                }
+                // No big centre glyph — the panel-wide fill colour (see surfaceColor
+                // animation above) is the only true/false indication.
                 // Name + optional goal star share the bottom row so they never overlap
                 Row(
                     modifier             = Modifier.align(Alignment.BottomStart).fillMaxWidth(),

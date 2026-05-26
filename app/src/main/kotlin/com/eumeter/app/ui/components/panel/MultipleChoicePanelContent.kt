@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -33,6 +34,8 @@ import com.eumeter.app.domain.model.MetricEntry
 import com.eumeter.app.ui.gesture.PanelGestureEvent
 import com.eumeter.app.ui.gesture.panelGestures
 import com.eumeter.app.ui.util.activeColor
+import com.eumeter.app.ui.util.completeColor
+import com.eumeter.app.ui.util.incompleteColor
 import org.json.JSONArray
 import org.json.JSONObject
 import androidx.compose.foundation.clickable
@@ -87,12 +90,31 @@ fun MultipleChoicePanelContent(
     val density            = LocalDensity.current.density
     val optionItemHeightPx = MC_OPTION_ITEM_HEIGHT_DP * density
     var showTapMenu by remember { mutableStateOf(false) }
-    var holdAnchorY by remember { mutableStateOf(0f) }
+    // Panel height in pixels — captured by the Surface onSizeChanged so we can
+    // translate finger-in-panel coordinates into option-index under the popup
+    // (popup is anchored BottomCenter and grows upward from the panel bottom).
+    var panelHeightPx by remember { mutableStateOf(0f) }
 
+    fun indexUnderFinger(fingerY: Float): Int {
+        val optionCount = options.size + if (allowFreeEntry) 1 else 0
+        if (optionCount <= 0) return -1
+        val popupHeightPx = optionCount * optionItemHeightPx
+        val popupTopY     = panelHeightPx - popupHeightPx
+        val rawIdx        = ((fingerY - popupTopY) / optionItemHeightPx).toInt()
+        return rawIdx.coerceIn(0, optionCount - 1)
+    }
+
+    // Per docs/design-system/COLOUR.md: every panel uses the metric's
+    // incomplete colour at rest and complete colour as the just-logged flash.
+    // Defaults to the universal warm-grey / amber pair so all panels share
+    // the same resting look unless overridden.
     val surfaceColor by animateColorAsState(
-        targetValue   = if (recentlyLogged) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
-                        else MaterialTheme.colorScheme.surfaceVariant,
-        animationSpec = tween(if (recentlyLogged) 0 else 1200),
+        targetValue   = if (recentlyLogged) metric.completeColor()
+                        else metric.incompleteColor(),
+        // Snap to peak on entry, then fade back over the full window so the
+        // panel never "sits" at the complete colour — it begins decaying
+        // immediately, leaving a rapid follow-up tap still visible.
+        animationSpec = tween(if (recentlyLogged) 0 else 2500),
         label         = "log_flash",
     )
 
@@ -101,27 +123,35 @@ fun MultipleChoicePanelContent(
         color    = surfaceColor,
         modifier = modifier
             .fillMaxSize()
+            .onSizeChanged { panelHeightPx = it.height.toFloat() }
             .panelGestures(key = metric.id) { event ->
                 when (event) {
                     is PanelGestureEvent.Tap -> {
                         if (options.isNotEmpty()) showTapMenu = true
                     }
                     is PanelGestureEvent.OverlayOpen -> {
+                        // Per GESTURE_SPEC §2.3 the still-hold window between
+                        // HOLD_OVERLAY_MS and HOLD_EDIT_MS may still resolve to
+                        // EDIT_MODE. Showing the option popup here would mean a
+                        // user holding to enter edit-mode briefly sees the
+                        // chooser flash up before edit fires — two visible
+                        // outcomes overlapping. Instead, only record the anchor
+                        // now; the popup appears at OverlayDragStart, by which
+                        // point edit-mode is permanently cancelled for this
+                        // pointer.
                         if (options.isNotEmpty()) {
-                            showOverlay  = true
-                            holdAnchorY  = event.position.y
-                            hoveredIndex = 0
+                            hoveredIndex = indexUnderFinger(event.position.y)
                         }
                     }
                     is PanelGestureEvent.OverlayDragStart -> {
-                        // No-op — overlay already open from OverlayOpen.
+                        if (options.isNotEmpty()) {
+                            showOverlay  = true
+                            hoveredIndex = indexUnderFinger(event.position.y)
+                        }
                     }
                     is PanelGestureEvent.DragMove -> {
                         if (showOverlay && options.isNotEmpty()) {
-                            val optionCount = options.size + if (allowFreeEntry) 1 else 0
-                            val deltaY      = event.position.y - holdAnchorY
-                            hoveredIndex = (deltaY / optionItemHeightPx).toInt()
-                                .coerceIn(0, (optionCount - 1).coerceAtLeast(0))
+                            hoveredIndex = indexUnderFinger(event.position.y)
                         }
                     }
                     is PanelGestureEvent.OverlayCommit -> {

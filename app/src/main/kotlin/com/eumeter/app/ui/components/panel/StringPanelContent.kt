@@ -30,6 +30,8 @@ import androidx.compose.ui.unit.dp
 import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.MetricEntry
 import com.eumeter.app.ui.util.activeColor
+import com.eumeter.app.ui.util.completeColor
+import com.eumeter.app.ui.util.incompleteColor
 import org.json.JSONObject
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -66,10 +68,12 @@ fun StringPanelContent(
         label         = "string_value_alpha",
     )
 
+    // Per docs/design-system/COLOUR.md: incomplete colour at rest, complete
+    // colour as the just-logged flash. Universal across all panel types.
     val surfaceColor by animateColorAsState(
-        targetValue   = if (recentlyLogged) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
-                        else MaterialTheme.colorScheme.surfaceVariant,
-        animationSpec = tween(if (recentlyLogged) 0 else 1200),
+        targetValue   = if (recentlyLogged) metric.completeColor()
+                        else metric.incompleteColor(),
+        animationSpec = tween(if (recentlyLogged) 0 else 2500),
         label         = "log_flash",
     )
 

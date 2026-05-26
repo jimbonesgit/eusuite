@@ -144,6 +144,7 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                 val resetMs = todayAnchorMs(anchor, now)
                 (now - resetMs).coerceAtLeast(1L)
             }
+            "never" -> now // window spans all time → cutoff (now - now) = 0, all entries pass
             else -> { // rolling
                 val hours = cfg.optInt("periodHours", 24)
                 hours.toLong() * 3_600_000L

@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.eumeter.app.domain.model.Metric
+import com.eumeter.app.domain.model.Panel
 import com.eumeter.app.domain.model.PanelWithMetrics
 import com.eumeter.app.ui.components.grid.PanelGridItem
 import com.eumeter.app.ui.components.grid.PanelGridLayout
@@ -53,6 +54,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -573,12 +575,22 @@ private fun HomePanelGrid(
     // sits inside a verticalScroll Column and the sheet collapses to wrap-content).
     var undoPanelId       by remember { mutableStateOf<Long?>(null) }
     var editFolderPanelId by remember { mutableStateOf<Long?>(null) }
+    val lastRemovedPanel by viewModel.lastRemovedPanel.collectAsStateWithLifecycle()
 
     // Auto-dismiss undo overlay after 3 seconds
     LaunchedEffect(undoPanelId) {
         if (undoPanelId != null) {
             delay(3_000L)
             undoPanelId = null
+        }
+    }
+
+    // Auto-dismiss remove-undo overlay after a longer window (8s) — removal is
+    // more destructive than a merge so we keep the safety net visible longer.
+    LaunchedEffect(lastRemovedPanel) {
+        if (lastRemovedPanel != null) {
+            delay(8_000L)
+            viewModel.clearRemoveUndo()
         }
     }
 
@@ -601,6 +613,7 @@ private fun HomePanelGrid(
             undoPanelId       = null
             editFolderPanelId = null
             tDragId           = null
+            viewModel.clearRemoveUndo()
         }
     }
 
@@ -614,64 +627,33 @@ private fun HomePanelGrid(
       modifier = Modifier.fillMaxWidth(),
     ) {
     Column(modifier = Modifier.fillMaxWidth()) {
-        // While a transition drag from normal mode is in progress (tDragId != null),
-        // keep the normal-grid branch mounted even after editModeActive flips. That
-        // way the per-tile pointerInput coroutine driving the drag stays alive across
-        // the mode swap — release commits the drop, THEN EditPanelGrid takes over.
-        if (editModeActive && tDragId == null) {
-            EditPanelGrid(
-                panels            = panels,
-                externalDragId    = tDragId,
-                onMove            = { id, c, r, cs, rs ->
-                    viewModel.updatePanelGrid(id, c, r, cs, rs)
-                },
-                onDisplace        = { movId, newCol, newRow, newColSpan, newRowSpan, tgtId ->
-                    viewModel.movePanelWithDisplacement(movId, newCol, newRow, newColSpan, newRowSpan, tgtId)
-                },
-                onCompound        = { movId, tgtId ->
-                    viewModel.mergePanelInto(movId, tgtId)
-                    undoPanelId       = tgtId
-                    editFolderPanelId = null
-                },
-                onRemove          = { id -> viewModel.removePanel(id) },
-                onOpenSettings    = { id -> onOpenSettings(id) },
-                onResizeWithPush  = { panelId, pcol, prow, finCs, finRs, pushes ->
-                    viewModel.resizePanelWithPush(panelId, pcol, prow, finCs, finRs, pushes)
-                },
-                onDeadSpaceTap    = { viewModel.exitEditMode() },
-                openFolderPanelId = editFolderPanelId,
-                onOpenFolder      = { id -> editFolderPanelId = id; undoPanelId = null },
-                onCloseFolder     = { editFolderPanelId = null },
-                onExtractMetric   = { panelId, metricId ->
-                    viewModel.splitMetricFromPanel(panelId, metricId)
-                    editFolderPanelId = null
-                },
-                onReorderMetrics  = { panelId, ids -> viewModel.updatePanelMetrics(panelId, ids) },
-                onEditMetric      = onEditMetric,
-                undoPanelId       = undoPanelId,
-                onUndoMerge       = { viewModel.undoLastMerge(); undoPanelId = null },
-                onDismissUndo     = { undoPanelId = null },
-            )
-        } else {
+        // The normal grid and EditPanelGrid share this Box so both can be mounted
+        // simultaneously during the long-press → drag handoff. While tDragId != null,
+        // the normal grid stays mounted (invisible-ish: its originating tile is
+        // alpha=0, others are covered by EditPanelGrid on top) so the per-tile
+        // pointerInput coroutine that initiated the drag keeps running through to
+        // finger-up. Without this, the gate-flip from normal→edit would unmount
+        // the coroutine mid-gesture and the drag would die.
+        Box(modifier = Modifier.fillMaxWidth()) {
+        // —— Normal grid: mounted in normal mode, AND during a transition drag.
+        if (!editModeActive || tDragId != null) {
             val items = panels.map { pwm ->
                 PanelGridItem(
                     panel   = pwm.panel,
                     content = {
-                        // Per-tile long-press → drag detector. Sits on the Initial pass at the
-                        // tile root, so it sees the gesture before any child taps/sliders/long-
-                        // clicks inside PanelCard. Uses the system long-press timeout and a
-                        // forgiving touch-slop, so a normal finger-shake during the hold no
-                        // longer kills the gesture. On long-press fire it claims the pointer,
-                        // drives the floating-tile + ghost overlay until release, then resolves
-                        // the drop and flips into edit mode.
+                        // Per-tile long-press detector. Single responsibility now: detect the
+                        // hold, populate `armedPickup` with (panelId, grab-offset, finger pos),
+                        // flip edit mode, and EXIT. The still-held finger is then picked up by
+                        // a fresh pointerInput inside EditPanelGrid (see `armedPickup` plumbing)
+                        // as if it were a brand-new tap-and-hold-to-drag — this is the
+                        // workaround: code-wise two sequential actions, UX-wise one continuous
+                        // hold.
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .graphicsLayer {
                                     // Hide the originating tile while it's being dragged
-                                    // in the transition overlay, so the user doesn't see
-                                    // two copies (one anchored at the old grid slot, one
-                                    // floating under the finger).
+                                    // (EditPanelGrid renders its own origin-placeholder).
                                     alpha = if (tDragId == pwm.panel.id) 0f else 1f
                                 }
                                 .pointerInput(pwm.panel.id) {
@@ -681,10 +663,6 @@ private fun HomePanelGrid(
                                             pass              = PointerEventPass.Initial,
                                         )
                                         val startPos     = down.position // tile-local
-                                        // Aligned with GestureSpec: long-press fires at
-                                        // HOLD_EDIT_MS (still hold), drift past
-                                        // TAP_MAX_DRIFT_DP releases the gesture to scroll/
-                                        // tap/slider handlers inside the panel.
                                         val longPressMs  = com.eumeter.app.ui.gesture.GestureSpec.HOLD_EDIT_MS
                                         val slopPx       = with(density) {
                                             com.eumeter.app.ui.gesture.GestureSpec.TAP_MAX_DRIFT_DP.toPx()
@@ -707,20 +685,32 @@ private fun HomePanelGrid(
                                             }
                                             if (triggered) break
                                             val ch = ev?.changes?.firstOrNull { it.id == down.id }
-                                            if (ch == null || !ch.pressed) break // released / cancelled
+                                            if (ch == null || !ch.pressed) break
                                             val drift = (ch.position - startPos).getDistance()
-                                            if (drift > slopPx) break // moved too far → let scroll/tap handle it
+                                            if (drift > slopPx) break
                                         }
                                         if (!triggered) return@awaitEachGesture
 
-                                        // Claim the gesture from here on.
+                                        // Long-press fired. Arm the pickup, flip edit mode,
+                                        // EXIT this coroutine. Tracking is handed off to
+                                        // Long-press fired. Seed the HomeScreen-hoisted drag
+                                        // state, flip edit mode, and continue tracking the
+                                        // still-held finger in THIS SAME coroutine through to
+                                        // release. The normal grid stays mounted while
+                                        // tDragId != null (see gate) so this coroutine
+                                        // survives the gate flip into EditPanelGrid. The
+                                        // transition-drag overlay (below) reads tFingerX/Y and
+                                        // renders the floating tile + ghost on top of
+                                        // whichever grid is currently visible.
                                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        val panel  = pwm.panel
-                                        val tileX  = panel.gridCol * colStride
-                                        val tileY  = panel.gridRow * rowStride
-                                        val pid    = panel.id
-                                        val pcs    = panel.gridColSpan
-                                        val prs    = panel.gridRowSpan
+                                        val panel = pwm.panel
+                                        val pid   = panel.id
+                                        val pcol  = panel.gridCol
+                                        val prow  = panel.gridRow
+                                        val pcs   = panel.gridColSpan
+                                        val prs   = panel.gridRowSpan
+                                        val tileX = pcol * colStride
+                                        val tileY = prow * rowStride
                                         tDragId      = pid
                                         tDragColSpan = pcs
                                         tDragRowSpan = prs
@@ -728,14 +718,9 @@ private fun HomePanelGrid(
                                         tDragGrabY   = startPos.y
                                         tFingerX     = tileX + startPos.x
                                         tFingerY     = tileY + startPos.y
-
-                                        // Flip into edit mode IMMEDIATELY so the user sees
-                                        // the homescreen-style edit UI while still holding
-                                        // the tile. The normal grid stays mounted (gated
-                                        // by `tDragId == null` above) so this coroutine
-                                        // keeps tracking the finger through to release.
                                         viewModel.enterEditMode()
 
+                                        // Track moves until finger-up, then resolve the drop.
                                         while (true) {
                                             val ev = awaitPointerEvent(PointerEventPass.Initial)
                                             val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
@@ -745,14 +730,41 @@ private fun HomePanelGrid(
                                             if (!ch.pressed) {
                                                 val wx = tFingerX - tDragGrabX
                                                 val wy = tFingerY - tDragGrabY
-                                                val landCol = (wx / colStride).roundToInt().coerceIn(0, GRID_COLUMNS - pcs)
-                                                val landRow = (wy / rowStride).roundToInt().coerceAtLeast(0)
-                                                val gs = panelGhostStateFor(pid, landCol, landRow, pcs, prs, panelsLatest, tFingerX, tFingerY, colStride, rowStride, cellWidthPx, cellHeightPx, gapPx)
+                                                val landCol = (wx / colStride).roundToInt()
+                                                    .coerceIn(0, GRID_COLUMNS - pcs)
+                                                val landRow = (wy / rowStride).roundToInt()
+                                                    .coerceAtLeast(0)
+                                                val gs = panelGhostStateFor(
+                                                    pid, landCol, landRow, pcs, prs,
+                                                    panelsLatest, tFingerX, tFingerY,
+                                                    colStride, rowStride,
+                                                    cellWidthPx, cellHeightPx, gapPx,
+                                                )
                                                 when (gs) {
-                                                    PanelGhostState.VALID    -> if (landCol != panel.gridCol || landRow != panel.gridRow) viewModel.updatePanelGrid(pid, landCol, landRow, pcs, prs)
-                                                    PanelGhostState.DISPLACE -> { val t = panelDisplaceTargetFor(pid, landCol, landRow, pcs, prs, panelsLatest); if (t != null) viewModel.movePanelWithDisplacement(pid, landCol, landRow, pcs, prs, t) }
-                                                    PanelGhostState.COMPOUND -> { val t = panelDisplaceTargetFor(pid, landCol, landRow, pcs, prs, panelsLatest); if (t != null) { viewModel.mergePanelInto(pid, t); undoPanelId = t; editFolderPanelId = null } }
-                                                    PanelGhostState.INVALID  -> {}
+                                                    PanelGhostState.VALID -> {
+                                                        if (landCol != pcol || landRow != prow) {
+                                                            viewModel.updatePanelGrid(pid, landCol, landRow, pcs, prs)
+                                                        }
+                                                    }
+                                                    PanelGhostState.DISPLACE -> {
+                                                        val tgt = panelDisplaceTargetFor(
+                                                            pid, landCol, landRow, pcs, prs, panelsLatest,
+                                                        )
+                                                        if (tgt != null) viewModel.movePanelWithDisplacement(
+                                                            pid, landCol, landRow, pcs, prs, tgt,
+                                                        )
+                                                    }
+                                                    PanelGhostState.COMPOUND -> {
+                                                        val tgt = panelDisplaceTargetFor(
+                                                            pid, landCol, landRow, pcs, prs, panelsLatest,
+                                                        )
+                                                        if (tgt != null) {
+                                                            viewModel.mergePanelInto(pid, tgt)
+                                                            undoPanelId       = tgt
+                                                            editFolderPanelId = null
+                                                        }
+                                                    }
+                                                    PanelGhostState.INVALID -> { /* snap back */ }
                                                 }
                                                 tDragId = null
                                                 break
@@ -824,12 +836,10 @@ private fun HomePanelGrid(
                             },
                             onCompoundTap = {
                                 if (!editModeActive) {
-                                    val navMode = try {
-                                        org.json.JSONObject(pwm.panel.displayConfig)
-                                            .optString("navigationMode", "swipe")
-                                    } catch (_: Exception) { "swipe" }
-                                    if (navMode == "tap") onFolderOpen(pwm.panel.id)
-                                    else onCompoundTap(pwm.panel.id)
+                                    // Front summary page (when enabled) is the
+                                    // tap target that opens the folder grid.
+                                    // Metric pages handle their own taps.
+                                    onFolderOpen(pwm.panel.id)
                                 }
                             },
                             onLongPress   = {
@@ -888,7 +898,52 @@ private fun HomePanelGrid(
                     }
                 },
             )
+        } // end normal-grid branch (mounted in normal mode OR during transition drag)
+
+        // —— EditPanelGrid: mounted whenever edit mode is active. During the
+        // transition drag both grids are mounted; the per-tile coroutine in the
+        // normal grid below us owns the in-flight finger, so EditPanelGrid's
+        // own gesture surface will see it as inactive until the finger lifts
+        // and a fresh gesture begins.
+        if (editModeActive) {
+            EditPanelGrid(
+                panels            = panels,
+                externalDragId    = tDragId,
+                onMove            = { id, c, r, cs, rs ->
+                    viewModel.updatePanelGrid(id, c, r, cs, rs)
+                },
+                onDisplace        = { movId, newCol, newRow, newColSpan, newRowSpan, tgtId ->
+                    viewModel.movePanelWithDisplacement(movId, newCol, newRow, newColSpan, newRowSpan, tgtId)
+                },
+                onCompound        = { movId, tgtId ->
+                    viewModel.mergePanelInto(movId, tgtId)
+                    undoPanelId       = tgtId
+                    editFolderPanelId = null
+                },
+                onRemove          = { id -> viewModel.removePanel(id) },
+                onOpenSettings    = { id -> onOpenSettings(id) },
+                onResizeWithPush  = { panelId, pcol, prow, finCs, finRs, pushes ->
+                    viewModel.resizePanelWithPush(panelId, pcol, prow, finCs, finRs, pushes)
+                },
+                onDeadSpaceTap    = { viewModel.exitEditMode() },
+                openFolderPanelId = editFolderPanelId,
+                onOpenFolder      = { id -> editFolderPanelId = id; undoPanelId = null },
+                onCloseFolder     = { editFolderPanelId = null },
+                onExtractMetric   = { panelId, metricId ->
+                    viewModel.splitMetricFromPanel(panelId, metricId)
+                    editFolderPanelId = null
+                },
+                onReorderMetrics  = { panelId, ids -> viewModel.updatePanelMetrics(panelId, ids) },
+                onEditMetric      = onEditMetric,
+                undoPanelId       = undoPanelId,
+                onUndoMerge       = { viewModel.undoLastMerge(); undoPanelId = null },
+                onDismissUndo     = { undoPanelId = null },
+                undoRemovedPanel  = lastRemovedPanel?.panel,
+                onUndoRemove      = { viewModel.undoLastRemove() },
+                onDismissRemoveUndo = { viewModel.clearRemoveUndo() },
+            )
         }
+        } // end shared Box (normal-grid + EditPanelGrid overlay)
 
         Box(
             modifier         = Modifier
@@ -1037,7 +1092,7 @@ private fun CompoundFolderOverlay(
                     } else 0f
                     val valueStr = entry?.valueNumeric?.let { "%.4g".format(it) }
                         ?: entry?.valueInt?.let { "$it" }
-                        ?: entry?.valueBool?.let { if (it) "✓" else "✗" }
+                        ?: entry?.valueBool?.let { if (it) "yes" else "no" }
                         ?: entry?.valueText?.take(14)
                         ?: ""
                     Row(
@@ -1267,6 +1322,9 @@ private fun EditPanelGrid(
     undoPanelId       : Long? = null,
     onUndoMerge       : () -> Unit = {},
     onDismissUndo     : () -> Unit = {},
+    undoRemovedPanel  : Panel? = null,
+    onUndoRemove      : () -> Unit = {},
+    onDismissRemoveUndo: () -> Unit = {},
 ) {
     val density      = androidx.compose.ui.platform.LocalDensity.current
     val haptics      = LocalHapticFeedback.current
@@ -1274,6 +1332,10 @@ private fun EditPanelGrid(
     val cellHeightPx = with(density) { 96.dp.toPx() }
     // 28dp pill + 4dp padding from corner edge (with a little slack)
     val pillZonePx   = with(density) { 36.dp.toPx() }
+    // Drift thresholds — pulled from GestureSpec so they scale with density
+    // and stay consistent with the rest of the gesture system (see §3 invariants).
+    val tapSlopPx    = with(density) { com.eumeter.app.ui.gesture.GestureSpec.TAP_MAX_DRIFT_DP.toPx() }
+    val dragSlopPx   = with(density) { com.eumeter.app.ui.gesture.GestureSpec.DRAG_ACTIVATE_DP.toPx() }
 
     // Keep gesture lambda's view of the panel list fresh without restarting the coroutine.
     val panelsLatest     by rememberUpdatedState(newValue = panels)
@@ -1463,7 +1525,7 @@ private fun EditPanelGrid(
                                     val ev = awaitPointerEvent()
                                     val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
                                     ch.consume()
-                                    if ((ch.position - down.position).getDistance() > 30f) isTap = false
+                                    if ((ch.position - down.position).getDistance() > tapSlopPx) isTap = false
                                     if (!ch.pressed) { if (isTap) onDeadSpaceTap(); break }
                                 }
                                 return@awaitEachGesture
@@ -1476,9 +1538,15 @@ private fun EditPanelGrid(
                             val localX = dx - tileX
                             val localY = dy - tileY
 
-                            val inSettings = localX < pillZonePx && localY < pillZonePx
-                            val inRemove   = localX > tileW - pillZonePx && localY < pillZonePx
-                            val inResize   = localX > tileW - pillZonePx && localY > tileH - pillZonePx
+                            // Clamp pill zones to half-tile so they NEVER overlap on small
+                            // tiles — without this, a narrow tile's top-right corner would
+                            // satisfy both inSettings and inRemove and the when{} order would
+                            // silently pick the wrong one.
+                            val pillW = minOf(pillZonePx, tileW / 2f)
+                            val pillH = minOf(pillZonePx, tileH / 2f)
+                            val inSettings = localX < pillW && localY < pillH
+                            val inRemove   = localX > tileW - pillW && localY < pillH
+                            val inResize   = localX > tileW - pillW && localY > tileH - pillH
 
                             down.consume()
 
@@ -1489,7 +1557,7 @@ private fun EditPanelGrid(
                                         val ev = awaitPointerEvent()
                                         val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
                                         ch.consume()
-                                        if ((ch.position - down.position).getDistance() > 30f) click = false
+                                        if ((ch.position - down.position).getDistance() > tapSlopPx) click = false
                                         if (!ch.pressed) { if (click) onOpenSettings(hit.panel.id); break }
                                     }
                                 }
@@ -1499,7 +1567,7 @@ private fun EditPanelGrid(
                                         val ev = awaitPointerEvent()
                                         val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
                                         ch.consume()
-                                        if ((ch.position - down.position).getDistance() > 30f) click = false
+                                        if ((ch.position - down.position).getDistance() > tapSlopPx) click = false
                                         if (!ch.pressed) { if (click) onRemove(hit.panel.id); break }
                                     }
                                 }
@@ -1549,10 +1617,10 @@ private fun EditPanelGrid(
                                             val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
                                             ch.consume()
                                             when {
-                                                !ch.pressed && (ch.position - down.position).getDistance() < 30f -> {
+                                                !ch.pressed && (ch.position - down.position).getDistance() < dragSlopPx -> {
                                                     doCompoundTap = true; done = true
                                                 }
-                                                (ch.position - down.position).getDistance() >= 30f -> done = true
+                                                (ch.position - down.position).getDistance() >= dragSlopPx -> done = true
                                             }
                                         }
                                     }
@@ -1653,6 +1721,50 @@ private fun EditPanelGrid(
                             },
                     ) {
                         FilledTonalButton(onClick = onUndoMerge) { Text("Undo merge") }
+                    }
+                }
+            }
+
+            // ── 5b. Undo remove ─ anchored at the deleted panel's old grid cell ──────
+            // The panel no longer exists in `panels`, so we anchor by the snapshot's
+            // grid coords. Stays even while the user keeps interacting with the grid
+            // until they swipe it away, undo it, or auto-dismiss kicks in.
+            val removedPanel = undoRemovedPanel
+            if (removedPanel != null) {
+                val rw = removedPanel.gridColSpan * cellWidthPx + (removedPanel.gridColSpan - 1) * gapPx
+                val rh = removedPanel.gridRowSpan * cellHeightPx + (removedPanel.gridRowSpan - 1) * gapPx
+                var removeUndoSwipeX by remember(removedPanel) { mutableStateOf(0f) }
+                Box(
+                    modifier = Modifier
+                        .offset {
+                            IntOffset(
+                                (removedPanel.gridCol * colStride).roundToInt(),
+                                (removedPanel.gridRow * rowStride).roundToInt(),
+                            )
+                        }
+                        .width(with(density) { rw.toDp() })
+                        .height(with(density) { rh.toDp() })
+                        .zIndex(40f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .graphicsLayer { translationX = removeUndoSwipeX }
+                            .pointerInput(removedPanel) {
+                                detectHorizontalDragGestures(
+                                    onDragEnd    = {
+                                        if (abs(removeUndoSwipeX) > undoDismissThreshPx) onDismissRemoveUndo()
+                                        else removeUndoSwipeX = 0f
+                                    },
+                                    onDragCancel = { removeUndoSwipeX = 0f },
+                                    onHorizontalDrag = { change, dragAmount ->
+                                        change.consume()
+                                        removeUndoSwipeX += dragAmount
+                                    },
+                                )
+                            },
+                    ) {
+                        FilledTonalButton(onClick = onUndoRemove) { Text("Undo remove") }
                     }
                 }
             }
@@ -1820,7 +1932,9 @@ private fun ManualEntryDialog(
     onCommit: (String) -> Unit,
     onCancel: () -> Unit,
 ) {
-    var text by remember(state.metricId) { mutableStateOf(state.current) }
+    var text by remember(state.metricId) { mutableStateOf("") }
+    val focusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(state.metricId) { focusRequester.requestFocus() }
     AlertDialog(
         onDismissRequest = onCancel,
         title = {
@@ -1843,6 +1957,7 @@ private fun ManualEntryDialog(
                     imeAction    = ImeAction.Done,
                 ),
                 keyboardActions = KeyboardActions(onDone = { onCommit(text) }),
+                modifier = Modifier.focusRequester(focusRequester),
             )
         },
         confirmButton = {

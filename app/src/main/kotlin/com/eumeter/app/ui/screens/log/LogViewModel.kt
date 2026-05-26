@@ -43,6 +43,12 @@ data class LogFilter(
     val kinds         : Set<LogEntryKind> = LogEntryKind.entries.toSet(),
     val metricIdNarrow: Set<Long>         = emptySet(),
     val metricScope   : MetricScope       = MetricScope.Active,
+    /**
+     * Optional time window. Both bounds inclusive in epoch-millis. `null` on
+     * either side means "unbounded on that side". Both null = no date filter.
+     */
+    val dateStartMs   : Long?             = null,
+    val dateEndMs     : Long?             = null,
 )
 
 /** Controls which metrics appear in the per-metric filter chip row. */
@@ -58,7 +64,12 @@ sealed class LogEntry {
     data class PulseLogEntry(val pulse: Pulse) : LogEntry()
     data class NoteLogEntry(val note: NoteEntity) : LogEntry()
     data class HueLogEntry(val hue: HueEntity) : LogEntry()
-    data class AudioLogEntry(val audio: AudioEntity) : LogEntry()
+    data class AudioLogEntry(
+        val audio: AudioEntity,
+        /** Note typed alongside the recording (or later from the log), if any. */
+        val noteId: Long? = null,
+        val noteText: String? = null,
+    ) : LogEntry()
     data class MetricLogEntry(
         val entry      : MetricEntry,
         val metricName : String,
@@ -137,11 +148,24 @@ class LogViewModel @Inject constructor(
                 val metricMap = metrics.associateBy { it.id }
 
                 // Tag every entry with its kind so filtering is a single set-membership test.
+                // Notes that share a timestamp with an audio recording are inherently linked
+                // to that recording (created by logAudio / AudioSheet) and are attached to
+                // the AudioLogEntry as a subtitle rather than emitted as a separate row.
+                val audioByTs   = audioList.associateBy { it.timestamp }
+                val audioNoteIds: Set<Long> = notes
+                    .filter { it.timestamp in audioByTs.keys }
+                    .map { it.id }
+                    .toSet()
+                val audioTsToNote: Map<Long, NoteEntity> = notes
+                    .filter { it.timestamp in audioByTs.keys }
+                    .associateBy { it.timestamp }
+
                 val tagged: List<Triple<Long, LogEntryKind, LogEntry>> = buildList {
                     pulses.forEach {
                         add(Triple(it.timestamp, LogEntryKind.PULSE, LogEntry.PulseLogEntry(it)))
                     }
                     notes.forEach {
+                        if (it.id in audioNoteIds) return@forEach
                         val kind = if (it.type == NoteType.FREE_NOTE.name)
                             LogEntryKind.FREE_NOTE else LogEntryKind.WORD
                         add(Triple(it.timestamp, kind, LogEntry.NoteLogEntry(it)))
@@ -150,7 +174,12 @@ class LogViewModel @Inject constructor(
                         add(Triple(it.timestamp, LogEntryKind.HUE, LogEntry.HueLogEntry(it)))
                     }
                     audioList.forEach {
-                        add(Triple(it.timestamp, LogEntryKind.AUDIO, LogEntry.AudioLogEntry(it)))
+                        val n = audioTsToNote[it.timestamp]
+                        add(Triple(
+                            it.timestamp,
+                            LogEntryKind.AUDIO,
+                            LogEntry.AudioLogEntry(it, n?.id, n?.text),
+                        ))
                     }
                     entries.forEach { e ->
                         val metric = metricMap[e.metricId] ?: return@forEach
@@ -162,12 +191,23 @@ class LogViewModel @Inject constructor(
                     }
                 }
 
-                val filtered = tagged.filter { (_, kind, entry) ->
+                val filtered = tagged.filter { (ts, kind, entry) ->
                     if (kind !in filter.kinds) return@filter false
-                    // Metric narrow only applies to METRIC entries.
-                    if (kind == LogEntryKind.METRIC && filter.metricIdNarrow.isNotEmpty()) {
+                    // Date window (both bounds inclusive when set).
+                    filter.dateStartMs?.let { if (ts < it)  return@filter false }
+                    filter.dateEndMs  ?.let { if (ts > it)  return@filter false }
+                    // Metric scope + narrow only apply to METRIC entries.
+                    if (kind == LogEntryKind.METRIC) {
                         val mid = (entry as LogEntry.MetricLogEntry).entry.metricId
-                        return@filter mid in filter.metricIdNarrow
+                        val m   = metricMap[mid] ?: return@filter false
+                        when (filter.metricScope) {
+                            is MetricScope.Active   -> if ( m.isArchived) return@filter false
+                            is MetricScope.Archived -> if (!m.isArchived) return@filter false
+                            is MetricScope.All      -> Unit
+                        }
+                        if (filter.metricIdNarrow.isNotEmpty()) {
+                            return@filter mid in filter.metricIdNarrow
+                        }
                     }
                     true
                 }
@@ -243,6 +283,18 @@ class LogViewModel @Inject constructor(
         _filter.value = _filter.value.copy(metricScope = scope)
     }
 
+    /**
+     * Set the time window for visible entries. Pass `null` on either side
+     * for an open-ended bound; pass both `null` to clear the filter.
+     */
+    fun setDateRange(startMs: Long?, endMs: Long?) {
+        _filter.value = _filter.value.copy(dateStartMs = startMs, dateEndMs = endMs)
+    }
+
+    fun clearDateRange() {
+        _filter.value = _filter.value.copy(dateStartMs = null, dateEndMs = null)
+    }
+
     fun toggleExpanded(key: String) {
         _interaction.value = _interaction.value.let {
             it.copy(expandedKey = if (it.expandedKey == key) null else key)
@@ -292,6 +344,33 @@ class LogViewModel @Inject constructor(
         viewModelScope.launch {
             pulseRepository.update(pulse)
             _interaction.value = _interaction.value.copy(expandedKey = null)
+        }
+    }
+
+    /**
+     * Add or update the note attached to an audio entry. Notes are linked to
+     * audio by sharing the audio entry's timestamp (the same convention used
+     * by [com.eumeter.app.ui.screens.pulse.PulseViewModel.logAudio]).
+     */
+    fun saveAudioNote(audioTimestamp: Long, existingNoteId: Long?, text: String) {
+        viewModelScope.launch {
+            val trimmed = text.trim()
+            if (existingNoteId != null) {
+                val n = noteDao.getById(existingNoteId) ?: return@launch
+                if (trimmed.isBlank()) {
+                    noteDao.deleteById(existingNoteId)
+                } else {
+                    noteDao.update(n.copy(text = trimmed))
+                }
+            } else if (trimmed.isNotBlank()) {
+                noteDao.insert(
+                    NoteEntity(
+                        text      = trimmed,
+                        timestamp = audioTimestamp,
+                        type      = NoteType.FREE_NOTE.name,
+                    ),
+                )
+            }
         }
     }
 

@@ -1428,15 +1428,16 @@ fun PulseOverlay(
                     .navigationBarsPadding()
                     .imePadding()  // keyboard must not cover sheet — see annotator keyboard fix above
                     .padding(horizontal = 20.dp)
-                    .padding(bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                    .padding(top = 16.dp, bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 OutlinedTextField(
                     value         = freeNoteText,
                     onValueChange = { freeNoteText = it },
                     placeholder   = { Text("What's on your mind?") },
                     singleLine    = false,
-                    maxLines      = 8,
+                    minLines      = 5,
+                    maxLines      = 12,
                     modifier      = Modifier.fillMaxWidth().focusRequester(freeNoteFocus),
                 )
                 Row(

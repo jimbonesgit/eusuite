@@ -1,5 +1,6 @@
 package com.eumeter.app.ui.components.panel
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -69,6 +70,11 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.material.icons.outlined.Close
@@ -131,10 +137,13 @@ fun PanelEditSheet(
     var valueMode      by remember { mutableStateOf(cfg.optString("valueMode", "latest")) }
 
     // Full period config — matches metric creation screen format
-    // Support both old chip labels ("daily"/"weekly") and new "fixed"/"rolling"
+    // Support both old chip labels ("daily"/"weekly") and new "fixed"/"rolling"/"never"
     val cfgPeriodModeRaw = cfg.optString("periodMode", "rolling")
-    val initPeriodMode2 = if (cfgPeriodModeRaw == "fixed" || cfgPeriodModeRaw == "daily" ||
-        cfgPeriodModeRaw == "weekly") "fixed" else "rolling"
+    val initPeriodMode2 = when (cfgPeriodModeRaw) {
+        "fixed", "daily", "weekly" -> "fixed"
+        "never"                    -> "never"
+        else                       -> "rolling"
+    }
     val cfgPeriodHoursD = cfg.optDouble("periodHours", 24.0)
     val initPeriodValue = when {
         cfgPeriodHoursD > 0 && cfgPeriodHoursD < 1.0 -> "${(cfgPeriodHoursD * 60.0 + 0.5).toInt().coerceAtLeast(1)}"
@@ -183,7 +192,6 @@ fun PanelEditSheet(
     var timerSound    by remember { mutableStateOf(cfg.optString("timerSound", "none")) }
 
     val isCompound by remember { derivedStateOf { selectedMetricIds.size > 1 } }
-    var navigationMode   by remember { mutableStateOf(cfg.optString("navigationMode", "swipe")) }
     var showFrontPage    by remember { mutableStateOf(cfg.optBoolean("showFrontPage", false)) }
     var satisfactionMode by remember { mutableStateOf(cfg.optString("satisfactionMode", "all")) }
     var satisfactionRule by remember {
@@ -274,31 +282,34 @@ fun PanelEditSheet(
         out.put("showValue", showValue)
         colorHex?.let { out.put("colorHex", it) }
         out.put("valueMode", valueMode)
-        // Period — new format matching metric config (periodMode = "rolling"/"fixed")
+        // Period — new format matching metric config (periodMode = "rolling"/"fixed"/"never")
         out.put("periodMode", periodMode2)
-        if (periodMode2 == "rolling") {
-            periodValue2.toDoubleOrNull()?.let { v ->
-                val h = when (periodUnit2) {
-                    "minutes" -> v / 60.0
-                    "days"    -> v * 24.0
-                    else      -> v
+        when (periodMode2) {
+            "rolling" -> {
+                periodValue2.toDoubleOrNull()?.let { v ->
+                    val h = when (periodUnit2) {
+                        "minutes" -> v / 60.0
+                        "days"    -> v * 24.0
+                        else      -> v
+                    }
+                    out.put("periodHours", h)
                 }
-                out.put("periodHours", h)
             }
-        } else {
-            val anchor = when (fixedPeriodType2) {
-                "weekly"  -> "${fixedPeriodWeekdays2.sorted().joinToString(",")} $fixedPeriodTime2"
-                "monthly" -> "${fixedPeriodDaysOfMonth2.sorted().joinToString(",")} $fixedPeriodTime2"
-                else      -> fixedPeriodTime2
+            "fixed" -> {
+                val anchor = when (fixedPeriodType2) {
+                    "weekly"  -> "${fixedPeriodWeekdays2.sorted().joinToString(",")} $fixedPeriodTime2"
+                    "monthly" -> "${fixedPeriodDaysOfMonth2.sorted().joinToString(",")} $fixedPeriodTime2"
+                    else      -> fixedPeriodTime2
+                }
+                out.put("periodResetAnchor", anchor)
             }
-            out.put("periodResetAnchor", anchor)
+            // "never" → no extra fields; window spans all time at read.
         }
         if (timers.isNotEmpty()) {
             out.put("timers", timerOptionsToJson(timers))
         }
         if (timerSound != "none") out.put("timerSound", timerSound)
         if (isCompound) {
-            out.put("navigationMode", navigationMode)
             out.put("satisfactionMode", satisfactionMode)
             if (satisfactionMode == "custom") out.put("satisfactionRule", satisfactionRule.toJson())
             if (showFrontPage) out.put("showFrontPage", true)
@@ -319,6 +330,37 @@ fun PanelEditSheet(
     // dismisses on tap; the sheet itself sits at the bottom with rounded top
     // corners and a tonal background. Pulse buttons (z-above this Box in the
     // root composition) remain tappable on top of the sheet.
+    BackHandler(enabled = true) { onDismiss() }
+
+    // ── Swipe-down-to-dismiss ────────────────────────────────────────────────
+    // A NestedScrollConnection sees scroll deltas from the inner scrolling
+    // Column. When the Column is at its top and the user keeps dragging down,
+    // the leftover delta becomes "sheet drag" — we translate the whole sheet
+    // down by that amount. Dragging back up first cancels the sheet drag
+    // before the inner Column scrolls again. Releasing past the threshold
+    // dismisses; under the threshold snaps back to 0.
+    var pulledDown by remember { mutableStateOf(0f) }
+    val dismissThresholdPx = with(density) { 80.dp.toPx() }
+    val nestedScrollConn = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && available.y < 0f && pulledDown > 0f) {
+                    val consume = kotlin.math.max(available.y, -pulledDown)
+                    pulledDown += consume
+                    return Offset(0f, consume)
+                }
+                return Offset.Zero
+            }
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && available.y > 0f) {
+                    pulledDown += available.y
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
@@ -334,7 +376,25 @@ fun PanelEditSheet(
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .fillMaxHeight(0.92f),
+                .fillMaxHeight(0.92f)
+                .graphicsLayer { translationY = pulledDown }
+                .nestedScroll(nestedScrollConn)
+                .pointerInput(Unit) {
+                    // Observer-only: watches pointer events without consuming
+                    // them. When all pointers lift and the sheet has been
+                    // pulled down, either dismiss (past threshold) or snap
+                    // back. Doesn't interfere with scroll/drag handling.
+                    awaitPointerEventScope {
+                        while (true) {
+                            val ev = awaitPointerEvent(PointerEventPass.Final)
+                            val allUp = ev.changes.all { !it.pressed }
+                            if (allUp && pulledDown > 0f) {
+                                if (pulledDown > dismissThresholdPx) onDismiss()
+                                else pulledDown = 0f
+                            }
+                        }
+                    }
+                },
             shape          = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
             color          = MaterialTheme.colorScheme.surfaceContainerLow,
             tonalElevation = 4.dp,
@@ -347,31 +407,15 @@ fun PanelEditSheet(
                     containerWidthPx = coords.size.width.toFloat()
                 },
         ) {
-        // Swipe-down-to-dismiss drag handle. Aligned to the top of the (anchor)
-        // Box; the scrolling Column below leaves padding-top to clear it. Its
-        // gesture detector lives outside the scroll so swipe-down on the handle
-        // never competes with internal scrolling. Changes are pushed live via
-        // pushSize/pushMetrics/pushDisplay so dismiss == save.
-        val dismissThresholdPx = with(density) { 80.dp.toPx() }
+        // Visual drag handle. Swipe-down-to-dismiss is now driven by the
+        // NestedScrollConnection on the Surface — a drag anywhere on the
+        // sheet works as long as the inner scroll is at its top. The handle
+        // is kept purely as an affordance hint.
         Box(
-            modifier = Modifier
+            modifier         = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .height(28.dp)
-                .pointerInput(Unit) {
-                    var accumDown = 0f
-                    detectVerticalDragGestures(
-                        onDragStart = { accumDown = 0f },
-                        onDragEnd   = {
-                            if (accumDown > dismissThresholdPx) onDismiss()
-                            accumDown = 0f
-                        },
-                        onDragCancel = { accumDown = 0f },
-                        onVerticalDrag = { _, dy ->
-                            if (dy > 0f) accumDown += dy else accumDown = (accumDown + dy).coerceAtLeast(0f)
-                        },
-                    )
-                },
+                .height(28.dp),
             contentAlignment = Alignment.Center,
         ) {
             Box(
@@ -388,132 +432,23 @@ fun PanelEditSheet(
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
-                .padding(top = 28.dp, bottom = 24.dp),
+                // Bottom padding clears the root-level PulseOverlay button row
+                // (~56 dp button + 16 dp spacing + ~24 dp buffer for the chip
+                // stack that floats above the buttons). Without this, the Done
+                // button is buried under the always-visible pulse controls.
+                .padding(top = 28.dp, bottom = 120.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text("Panel settings", style = MaterialTheme.typography.titleMedium)
             HorizontalDivider()
 
-            // ── Size ─────────────────────────────────────────────────────────
-            SheetSection(title = "Size") {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("Width", style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        StepperRow(value = colSpan, min = 1, max = 4,
-                            onValueChange = { colSpan = it; pushSize() })
-                    }
-                    Spacer(Modifier.width(16.dp))
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("Height", style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        StepperRow(value = rowSpan, min = 1, max = 4,
-                            onValueChange = { rowSpan = it; pushSize() })
-                    }
-                }
-            }
-            HorizontalDivider()
-
-            // ── Metrics on this panel ─────────────────────────────────────────
-            // Sheet is only opened for compound panels (size > 1). Single-metric
-            // panels route the gear tap to MetricDetailScreen instead.
-            SheetSection(title = "Metrics on this panel") {
-                // Ordered list with reorder arrows and Remove button
-                selectedMetricIds.forEachIndexed { index, metricId ->
-                    val metric = allMetrics.firstOrNull { it.id == metricId } ?: return@forEachIndexed
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier          = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            text     = metric.name,
-                            style    = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.weight(1f),
-                        )
-                        IconButton(onClick = { onEditMetric(metricId) }) {
-                            Icon(Icons.Outlined.Settings, contentDescription = "Edit metric")
-                        }
-                        IconButton(
-                            onClick = {
-                                if (index > 0) {
-                                    val m = selectedMetricIds.toMutableList()
-                                    m[index] = m[index - 1]; m[index - 1] = metricId
-                                    selectedMetricIds = m; pushMetrics()
-                                }
-                            },
-                            enabled = index > 0,
-                        ) {
-                            Icon(Icons.Outlined.KeyboardArrowUp, contentDescription = "Move up")
-                        }
-                        IconButton(
-                            onClick = {
-                                if (index < selectedMetricIds.size - 1) {
-                                    val m = selectedMetricIds.toMutableList()
-                                    m[index] = m[index + 1]; m[index + 1] = metricId
-                                    selectedMetricIds = m; pushMetrics()
-                                }
-                            },
-                            enabled = index < selectedMetricIds.size - 1,
-                        ) {
-                            Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = "Move down")
-                        }
-                        IconButton(
-                            onClick = {
-                                val m = selectedMetricIds.toMutableList()
-                                m.removeAt(index)
-                                selectedMetricIds = m; pushMetrics()
-                            },
-                        ) {
-                            Icon(Icons.Outlined.Delete, contentDescription = "Remove from panel",
-                                tint = MaterialTheme.colorScheme.error)
-                        }
-                    }
-                }
-                // Add more: chips for active metrics not yet on this panel
-                val addable = allMetrics.filter { !it.isArchived && it.id !in selectedMetricIds }
-                if (addable.isNotEmpty()) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text  = "Add to panel:",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        addable.forEach { metric ->
-                            FilterChip(
-                                selected = false,
-                                onClick  = { selectedMetricIds = selectedMetricIds + metric.id; pushMetrics() },
-                                label    = { Text(metric.name) },
-                            )
-                        }
-                    }
-                }
-            }
-            HorizontalDivider()
+            // Compound panels are intentionally minimal: size is set by drag
+            // in the home grid, per-metric config (timers, reset period, value
+            // mode, colour, show-value, …) lives in MetricDetailScreen. Only
+            // folder-level decisions live in this sheet.
 
             // ── Compound front page ───────────────────────────────────────────
             if (isCompound) {
-                SheetSection(title = "Folder navigation") {
-                    Text(
-                        text  = "How to access metrics inside this folder:",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(
-                            "swipe" to "Swipe",
-                            "tap"   to "Tap to open",
-                        ).forEach { (key, label) ->
-                            FilterChip(
-                                selected = navigationMode == key,
-                                onClick  = { navigationMode = key; pushDisplayConfig() },
-                                label    = { Text(label) },
-                            )
-                        }
-                    }
-                }
-                HorizontalDivider()
                 SheetSection(title = "Shared front page") {
                     SwitchRow(
                         label           = "Show front summary page",
@@ -579,14 +514,15 @@ fun PanelEditSheet(
             }
 
             // ── Display options ───────────────────────────────────────────────
+            // Compound panels only expose Panel colour, and only when the
+            // shared front page is enabled — without a front page each metric
+            // renders with its own colour and the panel-level tint is unused.
+            if (showFrontPage) {
             SheetSection(title = "Display") {
-                SwitchRow(label = "Show current value", checked = showValue,
-                    onCheckedChange = { showValue = it; pushDisplayConfig() })
-
                 Text("Panel colour", style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 8.dp))
-                Text("Tints the panel fill, goal progress, and true state",
+                Text("Tints the shared front summary page",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -743,206 +679,12 @@ fun PanelEditSheet(
                 )
             }
             HorizontalDivider()
+            } // end if (showFrontPage) — Display section
 
-            // ── Value display mode (NUMERIC / INTEGER only) ───────────────────
-            if (hasNumericOrInteger) {
-                SheetSection(title = "Display value") {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("latest" to "Latest", "total" to "Period total").forEach { (key, label) ->
-                            FilterChip(
-                                selected = valueMode == key,
-                                onClick  = { valueMode = key; pushDisplayConfig() },
-                                label    = { Text(label) },
-                            )
-                        }
-                    }
-                }
-                HorizontalDivider()
-            }
-
-            // ── Reset period ──────────────────────────────────────────────────
-            SheetSection(title = "Reset period") {
-                SegmentedSelector(
-                    label    = "Resets",
-                    options  = listOf("rolling" to "Rolling", "fixed" to "Fixed"),
-                    selected = periodMode2,
-                    onSelect = { periodMode2 = it; pushDisplayConfig() },
-                )
-
-                if (periodMode2 == "rolling") {
-                    OutlinedTextField(
-                        value         = periodValue2,
-                        onValueChange = { periodValue2 = it; pushDisplayConfig() },
-                        label         = { Text("Every") },
-                        singleLine    = true,
-                        modifier      = Modifier.fillMaxWidth(),
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    SegmentedSelector(
-                        label    = null,
-                        options  = listOf("minutes" to "Min", "hours" to "Hours", "days" to "Days"),
-                        selected = periodUnit2,
-                        onSelect = { periodUnit2 = it; pushDisplayConfig() },
-                    )
-                } else {
-                    SegmentedSelector(
-                        label    = "Frequency",
-                        options  = listOf("daily" to "Daily", "weekly" to "Weekly", "monthly" to "Monthly"),
-                        selected = fixedPeriodType2,
-                        onSelect = { fixedPeriodType2 = it; pushDisplayConfig() },
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value         = fixedPeriodTime2,
-                        onValueChange = { fixedPeriodTime2 = it; pushDisplayConfig() },
-                        label         = { Text("At time (HH:MM)") },
-                        singleLine    = true,
-                        modifier      = Modifier.fillMaxWidth(),
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        "New period starts at this time — e.g. 04:00 means 4am",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    if (fixedPeriodType2 == "weekly") {
-                        Spacer(Modifier.height(6.dp))
-                        Text("Days", style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.height(4.dp))
-                        Row(
-                            horizontalArrangement = Arrangement.SpaceEvenly,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            listOf("MON" to "Mo", "TUE" to "Tu", "WED" to "We", "THU" to "Th",
-                                   "FRI" to "Fr", "SAT" to "Sa", "SUN" to "Su")
-                                .forEach { (value, label) ->
-                                    FilterChip(
-                                        selected = value in fixedPeriodWeekdays2,
-                                        onClick  = {
-                                            val newDays = if (value in fixedPeriodWeekdays2)
-                                                (fixedPeriodWeekdays2 - value).ifEmpty { listOf(value) }
-                                            else fixedPeriodWeekdays2 + value
-                                            fixedPeriodWeekdays2 = newDays; pushDisplayConfig()
-                                        },
-                                        label = { Text(label) },
-                                    )
-                                }
-                        }
-                    }
-                    if (fixedPeriodType2 == "monthly") {
-                        Spacer(Modifier.height(6.dp))
-                        Text("Days of month", style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.height(4.dp))
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            verticalArrangement   = Arrangement.spacedBy(4.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            (1..31).forEach { day ->
-                                FilterChip(
-                                    selected = day in fixedPeriodDaysOfMonth2,
-                                    onClick  = {
-                                        val newDays = if (day in fixedPeriodDaysOfMonth2)
-                                            (fixedPeriodDaysOfMonth2 - day).ifEmpty { listOf(day) }
-                                        else fixedPeriodDaysOfMonth2 + day
-                                        fixedPeriodDaysOfMonth2 = newDays; pushDisplayConfig()
-                                    },
-                                    label = { Text(day.toString()) },
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-            HorizontalDivider()
-
-            // ── Timer (INTEGER / NUMERIC panels only) ─────────────────────────
-            if (hasNumericOrInteger) {
-                SheetSection(title = "Timer") {
-                    timers.forEachIndexed { i, item ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier          = Modifier.padding(vertical = 2.dp),
-                        ) {
-                            Text(
-                                text     = if (item.type == "stopwatch") "Stopwatch" else timerLabel("countdown", item.minutes),
-                                style    = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (item.type == "countdown") {
-                                StepperRow(
-                                    value         = item.minutes,
-                                    min           = 1,
-                                    max           = 999,
-                                    step          = 1,
-                                    onValueChange = { timers[i] = item.copy(minutes = it); pushDisplayConfig() },
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Text("min", style = MaterialTheme.typography.labelSmall)
-                                Spacer(Modifier.width(4.dp))
-                            }
-                            IconButton(
-                                onClick  = { timers.removeAt(i); pushDisplayConfig() },
-                                modifier = Modifier.size(32.dp),
-                            ) {
-                                Icon(
-                                    imageVector        = Icons.Outlined.Close,
-                                    contentDescription = "Remove timer",
-                                    modifier           = Modifier.size(18.dp),
-                                )
-                            }
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (timers.none { it.type == "stopwatch" }) {
-                            FilterChip(
-                                selected = false,
-                                onClick  = { timers.add(TimerEditItem("stopwatch", 0)); pushDisplayConfig() },
-                                label    = { Text("+ Stopwatch") },
-                            )
-                        }
-                        FilterChip(
-                            selected = false,
-                            onClick  = { timers.add(TimerEditItem("countdown", 5)); pushDisplayConfig() },
-                            label    = { Text("+ Countdown") },
-                        )
-                    }
-                    // Sound picker — shown only when at least one countdown is configured
-                    if (timers.any { it.type == "countdown" }) {
-                        val soundCtx = androidx.compose.ui.platform.LocalContext.current
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier          = Modifier.padding(top = 4.dp),
-                        ) {
-                            Text(
-                                "Sound:",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            listOf(
-                                "none"         to "None",
-                                "notification" to "Chime",
-                                "alarm"        to "Alarm",
-                            ).forEach { (value, label) ->
-                                FilterChip(
-                                    selected = timerSound == value,
-                                    onClick  = {
-                                        timerSound = value
-                                        pushDisplayConfig()
-                                        if (value != "none") com.eumeter.app.ui.util.playTimerSound(soundCtx, value)
-                                    },
-                                    label    = { Text(label) },
-                                    modifier = Modifier.padding(end = 4.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-                HorizontalDivider()
-            }
+            // Display value, Reset period, and Timer config moved out of the
+            // panel sheet — they're per-metric concerns, edited in
+            // MetricDetailScreen. The state vars are still parsed/written by
+            // pushDisplayConfig so existing config persists untouched.
 
             // ── Delete ────────────────────────────────────────────────────────
             TextButton(

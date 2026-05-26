@@ -13,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.eumeter.app.domain.model.Metric
+import com.eumeter.app.ui.theme.BoolFalseDefault
 
 // Survey system is deferred. This placeholder is shown if a SURVEY-type panel is ever rendered.
 @OptIn(ExperimentalFoundationApi::class)
@@ -24,7 +25,8 @@ fun SurveyPanelPlaceholder(
 ) {
     Surface(
         shape  = MaterialTheme.shapes.medium,
-        color  = MaterialTheme.colorScheme.surfaceVariant,
+        // Universal incomplete-slot grey — see docs/design-system/COLOUR.md.
+        color  = BoolFalseDefault,
         modifier = modifier.fillMaxSize().combinedClickable(onClick = {}, onLongClick = onLongPress),
     ) {
         Box(

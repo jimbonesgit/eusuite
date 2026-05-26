@@ -34,10 +34,13 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -101,7 +104,23 @@ fun LogScreen(
                 Text(state.message, color = MaterialTheme.colorScheme.error)
             }
             is LogUiState.Success -> {
+                // ── Date-range filter row ──────────────────────────────────
+                DateRangeFilterRow(
+                    startMs   = state.filter.dateStartMs,
+                    endMs     = state.filter.dateEndMs,
+                    onSet     = { s, e -> viewModel.setDateRange(s, e) },
+                    onClear   = { viewModel.clearDateRange() },
+                )
+
                 // ── Filter row: entry kinds (multi-select) ─────────────────
+                val kindDisplayOrder = listOf(
+                    LogEntryKind.METRIC,
+                    LogEntryKind.PULSE,
+                    LogEntryKind.HUE,
+                    LogEntryKind.WORD,
+                    LogEntryKind.FREE_NOTE,
+                    LogEntryKind.AUDIO,
+                )
                 val allKinds = LogEntryKind.entries
                 val allSelected = state.filter.kinds.size == allKinds.size
                 LazyRow(
@@ -115,7 +134,7 @@ fun LogScreen(
                             label    = { Text("All") },
                         )
                     }
-                    items(allKinds) { kind ->
+                    items(kindDisplayOrder) { kind ->
                         FilterChip(
                             selected = kind in state.filter.kinds,
                             onClick  = { viewModel.toggleKind(kind) },
@@ -130,8 +149,16 @@ fun LogScreen(
                     LazyRow(
                         modifier              = Modifier.padding(bottom = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment     = Alignment.CenterVertically,
                     ) {
                         if (hasArchived) {
+                            item {
+                                FilterChip(
+                                    selected = state.filter.metricScope is MetricScope.All,
+                                    onClick  = { viewModel.setMetricScope(MetricScope.All) },
+                                    label    = { Text("All metrics") },
+                                )
+                            }
                             item {
                                 FilterChip(
                                     selected = state.filter.metricScope is MetricScope.Active,
@@ -147,13 +174,12 @@ fun LogScreen(
                                 )
                             }
                             item {
-                                FilterChip(
-                                    selected = state.filter.metricScope is MetricScope.All,
-                                    onClick  = { viewModel.setMetricScope(MetricScope.All) },
-                                    label    = { Text("All metrics") },
+                                androidx.compose.material3.VerticalDivider(
+                                    modifier = Modifier
+                                        .height(20.dp)
+                                        .padding(horizontal = 4.dp),
                                 )
                             }
-                            item { Spacer(Modifier.width(4.dp)) }
                         }
                         // "All" sub-chip = clear the narrow set, i.e. include every metric in scope.
                         item {
@@ -215,8 +241,9 @@ fun LogScreen(
                                         timeFormat = timeFormat,
                                     )
                                     is LogEntry.AudioLogEntry -> AudioRow(
-                                        audio      = logEntry.audio,
+                                        entry      = logEntry,
                                         timeFormat = timeFormat,
+                                        viewModel  = viewModel,
                                     )
                                 }
                                 HorizontalDivider()
@@ -607,8 +634,13 @@ private fun NoteRow(note: NoteEntity, timeFormat: SimpleDateFormat) {
 // ── Audio row ───────────────────────────────────────────────────────────────────
 
 @Composable
-private fun AudioRow(audio: AudioEntity, timeFormat: SimpleDateFormat) {
-    val durationSec = audio.durationMs / 1000
+private fun AudioRow(
+    entry      : LogEntry.AudioLogEntry,
+    timeFormat : SimpleDateFormat,
+    viewModel  : LogViewModel,
+) {
+    val audio        = entry.audio
+    val durationSec  = audio.durationMs / 1000
     val durationLabel = if (durationSec >= 60)
         "${durationSec / 60}m ${durationSec % 60}s"
     else
@@ -630,14 +662,22 @@ private fun AudioRow(audio: AudioEntity, timeFormat: SimpleDateFormat) {
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text  = "Audio",
+                    text  = "Audio  ·  $durationLabel",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
+                // Subtitle: attached note preview (analogous to the hex value
+                // shown under hue entries). Always rendered so the row is
+                // discoverable as note-bearing — tap-expand to add one.
+                val subtitle = entry.noteText?.takeIf { it.isNotBlank() }
+                    ?: "(no note — tap to add)"
                 Text(
-                    text  = durationLabel,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text     = subtitle,
+                    style    = MaterialTheme.typography.bodySmall,
+                    color    = if (entry.noteText.isNullOrBlank())
+                                   MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                               else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
                 )
             }
         }
@@ -646,12 +686,49 @@ private fun AudioRow(audio: AudioEntity, timeFormat: SimpleDateFormat) {
             enter   = expandVertically(),
             exit    = shrinkVertically(),
         ) {
-            AudioPlayer(
-                filePath   = audio.filePath,
-                durationMs = audio.durationMs,
-                modifier   = Modifier.padding(start = 56.dp, end = 8.dp, bottom = 8.dp),
-            )
+            Column(modifier = Modifier.padding(start = 56.dp, end = 8.dp, bottom = 8.dp)) {
+                AudioPlayer(
+                    filePath   = audio.filePath,
+                    durationMs = audio.durationMs,
+                )
+                Spacer(Modifier.height(8.dp))
+                AudioNoteEditor(
+                    audioTimestamp = audio.timestamp,
+                    existingNoteId = entry.noteId,
+                    existingText   = entry.noteText.orEmpty(),
+                    onSave         = { text ->
+                        viewModel.saveAudioNote(audio.timestamp, entry.noteId, text)
+                    },
+                )
+            }
         }
+    }
+}
+
+@Composable
+private fun AudioNoteEditor(
+    audioTimestamp: Long,
+    existingNoteId: Long?,
+    existingText  : String,
+    onSave        : (String) -> Unit,
+) {
+    var text by remember(audioTimestamp, existingNoteId, existingText) {
+        mutableStateOf(existingText)
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        OutlinedTextField(
+            value         = text,
+            onValueChange = { text = it },
+            placeholder   = { Text("Add a note or tag…") },
+            singleLine    = false,
+            maxLines      = 4,
+            modifier      = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(8.dp))
+        TextButton(
+            onClick = { onSave(text) },
+            enabled = text != existingText,
+        ) { Text("Save") }
     }
 }
 
@@ -715,9 +792,12 @@ private fun AudioPlayer(
         modifier          = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(
+        // Filled tonal so the play/pause is a clearly visible round button
+        // against any surrounding background, with an explicit contrasting tint
+        // on the icon (don't rely on ambient LocalContentColor).
+        FilledTonalIconButton(
             onClick = {
-                if (!prepared) return@IconButton
+                if (!prepared) return@FilledTonalIconButton
                 if (isPlaying) {
                     try { player.pause() } catch (_: Exception) {}
                     isPlaying = false
@@ -729,10 +809,15 @@ private fun AudioPlayer(
                 }
             },
             enabled = prepared,
+            colors  = IconButtonDefaults.filledTonalIconButtonColors(
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor   = MaterialTheme.colorScheme.onPrimaryContainer,
+            ),
         ) {
             Icon(
                 imageVector        = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                 contentDescription = if (isPlaying) "Pause" else "Play",
+                tint               = MaterialTheme.colorScheme.onPrimaryContainer,
             )
         }
         Text(
@@ -840,4 +925,181 @@ private fun LogEntryKind.label(): String = when (this) {
     LogEntryKind.FREE_NOTE -> "Notes"
     LogEntryKind.HUE       -> "Hues"
     LogEntryKind.AUDIO     -> "Audio"
+}
+
+// ── Date-range filter ─────────────────────────────────────────────────────────
+
+/**
+ * Preset presets correspond to dateStart/dateEnd values. The custom range
+ * opens a [DateRangePicker] dialog to set arbitrary bounds.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DateRangeFilterRow(
+    startMs : Long?,
+    endMs   : Long?,
+    onSet   : (Long?, Long?) -> Unit,
+    onClear : () -> Unit,
+) {
+    var showPicker by remember { mutableStateOf(false) }
+    val now    = remember { java.util.Calendar.getInstance() }
+    fun startOfDay(daysBack: Int): Long {
+        val c = java.util.Calendar.getInstance()
+        c.set(java.util.Calendar.HOUR_OF_DAY, 0)
+        c.set(java.util.Calendar.MINUTE,      0)
+        c.set(java.util.Calendar.SECOND,      0)
+        c.set(java.util.Calendar.MILLISECOND, 0)
+        c.add(java.util.Calendar.DAY_OF_YEAR, -daysBack)
+        return c.timeInMillis
+    }
+    fun startOfThisMonth(): Long {
+        val c = java.util.Calendar.getInstance()
+        c.set(java.util.Calendar.DAY_OF_MONTH, 1)
+        c.set(java.util.Calendar.HOUR_OF_DAY, 0)
+        c.set(java.util.Calendar.MINUTE,      0)
+        c.set(java.util.Calendar.SECOND,      0)
+        c.set(java.util.Calendar.MILLISECOND, 0)
+        return c.timeInMillis
+    }
+
+    val today = startOfDay(0)
+    val isAll      = startMs == null && endMs == null
+    val isToday    = startMs == today && endMs == null
+    val is7d       = startMs == startOfDay(6)  && endMs == null
+    val is30d      = startMs == startOfDay(29) && endMs == null
+    val isMonth    = startMs == startOfThisMonth() && endMs == null
+    val isCustom   = !isAll && !isToday && !is7d && !is30d && !isMonth
+
+    LazyRow(
+        modifier              = Modifier.padding(top = 8.dp, bottom = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item {
+            FilterChip(
+                selected = isAll,
+                onClick  = { onClear() },
+                label    = { Text("All time") },
+            )
+        }
+        item {
+            FilterChip(
+                selected = isToday,
+                onClick  = { onSet(today, null) },
+                label    = { Text("Today") },
+            )
+        }
+        item {
+            FilterChip(
+                selected = is7d,
+                onClick  = { onSet(startOfDay(6), null) },
+                label    = { Text("7 days") },
+            )
+        }
+        item {
+            FilterChip(
+                selected = is30d,
+                onClick  = { onSet(startOfDay(29), null) },
+                label    = { Text("30 days") },
+            )
+        }
+        item {
+            FilterChip(
+                selected = isMonth,
+                onClick  = { onSet(startOfThisMonth(), null) },
+                label    = { Text("This month") },
+            )
+        }
+        item {
+            FilterChip(
+                selected = isCustom,
+                onClick  = { showPicker = true },
+                label    = {
+                    val label = if (isCustom) formatDateRange(startMs, endMs) else "Custom…"
+                    Text(label)
+                },
+            )
+        }
+    }
+
+    if (showPicker) {
+        DateRangePickerDialog(
+            initialStartMs = startMs,
+            initialEndMs   = endMs,
+            onDismiss      = { showPicker = false },
+            onConfirm      = { s, e ->
+                onSet(s, e)
+                showPicker = false
+            },
+        )
+    }
+    @Suppress("UNUSED_EXPRESSION") now
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DateRangePickerDialog(
+    initialStartMs: Long?,
+    initialEndMs  : Long?,
+    onDismiss     : () -> Unit,
+    onConfirm     : (Long?, Long?) -> Unit,
+) {
+    // Sensible defaults for a backwards-looking log filter:
+    //   - if nothing is set, prefill "last 7 days → today"
+    //   - if only the start is set (preset), prefill end = today
+    //   - never prefill a start in the future
+    // The picker tracks selections at UTC-midnight, so we feed start-of-day
+    // UTC values rather than the inclusive +24h-1ms end values we persist.
+    fun startOfDayUtc(timeMs: Long): Long {
+        val c = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+        c.timeInMillis = timeMs
+        c.set(java.util.Calendar.HOUR_OF_DAY, 0)
+        c.set(java.util.Calendar.MINUTE, 0)
+        c.set(java.util.Calendar.SECOND, 0)
+        c.set(java.util.Calendar.MILLISECOND, 0)
+        return c.timeInMillis
+    }
+    val todayUtc = startOfDayUtc(System.currentTimeMillis())
+    val defaultStart = initialStartMs?.let { startOfDayUtc(it) }
+        ?: (todayUtc - 6L * 24 * 60 * 60 * 1000)
+    val defaultEnd   = initialEndMs?.let { startOfDayUtc(it) } ?: todayUtc
+
+    val currentYear  = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+    val pickerState = androidx.compose.material3.rememberDateRangePickerState(
+        initialSelectedStartDateMillis = defaultStart,
+        initialSelectedEndDateMillis   = defaultEnd,
+        yearRange                      = (currentYear - 10)..currentYear,
+        selectableDates = object : androidx.compose.material3.SelectableDates {
+            override fun isSelectableDate(utcTimeMillis: Long): Boolean =
+                utcTimeMillis <= todayUtc
+            override fun isSelectableYear(year: Int): Boolean =
+                year <= currentYear
+        },
+    )
+    androidx.compose.material3.DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(onClick = {
+                val s = pickerState.selectedStartDateMillis
+                // Make the end-of-day inclusive by adding 24h-1ms when an end day is picked.
+                val e = pickerState.selectedEndDateMillis?.let { it + 24L * 60 * 60 * 1000 - 1 }
+                onConfirm(s, e)
+            }) { Text("OK") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    ) {
+        androidx.compose.material3.DateRangePicker(
+            state    = pickerState,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        )
+    }
+}
+
+/** Compact "Mar 5 → Mar 12" label for the custom-range chip. */
+private fun formatDateRange(startMs: Long?, endMs: Long?): String {
+    val fmt = SimpleDateFormat("MMM d", java.util.Locale.getDefault())
+    val s   = startMs?.let { fmt.format(Date(it)) } ?: "…"
+    val e   = endMs  ?.let { fmt.format(Date(it)) } ?: "now"
+    return "$s → $e"
 }
