@@ -8,4 +8,6 @@ data class Panel(
     val gridRowSpan: Int = 1,
     val displayConfig: String = "{}",
     val sortOrder: Int = 0,
+    val parentPanelId: Long? = null,
+    val positionInParent: Int = 0,
 )

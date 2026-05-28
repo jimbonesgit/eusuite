@@ -12,6 +12,7 @@ import com.eumeter.app.data.local.dao.NoteDao
 import com.eumeter.app.data.local.dao.PanelDao
 import com.eumeter.app.data.local.dao.PulseDao
 import com.eumeter.app.data.local.dao.SurveyDao
+import com.eumeter.app.data.local.dao.TagDao
 import com.eumeter.app.data.local.entity.AnswerEntity
 import com.eumeter.app.data.local.entity.AudioEntity
 import com.eumeter.app.data.local.entity.HueEntity
@@ -24,6 +25,7 @@ import com.eumeter.app.data.local.entity.PulseEntity
 import com.eumeter.app.data.local.entity.QuestionEntity
 import com.eumeter.app.data.local.entity.SurveyEntity
 import com.eumeter.app.data.local.entity.SurveyResponseEntity
+import com.eumeter.app.data.local.entity.TagEntity
 
 @Database(
     entities = [
@@ -39,8 +41,9 @@ import com.eumeter.app.data.local.entity.SurveyResponseEntity
         QuestionEntity::class,
         SurveyResponseEntity::class,
         AnswerEntity::class,
+        TagEntity::class,
     ],
-    version = 6,
+    version = 15,
     exportSchema = true,
 )
 abstract class EumeterDatabase : RoomDatabase() {
@@ -52,6 +55,7 @@ abstract class EumeterDatabase : RoomDatabase() {
     abstract fun metricEntryDao(): MetricEntryDao
     abstract fun panelDao(): PanelDao
     abstract fun surveyDao(): SurveyDao
+    abstract fun tagDao(): TagDao
 }
 
 val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -166,5 +170,91 @@ val MIGRATION_5_6 = object : Migration(5, 6) {
         )
         db.execSQL("DROP TABLE `metrics`")
         db.execSQL("ALTER TABLE `metrics_new` RENAME TO `metrics`")
+    }
+}
+
+val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `metric_entries` ADD COLUMN `isSummary` INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+val MIGRATION_7_8 = object : Migration(7, 8) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        val migrationTs = System.currentTimeMillis()
+        db.execSQL("ALTER TABLE `metrics` ADD COLUMN `createdAt` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE `metrics` ADD COLUMN `lifecycleLog` TEXT")
+        // Existing metrics: we don't know their true creation date, so we record the
+        // migration timestamp as the earliest known lower bound. Going forward, new
+        // metrics set createdAt precisely at creation time.
+        db.execSQL("UPDATE metrics SET createdAt = $migrationTs")
+    }
+}
+
+val MIGRATION_8_9 = object : Migration(8, 9) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `metric_entries` ADD COLUMN `isReset` INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+val MIGRATION_9_10 = object : Migration(9, 10) {
+    // Grid density doubled: 4-column/96dp → 8-column/48dp.
+    // All existing panel positions and spans are multiplied by 2 so that
+    // panels keep the same physical screen size after the change.
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("UPDATE panels SET gridCol = gridCol * 2, gridRow = gridRow * 2, gridColSpan = gridColSpan * 2, gridRowSpan = gridRowSpan * 2")
+    }
+}
+
+val MIGRATION_10_11 = object : Migration(10, 11) {
+    // Nested compound panels: panels can now be children of other panels.
+    // parentPanelId = null means top-level (on home grid); non-null means nested.
+    // positionInParent = unified display position within the parent's folder.
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `panels` ADD COLUMN `parentPanelId` INTEGER")
+        db.execSQL("ALTER TABLE `panels` ADD COLUMN `positionInParent` INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+val MIGRATION_11_12 = object : Migration(11, 12) {
+    // Tags: free-text space-separated tag strings added to notes, audio recordings,
+    // and metrics to support external export/filtering (e.g. Obsidian scripts).
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `notes` ADD COLUMN `tags` TEXT")
+        db.execSQL("ALTER TABLE `audio_recordings` ADD COLUMN `tags` TEXT")
+        db.execSQL("ALTER TABLE `metrics` ADD COLUMN `tags` TEXT")
+    }
+}
+
+val MIGRATION_12_13 = object : Migration(12, 13) {
+    // Note field on pulse entries.
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `pulses` ADD COLUMN `note` TEXT")
+    }
+}
+
+val MIGRATION_13_14 = object : Migration(13, 14) {
+    // Structured tag list: replaces free-text tag strings with a managed table.
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS `tag_list` (
+                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                `name` TEXT NOT NULL
+            )"""
+        )
+    }
+}
+
+val MIGRATION_14_15 = object : Migration(14, 15) {
+    // Unique constraint on metric names. Deduplicate first to avoid constraint failures
+    // on any existing data, then add the unique index.
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """UPDATE metrics SET name = name || ' (' || id || ')'
+               WHERE id NOT IN (SELECT MIN(id) FROM metrics GROUP BY name)"""
+        )
+        db.execSQL(
+            "CREATE UNIQUE INDEX IF NOT EXISTS `index_metrics_name` ON `metrics` (`name`)"
+        )
     }
 }

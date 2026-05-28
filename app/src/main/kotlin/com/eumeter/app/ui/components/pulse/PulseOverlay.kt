@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -84,6 +83,7 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.eumeter.app.ui.components.TagPickerSection
 import com.eumeter.app.ui.components.pulse.internal.AudioSheet
 import com.eumeter.app.ui.components.pulse.internal.HueButton
 import com.eumeter.app.ui.components.pulse.internal.HueFieldCanvas
@@ -125,6 +125,7 @@ fun PulseOverlay(
     viewModel: PulseViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val availableTagNames by viewModel.availableTagNames.collectAsStateWithLifecycle()
 
     // Activity-root view + its on-screen position; needed to translate sheet-popup
     // coords (which live in a separate window) into root-Box coords.
@@ -176,6 +177,7 @@ fun PulseOverlay(
     // Pre-loaded duration/text when re-opening AudioSheet for an existing entry
     var audioSheetInitialDurationMs by remember { mutableLongStateOf(0L) }
     var audioSheetInitialNoteText   by remember { mutableStateOf("") }
+    var audioSheetInitialTags       by remember { mutableStateOf<String?>(null) }
     // Recovered recording from a pending-discard undo
     var audioSheetRecoveredPath     by remember { mutableStateOf("") }
     var audioSheetRecoveredMs       by remember { mutableLongStateOf(0L) }
@@ -188,6 +190,9 @@ fun PulseOverlay(
     var showDiscardChip             by remember { mutableStateOf(false) }
     // Shows briefly after the annotator closes with every field cleared.
     var showAnnotationDiscardedChip by remember { mutableStateOf(false) }
+    // Free-note discard/undo state.
+    var freeNoteDiscardedText       by remember { mutableStateOf("") }
+    var showFreeNoteDiscardChip     by remember { mutableStateOf(false) }
     var discardedRecorder           by remember { mutableStateOf<MediaRecorder?>(null) }
     var audioSheetResumeRecorder    by remember { mutableStateOf<MediaRecorder?>(null) }
 
@@ -416,7 +421,7 @@ fun PulseOverlay(
                 modifier    = Modifier.offset {
                     IntOffset((cx - halfPx).toInt(), (cy - gapPx - halfPx).toInt())
                 },
-                onClick = { noteMenuExpanded = false; noteHoveredIndex = null; showFreeNoteSheet = true },
+                onClick = { noteMenuExpanded = false; noteHoveredIndex = null; freeNoteDiscardedText = ""; showFreeNoteSheet = true },
             )
             // Word option — DIAGONAL (NE)
             NoteMenuOption(
@@ -774,6 +779,22 @@ fun PulseOverlay(
                         audioSheetRecoveredPath = ""
                         audioSheetRecoveredMs   = 0L
                         showDiscardChip         = false
+                    },
+                )
+            }
+
+            // Free-note discard-undo chip
+            if (showFreeNoteDiscardChip) {
+                PostPulseChip(
+                    label         = "Discarded \u00b7 tap to undo",
+                    autoDismissMs = 4_000L,
+                    onTap         = {
+                        showFreeNoteDiscardChip = false
+                        showFreeNoteSheet       = true
+                    },
+                    onExpire      = {
+                        freeNoteDiscardedText   = ""
+                        showFreeNoteDiscardChip = false
                     },
                 )
             }
@@ -1381,8 +1402,6 @@ fun PulseOverlay(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .imePadding()  // keyboard must not cover sheet — see annotator keyboard fix above
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -1413,22 +1432,23 @@ fun PulseOverlay(
 
     // ── Free-note sheet (drag-up / Note) ─────────────────────────────────────
     if (showFreeNoteSheet) {
-        var freeNoteText  by remember { mutableStateOf("") }
+        // Initialise from discarded text when re-opening via undo; blank on fresh open.
+        var freeNoteText  by remember { mutableStateOf(freeNoteDiscardedText) }
+        var freeNoteTags  by remember { mutableStateOf<String?>(null) }
         val freeNoteFocus = remember { FocusRequester() }
         InlineBottomSheet(
             onDismiss = {
                 val trimmed = freeNoteText.trim()
-                if (trimmed.isNotBlank()) viewModel.logFreeNote(trimmed)
+                if (trimmed.isNotBlank()) viewModel.logFreeNote(trimmed, freeNoteTags)
+                freeNoteDiscardedText = ""
                 showFreeNoteSheet = false
             },
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .imePadding()  // keyboard must not cover sheet — see annotator keyboard fix above
                     .padding(horizontal = 20.dp)
-                    .padding(top = 16.dp, bottom = 8.dp),
+                    .padding(top = 16.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 OutlinedTextField(
@@ -1440,14 +1460,30 @@ fun PulseOverlay(
                     maxLines      = 12,
                     modifier      = Modifier.fillMaxWidth().focusRequester(freeNoteFocus),
                 )
+                TagPickerSection(
+                    currentTags   = freeNoteTags,
+                    availableTags = availableTagNames,
+                    onTagsChanged = { freeNoteTags = it },
+                    modifier      = Modifier.fillMaxWidth(),
+                )
                 Row(
-                    horizontalArrangement = Arrangement.End,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
+                    TextButton(onClick = {
+                        val trimmed = freeNoteText.trim()
+                        freeNoteDiscardedText = trimmed
+                        if (trimmed.isNotBlank()) showFreeNoteDiscardChip = true
+                        freeNoteText = ""
+                        freeNoteTags = null
+                        showFreeNoteSheet = false
+                    }) { Text("Discard") }
                     FilledTonalButton(onClick = {
                         val trimmed = freeNoteText.trim()
-                        if (trimmed.isNotBlank()) viewModel.logFreeNote(trimmed)
+                        if (trimmed.isNotBlank()) viewModel.logFreeNote(trimmed, freeNoteTags)
+                        freeNoteDiscardedText = ""
                         freeNoteText = ""
+                        freeNoteTags = null
                         showFreeNoteSheet = false
                     }) { Text("Save") }
                 }
@@ -1463,6 +1499,8 @@ fun PulseOverlay(
             autoStart           = audioAutoStart,
             initialDurationMs   = audioSheetInitialDurationMs,
             initialNoteText     = audioSheetInitialNoteText,
+            initialTags         = audioSheetInitialTags,
+            availableTags       = availableTagNames,
             recoveredAudioPath  = audioSheetRecoveredPath,
             recoveredDurationMs = audioSheetRecoveredMs,
             resumeRecorder      = audioSheetResumeRecorder,
@@ -1475,7 +1513,7 @@ fun PulseOverlay(
                 discardedRecorder  = recorder
                 showDiscardChip    = true
             },
-            onSave            = { path, ms, text ->
+            onSave            = { path, ms, text, tags ->
                 if (addToTs != null) {
                     // Edit mode: add new segment if there is one, save text separately.
                     if (path.isNotEmpty() && ms > 500L) {
@@ -1487,13 +1525,14 @@ fun PulseOverlay(
                     savedTimestamps       = savedTimestamps + addToTs
                     audioReplaceTimestamp = null
                 } else if (path.isNotEmpty()) {
-                    viewModel.logAudio(path, ms, text)
+                    viewModel.logAudio(path, ms, text, tags)
                 }
             },
             onDismiss = {
                 // Reset initial params so the next fresh open starts clean.
                 audioSheetInitialDurationMs = 0L
                 audioSheetInitialNoteText   = ""
+                audioSheetInitialTags       = null
                 audioSheetResumeRecorder    = null
                 // Keep recoveredPath/Ms if a discard chip is pending — the chip
                 // needs them to reopen the sheet.
@@ -1530,8 +1569,6 @@ fun PulseOverlay(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .imePadding()
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -1545,9 +1582,10 @@ fun PulseOverlay(
                     modifier      = Modifier.fillMaxWidth().focusRequester(noteEditFocus),
                 )
                 Row(
-                    horizontalArrangement = Arrangement.End,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
+                    TextButton(onClick = { showNoteEditSheet = false }) { Text("Discard") }
                     FilledTonalButton(onClick = {
                         val text = noteEditText.trim()
                         if (noteEditEntry != null) {
@@ -1701,11 +1739,12 @@ private fun InlineBottomSheet(
     onDismiss: () -> Unit,
     content: @Composable () -> Unit,
 ) {
+    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .navigationBarsPadding()
-            .padding(bottom = 104.dp),
+            .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
+            .padding(bottom = if (imeVisible) 0.dp else 104.dp),
     ) {
         Box(
             modifier = Modifier

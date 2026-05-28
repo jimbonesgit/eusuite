@@ -1,10 +1,20 @@
 package com.eumeter.app.ui.components.panel
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.ui.geometry.Offset
@@ -12,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.MaterialTheme
@@ -26,6 +37,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.eumeter.app.domain.model.Metric
@@ -34,7 +48,11 @@ import com.eumeter.app.domain.model.PanelWithMetrics
 import com.eumeter.app.ui.gesture.PanelGestureEvent
 import com.eumeter.app.ui.gesture.panelGestures
 import com.eumeter.app.ui.screens.home.HomeViewModel
+import com.eumeter.app.ui.theme.AmberGlow
 import com.eumeter.app.ui.theme.BoolFalseDefault
+import com.eumeter.app.ui.util.contrastingContentColor
+import com.eumeter.app.ui.util.label
+import com.eumeter.app.ui.util.parseColorOrDefault
 import org.json.JSONObject
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -57,18 +75,29 @@ fun PanelCard(
     onDisplayConfigChange: (String) -> Unit,
     onDelete: () -> Unit,
     onTimerTap: (metricId: Long) -> Unit = {},
+    onTimerStart: (metricId: Long, targetMs: Long?) -> Unit = { _, _ -> },
     onTimerStop: (metricId: Long) -> Unit = {},
     onTimerCancel: (metricId: Long) -> Unit = {},
-    onTimerMenuDragReveal: (metricId: Long) -> Unit = {},
-    onTimerMenuDragUpdate: (metricId: Long, Offset) -> Unit = { _, _ -> },
-    onTimerMenuDragRelease: (metricId: Long, Offset) -> Unit = { _, _ -> },
-    onTimerButtonPositioned: (metricId: Long, Offset) -> Unit = { _, _ -> },
     onCompoundTap: () -> Unit = {},
     onLongPress: () -> Unit = {},
     onManualEntry: (metricId: Long, isInteger: Boolean, unit: String, current: String) -> Unit = { _, _, _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val metrics = panelWithMetrics.metrics
+
+    // Spacer panel: no metrics, displayConfig marks it as a spacer.
+    val isSpacerPanel = metrics.isEmpty() && runCatching {
+        JSONObject(panelWithMetrics.panel.displayConfig).optBoolean("spacer", false)
+    }.getOrDefault(false)
+    if (isSpacerPanel) {
+        SpacerPanelContent(
+            displayConfig = panelWithMetrics.panel.displayConfig,
+            onLongPress   = onLongPress,
+            modifier      = modifier,
+        )
+        return
+    }
+
     if (metrics.isEmpty()) return
 
     if (metrics.size == 1) {
@@ -80,6 +109,8 @@ fun PanelCard(
             recentlyLogged = metrics[0].id in recentlyLoggedMetricIds,
             periodTotal    = panelWithMetrics.periodTotals[metrics[0].id],
             periodCount    = panelWithMetrics.periodCounts[metrics[0].id] ?: 0,
+            goalSatisfied  = panelWithMetrics.metricSatisfied[metrics[0].id],
+            activeThisPeriod = panelWithMetrics.metricActiveThisPeriod[metrics[0].id] ?: true,
             onTapBoolean      = onTapBoolean,
             onTapIncrement    = onTapIncrement,
             onTapIncrementInt = onTapIncrementInt,
@@ -90,14 +121,11 @@ fun PanelCard(
             onSliderActivate   = onSliderActivate,
             onLongPress        = onLongPress,
             onManualEntry      = onManualEntry,
-            onTimerTap              = { onTimerTap(metrics[0].id) },
-            onTimerStop             = { onTimerStop(metrics[0].id) },
-            onTimerCancel           = { onTimerCancel(metrics[0].id) },
-            onTimerMenuDragReveal   = { onTimerMenuDragReveal(metrics[0].id) },
-            onTimerMenuDragUpdate   = { pos -> onTimerMenuDragUpdate(metrics[0].id, pos) },
-            onTimerMenuDragRelease  = { pos -> onTimerMenuDragRelease(metrics[0].id, pos) },
-            onTimerButtonPositioned = { center -> onTimerButtonPositioned(metrics[0].id, center) },
-            modifier                = modifier,
+            onTimerTap    = { onTimerTap(metrics[0].id) },
+            onTimerStart  = { targetMs -> onTimerStart(metrics[0].id, targetMs) },
+            onTimerStop   = { onTimerStop(metrics[0].id) },
+            onTimerCancel = { onTimerCancel(metrics[0].id) },
+            modifier      = modifier,
         )
     } else {
         val displayConfig  = panelWithMetrics.panel.displayConfig
@@ -121,20 +149,24 @@ fun PanelCard(
                 onSliderActivate        = onSliderActivate,
                 onLongPress             = onLongPress,
                 onManualEntry           = onManualEntry,
-                onTimerTap              = onTimerTap,
-                onTimerStop             = onTimerStop,
-                onTimerCancel           = onTimerCancel,
-                onTimerMenuDragReveal   = onTimerMenuDragReveal,
-                onTimerMenuDragUpdate   = onTimerMenuDragUpdate,
-                onTimerMenuDragRelease  = onTimerMenuDragRelease,
-                onTimerButtonPositioned = onTimerButtonPositioned,
-                onCompoundTap           = onCompoundTap,
+                onTimerTap    = onTimerTap,
+                onTimerStart  = onTimerStart,
+                onTimerStop   = onTimerStop,
+                onTimerCancel = onTimerCancel,
+                onCompoundTap = onCompoundTap,
                 modifier                = modifier,
             )
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
+// Pages used by CompoundSlidingPanel: optional front page, direct metrics, child panels.
+private sealed class PanelPage {
+    object FrontFace : PanelPage()
+    data class MetricPage(val metric: Metric) : PanelPage()
+    data class ChildPage(val child: PanelWithMetrics) : PanelPage()
+}
+
 @Composable
 private fun CompoundSlidingPanel(
     panelWithMetrics        : PanelWithMetrics,
@@ -152,23 +184,45 @@ private fun CompoundSlidingPanel(
     onSliderActivate  : (metricId: Long, value: Float, min: Float, max: Float, isInteger: Boolean, unit: String) -> Unit,
     onLongPress       : () -> Unit,
     onManualEntry     : (metricId: Long, isInteger: Boolean, unit: String, current: String) -> Unit,
-    onTimerTap        : (metricId: Long) -> Unit,
-    onTimerStop       : (metricId: Long) -> Unit,
-    onTimerCancel     : (metricId: Long) -> Unit,
-    onTimerMenuDragReveal   : (metricId: Long) -> Unit,
-    onTimerMenuDragUpdate   : (metricId: Long, Offset) -> Unit,
-    onTimerMenuDragRelease  : (metricId: Long, Offset) -> Unit,
-    onTimerButtonPositioned : (metricId: Long, Offset) -> Unit,
-    onCompoundTap     : () -> Unit,
-    modifier          : Modifier = Modifier,
+    onTimerTap    : (metricId: Long) -> Unit,
+    onTimerStart  : (metricId: Long, targetMs: Long?) -> Unit,
+    onTimerStop   : (metricId: Long) -> Unit,
+    onTimerCancel : (metricId: Long) -> Unit,
+    onCompoundTap : () -> Unit,
+    modifier      : Modifier = Modifier,
 ) {
+    val satisfiedColor = remember(displayConfig) {
+        try { parseColorOrDefault(JSONObject(displayConfig).optString("colorHex", ""), AmberGlow) }
+        catch (_: Exception) { AmberGlow }
+    }
+    val bgColor by animateColorAsState(
+        targetValue   = when {
+            !panelWithMetrics.compoundSatisfied          -> BoolFalseDefault
+            panelWithMetrics.compoundActiveThisPeriod    -> satisfiedColor
+            else -> lerp(BoolFalseDefault, satisfiedColor, 0.45f)
+        },
+        animationSpec = tween(300),
+        label         = "compound_bg",
+    )
     val showFrontPage = remember(displayConfig) {
         try { JSONObject(displayConfig).optBoolean("showFrontPage", false) }
         catch (_: Exception) { false }
     }
-    // Pages: optional front page at virtual index 0, then each metric in order.
-    val pageItems: List<Metric?> = remember(metrics, showFrontPage) {
-        if (showFrontPage) listOf(null) + metrics else metrics
+    val pageItems: List<PanelPage> = remember(metrics, panelWithMetrics.childPanels, panelWithMetrics.metricPositions, showFrontPage) {
+        buildList {
+            if (showFrontPage) add(PanelPage.FrontFace)
+            // Interleave metrics and child panels in unified position order so that
+            // reordering in the folder popup is reflected when swiping through the panel.
+            val combined = buildList {
+                metrics.forEach { m ->
+                    add((panelWithMetrics.metricPositions[m.id] ?: Int.MAX_VALUE) to PanelPage.MetricPage(m))
+                }
+                panelWithMetrics.childPanels.forEach { c ->
+                    add(c.panel.positionInParent to PanelPage.ChildPage(c))
+                }
+            }
+            combined.sortedBy { it.first }.forEach { add(it.second) }
+        }
     }
     val totalItems = pageItems.size
     // Wrap-around carousel: large virtual count starting in the middle.
@@ -177,9 +231,7 @@ private fun CompoundSlidingPanel(
     Box(modifier = modifier) {
         Surface(
             shape    = MaterialTheme.shapes.medium,
-            // Universal incomplete-slot grey (see docs/design-system/COLOUR.md)
-            // so compound panels match the resting colour of single-metric panels.
-            color    = BoolFalseDefault,
+            color    = bgColor,
             modifier = Modifier.fillMaxSize().panelGestures(key = panelWithMetrics.panel.id) { event ->
                 // Compound sliding panel: only edit-mode is meaningful at the
                 // outer surface. Horizontal drift is consumed by the inner
@@ -188,41 +240,62 @@ private fun CompoundSlidingPanel(
             },
         ) {
             HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
-                val item = pageItems[page % totalItems]
-                if (item == null) {
-                    CompoundFrontFace(
-                        panelWithMetrics = panelWithMetrics,
-                        displayConfig    = displayConfig,
-                        onLongPress      = onLongPress,
-                        onTap            = onCompoundTap,
-                    )
-                } else {
-                    SingleMetricPanel(
-                        metric            = item,
-                        latestEntry       = panelWithMetrics.latestEntries[item.id],
-                        displayConfig     = displayConfig,
-                        timerState        = timerStates[item.id],
-                        recentlyLogged    = item.id in recentlyLoggedMetricIds,
-                        periodTotal       = panelWithMetrics.periodTotals[item.id],
-                        periodCount       = panelWithMetrics.periodCounts[item.id] ?: 0,
-                        onTapBoolean      = onTapBoolean,
-                        onTapIncrement    = onTapIncrement,
-                        onTapIncrementInt = onTapIncrementInt,
-                        onLogString       = onLogString,
-                        onLogChoice       = onLogChoice,
-                        onSliderRelease    = onSliderRelease,
-                        onSliderReleaseInt = onSliderReleaseInt,
-                        onSliderActivate   = onSliderActivate,
-                        onLongPress        = onLongPress,
-                        onManualEntry      = onManualEntry,
-                        onTimerTap              = { onTimerTap(item.id) },
-                        onTimerStop             = { onTimerStop(item.id) },
-                        onTimerCancel           = { onTimerCancel(item.id) },
-                        onTimerMenuDragReveal   = { onTimerMenuDragReveal(item.id) },
-                        onTimerMenuDragUpdate   = { pos -> onTimerMenuDragUpdate(item.id, pos) },
-                        onTimerMenuDragRelease  = { pos -> onTimerMenuDragRelease(item.id, pos) },
-                        onTimerButtonPositioned = { center -> onTimerButtonPositioned(item.id, center) },
-                    )
+                when (val item = pageItems[page % totalItems]) {
+                    is PanelPage.FrontFace -> {
+                        CompoundFrontFace(
+                            panelWithMetrics = panelWithMetrics,
+                            displayConfig    = displayConfig,
+                            onLongPress      = onLongPress,
+                            onTap            = onCompoundTap,
+                        )
+                    }
+                    is PanelPage.MetricPage -> {
+                        SingleMetricPanel(
+                            metric            = item.metric,
+                            latestEntry       = panelWithMetrics.latestEntries[item.metric.id],
+                            displayConfig     = displayConfig,
+                            timerState        = timerStates[item.metric.id],
+                            recentlyLogged    = item.metric.id in recentlyLoggedMetricIds,
+                            periodTotal       = panelWithMetrics.periodTotals[item.metric.id],
+                            periodCount       = panelWithMetrics.periodCounts[item.metric.id] ?: 0,
+                            goalSatisfied     = panelWithMetrics.metricSatisfied[item.metric.id],
+                            activeThisPeriod  = panelWithMetrics.metricActiveThisPeriod[item.metric.id] ?: true,
+                            onTapBoolean      = onTapBoolean,
+                            onTapIncrement    = onTapIncrement,
+                            onTapIncrementInt = onTapIncrementInt,
+                            onLogString       = onLogString,
+                            onLogChoice       = onLogChoice,
+                            onSliderRelease    = onSliderRelease,
+                            onSliderReleaseInt = onSliderReleaseInt,
+                            onSliderActivate   = onSliderActivate,
+                            onLongPress        = onLongPress,
+                            onManualEntry      = onManualEntry,
+                            onTimerTap    = { onTimerTap(item.metric.id) },
+                            onTimerStart  = { targetMs -> onTimerStart(item.metric.id, targetMs) },
+                            onTimerStop   = { onTimerStop(item.metric.id) },
+                            onTimerCancel = { onTimerCancel(item.metric.id) },
+                        )
+                    }
+                    is PanelPage.ChildPage -> {
+                        // Child panel page: shows the child's CompoundFrontFace.
+                        // A 2dp top border signals it is nested within the outer panel.
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            CompoundFrontFace(
+                                panelWithMetrics = item.child,
+                                displayConfig    = item.child.panel.displayConfig,
+                                onLongPress      = onLongPress,
+                                onTap            = onCompoundTap,
+                            )
+                            // Visual indicator: thin top border marks this as a child page
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(2.dp)
+                                    .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.6f))
+                                    .align(Alignment.TopStart),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -249,6 +322,7 @@ private fun CompoundFrontFace(
     val numericMetrics = metrics.filter {
         it.inputType == Metric.InputType.NUMERIC || it.inputType == Metric.InputType.INTEGER
     }
+    val allIntegerMetrics = numericMetrics.isNotEmpty() && numericMetrics.all { it.inputType == Metric.InputType.INTEGER }
     val numericAggregate: Double? = if ((frontNumericMode == "sum" || frontNumericMode == "average") &&
         numericMetrics.isNotEmpty()) {
         val sum = if (frontNumericMode == "sum") {
@@ -256,22 +330,42 @@ private fun CompoundFrontFace(
                 panelWithMetrics.periodTotals[m.id] ?: 0.0
             }
         } else {
+            // "average" mode: accumulate metrics contribute their period total;
+            // non-accumulate metrics contribute their latest entry value.
             numericMetrics.sumOf { m ->
-                panelWithMetrics.latestEntries[m.id]?.valueNumeric
-                    ?: panelWithMetrics.latestEntries[m.id]?.valueInt?.toDouble()
-                    ?: 0.0
+                val mAccum = try { JSONObject(m.config ?: "{}").optBoolean("accumulate", m.inputType == Metric.InputType.INTEGER) } catch (_: Exception) { m.inputType == Metric.InputType.INTEGER }
+                if (mAccum) {
+                    panelWithMetrics.periodTotals[m.id] ?: 0.0
+                } else {
+                    panelWithMetrics.latestEntries[m.id]?.valueNumeric
+                        ?: panelWithMetrics.latestEntries[m.id]?.valueInt?.toDouble()
+                        ?: 0.0
+                }
             }
         }
         if (frontNumericMode == "average") sum / numericMetrics.size else sum
     } else null
 
-    val trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+    val satisfiedColor = remember(displayConfig) {
+        try { parseColorOrDefault(JSONObject(displayConfig).optString("colorHex", ""), AmberGlow) }
+        catch (_: Exception) { AmberGlow }
+    }
+    val bgColor by animateColorAsState(
+        targetValue   = when {
+            !panelWithMetrics.compoundSatisfied          -> BoolFalseDefault
+            panelWithMetrics.compoundActiveThisPeriod    -> satisfiedColor
+            else -> lerp(BoolFalseDefault, satisfiedColor, 0.45f)
+        },
+        animationSpec = tween(300),
+        label         = "compound_front_bg",
+    )
+    val contentColor = contrastingContentColor(bgColor)
+    val trackColor = contentColor.copy(alpha = 0.12f)
     val fillColor  = MaterialTheme.colorScheme.primary
 
     Surface(
         shape    = MaterialTheme.shapes.medium,
-        // Universal incomplete-slot grey — see docs/design-system/COLOUR.md.
-        color    = BoolFalseDefault,
+        color    = bgColor,
         modifier = modifier.fillMaxSize()
             .panelGestures(key = panelWithMetrics.panel.id to "front") { event ->
                 when (event) {
@@ -281,10 +375,21 @@ private fun CompoundFrontFace(
                 }
             },
     ) {
-        Box(Modifier.fillMaxSize()) {
+        val scrollState = rememberScrollState()
+        val noScrollPropagation = remember {
+            object : NestedScrollConnection {
+                override fun onPostScroll(
+                    consumed: androidx.compose.ui.geometry.Offset,
+                    available: androidx.compose.ui.geometry.Offset,
+                    source: NestedScrollSource,
+                ): androidx.compose.ui.geometry.Offset = available
+            }
+        }
+        Box(Modifier.fillMaxSize().nestedScroll(noScrollPropagation)) {
             Column(
                 modifier            = Modifier
-                    .fillMaxSize()
+                    .fillMaxWidth()
+                    .verticalScroll(scrollState)
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -294,8 +399,8 @@ private fun CompoundFrontFace(
                 if (panelName.isNotBlank()) {
                     Text(
                         text = panelName,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = contentColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(bottom = 2.dp)
@@ -304,36 +409,105 @@ private fun CompoundFrontFace(
                 if (numericAggregate != null) {
                     val label = if (frontNumericMode == "average") "Avg" else "Sum"
                     Text(
-                        text  = "$label: ${ "%.4g".format(numericAggregate) }",
+                        text  = "$label: ${if (allIntegerMetrics) Math.round(numericAggregate).toString() else formatCompoundValue(numericAggregate)}",
                         style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = contentColor,
                     )
                 }
                 metrics.forEach { metric ->
-                    val entry     = panelWithMetrics.latestEntries[metric.id]
-                    val valueStr  = compoundFrontValueStr(entry)
-                    val satisfied = panelWithMetrics.metricSatisfied[metric.id] ?: false
+                    val entry    = panelWithMetrics.latestEntries[metric.id]
+                    val isAccum  = try { JSONObject(metric.config ?: "{}").optBoolean("accumulate", metric.inputType == Metric.InputType.INTEGER) } catch (_: Exception) { metric.inputType == Metric.InputType.INTEGER }
+                    val isBool    = metric.inputType == Metric.InputType.BOOLEAN
+                    val boolEntry = if (isBool) entry?.valueBool else null
+                    val valueStr: String? = if (isAccum) {
+                        val total = panelWithMetrics.periodTotals[metric.id]
+                        if (total != null) {
+                            if (metric.inputType == Metric.InputType.INTEGER) Math.round(total).toString()
+                            else formatCompoundValue(total)
+                        } else null
+                    } else {
+                        compoundFrontValueStr(entry)
+                    }
+                    val showValue = try { JSONObject(metric.config ?: "{}").optBoolean("showValue", true) } catch (_: Exception) { true }
                     Row(
-                        modifier             = Modifier.fillMaxWidth(),
-                        verticalAlignment    = Alignment.CenterVertically,
+                        modifier              = Modifier.fillMaxWidth(),
+                        verticalAlignment     = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(
-                            text     = metric.name,
+                            text     = metric.label(),
                             style    = MaterialTheme.typography.labelSmall,
-                            color    = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color    = contentColor.copy(alpha = 0.7f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f).padding(end = 4.dp),
                         )
+                        if (showValue) {
+                            if (isBool && boolEntry != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(androidx.compose.foundation.shape.CircleShape)
+                                        .background(contentColor.copy(alpha = if (boolEntry) 1f else 0.25f)),
+                                )
+                            } else if (!isBool && valueStr != null) {
+                                Text(
+                                    text  = valueStr,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = contentColor,
+                                )
+                            }
+                        }
+                    }
+                }
+                // Child panel rows — visually distinct with a left accent bar
+                panelWithMetrics.childPanels.forEach { childPwm ->
+                    val childName = remember(childPwm.panel.displayConfig) {
+                        try { JSONObject(childPwm.panel.displayConfig).optString("panelName", "") }
+                        catch (_: Exception) { "" }
+                    }.ifBlank { childPwm.metrics.firstOrNull()?.name ?: "Panel" }
+                    Row(
+                        modifier              = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 3.dp)
+                            .drawBehind {
+                                drawRect(
+                                    color  = contentColor.copy(alpha = 0.35f),
+                                    size   = androidx.compose.ui.geometry.Size(3f, size.height),
+                                )
+                            }
+                            .padding(start = 7.dp),
+                        verticalAlignment     = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
                         Text(
-                            text  = valueStr,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (satisfied) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.onSurface,
+                            text     = childName,
+                            style    = MaterialTheme.typography.labelSmall,
+                            color    = contentColor.copy(alpha = 0.6f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).padding(end = 4.dp),
+                        )
+                        // Satisfied dot for the child panel
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(androidx.compose.foundation.shape.CircleShape)
+                                .background(contentColor.copy(alpha = if (childPwm.compoundSatisfied) 1f else 0.25f)),
                         )
                     }
                 }
+            }
+            // Overflow fade — hints that more rows exist below
+            if (scrollState.value < scrollState.maxValue) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .height(36.dp)
+                        .padding(bottom = 3.dp)
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, bgColor))),
+                )
             }
             // Satisfaction progress bar at bottom
             if (total > 0) {
@@ -377,72 +551,141 @@ internal fun SingleMetricPanel(
     onSliderActivate: (metricId: Long, value: Float, min: Float, max: Float, isInteger: Boolean, unit: String) -> Unit,
     onLongPress: () -> Unit,
     onManualEntry: (metricId: Long, isInteger: Boolean, unit: String, current: String) -> Unit = { _, _, _, _ -> },
-    onTimerTap: () -> Unit = {},
-    onTimerStop: () -> Unit = {},
+    onTimerTap   : () -> Unit = {},
+    onTimerStart : (Long?) -> Unit = {},
+    onTimerStop  : () -> Unit = {},
     onTimerCancel: () -> Unit = {},
-    onTimerMenuDragReveal   : () -> Unit = {},
-    onTimerMenuDragUpdate   : (Offset) -> Unit = {},
-    onTimerMenuDragRelease  : (Offset) -> Unit = {},
-    onTimerButtonPositioned : (Offset) -> Unit = {},
+    goalSatisfied    : Boolean? = null,
+    activeThisPeriod : Boolean = true,
     modifier: Modifier = Modifier,
 ) {
+    BoxWithConstraints(modifier = modifier) {
+    if (maxHeight < 56.dp) {
+        val bgColor   = BoolFalseDefault
+        val textColor = contrastingContentColor(bgColor)
+        Surface(
+            shape    = MaterialTheme.shapes.medium,
+            color    = bgColor,
+            modifier = Modifier
+                .fillMaxSize()
+                .panelGestures(key = metric.id to "compact") { event ->
+                    if (event is PanelGestureEvent.EditMode) onLongPress()
+                },
+        ) {
+            Box(
+                modifier         = Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 4.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Text(
+                    text     = metric.label(),
+                    style    = MaterialTheme.typography.labelSmall,
+                    color    = textColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        return@BoxWithConstraints
+    }
     when (metric.inputType) {
         Metric.InputType.BOOLEAN ->
             BooleanPanelContent(
-                metric         = metric,
-                latestEntry    = latestEntry,
-                displayConfig  = displayConfig,
-                recentlyLogged = recentlyLogged,
-                onTap          = { value -> onTapBoolean(metric.id, value) },
-                onLongPress    = onLongPress,
-                modifier       = modifier,
-            )
-
-        Metric.InputType.NUMERIC ->
-            NumericPanelContent(
                 metric           = metric,
                 latestEntry      = latestEntry,
-                timerState       = timerState,
                 displayConfig    = displayConfig,
                 recentlyLogged   = recentlyLogged,
-                periodTotal      = periodTotal,
-                onTap            = { onTapIncrement(metric.id, latestEntry?.valueNumeric, configTapIncrementNumeric(metric.config)) },
-                onSliderRelease  = { value -> onSliderRelease(metric.id, value) },
-                onSliderActivate = { value, min, max -> onSliderActivate(metric.id, value, min, max, false, metric.unit ?: "") },
+                goalSatisfied    = goalSatisfied,
+                activeThisPeriod = activeThisPeriod,
+                onTap            = { value -> onTapBoolean(metric.id, value) },
                 onLongPress      = onLongPress,
-                onManualEntry    = { onManualEntry(metric.id, false, metric.unit ?: "", latestEntry?.valueNumeric?.let { "%.4g".format(it) } ?: "") },
-                onTimerTap              = onTimerTap,
-                onTimerStop             = onTimerStop,
-                onTimerCancel           = onTimerCancel,
-                onTimerMenuDragReveal   = onTimerMenuDragReveal,
-                onTimerMenuDragUpdate   = onTimerMenuDragUpdate,
-                onTimerMenuDragRelease  = onTimerMenuDragRelease,
-                onTimerButtonPositioned = onTimerButtonPositioned,
-                modifier                = modifier,
+                modifier         = modifier,
             )
 
-        Metric.InputType.INTEGER ->
-            IntegerPanelContent(
-                metric             = metric,
-                latestEntry        = latestEntry,
-                timerState         = timerState,
-                displayConfig      = displayConfig,
-                recentlyLogged     = recentlyLogged,
-                periodTotal        = periodTotal,
-                onTap              = { onTapIncrementInt(metric.id, latestEntry?.valueInt, configTapIncrementInt(metric.config)) },
-                onSliderReleaseInt = { value -> onSliderReleaseInt(metric.id, value) },
-                onSliderActivate   = { value, min, max -> onSliderActivate(metric.id, value, min, max, true, metric.unit ?: "") },
-                onLongPress        = onLongPress,
-                onManualEntry      = { onManualEntry(metric.id, true, metric.unit ?: "", latestEntry?.valueInt?.toString() ?: "") },
-                onTimerTap              = onTimerTap,
-                onTimerStop             = onTimerStop,
-                onTimerCancel           = onTimerCancel,
-                onTimerMenuDragReveal   = onTimerMenuDragReveal,
-                onTimerMenuDragUpdate   = onTimerMenuDragUpdate,
-                onTimerMenuDragRelease  = onTimerMenuDragRelease,
-                onTimerButtonPositioned = onTimerButtonPositioned,
-                modifier                = modifier,
-            )
+        Metric.InputType.NUMERIC -> {
+            val isTimerEntry = remember(metric.config) {
+                try { org.json.JSONObject(metric.config ?: "{}").optString("entryMethod", "") == "timer" }
+                catch (_: Exception) { false }
+            }
+            if (isTimerEntry)
+                TimerPanelContent(
+                    metric        = metric,
+                    timerState    = timerState,
+                    recentlyLogged = recentlyLogged,
+                    latestEntry   = latestEntry,
+                    onTimerTap    = onTimerTap,
+                    onTimerStart  = onTimerStart,
+                    onTimerStop   = onTimerStop,
+                    onTimerCancel = onTimerCancel,
+                    onLongPress   = onLongPress,
+                    onManualEntry = {
+                        val current = timerState?.let { "${it.elapsedMs / 1000}" } ?: ""
+                        onManualEntry(metric.id, false, "s", current)
+                    },
+                    modifier      = modifier,
+                )
+            else
+                NumericPanelContent(
+                    metric           = metric,
+                    latestEntry      = latestEntry,
+                    timerState       = timerState,
+                    displayConfig    = displayConfig,
+                    recentlyLogged   = recentlyLogged,
+                    periodTotal      = periodTotal,
+                    goalSatisfied    = goalSatisfied,
+                    onTap            = { onTapIncrement(metric.id, latestEntry?.valueNumeric, configTapIncrementNumeric(metric.config)) },
+                    onSliderRelease  = { value -> onSliderRelease(metric.id, value) },
+                    onSliderActivate = { value, min, max -> onSliderActivate(metric.id, value, min, max, false, metric.unit ?: "") },
+                    onLongPress      = onLongPress,
+                    onManualEntry    = { onManualEntry(metric.id, false, metric.unit ?: "", latestEntry?.valueNumeric?.let { "%.4g".format(it) } ?: "") },
+                    onTimerTap    = onTimerTap,
+                    onTimerStop   = onTimerStop,
+                    onTimerCancel = onTimerCancel,
+                    modifier      = modifier,
+                )
+        }
+
+        Metric.InputType.INTEGER -> {
+            val isTimerEntry = remember(metric.config) {
+                try { org.json.JSONObject(metric.config ?: "{}").optString("entryMethod", "") == "timer" }
+                catch (_: Exception) { false }
+            }
+            if (isTimerEntry)
+                TimerPanelContent(
+                    metric        = metric,
+                    timerState    = timerState,
+                    recentlyLogged = recentlyLogged,
+                    latestEntry   = latestEntry,
+                    onTimerTap    = onTimerTap,
+                    onTimerStart  = onTimerStart,
+                    onTimerStop   = onTimerStop,
+                    onTimerCancel = onTimerCancel,
+                    onLongPress   = onLongPress,
+                    onManualEntry = {
+                        val current = timerState?.let { "${it.elapsedMs / 1000}" } ?: ""
+                        onManualEntry(metric.id, true, "s", current)
+                    },
+                    modifier      = modifier,
+                )
+            else
+                IntegerPanelContent(
+                    metric             = metric,
+                    latestEntry        = latestEntry,
+                    timerState         = timerState,
+                    displayConfig      = displayConfig,
+                    recentlyLogged     = recentlyLogged,
+                    periodTotal        = periodTotal,
+                    goalSatisfied      = goalSatisfied,
+                    onTap              = { onTapIncrementInt(metric.id, latestEntry?.valueInt, configTapIncrementInt(metric.config)) },
+                    onSliderReleaseInt = { value -> onSliderReleaseInt(metric.id, value) },
+                    onSliderActivate   = { value, min, max -> onSliderActivate(metric.id, value, min, max, true, metric.unit ?: "") },
+                    onLongPress        = onLongPress,
+                    onManualEntry      = { onManualEntry(metric.id, true, metric.unit ?: "", latestEntry?.valueInt?.toString() ?: "") },
+                    onTimerTap    = onTimerTap,
+                    onTimerStop   = onTimerStop,
+                    onTimerCancel = onTimerCancel,
+                    modifier      = modifier,
+                )
+        }
 
         Metric.InputType.STRING ->
             StringPanelContent(
@@ -470,15 +713,21 @@ internal fun SingleMetricPanel(
 
         Metric.InputType.SURVEY ->
             SurveyPanelPlaceholder(metric = metric, onLongPress = onLongPress, modifier = modifier)
+
+        Metric.InputType.SPACER -> {}
+    }
     }
 }
 
-private fun compoundFrontValueStr(entry: MetricEntry?): String = when {
-    entry?.valueNumeric != null -> "%.4g".format(entry.valueNumeric)
+private fun formatCompoundValue(v: Double): String =
+    if (v == v.toLong().toDouble()) v.toLong().toString() else "%.1f".format(v)
+
+private fun compoundFrontValueStr(entry: MetricEntry?): String? = when {
+    entry?.valueNumeric != null -> formatCompoundValue(entry.valueNumeric)
     entry?.valueInt     != null -> "${entry.valueInt}"
-    entry?.valueBool    != null -> if (entry.valueBool == true) "yes" else "no"
+    entry?.valueBool    != null -> null  // booleans rendered as dot, not text
     entry?.valueText    != null -> entry.valueText.take(14)
-    else                        -> "—"
+    else                        -> null  // no entry — show nothing
 }
 
 private fun configTapIncrementNumeric(config: String?): Double =

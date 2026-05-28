@@ -35,7 +35,7 @@ fun SurveyPanelPlaceholder(
         ) {
             Text(
                 text  = metric.name,
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

@@ -15,6 +15,7 @@ import com.eumeter.app.data.local.entity.NoteEntity
 import com.eumeter.app.data.local.entity.NoteType
 import com.eumeter.app.domain.repository.MetricRepository
 import com.eumeter.app.domain.repository.PulseRepository
+import com.eumeter.app.domain.repository.TagRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -30,7 +31,7 @@ import javax.inject.Inject
 // ── Filters ───────────────────────────────────────────────────────────────────
 
 /** A single entry kind. Multi-select; the filter shows the union of selected kinds. */
-enum class LogEntryKind { METRIC, PULSE, WORD, HUE, AUDIO, FREE_NOTE }
+enum class LogEntryKind { METRIC, PULSE, WORD, HUE, AUDIO, FREE_NOTE, LIFECYCLE }
 
 /**
  * Composable filter:
@@ -42,7 +43,7 @@ enum class LogEntryKind { METRIC, PULSE, WORD, HUE, AUDIO, FREE_NOTE }
 data class LogFilter(
     val kinds         : Set<LogEntryKind> = LogEntryKind.entries.toSet(),
     val metricIdNarrow: Set<Long>         = emptySet(),
-    val metricScope   : MetricScope       = MetricScope.Active,
+    val metricScope   : MetricScope       = MetricScope.All,
     /**
      * Optional time window. Both bounds inclusive in epoch-millis. `null` on
      * either side means "unbounded on that side". Both null = no date filter.
@@ -64,6 +65,16 @@ sealed class LogEntry {
     data class PulseLogEntry(val pulse: Pulse) : LogEntry()
     data class NoteLogEntry(val note: NoteEntity) : LogEntry()
     data class HueLogEntry(val hue: HueEntity) : LogEntry()
+    /**
+     * A metric lifecycle event: CREATED, ARCHIVED, or UNARCHIVED.
+     * Parsed from [Metric.lifecycleLog].
+     */
+    data class LifecycleLogEntry(
+        val metricId  : Long,
+        val metricName: String,
+        val event     : String,   // "CREATED" | "ARCHIVED" | "UNARCHIVED"
+        val timestamp : Long,
+    ) : LogEntry()
     data class AudioLogEntry(
         val audio: AudioEntity,
         /** Note typed alongside the recording (or later from the log), if any. */
@@ -101,6 +112,7 @@ sealed class LogUiState {
 class LogViewModel @Inject constructor(
     private val pulseRepository : PulseRepository,
     private val metricRepository: MetricRepository,
+    private val tagRepository   : TagRepository,
     private val noteDao         : NoteDao,
     private val hueDao          : HueDao,
     private val audioDao        : AudioDao,
@@ -111,6 +123,13 @@ class LogViewModel @Inject constructor(
     val pulseGraceMs: StateFlow<Long> = settings.pulseGraceMinutes
         .map { it.toLong() * 60_000L }
         .stateIn(viewModelScope, SharingStarted.Eagerly, 5 * 60_000L)
+
+    val availableTagNames: StateFlow<List<String>> = tagRepository.observeAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun addTag(name: String) {
+        viewModelScope.launch { tagRepository.insert(name) }
+    }
 
     private val _uiState = MutableStateFlow<LogUiState>(LogUiState.Loading)
     val uiState: StateFlow<LogUiState> = _uiState.asStateFlow()
@@ -161,13 +180,33 @@ class LogViewModel @Inject constructor(
                     .associateBy { it.timestamp }
 
                 val tagged: List<Triple<Long, LogEntryKind, LogEntry>> = buildList {
+                    // Metric lifecycle events (created / archived / unarchived)
+                    metrics.forEach { metric ->
+                        val raw = metric.lifecycleLog ?: return@forEach
+                        try {
+                            val arr = org.json.JSONArray(raw)
+                            for (i in 0 until arr.length()) {
+                                val obj = arr.getJSONObject(i)
+                                val ev  = obj.optString("event").takeIf { it.isNotBlank() } ?: continue
+                                val ts  = obj.optLong("timestamp", 0L).takeIf { it > 0L } ?: continue
+                                add(Triple(
+                                    ts,
+                                    LogEntryKind.LIFECYCLE,
+                                    LogEntry.LifecycleLogEntry(metric.id, metric.name, ev, ts),
+                                ))
+                            }
+                        } catch (_: Exception) {}
+                    }
                     pulses.forEach {
                         add(Triple(it.timestamp, LogEntryKind.PULSE, LogEntry.PulseLogEntry(it)))
                     }
                     notes.forEach {
                         if (it.id in audioNoteIds) return@forEach
-                        val kind = if (it.type == NoteType.FREE_NOTE.name)
-                            LogEntryKind.FREE_NOTE else LogEntryKind.WORD
+                        val kind = when (it.type) {
+                            NoteType.FREE_NOTE.name,
+                            NoteType.PERIOD_REPORT.name -> LogEntryKind.FREE_NOTE
+                            else                        -> LogEntryKind.WORD
+                        }
                         add(Triple(it.timestamp, kind, LogEntry.NoteLogEntry(it)))
                     }
                     hues.forEach {
@@ -280,7 +319,7 @@ class LogViewModel @Inject constructor(
     }
 
     fun setMetricScope(scope: MetricScope) {
-        _filter.value = _filter.value.copy(metricScope = scope)
+        _filter.value = _filter.value.copy(metricScope = scope, metricIdNarrow = emptySet())
     }
 
     /**
@@ -371,6 +410,20 @@ class LogViewModel @Inject constructor(
                     ),
                 )
             }
+        }
+    }
+
+    fun saveNoteTags(noteId: Long, tags: String?) {
+        viewModelScope.launch {
+            val note = noteDao.getById(noteId) ?: return@launch
+            noteDao.update(note.copy(tags = tags?.ifBlank { null }))
+        }
+    }
+
+    fun saveAudioTags(audioId: Long, tags: String?) {
+        viewModelScope.launch {
+            val audio = audioDao.getById(audioId) ?: return@launch
+            audioDao.update(audio.copy(tags = tags?.ifBlank { null }))
         }
     }
 

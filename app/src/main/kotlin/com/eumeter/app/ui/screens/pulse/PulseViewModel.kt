@@ -12,12 +12,15 @@ import com.eumeter.app.data.local.entity.NoteEntity
 import com.eumeter.app.data.local.entity.NoteType
 import com.eumeter.app.domain.model.Pulse
 import com.eumeter.app.domain.repository.PulseRepository
+import com.eumeter.app.domain.repository.TagRepository
 import com.eumeter.app.domain.usecase.LogPulseUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -58,10 +61,18 @@ class PulseViewModel @Inject constructor(
     private val hueDao: HueDao,
     private val audioDao: AudioDao,
     private val settings: SettingsDataStore,
+    private val tagRepository: TagRepository,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(PulseUiState())
     val uiState: StateFlow<PulseUiState> = _uiState.asStateFlow()
+
+    val availableTagNames: StateFlow<List<String>> = tagRepository.observeAll()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    fun addTag(name: String) {
+        viewModelScope.launch { tagRepository.insert(name) }
+    }
 
     /** Pulse gesture → new PulseEntity, new chip. */
     fun logPulse(score: Int) {
@@ -96,10 +107,10 @@ class PulseViewModel @Inject constructor(
     }
 
     /** Note icon drag-up → new NoteEntity (type=FREE_NOTE), new chip. */
-    fun logFreeNote(text: String) {
+    fun logFreeNote(text: String, tags: String? = null) {
         viewModelScope.launch {
             val ts = System.currentTimeMillis()
-            val id = noteDao.insert(NoteEntity(text = text, timestamp = ts, type = NoteType.FREE_NOTE.name))
+            val id = noteDao.insert(NoteEntity(text = text, timestamp = ts, type = NoteType.FREE_NOTE.name, tags = tags))
             addEntry(PendingEntry(
                 originTimestamp = ts,
                 originType      = EntryOrigin.FREE_NOTE,
@@ -110,10 +121,10 @@ class PulseViewModel @Inject constructor(
     }
 
     /** Note icon drag-right → new AudioEntity, new chip. */
-    fun logAudio(filePath: String, durationMs: Long, noteText: String? = null) {
+    fun logAudio(filePath: String, durationMs: Long, noteText: String? = null, tags: String? = null) {
         viewModelScope.launch {
             val ts  = System.currentTimeMillis()
-            val aid = audioDao.insert(AudioEntity(filePath = filePath, durationMs = durationMs, timestamp = ts))
+            val aid = audioDao.insert(AudioEntity(filePath = filePath, durationMs = durationMs, timestamp = ts, tags = tags))
             var entry = PendingEntry(
                 originTimestamp = ts,
                 originType      = EntryOrigin.AUDIO,

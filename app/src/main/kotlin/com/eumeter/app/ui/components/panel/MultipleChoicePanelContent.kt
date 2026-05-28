@@ -35,7 +35,9 @@ import com.eumeter.app.ui.gesture.PanelGestureEvent
 import com.eumeter.app.ui.gesture.panelGestures
 import com.eumeter.app.ui.util.activeColor
 import com.eumeter.app.ui.util.completeColor
+import com.eumeter.app.ui.util.contrastingContentColor
 import com.eumeter.app.ui.util.incompleteColor
+import com.eumeter.app.ui.util.label
 import org.json.JSONArray
 import org.json.JSONObject
 import androidx.compose.foundation.clickable
@@ -73,8 +75,8 @@ fun MultipleChoicePanelContent(
         catch (_: Exception) { 0 }
     }
 
-    val showValue = remember(displayConfig) {
-        try { JSONObject(displayConfig).optBoolean("showValue", true) }
+    val showValue = remember(metric.config) {
+        try { JSONObject(metric.config ?: "{}").optBoolean("showValue", true) }
         catch (_: Exception) { true }
     }
     val valueAlpha by animateFloatAsState(
@@ -117,6 +119,7 @@ fun MultipleChoicePanelContent(
         animationSpec = tween(if (recentlyLogged) 0 else 2500),
         label         = "log_flash",
     )
+    val contentColor = contrastingContentColor(surfaceColor)
 
     Surface(
         shape    = MaterialTheme.shapes.medium,
@@ -185,32 +188,34 @@ fun MultipleChoicePanelContent(
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             Box(
-                modifier         = Modifier.fillMaxSize().padding(12.dp),
+                modifier         = Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 12.dp),
                 contentAlignment = Alignment.BottomStart,
             ) {
                 Column {
-                    Text(
-                        text     = metric.name,
-                        style    = MaterialTheme.typography.labelLarge,
-                        color    = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
                     val display = latestEntry?.valueText
                     if (display != null) {
                         Text(
-                            text  = display,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = valueAlpha),
+                            text     = display,
+                            style    = MaterialTheme.typography.bodyMedium,
+                            color    = contentColor.copy(alpha = valueAlpha),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
+                    Text(
+                        text     = metric.label(),
+                        style    = MaterialTheme.typography.bodySmall,
+                        color    = contentColor.copy(alpha = 0.7f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
             // Goal progress bar
             if (satisfactionCount > 0) {
                 val goalMet    = periodCount >= satisfactionCount
                 val goalColor  = metric.activeColor(goalMet)
-                val trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+                val trackColor = contentColor.copy(alpha = 0.12f)
                 val progress   = (periodCount.toFloat() / satisfactionCount).coerceIn(0f, 1f)
                 Canvas(
                     modifier = Modifier

@@ -54,6 +54,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.eumeter.app.ui.components.TagPickerSection
 import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -83,11 +84,13 @@ fun AudioSheet(
     autoStart: Boolean = false,
     initialDurationMs: Long = 0L,
     initialNoteText: String = "",
+    initialTags: String? = null,
+    availableTags: List<String> = emptyList(),
     recoveredAudioPath: String = "",
     recoveredDurationMs: Long = 0L,
     resumeRecorder: MediaRecorder? = null,
     onDiscardPending: ((path: String, durationMs: Long, noteText: String, recorder: MediaRecorder?) -> Unit)? = null,
-    onSave: (filePath: String, durationMs: Long, noteText: String?) -> Unit,
+    onSave: (filePath: String, durationMs: Long, noteText: String?, tags: String?) -> Unit,
     onDismiss: () -> Unit,
     onDelete: (() -> Unit)? = null,
 ) {
@@ -123,8 +126,7 @@ fun AudioSheet(
 
     // ── Note text (optional, shown once recording has started) ────────────────
     var noteText      by remember { mutableStateOf(initialNoteText) }
-    var showNoteField by remember { mutableStateOf(initialNoteText.isNotEmpty()) }
-
+    var showNoteField by remember { mutableStateOf(initialNoteText.isNotEmpty()) }    var tags          by remember { mutableStateOf(initialTags) }
 
     // Timer — ticks while isRecording; always shows prior duration + new recording
     LaunchedEffect(isRecording) {
@@ -153,7 +155,7 @@ fun AudioSheet(
         if (save) {
             // Fire onSave when there is new audio OR a text note to persist.
             if (hasNewAudio || text != null) {
-                onSave(audioPath, newMs, text)
+                onSave(audioPath, newMs, text, tags)
             }
         } else {
             if (hasNewAudio) File(audioPath).takeIf { it.exists() }?.delete()
@@ -425,6 +427,14 @@ fun AudioSheet(
                             modifier      = Modifier.fillMaxWidth(),
                         )
                     }
+
+                    // Tags
+                    TagPickerSection(
+                        currentTags   = tags,
+                        availableTags = availableTags,
+                        onTagsChanged = { tags = it },
+                        modifier      = Modifier.fillMaxWidth(),
+                    )
 
                     // Done+Discard buttons
                     Row(

@@ -9,4 +9,5 @@ data class PulseEntity(
     val score: Int,
     val timestamp: Long,
     val editLockedAt: Long? = null,
+    val note: String? = null,
 )

@@ -55,10 +55,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import com.eumeter.app.ui.util.TimerEditItem
-import com.eumeter.app.ui.util.parseTimerEditItems
-import com.eumeter.app.ui.util.timerLabel
-import com.eumeter.app.ui.util.timerOptionsToJson
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -126,19 +122,23 @@ fun PanelEditSheet(
         try { JSONObject(panel.displayConfig) } catch (_: Exception) { JSONObject() }
     }
 
+    val isSpacerPanel = panelWithMetrics.metrics.isEmpty() && cfg.optBoolean("spacer", false)
+
     var colSpan by remember { mutableStateOf(panel.gridColSpan) }
     var rowSpan by remember { mutableStateOf(panel.gridRowSpan) }
     // Ordered list — preserves compound panel display order.
     var selectedMetricIds by remember {
         mutableStateOf(panelWithMetrics.metrics.map { it.id })
     }
-    var showValue      by remember { mutableStateOf(cfg.optBoolean("showValue", true)) }
-    var colorHex       by remember { mutableStateOf<String?>(cfg.optString("colorHex").ifBlank { null }) }
+    var colorHex       by remember { mutableStateOf<String?>(
+        if (isSpacerPanel) cfg.optString("spacerColor").ifBlank { null }
+        else cfg.optString("colorHex").ifBlank { null }
+    ) }
     var valueMode      by remember { mutableStateOf(cfg.optString("valueMode", "latest")) }
 
     // Full period config — matches metric creation screen format
     // Support both old chip labels ("daily"/"weekly") and new "fixed"/"rolling"/"never"
-    val cfgPeriodModeRaw = cfg.optString("periodMode", "rolling")
+    val cfgPeriodModeRaw = cfg.optString("periodMode", "fixed")
     val initPeriodMode2 = when (cfgPeriodModeRaw) {
         "fixed", "daily", "weekly" -> "fixed"
         "never"                    -> "never"
@@ -187,11 +187,10 @@ fun PanelEditSheet(
     var fixedPeriodTime2     by remember { mutableStateOf(initFixedTime) }
     var fixedPeriodWeekdays2    by remember { mutableStateOf(initFixedWeekdays) }
     var fixedPeriodDaysOfMonth2 by remember { mutableStateOf(initFixedDaysOfMonth) }
-    val initialTimers = remember(panel.displayConfig) { parseTimerEditItems(panel.displayConfig) }
-    val timers        = remember { mutableStateListOf<TimerEditItem>().apply { addAll(initialTimers) } }
     var timerSound    by remember { mutableStateOf(cfg.optString("timerSound", "none")) }
 
     val isCompound by remember { derivedStateOf { selectedMetricIds.size > 1 } }
+    var panelName        by remember { mutableStateOf(cfg.optString("panelName", "")) }
     var showFrontPage    by remember { mutableStateOf(cfg.optBoolean("showFrontPage", false)) }
     var satisfactionMode by remember { mutableStateOf(cfg.optString("satisfactionMode", "all")) }
     var satisfactionRule by remember {
@@ -278,8 +277,14 @@ fun PanelEditSheet(
     // Live commit helpers: push every change immediately so the user sees the panel
     // update behind the sheet and changes can't be lost via unexpected dismissal.
     fun pushDisplayConfig() {
+        if (isSpacerPanel) {
+            val out = JSONObject()
+            out.put("spacer", true)
+            colorHex?.let { out.put("spacerColor", it) }
+            onDisplayConfigChange(out.toString())
+            return
+        }
         val out = JSONObject()
-        out.put("showValue", showValue)
         colorHex?.let { out.put("colorHex", it) }
         out.put("valueMode", valueMode)
         // Period — new format matching metric config (periodMode = "rolling"/"fixed"/"never")
@@ -305,12 +310,10 @@ fun PanelEditSheet(
             }
             // "never" → no extra fields; window spans all time at read.
         }
-        if (timers.isNotEmpty()) {
-            out.put("timers", timerOptionsToJson(timers))
-        }
         if (timerSound != "none") out.put("timerSound", timerSound)
+        if (satisfactionMode != "all") out.put("satisfactionMode", satisfactionMode)
         if (isCompound) {
-            out.put("satisfactionMode", satisfactionMode)
+            if (panelName.isNotBlank()) out.put("panelName", panelName.trim())
             if (satisfactionMode == "custom") out.put("satisfactionRule", satisfactionRule.toJson())
             if (showFrontPage) out.put("showFrontPage", true)
             if (frontNumericMode != "none") out.put("frontNumericMode", frontNumericMode)
@@ -450,81 +453,114 @@ fun PanelEditSheet(
             // ── Compound front page ───────────────────────────────────────────
             if (isCompound) {
                 SheetSection(title = "Shared front page") {
+                    OutlinedTextField(
+                        value         = panelName,
+                        onValueChange = { panelName = it; pushDisplayConfig() },
+                        label         = { Text("Folder name (optional)") },
+                        singleLine    = true,
+                        modifier      = Modifier.fillMaxWidth(),
+                    )
                     SwitchRow(
                         label           = "Show front summary page",
                         checked         = showFrontPage,
                         onCheckedChange = { showFrontPage = it; pushDisplayConfig() },
                     )
-                    if (showFrontPage) {
+                    if (showFrontPage && hasNumericOrInteger) {
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            text  = "Goal combines as:",
+                            text  = "Numeric summary:",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(
-                                "any"    to "Any",
-                                "all"    to "All",
-                                "custom" to "Custom",
-                            ).forEach { (key, label) ->
-                                FilterChip(
-                                    selected = satisfactionMode == key,
-                                    onClick  = {
-                                        satisfactionMode = key
-                                        if (key == "custom" && satisfactionRule.children.isEmpty()) {
-                                            satisfactionRule = SatRule.defaultFor(selectedMetricIds)
-                                        }
-                                        pushDisplayConfig()
-                                    },
-                                    label    = { Text(label) },
-                                )
-                            }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("none" to "None", "sum" to "Sum", "average" to "Average")
+                                .forEach { (key, label) ->
+                                    FilterChip(
+                                        selected = frontNumericMode == key,
+                                        onClick  = { frontNumericMode = key; pushDisplayConfig() },
+                                        label    = { Text(label) },
+                                    )
+                                }
                         }
-                        if (satisfactionMode == "custom") {
-                            Spacer(Modifier.height(8.dp))
-                            RuleGroupEditor(
-                                group     = satisfactionRule,
-                                metrics   = allMetrics.filter { it.id in selectedMetricIds },
-                                onUpdate  = { satisfactionRule = it; pushDisplayConfig() },
-                                onRemove  = null,
-                            )
-                        }
-                        if (hasNumericOrInteger) {
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                text  = "Numeric summary:",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf("none" to "None", "sum" to "Sum", "average" to "Average")
-                                    .forEach { (key, label) ->
-                                        FilterChip(
-                                            selected = frontNumericMode == key,
-                                            onClick  = { frontNumericMode = key; pushDisplayConfig() },
-                                            label    = { Text(label) },
-                                        )
+                    }
+                }
+                HorizontalDivider()
+                SheetSection(title = "Goal state") {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(
+                            "any"          to "Any",
+                            "all"          to "All",
+                            "custom"       to "Custom",
+                            "always-true"  to "Always met",
+                            "always-false" to "Always unmet",
+                        ).forEach { (key, label) ->
+                            FilterChip(
+                                selected = satisfactionMode == key,
+                                onClick  = {
+                                    satisfactionMode = key
+                                    if (key == "custom" && satisfactionRule.children.isEmpty()) {
+                                        satisfactionRule = SatRule.defaultFor(selectedMetricIds)
                                     }
-                            }
+                                    pushDisplayConfig()
+                                },
+                                label    = { Text(label) },
+                            )
                         }
+                    }
+                    if (satisfactionMode == "custom") {
+                        Spacer(Modifier.height(8.dp))
+                        RuleGroupEditor(
+                            group     = satisfactionRule,
+                            metrics   = allMetrics.filter { it.id in selectedMetricIds },
+                            onUpdate  = { satisfactionRule = it; pushDisplayConfig() },
+                            onRemove  = null,
+                        )
                     }
                 }
                 HorizontalDivider()
             }
 
-            // ── Display options ───────────────────────────────────────────────
-            // Compound panels only expose Panel colour, and only when the
-            // shared front page is enabled — without a front page each metric
-            // renders with its own colour and the panel-level tint is unused.
-            if (showFrontPage) {
-            SheetSection(title = "Display") {
+            // ── Goal state (single-metric panels only) ────────────────────────
+            // Compound panels have their own Goal state section above.
+            if (!isSpacerPanel && !isCompound) SheetSection(title = "Goal state") {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        "all"          to "Natural",
+                        "always-true"  to "Always met",
+                        "always-false" to "Always unmet",
+                    ).forEach { (key, label) ->
+                        FilterChip(
+                            selected = if (key == "all")
+                                satisfactionMode !in setOf("always-true", "always-false")
+                            else
+                                satisfactionMode == key,
+                            onClick  = {
+                                satisfactionMode = if (key == "all") "all" else key
+                                pushDisplayConfig()
+                            },
+                            label    = { Text(label) },
+                        )
+                    }
+                }
+            }
+            if (!isSpacerPanel && !isCompound) HorizontalDivider()
+
+            // ── Display / Colour options ──────────────────────────────────────
+            // For spacers: always show the colour picker (spacerColor key).
+            // For compound panels: only when the shared front page is enabled.
+            // Spacers have very little content above the colour swatch, so add
+            // extra space to push it down enough for the hue arc to open fully.
+            if (isSpacerPanel) Spacer(Modifier.height(120.dp))
+            if (isSpacerPanel || showFrontPage) {
+            SheetSection(title = if (isSpacerPanel) "Colour" else "Display") {
+                if (!isSpacerPanel) {
                 Text("Panel colour", style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 8.dp))
                 Text("Tints the shared front summary page",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     COLOR_SWATCHES.forEach { hex ->
                         val isSelected = hex == colorHex
@@ -679,12 +715,7 @@ fun PanelEditSheet(
                 )
             }
             HorizontalDivider()
-            } // end if (showFrontPage) — Display section
-
-            // Display value, Reset period, and Timer config moved out of the
-            // panel sheet — they're per-metric concerns, edited in
-            // MetricDetailScreen. The state vars are still parsed/written by
-            // pushDisplayConfig so existing config persists untouched.
+            } // end if (isSpacerPanel || showFrontPage) — Display / Colour section
 
             // ── Delete ────────────────────────────────────────────────────────
             TextButton(

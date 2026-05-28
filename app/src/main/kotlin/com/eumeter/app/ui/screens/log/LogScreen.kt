@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -70,6 +71,7 @@ import com.eumeter.app.data.local.entity.NoteType
 import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.MetricEntry
 import com.eumeter.app.domain.model.Pulse
+import com.eumeter.app.ui.components.TagPickerSection
 import java.text.SimpleDateFormat
 import java.util.Date
 
@@ -78,7 +80,8 @@ fun LogScreen(
     onBack: () -> Unit,
     viewModel: LogViewModel = hiltViewModel(),
 ) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val uiState           by viewModel.uiState.collectAsStateWithLifecycle()
+    val availableTagNames by viewModel.availableTagNames.collectAsStateWithLifecycle()
     val timeFormat = com.eumeter.app.ui.util.DateFormatting.timeFormat()
 
     Column(
@@ -120,6 +123,7 @@ fun LogScreen(
                     LogEntryKind.WORD,
                     LogEntryKind.FREE_NOTE,
                     LogEntryKind.AUDIO,
+                    LogEntryKind.LIFECYCLE,
                 )
                 val allKinds = LogEntryKind.entries
                 val allSelected = state.filter.kinds.size == allKinds.size
@@ -233,8 +237,10 @@ fun LogScreen(
                                         viewModel  = viewModel,
                                     )
                                     is LogEntry.NoteLogEntry -> NoteRow(
-                                        note       = logEntry.note,
-                                        timeFormat = timeFormat,
+                                        note          = logEntry.note,
+                                        timeFormat    = timeFormat,
+                                        viewModel     = viewModel,
+                                        availableTags = availableTagNames,
                                     )
                                     is LogEntry.HueLogEntry -> HueRow(
                                         hue        = logEntry.hue,
@@ -244,6 +250,10 @@ fun LogScreen(
                                         entry      = logEntry,
                                         timeFormat = timeFormat,
                                         viewModel  = viewModel,
+                                    )
+                                    is LogEntry.LifecycleLogEntry -> LifecycleRow(
+                                        logEntry   = logEntry,
+                                        timeFormat = timeFormat,
                                     )
                                 }
                                 HorizontalDivider()
@@ -303,6 +313,14 @@ private fun PulseRow(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
+                pulse.note?.takeIf { it.isNotBlank() }?.let {
+                    Text(
+                        text  = "\u201c$it\u201d",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
             }
             if (isLocked) {
                 IconButton(onClick = { viewModel.requestEdit(key, true) }) {
@@ -330,6 +348,7 @@ private fun PulseRow(
 @Composable
 private fun PulseEditDetail(pulse: Pulse, viewModel: LogViewModel) {
     var scoreText         by remember(pulse.id) { mutableStateOf(pulse.score.toString()) }
+    var noteText          by remember(pulse.id) { mutableStateOf(pulse.note ?: "") }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     Column(modifier = Modifier.padding(start = 48.dp, end = 16.dp, bottom = 12.dp)) {
         OutlinedTextField(
@@ -344,8 +363,16 @@ private fun PulseEditDetail(pulse: Pulse, viewModel: LogViewModel) {
             ),
             keyboardActions = KeyboardActions(onDone = {
                 val s = scoreText.trim().toIntOrNull()?.coerceIn(1, 100) ?: pulse.score
-                viewModel.savePulse(pulse.copy(score = s))
+                viewModel.savePulse(pulse.copy(score = s, note = noteText.ifBlank { null }))
             }),
+        )
+        OutlinedTextField(
+            value         = noteText,
+            onValueChange = { noteText = it },
+            label         = { Text("Note") },
+            placeholder   = { Text("optional context") },
+            modifier      = Modifier.fillMaxWidth().padding(top = 8.dp),
+            singleLine    = true,
         )
         Row(
             modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
@@ -362,7 +389,7 @@ private fun PulseEditDetail(pulse: Pulse, viewModel: LogViewModel) {
                 Spacer(Modifier.width(8.dp))
                 TextButton(onClick = {
                     val s = scoreText.trim().toIntOrNull()?.coerceIn(1, 100) ?: pulse.score
-                    viewModel.savePulse(pulse.copy(score = s))
+                    viewModel.savePulse(pulse.copy(score = s, note = noteText.ifBlank { null }))
                 }) { Text("Save") }
             }
         }
@@ -489,6 +516,7 @@ private fun MetricEntryEditDetail(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            Metric.InputType.SPACER -> {}
         }
         // Note field (common)
         OutlinedTextField(
@@ -599,34 +627,85 @@ private fun TextEditField(entry: MetricEntry, noteText: String, viewModel: LogVi
     }
 }
 
-// ── Note row (Word or Free note) ──────────────────────────────────────────────
+// ── Note row (Word, Free note, or Period report) ──────────────────────────────
 
 @Composable
-private fun NoteRow(note: NoteEntity, timeFormat: SimpleDateFormat) {
-    val isFreeNote = note.type == NoteType.FREE_NOTE.name
-    val label      = if (isFreeNote) "Free note" else "Word"
-    Row(
-        modifier          = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-        verticalAlignment = Alignment.Top,
-    ) {
-        Text(
-            text     = timeFormat.format(Date(note.timestamp)),
-            style    = MaterialTheme.typography.labelSmall,
-            color    = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(end = 12.dp, top = 2.dp),
+private fun NoteRow(
+    note         : NoteEntity,
+    timeFormat   : SimpleDateFormat,
+    viewModel    : LogViewModel,
+    availableTags: List<String>,
+) {
+    val isPeriodReport = note.type == NoteType.PERIOD_REPORT.name
+    val isFreeNote     = note.type == NoteType.FREE_NOTE.name
+    val label = when {
+        isPeriodReport -> "Period report"
+        isFreeNote     -> "Free note"
+        else           -> "Word"
+    }
+    var expanded  by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
+
+    Column(
+        modifier = Modifier.fillMaxWidth().then(
+            if (isPeriodReport) Modifier.clickable { expanded = !expanded } else Modifier,
         )
-        Column(modifier = Modifier.weight(1f)) {
+    ) {
+        Row(
+            modifier          = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
             Text(
-                text  = label,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
+                text     = timeFormat.format(Date(note.timestamp)),
+                style    = MaterialTheme.typography.labelSmall,
+                color    = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(end = 12.dp, top = 2.dp),
             )
-            Text(
-                text  = note.text,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = if (isFreeNote) Int.MAX_VALUE else 3,
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text  = label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text     = note.text,
+                    style    = MaterialTheme.typography.bodySmall,
+                    color    = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = when {
+                        isPeriodReport && !expanded -> 3
+                        isFreeNote                  -> Int.MAX_VALUE
+                        else                        -> 3
+                    },
+                )
+            }
+            if (isPeriodReport) {
+                IconButton(onClick = { clipboard.setText(AnnotatedString(note.text)) }) {
+                    Icon(
+                        imageVector        = Icons.Outlined.ContentCopy,
+                        contentDescription = "Copy report",
+                        tint               = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        // ── Free note tag picker ───────────────────────────────────────────
+        if (isFreeNote) {
+            var showTagPicker by remember(note.id) {
+                mutableStateOf(note.tags?.isNotBlank() == true)
+            }
+            if (!showTagPicker) {
+                TextButton(
+                    onClick  = { showTagPicker = true },
+                    modifier = Modifier.padding(start = 40.dp),
+                ) { Text("+ Tags", style = MaterialTheme.typography.labelMedium) }
+            } else {
+                TagPickerSection(
+                    currentTags   = note.tags,
+                    availableTags = availableTags,
+                    onTagsChanged = { viewModel.saveNoteTags(note.id, it) },
+                    modifier      = Modifier.padding(start = 44.dp, end = 8.dp, bottom = 4.dp),
+                )
+            }
         }
     }
 }
@@ -696,9 +775,13 @@ private fun AudioRow(
                     audioTimestamp = audio.timestamp,
                     existingNoteId = entry.noteId,
                     existingText   = entry.noteText.orEmpty(),
+                    audioId        = audio.id,
+                    currentTags    = audio.tags,
+                    availableTags  = viewModel.availableTagNames.value,
                     onSave         = { text ->
                         viewModel.saveAudioNote(audio.timestamp, entry.noteId, text)
                     },
+                    onSaveTags     = { tags -> viewModel.saveAudioTags(audio.id, tags) },
                 )
             }
         }
@@ -710,7 +793,11 @@ private fun AudioNoteEditor(
     audioTimestamp: Long,
     existingNoteId: Long?,
     existingText  : String,
+    audioId       : Long,
+    currentTags   : String?,
+    availableTags : List<String>,
     onSave        : (String) -> Unit,
+    onSaveTags    : (String?) -> Unit,
 ) {
     var text by remember(audioTimestamp, existingNoteId, existingText) {
         mutableStateOf(existingText)
@@ -729,6 +816,21 @@ private fun AudioNoteEditor(
             onClick = { onSave(text) },
             enabled = text != existingText,
         ) { Text("Save") }
+    }
+    Spacer(Modifier.height(8.dp))
+    var showTagPicker by remember(audioId) {
+        mutableStateOf(currentTags?.isNotBlank() == true)
+    }
+    if (!showTagPicker) {
+        TextButton(onClick = { showTagPicker = true }) {
+            Text("+ Tags", style = MaterialTheme.typography.labelMedium)
+        }
+    } else {
+        TagPickerSection(
+            currentTags   = currentTags,
+            availableTags = availableTags,
+            onTagsChanged = onSaveTags,
+        )
     }
 }
 
@@ -916,6 +1018,45 @@ private fun HueRow(hue: HueEntity, timeFormat: SimpleDateFormat) {
     }
 }
 
+// ── Lifecycle row ─────────────────────────────────────────────────────────────
+
+@Composable
+private fun LifecycleRow(
+    logEntry  : LogEntry.LifecycleLogEntry,
+    timeFormat: SimpleDateFormat,
+) {
+    val (label, color) = when (logEntry.event) {
+        "CREATED"    -> "Created"    to MaterialTheme.colorScheme.primary
+        "ARCHIVED"   -> "Archived"   to MaterialTheme.colorScheme.onSurfaceVariant
+        "UNARCHIVED" -> "Unarchived" to MaterialTheme.colorScheme.secondary
+        else         -> logEntry.event to MaterialTheme.colorScheme.onSurface
+    }
+    Row(
+        modifier          = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text     = timeFormat.format(Date(logEntry.timestamp)),
+            style    = MaterialTheme.typography.labelSmall,
+            color    = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(end = 12.dp),
+        )
+        Text(
+            text  = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = color,
+            modifier = Modifier.padding(end = 6.dp),
+        )
+        Text(
+            text  = logEntry.metricName,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
 // ── Kind label ────────────────────────────────────────────────────────────────
 
 private fun LogEntryKind.label(): String = when (this) {
@@ -925,6 +1066,7 @@ private fun LogEntryKind.label(): String = when (this) {
     LogEntryKind.FREE_NOTE -> "Notes"
     LogEntryKind.HUE       -> "Hues"
     LogEntryKind.AUDIO     -> "Audio"
+    LogEntryKind.LIFECYCLE -> "Actions"
 }
 
 // ── Date-range filter ─────────────────────────────────────────────────────────

@@ -21,5 +21,13 @@ sealed class Screen(val route: String) {
         fun route(metricId: Long) = "manage/metric/$metricId"
     }
 
-    data object CreateMetric : Screen("manage/metric/create")
+    data object CreateMetric : Screen("manage/metric/create?targetPanelId={targetPanelId}") {
+        /** Route with no compound-panel target (creates a standalone panel). */
+        val baseRoute = "manage/metric/create"
+        /** Route that adds the new metric directly into [panelId]. */
+        fun routeInPanel(panelId: Long) = "manage/metric/create?targetPanelId=$panelId"
+    }
+
+    // ── Settings sub-routes ──────────────────────────────────────────────────
+    data object ManageTags : Screen("settings/tags")
 }

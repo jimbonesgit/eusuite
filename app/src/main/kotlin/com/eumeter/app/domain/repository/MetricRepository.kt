@@ -9,12 +9,18 @@ interface MetricRepository {
     fun observeAll(): Flow<List<Metric>>
     fun observeAllEntries(): Flow<List<MetricEntry>>
     suspend fun getMetricById(id: Long): Metric?
+    suspend fun getMetricByName(name: String): Metric?
     suspend fun insertMetric(metric: Metric): Long
     suspend fun updateMetric(metric: Metric)
     suspend fun setArchived(id: Long, archived: Boolean)
+    suspend fun deleteMetric(id: Long)
     suspend fun insertEntry(entry: MetricEntry): Long
     suspend fun updateEntry(entry: MetricEntry)
     suspend fun deleteEntry(entry: MetricEntry)
+    suspend fun getEntryById(id: Long): MetricEntry?
     suspend fun getLatestEntry(metricId: Long): MetricEntry?
     suspend fun enforceEntryLocks(nowEpochMillis: Long)
+    suspend fun getRawEntriesInRange(metricId: Long, startMs: Long, endMs: Long): List<MetricEntry>
+    suspend fun hasSummaryEntryInRange(metricId: Long, startMs: Long, endMs: Long): Boolean
+    suspend fun getOldestRawEntry(metricId: Long): MetricEntry?
 }

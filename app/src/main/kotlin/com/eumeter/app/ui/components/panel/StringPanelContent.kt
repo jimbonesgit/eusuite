@@ -16,10 +16,13 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -31,7 +34,9 @@ import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.MetricEntry
 import com.eumeter.app.ui.util.activeColor
 import com.eumeter.app.ui.util.completeColor
+import com.eumeter.app.ui.util.contrastingContentColor
 import com.eumeter.app.ui.util.incompleteColor
+import com.eumeter.app.ui.util.label
 import org.json.JSONObject
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -48,14 +53,16 @@ fun StringPanelContent(
 ) {
     var showInput by remember { mutableStateOf(false) }
     var inputText by remember { mutableStateOf("") }
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(showInput) { if (showInput) focusRequester.requestFocus() }
 
     val satisfactionCount = remember(metric.config) {
         try { JSONObject(metric.config ?: "{}").optInt("satisfactionCount", 0) }
         catch (_: Exception) { 0 }
     }
 
-    val showValue = remember(displayConfig) {
-        try { JSONObject(displayConfig).optBoolean("showValue", true) }
+    val showValue = remember(metric.config) {
+        try { JSONObject(metric.config ?: "{}").optBoolean("showValue", true) }
         catch (_: Exception) { true }
     }
     val valueAlpha by animateFloatAsState(
@@ -76,6 +83,7 @@ fun StringPanelContent(
         animationSpec = tween(if (recentlyLogged) 0 else 2500),
         label         = "log_flash",
     )
+    val contentColor = contrastingContentColor(surfaceColor)
 
     Surface(
         shape    = MaterialTheme.shapes.medium,
@@ -85,32 +93,33 @@ fun StringPanelContent(
             .combinedClickable(onClick = { showInput = true }, onLongClick = onLongPress),
     ) {
         Box(
-            modifier         = Modifier.fillMaxSize().padding(12.dp),
+            modifier         = Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 12.dp),
             contentAlignment = Alignment.BottomStart,
         ) {
             Column {
-                Text(
-                    text     = metric.name,
-                    style    = MaterialTheme.typography.labelLarge,
-                    color    = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
                 val display = latestEntry?.valueText
                 if (display != null) {
                     Text(
-                        text  = display,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = valueAlpha),
+                        text     = display,
+                        style    = MaterialTheme.typography.bodyMedium,
+                        color    = contentColor.copy(alpha = valueAlpha),
                         maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
+                Text(
+                    text     = metric.label(),
+                    style    = MaterialTheme.typography.bodySmall,
+                    color    = contentColor.copy(alpha = 0.7f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             // Goal progress bar
             if (satisfactionCount > 0) {
                 val goalMet    = periodCount >= satisfactionCount
                 val goalColor  = metric.activeColor(goalMet)
-                val trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+                val trackColor = contentColor.copy(alpha = 0.12f)
                 val progress = (periodCount.toFloat() / satisfactionCount).coerceIn(0f, 1f)
                 Canvas(
                     modifier = Modifier
@@ -133,10 +142,9 @@ fun StringPanelContent(
                 OutlinedTextField(
                     value         = inputText,
                     onValueChange = { inputText = it },
-                    placeholder   = { Text("Enter value…") },
                     singleLine    = false,
                     maxLines      = 4,
-                    modifier      = Modifier.fillMaxWidth(),
+                    modifier      = Modifier.fillMaxWidth().focusRequester(focusRequester),
                 )
             },
             confirmButton = {
@@ -148,7 +156,7 @@ fun StringPanelContent(
                             showInput = false
                         }
                     }
-                ) { Text("Log") }
+                ) { Text("Save") }
             },
             dismissButton = {
                 androidx.compose.material3.TextButton(onClick = { showInput = false }) {

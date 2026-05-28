@@ -10,4 +10,7 @@ data class MetricEntry(
     val valueText: String? = null,
     val note: String? = null,
     val editLockedAt: Long? = null,
+    val isSummary: Boolean = false,
+    /** Auto-written by ResetMetricsUseCase at each period boundary; never a real user entry. */
+    val isReset: Boolean = false,
 )

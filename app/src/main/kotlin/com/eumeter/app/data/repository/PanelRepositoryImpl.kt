@@ -37,27 +37,60 @@ class PanelRepositoryImpl @Inject constructor(
                     incompleteColorHex = entity.incompleteColorHex,
                     description = entity.description,
                     groupTag = entity.groupTag,
+                    tags = entity.tags,
                     editLockMode = Metric.EditLockMode.valueOf(entity.editLockMode),
                     editGraceMinutes = entity.editGraceMinutes,
                     isArchived = entity.isArchived,
                 )
             }
             val joinsByPanel = joins.groupBy { it.panelId }
-            panels.mapNotNull { panelEntity ->
-                val panelMetrics = joinsByPanel[panelEntity.id]
-                    ?.sortedBy { it.position }
-                    ?.mapNotNull { metricMap[it.metricId] }
-                    ?.filter { !it.isArchived }
-                    ?: emptyList()
-                // A panel whose every metric is archived is hidden from the homescreen.
-                // It reappears automatically if any metric is unarchived.
-                if (panelMetrics.isEmpty()) return@mapNotNull null
-                PanelWithMetrics(
-                    panel = panelEntity.toDomain(),
-                    metrics = panelMetrics,
+
+            // Build a PanelWithMetrics shell (no latestEntries yet) for EVERY panel,
+            // including child panels — the UseCase will enrich them with entry data.
+            val allPwmById: Map<Long, PanelWithMetrics> = panels.associate { panelEntity ->
+                val sortedJoins = joinsByPanel[panelEntity.id]?.sortedBy { it.position } ?: emptyList()
+                val panelMetrics = sortedJoins
+                    .mapNotNull { metricMap[it.metricId] }
+                    .filter { !it.isArchived }
+                val metricPositions = sortedJoins.associate { it.metricId to it.position }
+                panelEntity.id to PanelWithMetrics(
+                    panel           = panelEntity.toDomain(),
+                    metrics         = panelMetrics,
+                    metricPositions = metricPositions,
                 )
             }
+
+            // Recursively attach child panels, then return only top-level panels.
+            panels.mapNotNull { panelEntity ->
+                // Child panels are not independently visible on the home grid.
+                if (panelEntity.parentPanelId != null) return@mapNotNull null
+
+                val pwm = allPwmById[panelEntity.id] ?: return@mapNotNull null
+                val childPanels = buildChildPanelsRecursive(panelEntity.id, allPwmById, panels)
+
+                // A panel with no metrics, no children, and not a spacer is hidden.
+                val isSpacerPanel = runCatching {
+                    org.json.JSONObject(panelEntity.displayConfig).optBoolean("spacer", false)
+                }.getOrDefault(false)
+                if (pwm.metrics.isEmpty() && childPanels.isEmpty() && !isSpacerPanel) return@mapNotNull null
+
+                pwm.copy(childPanels = childPanels)
+            }
         }
+
+    private fun buildChildPanelsRecursive(
+        parentId      : Long,
+        allPwmById    : Map<Long, PanelWithMetrics>,
+        allEntities   : List<com.eumeter.app.data.local.entity.PanelEntity>,
+    ): List<PanelWithMetrics> =
+        allEntities
+            .filter { it.parentPanelId == parentId }
+            .sortedBy { it.positionInParent }
+            .mapNotNull { childEntity ->
+                val childPwm = allPwmById[childEntity.id] ?: return@mapNotNull null
+                val grandChildren = buildChildPanelsRecursive(childEntity.id, allPwmById, allEntities)
+                childPwm.copy(childPanels = grandChildren)
+            }
 
     override suspend fun getPanelById(id: Long): Panel? =
         panelDao.getPanelById(id)?.toDomain()
@@ -78,23 +111,50 @@ class PanelRepositoryImpl @Inject constructor(
     override suspend fun deletePanel(panel: Panel) =
         panelDao.deletePanel(panel.toEntity())
 
-    private fun PanelEntity.toDomain() = Panel(
-        id = id,
-        gridCol = gridCol,
-        gridRow = gridRow,
-        gridColSpan = gridColSpan,
-        gridRowSpan = gridRowSpan,
-        displayConfig = displayConfig,
-        sortOrder = sortOrder,
+    override suspend fun nestPanelInside(childId: Long, parentId: Long) {
+        val allPanels = panelDao.getAllPanelsSuspend()
+        val allJoins  = panelDao.getAllPanelMetricsSuspend()
+        val existingChildCount = allPanels.count { it.parentPanelId == parentId }
+        val metricCount        = allJoins.count  { it.panelId == parentId }
+        val position = metricCount + existingChildCount
+        panelDao.updateParentPanelId(childId, parentId)
+        panelDao.updatePositionInParent(childId, position)
+    }
+
+    override suspend fun detachChildPanel(childId: Long) {
+        panelDao.updateParentPanelId(childId, null)
+    }
+
+    override suspend fun updateFolderOrder(
+        parentId        : Long,
+        metricPositions : List<Pair<Long, Int>>,
+        childPositions  : List<Pair<Long, Int>>,
+    ) {
+        val joins = metricPositions.map { (metricId, pos) -> PanelMetricEntity(parentId, metricId, pos) }
+        panelDao.updateFolderOrderBatch(parentId, joins, childPositions)
+    }
+
+    private fun com.eumeter.app.data.local.entity.PanelEntity.toDomain() = Panel(
+        id               = id,
+        gridCol          = gridCol,
+        gridRow          = gridRow,
+        gridColSpan      = gridColSpan,
+        gridRowSpan      = gridRowSpan,
+        displayConfig    = displayConfig,
+        sortOrder        = sortOrder,
+        parentPanelId    = parentPanelId,
+        positionInParent = positionInParent,
     )
 
-    private fun Panel.toEntity() = PanelEntity(
-        id = id,
-        gridCol = gridCol,
-        gridRow = gridRow,
-        gridColSpan = gridColSpan,
-        gridRowSpan = gridRowSpan,
-        displayConfig = displayConfig,
-        sortOrder = sortOrder,
+    private fun Panel.toEntity() = com.eumeter.app.data.local.entity.PanelEntity(
+        id               = id,
+        gridCol          = gridCol,
+        gridRow          = gridRow,
+        gridColSpan      = gridColSpan,
+        gridRowSpan      = gridRowSpan,
+        displayConfig    = displayConfig,
+        sortOrder        = sortOrder,
+        parentPanelId    = parentPanelId,
+        positionInParent = positionInParent,
     )
 }

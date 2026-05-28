@@ -18,12 +18,15 @@ data class Metric(
     val incompleteColorHex: String? = null,
     val description: String? = null,
     val groupTag: String? = null,
+    val tags: String? = null,
     val editLockMode: EditLockMode = EditLockMode.GRACE_WINDOW,
     val editGraceMinutes: Int? = 5,
     val isArchived: Boolean = false,
+    val createdAt: Long = 0L,
+    val lifecycleLog: String? = null,
 ) {
     enum class InputType {
-        BOOLEAN, NUMERIC, INTEGER, STRING, MULTIPLE_CHOICE, SURVEY;
+        BOOLEAN, NUMERIC, INTEGER, STRING, MULTIPLE_CHOICE, SURVEY, SPACER;
 
         val displayName: String get() = when (this) {
             BOOLEAN         -> "Yes / No"
@@ -32,6 +35,7 @@ data class Metric(
             STRING          -> "Text"
             MULTIPLE_CHOICE -> "Multiple Choice"
             SURVEY          -> "Survey"
+            SPACER          -> "Spacer"
         }
     }
 

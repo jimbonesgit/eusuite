@@ -27,4 +27,6 @@ data class MetricEntryEntity(
     val valueText: String? = null,
     val note: String? = null,
     val editLockedAt: Long? = null,
+    val isSummary: Boolean = false,
+    val isReset: Boolean = false,
 )

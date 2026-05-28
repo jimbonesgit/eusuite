@@ -61,12 +61,14 @@ class ManageViewModel @Inject constructor(
             }
             var col = 0; var row = 0
             outer@ for (r in 0..999) {
-                for (c in 0 until 4) {
-                    if ((c to r) !in occupied) { col = c; row = r; break@outer }
+                for (c in 0 until com.eumeter.app.ui.components.grid.GRID_COLUMNS step 2) {
+                    if ((c to r) !in occupied && (c + 1 to r) !in occupied
+                        && (c to r + 1) !in occupied && (c + 1 to r + 1) !in occupied
+                    ) { col = c; row = r; break@outer }
                 }
             }
             panelRepository.insertPanel(
-                Panel(gridCol = col, gridRow = row, gridColSpan = 1, gridRowSpan = 1),
+                Panel(gridCol = col, gridRow = row, gridColSpan = 2, gridRowSpan = 2),
                 listOf(metricId),
             )
         }
@@ -91,6 +93,12 @@ class ManageViewModel @Inject constructor(
                     }
                 }
             }
+        }
+    }
+
+    fun deleteMetricPermanently(metric: Metric) {
+        viewModelScope.launch {
+            metricRepository.deleteMetric(metric.id)
         }
     }
 }

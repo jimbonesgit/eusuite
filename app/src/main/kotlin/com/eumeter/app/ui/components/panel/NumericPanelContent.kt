@@ -1,3 +1,4 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 package com.eumeter.app.ui.components.panel
 
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -36,6 +37,7 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -46,8 +48,8 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -75,11 +77,14 @@ import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.IntOffset
-import com.eumeter.app.ui.util.TimerOption
-import com.eumeter.app.ui.util.computeTimerOptionPositions
 import com.eumeter.app.ui.util.parseTimerOptions
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -89,7 +94,9 @@ import com.eumeter.app.ui.gesture.PanelGestureEvent
 import com.eumeter.app.ui.gesture.panelGestures
 import com.eumeter.app.ui.util.activeColor
 import com.eumeter.app.ui.util.completeColor
+import com.eumeter.app.ui.util.contrastingContentColor
 import com.eumeter.app.ui.util.incompleteColor
+import com.eumeter.app.ui.util.label
 import com.eumeter.app.ui.screens.home.HomeViewModel
 import org.json.JSONObject
 import kotlin.math.abs
@@ -129,36 +136,30 @@ fun NumericPanelContent(
     onSliderActivate: (value: Float, min: Float, max: Float) -> Unit,
     onLongPress     : () -> Unit,
     onManualEntry   : () -> Unit = {},
-    onTimerTap              : () -> Unit = {},
-    onTimerStop             : () -> Unit = {},
-    onTimerCancel           : () -> Unit = {},
-    onTimerMenuDragReveal   : () -> Unit = {},
-    onTimerMenuDragUpdate   : (Offset) -> Unit = {},
-    onTimerMenuDragRelease  : (Offset) -> Unit = {},
-    onTimerButtonPositioned : (Offset) -> Unit = {},
-    modifier                : Modifier = Modifier,
+    onTimerTap    : () -> Unit = {},
+    onTimerStop   : () -> Unit = {},
+    onTimerCancel : () -> Unit = {},
+    goalSatisfied : Boolean? = null,
+    modifier      : Modifier = Modifier,
 ) = NumericOrIntegerContent(
-    metric                  = metric,
-    latestEntry             = latestEntry,
-    isInteger               = false,
-    timerState              = timerState,
-    displayConfig           = displayConfig,
-    recentlyLogged          = recentlyLogged,
-    periodTotal             = periodTotal,
-    onTap                   = onTap,
-    onSliderRelease         = onSliderRelease,
-    onSliderReleaseInt      = { _ -> },
-    onSliderActivate        = onSliderActivate,
-    onLongPress             = onLongPress,
-    onManualEntry           = onManualEntry,
-    onTimerTap              = onTimerTap,
-    onTimerStop             = onTimerStop,
-    onTimerCancel           = onTimerCancel,
-    onTimerMenuDragReveal   = onTimerMenuDragReveal,
-    onTimerMenuDragUpdate   = onTimerMenuDragUpdate,
-    onTimerMenuDragRelease  = onTimerMenuDragRelease,
-    onTimerButtonPositioned = onTimerButtonPositioned,
-    modifier                = modifier,
+    metric         = metric,
+    latestEntry    = latestEntry,
+    isInteger      = false,
+    goalSatisfied  = goalSatisfied,
+    timerState     = timerState,
+    displayConfig  = displayConfig,
+    recentlyLogged = recentlyLogged,
+    periodTotal    = periodTotal,
+    onTap          = onTap,
+    onSliderRelease    = onSliderRelease,
+    onSliderReleaseInt = { _ -> },
+    onSliderActivate   = onSliderActivate,
+    onLongPress    = onLongPress,
+    onManualEntry  = onManualEntry,
+    onTimerTap     = onTimerTap,
+    onTimerStop    = onTimerStop,
+    onTimerCancel  = onTimerCancel,
+    modifier       = modifier,
 )
 
 @Composable
@@ -174,36 +175,30 @@ fun IntegerPanelContent(
     onSliderActivate   : (value: Float, min: Float, max: Float) -> Unit,
     onLongPress        : () -> Unit,
     onManualEntry      : () -> Unit = {},
-    onTimerTap              : () -> Unit = {},
-    onTimerStop             : () -> Unit = {},
-    onTimerCancel           : () -> Unit = {},
-    onTimerMenuDragReveal   : () -> Unit = {},
-    onTimerMenuDragUpdate   : (Offset) -> Unit = {},
-    onTimerMenuDragRelease  : (Offset) -> Unit = {},
-    onTimerButtonPositioned : (Offset) -> Unit = {},
-    modifier                : Modifier = Modifier,
+    onTimerTap    : () -> Unit = {},
+    onTimerStop   : () -> Unit = {},
+    onTimerCancel : () -> Unit = {},
+    goalSatisfied : Boolean? = null,
+    modifier      : Modifier = Modifier,
 ) = NumericOrIntegerContent(
-    metric                  = metric,
-    latestEntry             = latestEntry,
-    isInteger               = true,
-    timerState              = timerState,
-    displayConfig           = displayConfig,
-    recentlyLogged          = recentlyLogged,
-    periodTotal             = periodTotal,
-    onTap                   = onTap,
-    onSliderRelease         = { _ -> },
-    onSliderReleaseInt      = onSliderReleaseInt,
-    onSliderActivate        = onSliderActivate,
-    onLongPress             = onLongPress,
-    onManualEntry           = onManualEntry,
-    onTimerTap              = onTimerTap,
-    onTimerStop             = onTimerStop,
-    onTimerCancel           = onTimerCancel,
-    onTimerMenuDragReveal   = onTimerMenuDragReveal,
-    onTimerMenuDragUpdate   = onTimerMenuDragUpdate,
-    onTimerMenuDragRelease  = onTimerMenuDragRelease,
-    onTimerButtonPositioned = onTimerButtonPositioned,
-    modifier                = modifier,
+    metric             = metric,
+    latestEntry        = latestEntry,
+    isInteger          = true,
+    goalSatisfied      = goalSatisfied,
+    timerState         = timerState,
+    displayConfig      = displayConfig,
+    recentlyLogged     = recentlyLogged,
+    periodTotal        = periodTotal,
+    onTap              = onTap,
+    onSliderRelease    = { _ -> },
+    onSliderReleaseInt = onSliderReleaseInt,
+    onSliderActivate   = onSliderActivate,
+    onLongPress        = onLongPress,
+    onManualEntry      = onManualEntry,
+    onTimerTap         = onTimerTap,
+    onTimerStop        = onTimerStop,
+    onTimerCancel      = onTimerCancel,
+    modifier           = modifier,
 )
 
 @Composable
@@ -221,13 +216,10 @@ private fun NumericOrIntegerContent(
     onSliderActivate   : (value: Float, min: Float, max: Float) -> Unit,
     onLongPress        : () -> Unit,
     onManualEntry      : () -> Unit,
-    onTimerTap              : () -> Unit,
-    onTimerStop             : () -> Unit,
-    onTimerCancel           : () -> Unit,
-    onTimerMenuDragReveal   : () -> Unit,
-    onTimerMenuDragUpdate   : (Offset) -> Unit,
-    onTimerMenuDragRelease  : (Offset) -> Unit,
-    onTimerButtonPositioned : (Offset) -> Unit,
+    onTimerTap    : () -> Unit,
+    onTimerStop   : () -> Unit,
+    onTimerCancel : () -> Unit,
+    goalSatisfied : Boolean? = null,
     modifier                : Modifier = Modifier,
 ) {
     val density = LocalDensity.current.density
@@ -240,11 +232,8 @@ private fun NumericOrIntegerContent(
     val cfg = remember(metric.config) {
         try { JSONObject(metric.config ?: "{}") } catch (_: Exception) { JSONObject() }
     }
-    val timerOptions  = remember(displayConfig) { parseTimerOptions(displayConfig) }
-    val enableTimer   = timerOptions.isNotEmpty()
-    // Single-timer backward-compat helpers
-    val isCountdown   = timerOptions.size == 1 && timerOptions[0].targetMs != null
-    val countdownSecs = (timerOptions.firstOrNull()?.targetMs ?: 0L) / 1000L
+    val timerOptions = remember(displayConfig) { parseTimerOptions(displayConfig) }
+    val enableTimer  = timerOptions.isNotEmpty()
 
     val (minF, maxF) = remember(metric.config, isInteger) {
         if (isInteger) {
@@ -260,9 +249,9 @@ private fun NumericOrIntegerContent(
     val displayNumeric = latestEntry?.valueNumeric
     val displayInt     = latestEntry?.valueInt
 
-    // showValue: read from displayConfig (default true)
-    val showValue = remember(displayConfig) {
-        try { org.json.JSONObject(displayConfig).optBoolean("showValue", true) }
+    // showValue: read from metric config (default true)
+    val showValue = remember(metric.config) {
+        try { org.json.JSONObject(metric.config ?: "{}").optBoolean("showValue", true) }
         catch (_: Exception) { true }
     }
     // valueMode: "latest" (default) or "total"
@@ -333,7 +322,10 @@ private fun NumericOrIntegerContent(
             recentlyLogged -> 1f
             else           -> 0f
         },
-        animationSpec = tween(if (!showValue && !recentlyLogged) 800 else 0),
+        animationSpec = tween(
+            durationMillis = if (!showValue && !recentlyLogged) 800 else 0,
+            delayMillis    = if (!showValue && !recentlyLogged) 1000 else 0,
+        ),
         label         = "value_alpha",
     )
 
@@ -415,10 +407,42 @@ private fun NumericOrIntegerContent(
     }
 
     // Per docs/design-system/COLOUR.md: incomplete colour at rest, complete
-    // colour as the just-logged flash. Universal across all panel types.
+    // Whether a goal is actually configured for this metric.
+    // metricSatisfied in the UseCase returns false (not null) when no goal exists,
+    // so we can't rely on goalSatisfied == null to detect the no-goal case.
+    val hasGoalConfigured = remember(metric.config) {
+        cfg.has("goalValue") || cfg.has("goalCount") || cfg.has("goalAlways")
+    }
+
+    // Whether the current period has a nonzero value — used for resting-state colour
+    // when no goal is configured. Accumulate mode uses the running period total;
+    // single-entry mode uses the latest entry's value.
+    val hasNonzeroValue = when {
+        isAccumulate -> (periodTotal ?: 0.0) > 0.0
+        else         -> latestEntry?.let {
+            (it.valueNumeric ?: 0.0) != 0.0 || (it.valueInt ?: 0L) != 0L
+        } ?: false
+    }
+
+    // colour as the just-logged flash or when the goal is satisfied.
+    //
+    // Resting states when no goal is configured:
+    //   showValue + nonzero  → faded completeColor (value visible; panel shows "has data")
+    //   hideValue            → incompleteColor     (flash is the only confirmation; returns to neutral)
+    //   no entries/zero      → incompleteColor
     val surfaceColor by animateColorAsState(
-        targetValue   = if (recentlyLogged) metric.completeColor()
-                        else metric.incompleteColor(),
+        targetValue   = when {
+            recentlyLogged             -> metric.completeColor()
+            // When show-value is off, only the log flash illuminates — background
+            // returns to neutral immediately after the flash, hiding value state.
+            !showValue                 -> metric.incompleteColor()
+            goalSatisfied == true      -> metric.completeColor()
+            hasGoalConfigured          -> metric.incompleteColor()  // goal set but not met
+            // No goal configured — drive colour from nonzero-entry presence:
+            hasNonzeroValue ->
+                colorLerp(metric.incompleteColor(), metric.completeColor(), 0.45f)
+            else -> metric.incompleteColor()
+        },
         animationSpec = tween(if (recentlyLogged) 0 else 2500),
         label         = "log_flash",
     )
@@ -435,6 +459,7 @@ private fun NumericOrIntegerContent(
         animationSpec = tween(220),
         label = "slider_illuminate",
     )
+    val contentColor = contrastingContentColor(illuminatedColor)
 
     Surface(
         shape    = MaterialTheme.shapes.medium,
@@ -532,18 +557,10 @@ private fun NumericOrIntegerContent(
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             Box(
-                modifier         = Modifier.fillMaxSize().padding(12.dp),
+                modifier         = Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 12.dp),
                 contentAlignment = Alignment.BottomStart,
             ) {
                 Column {
-                    Text(
-                        text     = metric.name,
-                        style    = MaterialTheme.typography.titleMedium,
-                        color    = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.align(Alignment.Start),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
                     val valueText = when {
                         (valueMode == "total" || isAccumulate) && periodTotal != null -> formatNumeric(periodTotal) + unit
                         isInteger && displayInt != null -> "$displayInt$unit"
@@ -554,9 +571,17 @@ private fun NumericOrIntegerContent(
                         Text(
                             text  = valueText,
                             style = MaterialTheme.typography.headlineSmall,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = valueAlpha),
+                            color = contentColor.copy(alpha = valueAlpha),
                         )
                     }
+                    Text(
+                        text     = metric.label(),
+                        style    = MaterialTheme.typography.bodySmall,
+                        color    = contentColor.copy(alpha = 0.7f),
+                        modifier = Modifier.align(Alignment.Start),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
 
@@ -572,7 +597,7 @@ private fun NumericOrIntegerContent(
                 val goalDirection = cfg.optString("goalDirection", "over")
                 val goalCheckMode = cfg.optString("goalCheckMode", "latest")
                 val current: Double? = when {
-                    goalCheckMode == "total" && periodTotal != null -> periodTotal
+                    (isAccumulate || goalCheckMode == "total") && periodTotal != null -> periodTotal
                     isInteger -> displayInt?.toDouble()
                     else -> displayNumeric
                 }
@@ -586,7 +611,7 @@ private fun NumericOrIntegerContent(
                     animationSpec = tween(600),
                     label         = "goal_progress",
                 )
-                val dimColor     = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+                val dimColor     = contentColor.copy(alpha = 0.12f)
                 val isMet        = goalProgress >= 1f
                 val primaryColor = metric.activeColor(isMet)
                 val barColor     = colorLerp(dimColor, primaryColor, animProgress)
@@ -619,6 +644,7 @@ private fun NumericOrIntegerContent(
             //     overlay with system-managed scrim and outside-tap dismiss.
             //     Uses the whole screen width so Cancel/Enter…/Done fit on
             //     one line and the user has space to drag the slider.
+            val popupIsAboveState = remember { mutableStateOf(false) }
             val sliderContent: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
                 val display = when {
                     showTapPopup && !tapValueTouched -> " "
@@ -632,88 +658,145 @@ private fun NumericOrIntegerContent(
                 )
                 val minLabel = if (isIntegerRange) "${minF.toInt()}" else formatNumeric(minF.toDouble())
                 val maxLabel = if (isIntegerRange) "${maxF.toInt()}" else formatNumeric(maxF.toDouble())
-                var showScale by remember { mutableStateOf(false) }
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text     = display,
-                        style    = MaterialTheme.typography.headlineSmall,
-                        color    = MaterialTheme.colorScheme.onSurface.copy(alpha = valueDim),
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .background(
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.9f),
-                                shape = CircleShape,
-                            )
-                            .padding(horizontal = 14.dp, vertical = 6.dp),
-                        maxLines = 1,
-                    )
-                }
-                Slider(
-                    value         = if (useLogScale) valueToFrac(liveValue) else liveValue,
-                    onValueChange = { v ->
-                        tapValueTouched = true
-                        liveValue = if (useLogScale) {
-                            val raw = fracToValue(v)
-                            if (isInteger) raw.roundToInt().toFloat().coerceIn(minF, maxF) else raw
-                        } else if (isIntegerRange) {
-                            v.roundToInt().toFloat().coerceIn(minF, maxF)
-                        } else v
-                    },
-                    valueRange    = if (useLogScale) 0f..1f else minF..maxF,
-                    steps         = if (isIntegerRange)
-                                        (maxF - minF).toInt().coerceIn(0, 499)
-                                    else 0,
-                    enabled       = true,
-                    modifier      = Modifier
-                        .fillMaxWidth()
-                        .onGloballyPositioned { coords ->
-                            sliderTrackLeftWindow = coords.positionInWindow().x
-                            sliderTrackWidthPx    = coords.size.width.toFloat()
-                        },
-                )
-                // Scale hint — hidden by default, two separate pills when expanded
-                if (showScale) {
+
+                @Composable
+                fun SliderRow() {
                     Row(
-                        modifier              = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 2.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier          = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
                             text     = minLabel,
                             style    = MaterialTheme.typography.labelSmall,
                             color    = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .background(
-                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f),
-                                    shape = CircleShape,
-                                )
-                                .clickable { showScale = false }
-                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                            modifier = Modifier.padding(end = 4.dp),
+                        )
+                        Slider(
+                            value         = if (useLogScale) valueToFrac(liveValue) else liveValue,
+                            onValueChange = { v ->
+                                tapValueTouched = true
+                                liveValue = if (useLogScale) {
+                                    val raw = fracToValue(v)
+                                    if (isInteger) raw.roundToInt().toFloat().coerceIn(minF, maxF) else raw
+                                } else if (isIntegerRange) {
+                                    v.roundToInt().toFloat().coerceIn(minF, maxF)
+                                } else v
+                            },
+                            valueRange    = if (useLogScale) 0f..1f else minF..maxF,
+                            steps         = if (isIntegerRange)
+                                                (maxF - minF).toInt().coerceIn(0, 499)
+                                            else 0,
+                            enabled       = true,
+                            modifier      = Modifier
+                                .weight(1f)
+                                .onGloballyPositioned { coords ->
+                                    sliderTrackLeftWindow = coords.positionInWindow().x
+                                    sliderTrackWidthPx    = coords.size.width.toFloat()
+                                },
                         )
                         Text(
                             text     = maxLabel,
                             style    = MaterialTheme.typography.labelSmall,
                             color    = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .background(
-                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f),
-                                    shape = CircleShape,
-                                )
-                                .clickable { showScale = false }
-                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                            modifier = Modifier.padding(start = 4.dp),
                         )
                     }
+                }
+                @Composable
+                fun ButtonsRow() {
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text     = display,
+                            style    = MaterialTheme.typography.headlineSmall,
+                            color    = MaterialTheme.colorScheme.onSurface.copy(alpha = valueDim),
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .background(
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.9f),
+                                    shape = CircleShape,
+                                )
+                                .padding(horizontal = 14.dp, vertical = 6.dp),
+                            maxLines = 1,
+                        )
+                        if (showTapPopup) {
+                            FilledTonalIconButton(
+                                onClick  = {
+                                    showTapPopup    = false
+                                    manualEntryMode = false
+                                },
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .align(Alignment.CenterStart),
+                            ) {
+                                Icon(
+                                    imageVector        = Icons.Outlined.Close,
+                                    contentDescription = "Cancel",
+                                )
+                            }
+                        }
+                        val editHl = dragHover == 2
+                        val editScale by animateFloatAsState(
+                            targetValue   = if (editHl) 1.35f else 1f,
+                            animationSpec = tween(120),
+                            label         = "edit_scale",
+                        )
+                        val editMod = Modifier
+                            .size(40.dp)
+                            .scale(editScale)
+                            .onGloballyPositioned {
+                                val p = it.positionOnScreen()
+                                editBtnRect = androidx.compose.ui.geometry.Rect(
+                                    p.x, p.y,
+                                    p.x + it.size.width,
+                                    p.y + it.size.height,
+                                )
+                            }
+                        Row(modifier = Modifier.align(Alignment.CenterEnd)) {
+                            if (editHl) {
+                                FilledIconButton(
+                                    onClick  = { manualEntryMode = true },
+                                    modifier = editMod,
+                                ) {
+                                    Icon(
+                                        imageVector        = Icons.Outlined.Edit,
+                                        contentDescription = "Manual entry",
+                                    )
+                                }
+                            } else {
+                                FilledTonalIconButton(
+                                    onClick  = { manualEntryMode = true },
+                                    modifier = editMod,
+                                ) {
+                                    Icon(
+                                        imageVector        = Icons.Outlined.Edit,
+                                        contentDescription = "Manual entry",
+                                    )
+                                }
+                            }
+                            if (showTapPopup) {
+                                FilledTonalIconButton(
+                                    onClick  = {
+                                        showTapPopup = false
+                                        commitValue(liveValue)
+                                    },
+                                    enabled  = tapValueTouched,
+                                    modifier = Modifier.size(40.dp),
+                                ) {
+                                    Icon(
+                                        imageVector        = Icons.Outlined.Check,
+                                        contentDescription = "Done",
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                if (popupIsAboveState.value) {
+                    ButtonsRow()
+                    SliderRow()
                 } else {
-                    Text(
-                        text     = "\u00b7\u00b7\u00b7",
-                        style    = MaterialTheme.typography.labelSmall,
-                        color    = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.2f),
-                        modifier = Modifier
-                            .align(Alignment.CenterHorizontally)
-                            .clickable { showScale = !showScale }
-                            .padding(vertical = 2.dp),
-                    )
+                    SliderRow()
+                    ButtonsRow()
                 }
             }
 
@@ -723,10 +806,11 @@ private fun NumericOrIntegerContent(
             //   • sliderActive (hold-drag) → no buttons; commits on release
             //     of the in-flight panel gesture. Popup is non-focusable so
             //     the ongoing pointer stream stays with the panel handler.
-            //   • showTapPopup (tap) → Cancel / Manual entry / Done icon row
-            //     inside the popup. Popup is focusable so an outside-tap
-            //     dismisses cleanly without leaking to the home grid.
-            if (sliderActive || showTapPopup) {
+            //   • showTapPopup (tap, !manualEntryMode) → Cancel / Edit / Done
+            //     icon row inside the popup. Focusable for outside-tap dismiss.
+            //   • manualEntryMode → separate Dialog (see below) so text cursor
+            //     handles position correctly in the main window coordinate space.
+            if (sliderActive || (showTapPopup && !manualEntryMode)) {
                 // Position the popup just below the panel (or above if
                 // there's no room), with a small gap so it visibly
                 // "pops out from" the panel rather than overlapping it.
@@ -748,10 +832,9 @@ private fun NumericOrIntegerContent(
                             )
                             val below = anchorBounds.bottom + gapPx
                             val above = anchorBounds.top - popupContentSize.height - gapPx
-                            val y = if (below + popupContentSize.height <= windowSize.height)
-                                below
-                            else
-                                above.coerceAtLeast(0)
+                            val fitsBelow = below + popupContentSize.height <= windowSize.height
+                            popupIsAboveState.value = !fitsBelow
+                            val y = if (fitsBelow) below else above.coerceAtLeast(0)
                             return IntOffset(x, y)
                         }
                     }
@@ -766,9 +849,7 @@ private fun NumericOrIntegerContent(
                     },
                     properties = PopupProperties(focusable = showTapPopup),
                 ) {
-                    Surface(
-                        shape    = MaterialTheme.shapes.medium,
-                        color    = Color.Transparent,
+                    Box(
                         modifier = Modifier
                             .widthIn(min = 220.dp)
                             .onSizeChanged { popupWidthPx = it.width.toFloat() }
@@ -782,206 +863,105 @@ private fun NumericOrIntegerContent(
                             },
                     ) {
                         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                            if (showTapPopup && manualEntryMode) {
-                                // ── Inline manual-entry view ──
-                                val focusRequester = remember { FocusRequester() }
-                                // Prefill with the slider's current value
-                                // only when the user has actually picked
-                                // one in tap-mode. Drag-opened manual
-                                // entry and an untouched tap slider both
-                                // start blank.
-                                var manualText by remember(manualEntryMode) {
-                                    val prefill = if (
-                                        manualEntryMode &&
-                                        !manualOpenedViaDrag &&
-                                        tapValueTouched
-                                    ) {
-                                        if (isIntegerRange) liveValue.roundToInt().toString()
-                                        else formatNumeric(liveValue.toDouble())
-                                    } else ""
-                                    mutableStateOf(prefill)
-                                }
-                                LaunchedEffect(manualEntryMode) {
-                                    if (manualEntryMode) focusRequester.requestFocus()
-                                }
-                                Text(
-                                    text  = if (unit.isNotBlank()) "Manual entry ($unit)"
-                                            else "Manual entry",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                OutlinedTextField(
-                                    value         = manualText,
-                                    onValueChange = { manualText = it },
-                                    singleLine    = true,
-                                    keyboardOptions = KeyboardOptions(
-                                        keyboardType = if (isInteger) KeyboardType.Number
-                                                       else KeyboardType.Decimal,
-                                        imeAction    = ImeAction.Done,
-                                    ),
-                                    keyboardActions = KeyboardActions(
-                                        onDone = {
-                                            val parsed = if (isInteger)
-                                                manualText.toLongOrNull()?.toFloat()
-                                            else
-                                                manualText.toDoubleOrNull()?.toFloat()
-                                            if (parsed != null) {
-                                                commitValue(parsed.coerceIn(minF, maxF))
-                                                showTapPopup    = false
-                                                manualEntryMode = false
-                                            }
-                                        },
-                                    ),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(top = 8.dp)
-                                        .focusRequester(focusRequester),
-                                )
-                                Row(
-                                    modifier              = Modifier
-                                        .fillMaxWidth()
-                                        .padding(top = 8.dp),
-                                    horizontalArrangement = Arrangement.End,
-                                ) {
-                                    TextButton(onClick = {
-                                        if (manualOpenedViaDrag) {
-                                            // Drag-opened manual entry: a
-                                            // cancel here closes the whole
-                                            // popup, not back to a tap
-                                            // slider the user never asked
-                                            // for.
-                                            showTapPopup        = false
-                                            manualEntryMode     = false
-                                            manualOpenedViaDrag = false
-                                        } else {
-                                            manualEntryMode = false
-                                        }
-                                    }) {
-                                        Text("Cancel")
-                                    }
-                                    TextButton(onClick = {
-                                        val parsed = if (isInteger)
-                                            manualText.toLongOrNull()?.toFloat()
-                                        else
-                                            manualText.toDoubleOrNull()?.toFloat()
-                                        if (parsed != null) {
-                                            commitValue(parsed.coerceIn(minF, maxF))
-                                            showTapPopup        = false
-                                            manualEntryMode     = false
-                                            manualOpenedViaDrag = false
-                                        }
-                                    }) {
-                                        Text("Save")
-                                    }
-                                }
-                            } else {
-                                // ── Slider view ──
-                                sliderContent()
-                                // Action row shown in BOTH modes so the
-                                // popup looks identical whether opened by
-                                // tap or by hold-drag. During hold-drag the
-                                // Popup is non-focusable so clicks can't
-                                // reach the buttons (the in-flight gesture
-                                // owns the pointer); release on the panel
-                                // commits via the gesture handler. The
-                                // icons remain at full opacity for visual
-                                // consistency with tap mode.
-                                Row(
-                                    modifier              = Modifier
-                                        .fillMaxWidth()
-                                        .padding(top = 4.dp),
-                                    horizontalArrangement = if (showTapPopup)
-                                        Arrangement.SpaceBetween
+                            sliderContent()
+                        }
+                    }
+                }
+            }
+            // ── Manual entry Dialog ───────────────────────────────────────
+            // Shown when user taps Edit inside the tap popup. Uses Dialog
+            // (not Popup) so text cursor handles position correctly in the
+            // main window coordinate space.
+            if (showTapPopup && manualEntryMode) {
+                val focusRequester = remember { FocusRequester() }
+                var manualText by remember {
+                    val prefill = if (!manualOpenedViaDrag && tapValueTouched) {
+                        if (isIntegerRange) liveValue.roundToInt().toString()
+                        else formatNumeric(liveValue.toDouble())
+                    } else ""
+                    mutableStateOf(TextFieldValue(prefill, TextRange(prefill.length)))
+                }
+                LaunchedEffect(Unit) { focusRequester.requestFocus() }
+                ModalBottomSheet(
+                    onDismissRequest = {
+                        if (manualOpenedViaDrag) {
+                            showTapPopup        = false
+                            manualEntryMode     = false
+                            manualOpenedViaDrag = false
+                        } else {
+                            manualEntryMode = false
+                        }
+                    },
+                    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 16.dp),
+                    ) {
+                        Text(
+                            text  = metric.name + if (unit.isNotBlank()) " \u00b7 $unit" else "",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        OutlinedTextField(
+                            value         = manualText,
+                            onValueChange = { manualText = it },
+                            singleLine    = true,
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = if (isInteger) KeyboardType.Number
+                                               else KeyboardType.Decimal,
+                                imeAction    = ImeAction.Done,
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onDone = {
+                                    val parsed = if (isInteger)
+                                        manualText.text.toLongOrNull()?.toFloat()
                                     else
-                                        Arrangement.Center,
-                                    verticalAlignment     = androidx.compose.ui.Alignment.CenterVertically,
-                                ) {
-                                    // Tap mode: explicit X to dismiss
-                                    // without committing. Drag mode
-                                    // doesn't show it (release-outside
-                                    // the active zone cancels instead).
-                                    if (showTapPopup) {
-                                        FilledTonalIconButton(
-                                            onClick  = {
-                                                showTapPopup    = false
-                                                manualEntryMode = false
-                                            },
-                                            modifier = Modifier.size(40.dp),
-                                        ) {
-                                            Icon(
-                                                imageVector        = Icons.Outlined.Close,
-                                                contentDescription = "Cancel",
-                                            )
-                                        }
+                                        manualText.text.toDoubleOrNull()?.toFloat()
+                                    if (parsed != null) {
+                                        commitValue(parsed.coerceIn(minF, maxF))
+                                        showTapPopup        = false
+                                        manualEntryMode     = false
+                                        manualOpenedViaDrag = false
                                     }
-                                    val editHl   = dragHover == 2
-                                    // Match the Notes overlay pattern
-                                    // (PulseOverlay.NoteMenuOption):
-                                    // FilledTonalIconButton at rest,
-                                    // FilledIconButton (primary fill +
-                                    // onPrimary icon) when hovered, with a
-                                    // 1.35x scale-up. Uses M3 colour roles
-                                    // so it stays in-theme app-wide.
-                                    val editScale by animateFloatAsState(
-                                        targetValue   = if (editHl) 1.35f else 1f,
-                                        animationSpec = tween(120),
-                                        label         = "edit_scale",
-                                    )
-                                    val editMod = Modifier
-                                        .size(40.dp)
-                                        .scale(editScale)
-                                        .onGloballyPositioned {
-                                            val p = it.positionOnScreen()
-                                            editBtnRect = androidx.compose.ui.geometry.Rect(
-                                                p.x, p.y,
-                                                p.x + it.size.width,
-                                                p.y + it.size.height,
-                                            )
-                                        }
-                                    if (editHl) {
-                                        FilledIconButton(
-                                            onClick  = { manualEntryMode = true },
-                                            modifier = editMod,
-                                        ) {
-                                            Icon(
-                                                imageVector        = Icons.Outlined.Edit,
-                                                contentDescription = "Manual entry",
-                                            )
-                                        }
-                                    } else {
-                                        FilledTonalIconButton(
-                                            onClick  = { manualEntryMode = true },
-                                            modifier = editMod,
-                                        ) {
-                                            Icon(
-                                                imageVector        = Icons.Outlined.Edit,
-                                                contentDescription = "Manual entry",
-                                            )
-                                        }
-                                    }
-                                    // Done check only in tap mode. In
-                                    // hold-drag, releasing the finger on
-                                    // the panel commits \u2014 no button is
-                                    // needed. We keep an invisible Spacer
-                                    // the size of an IconButton so Cancel
-                                    // and Edit stay in the same positions
-                                    // in both modes (Edit centered).
-                                    if (showTapPopup) {
-                                        FilledTonalIconButton(
-                                            onClick = {
-                                                showTapPopup = false
-                                                commitValue(liveValue)
-                                            },
-                                            enabled  = tapValueTouched,
-                                            modifier = Modifier.size(40.dp),
-                                        ) {
-                                            Icon(
-                                                imageVector        = Icons.Outlined.Check,
-                                                contentDescription = "Done",
-                                            )
-                                        }
-                                    }
+                                },
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp)
+                                .focusRequester(focusRequester),
+                        )
+                        Row(
+                            modifier              = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            TextButton(onClick = {
+                                if (manualOpenedViaDrag) {
+                                    showTapPopup        = false
+                                    manualEntryMode     = false
+                                    manualOpenedViaDrag = false
+                                } else {
+                                    manualEntryMode = false
                                 }
+                            }) {
+                                Text("Cancel")
+                            }
+                            TextButton(onClick = {
+                                val parsed = if (isInteger)
+                                    manualText.text.toLongOrNull()?.toFloat()
+                                else
+                                    manualText.text.toDoubleOrNull()?.toFloat()
+                                if (parsed != null) {
+                                    commitValue(parsed.coerceIn(minF, maxF))
+                                    showTapPopup        = false
+                                    manualEntryMode     = false
+                                    manualOpenedViaDrag = false
+                                }
+                            }) {
+                                Text("Save")
                             }
                         }
                     }

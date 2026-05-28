@@ -3,12 +3,19 @@ package com.eumeter.app.ui.screens.manage
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.eumeter.app.data.local.dao.MetricEntryDao
 import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.repository.MetricRepository
+import com.eumeter.app.domain.repository.TagRepository
+import com.eumeter.app.ui.util.TimerEditItem
+import com.eumeter.app.ui.util.parseTimerEditItems
+import com.eumeter.app.ui.util.timerOptionsToJson
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -17,6 +24,8 @@ import javax.inject.Inject
 @HiltViewModel
 class MetricDetailViewModel @Inject constructor(
     private val metricRepository: MetricRepository,
+    private val tagRepository   : TagRepository,
+    private val metricEntryDao  : MetricEntryDao,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -25,10 +34,21 @@ class MetricDetailViewModel @Inject constructor(
     private val _uiState = MutableStateFlow<CreateMetricUiState>(CreateMetricUiState())
     val uiState: StateFlow<CreateMetricUiState> = _uiState.asStateFlow()
 
+    val availableTagNames: StateFlow<List<String>> = tagRepository.observeAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun addTag(name: String) {
+        viewModelScope.launch { tagRepository.insert(name) }
+    }
+
+    private val _hasEntries = MutableStateFlow(true)
+    val hasEntries: StateFlow<Boolean> = _hasEntries.asStateFlow()
+
     init {
         viewModelScope.launch {
             val metric = metricRepository.getMetricById(metricId)
             if (metric != null) _uiState.value = metric.toUiState()
+            _hasEntries.value = metricEntryDao.countAllForMetric(metricId) > 0
         }
     }
 
@@ -45,6 +65,12 @@ class MetricDetailViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.value = state.copy(isSaving = true, error = null)
             try {
+                val trimmedName = state.name.trim()
+                val conflicting = metricRepository.getMetricByName(trimmedName)
+                if (conflicting != null && conflicting.id != metricId) {
+                    _uiState.value = _uiState.value.copy(isSaving = false, error = "A metric named \"$trimmedName\" already exists")
+                    return@launch
+                }
                 val config = buildConfig(state)
                 // INTEGER = no decimal precision; NUMERIC = allows decimals.
                 // accumulate is now stored separately in config, orthogonal to storage type.
@@ -62,6 +88,7 @@ class MetricDetailViewModel @Inject constructor(
                     incompleteColorHex = state.incompleteColorHex.trimOrNull(),
                     description      = state.description.trimOrNull(),
                     groupTag         = state.groupTag.trimOrNull(),
+                    tags             = state.tags.trimOrNull(),
                     editLockMode     = state.editLockMode,
                     editGraceMinutes = state.editGraceMinutes.toIntOrNull() ?: 5,
                 )
@@ -141,12 +168,53 @@ class MetricDetailViewModel @Inject constructor(
             else        -> ""
         }
         val boolGoalType = when {
-            cfg.has("goalValue") && effectiveInputType == Metric.InputType.BOOLEAN -> "target"
-            cfg.has("goalCount") && effectiveInputType == Metric.InputType.BOOLEAN -> "count"
+            cfg.has("goalValue")            && effectiveInputType == Metric.InputType.BOOLEAN -> "target"
+            cfg.has("goalCount")            && effectiveInputType == Metric.InputType.BOOLEAN -> "count"
+            cfg.has("goalFrequencyCount")   && effectiveInputType == Metric.InputType.BOOLEAN -> "frequency"
             else -> ""
         }
         val boolGoalCount = if (cfg.has("goalCount") && effectiveInputType == Metric.InputType.BOOLEAN)
             cfg.optInt("goalCount", 1).toString() else ""
+        val boolGoalFrequencyCount = if (cfg.has("goalFrequencyCount") && effectiveInputType == Metric.InputType.BOOLEAN)
+            cfg.optInt("goalFrequencyCount", 1).toString() else ""
+        val boolGoalFrequencyTarget = if (effectiveInputType == Metric.InputType.BOOLEAN)
+            cfg.optBoolean("goalFrequencyTarget", true).toString() else "true"
+        // Goal period: parse stored goalPeriodMode / goalPeriodHours / goalPeriodAnchor
+        val goalPeriodMode = cfg.optString("goalPeriodMode", "same")
+        val gpHours = cfg.optDouble("goalPeriodHours", 48.0)
+        val (gpVal, gpUnit) = when {
+            gpHours < 1.0 -> Pair((gpHours * 60).toInt().toString(), "minutes")
+            gpHours % 24 == 0.0 && gpHours >= 24 -> Pair((gpHours / 24).toInt().toString(), "days")
+            else -> Pair(
+                gpHours.let { if (it == it.toLong().toDouble()) it.toLong().toString() else it.toString() },
+                "hours"
+            )
+        }
+        val gpAnchor = cfg.optString("goalPeriodAnchor", "")
+        val gpAnchorParts = gpAnchor.trim().split(" ")
+        val gpFpType: String
+        val gpFpWeekdays: List<String>
+        val gpFpDaysOfMonth: List<Int>
+        val gpFpTime: String
+        when {
+            gpAnchor.isEmpty() -> {
+                gpFpType = "daily"; gpFpWeekdays = listOf("MON"); gpFpDaysOfMonth = listOf(1); gpFpTime = "04:00"
+            }
+            gpAnchorParts.size >= 2 && gpAnchorParts[0].all { it.isLetter() || it == ',' } -> {
+                gpFpType = "weekly"
+                gpFpWeekdays = gpAnchorParts[0].split(",").map { it.uppercase() }.filter { it.isNotBlank() }.ifEmpty { listOf("MON") }
+                gpFpDaysOfMonth = listOf(1); gpFpTime = gpAnchorParts[1]
+            }
+            gpAnchorParts.size >= 2 && gpAnchorParts[0].all { c -> c.isDigit() || c == ',' } -> {
+                gpFpType = "monthly"; gpFpWeekdays = listOf("MON")
+                gpFpDaysOfMonth = gpAnchorParts[0].split(",").mapNotNull { it.toIntOrNull() }.ifEmpty { listOf(1) }
+                gpFpTime = gpAnchorParts[1]
+            }
+            else -> {
+                gpFpType = "daily"; gpFpWeekdays = listOf("MON"); gpFpDaysOfMonth = listOf(1)
+                gpFpTime = gpAnchor.ifBlank { "04:00" }
+            }
+        }
         return CreateMetricUiState(
             name                  = name,
             inputType             = effectiveInputType,
@@ -156,6 +224,7 @@ class MetricDetailViewModel @Inject constructor(
             incompleteColorHex    = incompleteColorHex ?: "",
             description           = description ?: "",
             groupTag              = groupTag ?: "",
+            tags                  = tags ?: "",
             tapIncrement          = cfg.optDouble("tapIncrement", 1.0).let { if (it == it.toLong().toDouble()) it.toLong().toString() else it.toString() },
             accumulate            = cfg.optBoolean("accumulate", inputType == Metric.InputType.INTEGER),
             allowDecimals         = cfg.optBoolean("allowDecimals", inputType != Metric.InputType.INTEGER),
@@ -174,8 +243,16 @@ class MetricDetailViewModel @Inject constructor(
             goalCheckMode         = cfg.optString("goalCheckMode", "latest"),
             numericGoalType       = numericGoalType,
             numericGoalSubtype    = numericGoalSubtype,
-            satisfactionCount     = cfg.optInt("satisfactionCount", 1).toString(),
-            periodMode            = cfg.optString("periodMode", "fixed"),
+            satisfactionCount     = if (cfg.has("satisfactionCount")) cfg.optInt("satisfactionCount").toString() else "",
+            // For STRING/MULTIPLE_CHOICE metrics that were saved without an explicit stateMode
+            // (= "persist-until-changed" / until-changed behavior), the stored periodMode was
+            // only ever used for count goals, not for display filtering.  Restore "never" so
+            // PeriodResetFields correctly reflects the actual "until changed" semantic and the
+            // user doesn't accidentally enable reset behavior by re-saving unchanged.
+            periodMode            = if (
+                (effectiveInputType == Metric.InputType.STRING || effectiveInputType == Metric.InputType.MULTIPLE_CHOICE) &&
+                !cfg.has("stateMode") && !cfg.has("satisfactionCount")
+            ) "never" else cfg.optString("periodMode", "fixed"),
             periodValue           = periodVal,
             periodUnit            = periodUnit,
             periodResetAnchor     = anchor,
@@ -188,14 +265,26 @@ class MetricDetailViewModel @Inject constructor(
             timerMode             = timerMode,
             countdownMinutes      = cfg.optInt("countdownMinutes", 5).toString(),
             tapMode               = cfg.optString("tapMode", "toggle"),
-            stateMode             = cfg.optString("stateMode", "timestamped"),
+            stateMode             = cfg.optString("stateMode", if (effectiveInputType == Metric.InputType.BOOLEAN) "timestamped" else "persist-until-changed"),
             tapMeans              = cfg.optString("tapMeans", "true"),
-            boolGoalValue         = if (cfg.has("goalValue") && effectiveInputType == Metric.InputType.BOOLEAN) cfg.optBoolean("goalValue", true).toString() else "",
-            boolGoalType          = boolGoalType,
-            boolGoalCount         = boolGoalCount,
+            boolGoalValue             = if (cfg.has("goalValue") && effectiveInputType == Metric.InputType.BOOLEAN) cfg.optBoolean("goalValue", true).toString() else "",
+            boolGoalType              = boolGoalType,
+            boolGoalCount             = boolGoalCount,
+            boolGoalFrequencyCount    = boolGoalFrequencyCount,
+            boolGoalFrequencyTarget   = boolGoalFrequencyTarget,
+            showValue             = cfg.optBoolean("showValue", true),
             displayName           = cfg.optString("displayName", ""),
             multipleChoiceOptions = options,
             allowFreeEntry        = cfg.optBoolean("allowFreeEntry", false),
+            timerPresets          = if (cfg.optString("entryMethod", "") == "timer") parseTimerEditItems(config) else emptyList(),
+            timerSound            = if (cfg.optString("entryMethod", "") == "timer") cfg.optString("timerSound", "none") else "none",
+            goalPeriodMode            = goalPeriodMode,
+            goalPeriodValue           = gpVal,
+            goalPeriodUnit            = gpUnit,
+            goalPeriodFixedType       = gpFpType,
+            goalPeriodFixedTime       = gpFpTime,
+            goalPeriodFixedWeekdays   = gpFpWeekdays,
+            goalPeriodFixedDaysOfMonth = gpFpDaysOfMonth,
         )
     }
 
@@ -203,7 +292,7 @@ class MetricDetailViewModel @Inject constructor(
         val obj = JSONObject()
         when (state.inputType) {
             Metric.InputType.NUMERIC, Metric.InputType.INTEGER -> {
-                if (state.accumulate) obj.put("accumulate", true)
+                obj.put("accumulate", state.accumulate)
                 if (!state.allowDecimals) obj.put("allowDecimals", false)
                 state.tapIncrement.toDoubleOrNull()?.let { obj.put("tapIncrement", it) }
                 obj.put("entryMethod", state.entryMethod)
@@ -248,6 +337,12 @@ class MetricDetailViewModel @Inject constructor(
                         state.countdownMinutes.toIntOrNull()?.let { obj.put("countdownMinutes", it) }
                     }
                 }
+                if (state.entryMethod == "timer") {
+                    if (state.timerPresets.isNotEmpty()) obj.put("timers", timerOptionsToJson(state.timerPresets))
+                    if (state.timerSound != "none") obj.put("timerSound", state.timerSound)
+                }
+                // State mode: written only for non-accumulate, and only when non-default.
+                if (!state.accumulate && state.stateMode == "reset") obj.put("stateMode", "reset")
             }
             Metric.InputType.BOOLEAN -> {
                 obj.put("tapMode",   state.tapMode)
@@ -255,16 +350,25 @@ class MetricDetailViewModel @Inject constructor(
                 if (state.stateMode == "timestamped" && state.tapMode == "toggle") {
                     obj.put("tapMeans", state.tapMeans)
                 }
+                if (state.stateMode == "daily-reset") {
+                    writePeriodConfig(obj, state)
+                }
                 when (state.boolGoalType) {
                     "target" -> when (state.boolGoalValue) {
                         "true"  -> obj.put("goalValue", true)
                         "false" -> obj.put("goalValue", false)
                     }
                     "count" -> state.boolGoalCount.toIntOrNull()?.let { obj.put("goalCount", it) }
+                    "frequency" -> state.boolGoalFrequencyCount.toIntOrNull()?.let {
+                        obj.put("goalFrequencyCount", it)
+                        // Only persist target when it's false — true is the default, saving it is noise.
+                        if (state.boolGoalFrequencyTarget == "false") obj.put("goalFrequencyTarget", false)
+                    }
                 }
             }
             Metric.InputType.STRING, Metric.InputType.SURVEY -> {
                 state.satisfactionCount.toIntOrNull()?.let { obj.put("satisfactionCount", it) }
+                if (state.stateMode == "reset") obj.put("stateMode", "reset")
                 writePeriodConfig(obj, state)
             }
             Metric.InputType.MULTIPLE_CHOICE -> {
@@ -272,11 +376,37 @@ class MetricDetailViewModel @Inject constructor(
                 state.multipleChoiceOptions.forEach { arr.put(it) }
                 obj.put("options", arr)
                 state.satisfactionCount.toIntOrNull()?.let { obj.put("satisfactionCount", it) }
+                if (state.stateMode == "reset") obj.put("stateMode", "reset")
                 writePeriodConfig(obj, state)
                 if (state.allowFreeEntry) obj.put("allowFreeEntry", true)
             }
+            Metric.InputType.SPACER -> {}
+        }
+        if (state.goalPeriodMode != "same") {
+            obj.put("goalPeriodMode", state.goalPeriodMode)
+            when (state.goalPeriodMode) {
+                "rolling" -> {
+                    val gpHours = state.goalPeriodValue.toDoubleOrNull()?.let { v ->
+                        when (state.goalPeriodUnit) {
+                            "minutes" -> v / 60.0
+                            "days"    -> v * 24.0
+                            else      -> v
+                        }
+                    }
+                    gpHours?.let { obj.put("goalPeriodHours", it) }
+                }
+                "fixed" -> {
+                    val gpAnchor = when (state.goalPeriodFixedType) {
+                        "weekly"  -> "${state.goalPeriodFixedWeekdays.sorted().joinToString(",")} ${state.goalPeriodFixedTime}"
+                        "monthly" -> "${state.goalPeriodFixedDaysOfMonth.sorted().joinToString(",")} ${state.goalPeriodFixedTime}"
+                        else      -> state.goalPeriodFixedTime
+                    }
+                    obj.put("goalPeriodAnchor", gpAnchor)
+                }
+            }
         }
         if (state.displayName.isNotBlank()) obj.put("displayName", state.displayName.trim())
+        if (!state.showValue) obj.put("showValue", false)
         return obj.toString()
     }
 

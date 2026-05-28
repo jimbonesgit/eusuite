@@ -4,37 +4,41 @@ import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.MetricEntry
 import com.eumeter.app.domain.model.PanelWithMetrics
 import com.eumeter.app.domain.model.SatRule
+import com.eumeter.app.domain.periodAnchorMs
 import com.eumeter.app.domain.repository.MetricRepository
 import com.eumeter.app.domain.repository.PanelRepository
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flow
 import org.json.JSONObject
-import java.util.Calendar
 import javax.inject.Inject
 
 class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
     private val panelRepository: PanelRepository,
     private val metricRepository: MetricRepository,
 ) {
+    private companion object {
+        /** Boolean multi-period: shown when frequency goal met but current reset not yet completed. */
+        const val DIM_FACTOR = 0.85f
+    }
     operator fun invoke(): Flow<List<PanelWithMetrics>> =
         combine(
             panelRepository.observePanelsWithMetrics(),
             metricRepository.observeAllEntries(),
-        ) { panels, allEntries ->
+            flow { while (true) { emit(Unit); delay(60_000L) } },
+        ) { panels, allEntries, _ ->
             val now = System.currentTimeMillis()
 
             val entriesByMetric = allEntries.groupBy { it.metricId }
             val latestByMetric  = entriesByMetric.mapValues { (_, entries) ->
-                entries.maxByOrNull { it.timestamp }
+                entries.filter { !it.isSummary }.maxByOrNull { it.timestamp }
             }
 
-            panels.map { pwm ->
+            fun enrichPanel(pwm: PanelWithMetrics): PanelWithMetrics {
                 val latestEntries = pwm.metrics.associate { metric ->
                     val raw = latestByMetric[metric.id]
-                    val effective = when (metric.inputType) {
-                        Metric.InputType.BOOLEAN -> applyStateMode(raw, metric.config, now)
-                        else                     -> raw
-                    }
+                    val effective = applyStateMode(raw, metric.config, metric.inputType, now, metric.id)
                     metric.id to effective
                 }
 
@@ -42,12 +46,15 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
 
                 val periodTotals = pwm.metrics.associate { metric ->
                     val metricCfg = safeCfg(metric.config)
-                    val cfg       = effectivePeriodCfg(panelCfg, metricCfg)
+                    // Metric's own periodMode always wins; panel config is a fallback for
+                    // metrics that pre-date periodMode storage (migration compatibility).
+                    val cfg       = if (metricCfg.has("periodMode")) metricCfg
+                                    else effectivePeriodCfg(panelCfg, metricCfg)
                     val entries   = entriesByMetric[metric.id] ?: emptyList()
                     val windowMs  = periodWindowMs(cfg, now)
                     val cutoff    = now - windowMs
                     val total     = entries
-                        .filter { it.timestamp >= cutoff }
+                        .filter { it.timestamp >= cutoff && !it.isSummary && !it.isReset }
                         .sumOf { it.valueNumeric ?: it.valueInt?.toDouble() ?: 0.0 }
                     metric.id to total
                 }
@@ -57,11 +64,33 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                     val count = if (metric.inputType == Metric.InputType.STRING ||
                                     metric.inputType == Metric.InputType.MULTIPLE_CHOICE) {
                         val metricCfg = safeCfg(metric.config)
-                        val cfg       = effectivePeriodCfg(panelCfg, metricCfg)
+                        val cfg       = if (metricCfg.has("periodMode")) metricCfg
+                                        else effectivePeriodCfg(panelCfg, metricCfg)
                         val windowMs  = periodWindowMs(cfg, now)
                         val cutoff    = now - windowMs
-                        (entriesByMetric[metric.id] ?: emptyList()).count { it.timestamp >= cutoff }
+                        (entriesByMetric[metric.id] ?: emptyList()).count { it.timestamp >= cutoff && !it.isSummary }
                     } else 0
+                    metric.id to count
+                }
+
+                // Goal-period totals/counts — use a potentially wider window for satisfaction checks.
+                // Defaults to "same" (= reset period) so existing behavior is preserved unchanged.
+                val goalPeriodTotals = pwm.metrics.associate { metric ->
+                    val metricCfg = safeCfg(metric.config)
+                    val windowMs = goalPeriodWindowMs(metricCfg, now)
+                    val cutoff = now - windowMs
+                    val entries = entriesByMetric[metric.id] ?: emptyList()
+                    val total = entries
+                        .filter { it.timestamp >= cutoff && !it.isSummary && !it.isReset }
+                        .sumOf { it.valueNumeric ?: it.valueInt?.toDouble() ?: 0.0 }
+                    metric.id to total
+                }
+                val goalPeriodCounts = pwm.metrics.associate { metric ->
+                    val metricCfg = safeCfg(metric.config)
+                    val windowMs = goalPeriodWindowMs(metricCfg, now)
+                    val cutoff = now - windowMs
+                    val count = (entriesByMetric[metric.id] ?: emptyList())
+                        .count { it.timestamp >= cutoff && !it.isSummary && !it.isReset }
                     metric.id to count
                 }
 
@@ -69,79 +98,308 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                 val metricSatisfied: Map<Long, Boolean> = pwm.metrics.associate { metric ->
                     val cfg = safeCfg(metric.config)
                     val sat = when (metric.inputType) {
-                        Metric.InputType.NUMERIC, Metric.InputType.INTEGER -> {
-                            val goalValue = cfg.optDouble("goalValue", Double.NaN)
-                            if (goalValue.isNaN()) false else {
+                        Metric.InputType.NUMERIC, Metric.InputType.INTEGER -> when {
+                            cfg.has("goalCount") -> {
+                                val required = cfg.optInt("goalCount", 0)
+                                required > 0 && (goalPeriodCounts[metric.id] ?: 0) >= required
+                            }
+                            cfg.has("goalValue") -> {
+                                val goalValue = cfg.optDouble("goalValue", Double.NaN)
                                 val dir       = cfg.optString("goalDirection", "over")
                                 val checkMode = cfg.optString("goalCheckMode", "latest")
-                                val value     = if (checkMode == "total") periodTotals[metric.id] ?: 0.0
+                                val isAccum   = cfg.optBoolean("accumulate", metric.inputType == Metric.InputType.INTEGER)
+                                val value     = if (isAccum || checkMode == "total") goalPeriodTotals[metric.id] ?: 0.0
                                                else latestEntries[metric.id]?.let {
                                                    it.valueNumeric ?: it.valueInt?.toDouble()
                                                } ?: Double.NaN
                                 if (value.isNaN()) false
                                 else if (dir == "over") value >= goalValue else value <= goalValue
                             }
+                            else -> false
                         }
                         Metric.InputType.STRING, Metric.InputType.MULTIPLE_CHOICE -> {
                             val required = cfg.optInt("satisfactionCount", 0)
-                            required > 0 && (periodCounts[metric.id] ?: 0) >= required
+                            required > 0 && (goalPeriodCounts[metric.id] ?: 0) >= required
                         }
                         Metric.InputType.BOOLEAN -> {
-                            val goalValue = if (cfg.has("goalValue")) cfg.optBoolean("goalValue", true) else true
-                            latestEntries[metric.id]?.valueBool == goalValue
+                            if (cfg.has("goalFrequencyCount")) {
+                                // Frequency goal: satisfied when the metric was in the target state
+                                // during at least N sub-periods within the goal window.
+                                // Each isReset entry marks the boundary between sub-periods.
+                                val required   = cfg.optInt("goalFrequencyCount", 0)
+                                val target     = cfg.optBoolean("goalFrequencyTarget", true)
+                                val goalCutoff = now - goalPeriodWindowMs(cfg, now)
+                                val allInWindow = (entriesByMetric[metric.id] ?: emptyList())
+                                    .filter { it.timestamp >= goalCutoff && !it.isSummary }
+                                    .sortedBy { it.timestamp }
+                                required > 0 && countQualifyingSubPeriods(allInWindow, target) >= required
+                            } else {
+                                val goalValue = if (cfg.has("goalValue")) cfg.optBoolean("goalValue", true) else true
+                                val hasGoal   = cfg.has("goalValue")
+                                val stateMode = cfg.optString("stateMode", "timestamped")
+                                // Use raw entries (not latestEntries) when a goal is explicitly set AND either:
+                                // - stateMode is daily-reset: synthetic reset entries after the period boundary
+                                //   would wrongly fail the check for a goal with a longer window
+                                // - a custom goal period is configured: need a wider window than latestEntries
+                                if (hasGoal && (stateMode == "daily-reset" ||
+                                        cfg.optString("goalPeriodMode", "same") != "same")) {
+                                    val goalCutoff = now - goalPeriodWindowMs(cfg, now)
+                                    // Use the LATEST user entry in the goal window, not any entry.
+                                    // "any" was wrong: after logging false within the same period,
+                                    // the earlier true entry would keep the goal satisfied forever.
+                                    val latestInWindow = (entriesByMetric[metric.id] ?: emptyList())
+                                        .filter { it.timestamp >= goalCutoff && !it.isReset && !it.isSummary }
+                                        .maxByOrNull { it.timestamp }
+                                    latestInWindow?.valueBool == goalValue
+                                } else {
+                                    latestEntries[metric.id]?.valueBool == goalValue
+                                }
+                            }
                         }
                         else -> false
                     }
                     metric.id to sat
                 }
 
+                // Per-metric goal saturation (docs/SATURATION_SPEC.md). Only metrics with a
+                // goal configured contribute an entry; absence means "no goal — fall back to
+                // activity colour" for renderers.
+                val metricSaturation: Map<Long, Float> = buildMap {
+                    pwm.metrics.forEach { metric ->
+                        val cfg = safeCfg(metric.config)
+                        val sat: Float? = when (metric.inputType) {
+                            Metric.InputType.NUMERIC, Metric.InputType.INTEGER -> when {
+                                cfg.has("goalCount") -> {
+                                    val required = cfg.optInt("goalCount", 0)
+                                    if (required <= 0) null
+                                    else ((goalPeriodCounts[metric.id] ?: 0).toFloat() / required)
+                                        .coerceIn(0f, 1f)
+                                }
+                                cfg.has("goalValue") -> {
+                                    val goalValue = cfg.optDouble("goalValue", Double.NaN)
+                                    if (goalValue.isNaN() || goalValue == 0.0) null
+                                    else {
+                                        val dir       = cfg.optString("goalDirection", "over")
+                                        val checkMode = cfg.optString("goalCheckMode", "latest")
+                                        val isAccum   = cfg.optBoolean("accumulate",
+                                            metric.inputType == Metric.InputType.INTEGER &&
+                                                checkMode == "total")
+                                        val value     = if (isAccum || checkMode == "total")
+                                            goalPeriodTotals[metric.id] ?: 0.0
+                                        else latestEntries[metric.id]?.let {
+                                            it.valueNumeric ?: it.valueInt?.toDouble()
+                                        } ?: Double.NaN
+                                        if (value.isNaN()) 0f
+                                        else if (dir == "over")
+                                            (value / goalValue).toFloat().coerceIn(0f, 1f)
+                                        else if (value <= 0.0) 1f
+                                        else (goalValue / value).toFloat().coerceIn(0f, 1f)
+                                    }
+                                }
+                                else -> null
+                            }
+                            Metric.InputType.STRING, Metric.InputType.MULTIPLE_CHOICE -> {
+                                val required = cfg.optInt("satisfactionCount", 0)
+                                if (required <= 0) null
+                                else ((goalPeriodCounts[metric.id] ?: 0).toFloat() / required)
+                                    .coerceIn(0f, 1f)
+                            }
+                            Metric.InputType.BOOLEAN -> {
+                                val hasFrequency = cfg.has("goalFrequencyCount")
+                                val hasGoalValue = cfg.has("goalValue")
+                                if (!hasFrequency && !hasGoalValue) null
+                                else if (hasFrequency) {
+                                    val required = cfg.optInt("goalFrequencyCount", 0)
+                                    val target   = cfg.optBoolean("goalFrequencyTarget", true)
+                                    if (required <= 0) null
+                                    else {
+                                        val goalCutoff = now - goalPeriodWindowMs(cfg, now)
+                                        val allInWindow = (entriesByMetric[metric.id] ?: emptyList())
+                                            .filter { it.timestamp >= goalCutoff && !it.isSummary }
+                                            .sortedBy { it.timestamp }
+                                        val n = countQualifyingSubPeriods(allInWindow, target)
+                                        val progress = (n.toFloat() / required).coerceIn(0f, 1f)
+                                        val goalMet = n >= required
+                                        // doneThisReset: latest non-reset user entry in the
+                                        // current (ongoing) sub-period matches the target.
+                                        val currentSub = allInWindow
+                                            .dropWhile { false }
+                                            .let { list ->
+                                                val lastReset = list.indexOfLast { it.isReset }
+                                                if (lastReset < 0) list
+                                                else list.subList(lastReset + 1, list.size)
+                                            }
+                                        val doneThisReset = currentSub
+                                            .filter { !it.isReset }
+                                            .maxByOrNull { it.timestamp }
+                                            ?.valueBool == target
+                                        when {
+                                            goalMet && doneThisReset  -> 1f
+                                            goalMet && !doneThisReset -> DIM_FACTOR
+                                            else                      -> progress
+                                        }
+                                    }
+                                } else {
+                                    // Same-period boolean goal: 1.0 if metric is currently satisfied, else 0.
+                                    if (metricSatisfied[metric.id] == true) 1f else 0f
+                                }
+                            }
+                            else -> null
+                        }
+                        if (sat != null) put(metric.id, sat)
+                    }
+                }
+
                 val compoundMode      = panelCfg.optString("satisfactionMode", "all")
                 val satisfiedCount    = metricSatisfied.values.count { it }
                 val total             = pwm.metrics.size
                 val compoundSatisfied = when {
-                    total == 0            -> false
-                    compoundMode == "any" -> satisfiedCount >= 1
-                    compoundMode == "all" -> satisfiedCount == total
+                    total == 0                     -> false
+                    compoundMode == "always-true"  -> true
+                    compoundMode == "always-false" -> false
+                    compoundMode == "any"          -> satisfiedCount >= 1
+                    compoundMode == "all"          -> satisfiedCount == total
                     compoundMode == "custom" && panelCfg.has("satisfactionRule") -> {
                         val rule = SatRule.fromJson(panelCfg.getJSONObject("satisfactionRule"))
                         rule?.evaluate(metricSatisfied) ?: (satisfiedCount == total)
                     }
-                    else                  -> satisfiedCount == total  // default: all
+                    else                           -> satisfiedCount == total  // default: all
                 }
 
-                pwm.copy(
-                    latestEntries     = latestEntries,
-                    periodTotals      = periodTotals,
-                    periodCounts      = periodCounts,
-                    metricSatisfied   = metricSatisfied,
-                    compoundSatisfied = compoundSatisfied,
+                // Aggregate saturation across the panel's metrics. Metrics without a goal
+                // (absent from metricSaturation) contribute 0f. Empty panel → 0f.
+                val saturationsForAgg: List<Float> = pwm.metrics.map { m -> metricSaturation[m.id] ?: 0f }
+                val compoundSaturation: Float = when {
+                    total == 0                     -> 0f
+                    compoundMode == "always-true"  -> 1f
+                    compoundMode == "always-false" -> 0f
+                    compoundMode == "any"          -> saturationsForAgg.max()
+                    compoundMode == "all"          -> saturationsForAgg.min()
+                    compoundMode == "custom" && panelCfg.has("satisfactionRule") -> {
+                        val rule = SatRule.fromJson(panelCfg.getJSONObject("satisfactionRule"))
+                        rule?.evaluateFloat(metricSaturation) ?: saturationsForAgg.min()
+                    }
+                    else                           -> saturationsForAgg.min()
+                }
+
+                val metricActiveThisPeriod: Map<Long, Boolean> = pwm.metrics.associate { metric ->
+                    val metricCfg = safeCfg(metric.config)
+                    val cfg = if (metricCfg.has("periodMode")) metricCfg
+                              else effectivePeriodCfg(panelCfg, metricCfg)
+                    val cutoff = now - periodWindowMs(cfg, now)
+                    val active = (entriesByMetric[metric.id] ?: emptyList())
+                        .any { it.timestamp >= cutoff && !it.isSummary && !it.isReset }
+                    metric.id to active
+                }
+                val activeCount = metricActiveThisPeriod.values.count { it }
+                val compoundActiveThisPeriod: Boolean = when {
+                    total == 0            -> true
+                    compoundMode == "any" -> activeCount >= 1
+                    compoundMode == "all" -> activeCount == total
+                    compoundMode == "custom" && panelCfg.has("satisfactionRule") -> {
+                        val rule = SatRule.fromJson(panelCfg.getJSONObject("satisfactionRule"))
+                        rule?.evaluate(metricActiveThisPeriod) ?: (activeCount == total)
+                    }
+                    else                  -> activeCount == total
+                }
+
+                val enrichedChildren = pwm.childPanels.map { enrichPanel(it) }
+                return pwm.copy(
+                    latestEntries            = latestEntries,
+                    periodTotals             = periodTotals,
+                    periodCounts             = periodCounts,
+                    metricSatisfied          = metricSatisfied,
+                    compoundSatisfied        = compoundSatisfied,
+                    metricSaturation         = metricSaturation,
+                    compoundSaturation       = compoundSaturation,
+                    metricActiveThisPeriod   = metricActiveThisPeriod,
+                    compoundActiveThisPeriod = compoundActiveThisPeriod,
+                    childPanels              = enrichedChildren,
                 )
             }
+
+            panels.map { pwm -> enrichPanel(pwm) }
         }
 
-    // ── BOOLEAN stateMode ─────────────────────────────────────────────────────
-
-    private fun applyStateMode(entry: MetricEntry?, config: String?, now: Long): MetricEntry? {
-        if (entry == null) return null
-        val cfg       = safeCfg(config)
-        val stateMode = cfg.optString("stateMode", "timestamped")
-        return when (stateMode) {
-            "daily-reset" -> {
-                val anchor = cfg.optString("periodResetAnchor", "00:00")
-                val resetMs = todayAnchorMs(anchor, now)
-                if (entry.timestamp < resetMs) null else entry
+    /**
+     * Counts how many metric reset sub-periods (delimited by [MetricEntry.isReset] entries)
+     * within [allInWindow] had a final non-reset entry with [target] as its boolean value.
+     *
+     * [allInWindow] must be sorted ascending by timestamp and may contain both reset and
+     * non-reset entries. Each reset entry marks the start of a new sub-period. The ongoing
+     * (current, not-yet-reset) sub-period is always evaluated last.
+     *
+     * Used for the "frequency" boolean goal type: e.g. "true on at least 5 of the last 7 days".
+     */
+    private fun countQualifyingSubPeriods(
+        allInWindow : List<MetricEntry>,
+        target      : Boolean,
+    ): Int {
+        var count = 0
+        val current = mutableListOf<MetricEntry>()
+        for (entry in allInWindow) {
+            if (entry.isReset) {
+                // This reset entry closes the previous sub-period. Evaluate it.
+                val latest = current.maxByOrNull { it.timestamp }
+                if (latest?.valueBool == target) count++
+                current.clear()
+            } else {
+                current.add(entry)
             }
-            else -> entry   // "timestamped" and "persist-until-changed" → show as-is
+        }
+        // Evaluate the ongoing (current) sub-period that has not been reset yet.
+        val latest = current.maxByOrNull { it.timestamp }
+        if (latest?.valueBool == target) count++
+        return count
+    }
+
+    // ── stateMode ─────────────────────────────────────────────────────────────
+
+    private fun applyStateMode(
+        entry    : MetricEntry?,
+        config   : String?,
+        inputType: Metric.InputType,
+        now      : Long,
+        metricId : Long = 0,
+    ): MetricEntry? {
+        val cfg = safeCfg(config)
+        return when (inputType) {
+            Metric.InputType.BOOLEAN -> {
+                val stateMode = cfg.optString("stateMode", "timestamped")
+                if (stateMode != "daily-reset") entry   // timestamped / persist-until-changed → as-is
+                else {
+                    // Reset entry written by ResetMetricsUseCase — already the correct state.
+                    if (entry?.isReset == true) return entry
+                    // daily-reset: entries before today's anchor are treated as reset.
+                    val anchor  = cfg.optString("periodResetAnchor", "04:00")
+                    val resetMs = periodAnchorMs(anchor, now)
+                    if (entry == null || entry.timestamp < resetMs)
+                        MetricEntry(metricId = metricId, timestamp = 0L, valueBool = false)
+                    else
+                        entry
+                }
+            }
+            else -> {
+                // For all other types, default is "persist-until-changed" — show latest entry
+                // regardless of period boundary.  When stateMode is "reset", the entry must
+                // fall within the current period window or it is treated as absent (null).
+                val stateMode = cfg.optString("stateMode", "persist-until-changed")
+                if (stateMode != "reset") entry
+                else {
+                    val cutoff = now - periodWindowMs(cfg, now)
+                    if (entry == null || entry.timestamp < cutoff) null else entry
+                }
+            }
         }
     }
 
     // ── Period window ─────────────────────────────────────────────────────────
 
     private fun periodWindowMs(cfg: JSONObject, now: Long): Long {
-        return when (cfg.optString("periodMode", "rolling")) {
+        return when (cfg.optString("periodMode", "fixed")) {
             "fixed" -> {
-                val anchor = cfg.optString("periodResetAnchor", "00:00")
-                val resetMs = todayAnchorMs(anchor, now)
+                val anchor = cfg.optString("periodResetAnchor", "04:00")
+                val resetMs = periodAnchorMs(anchor, now)
                 (now - resetMs).coerceAtLeast(1L)
             }
             "never" -> now // window spans all time → cutoff (now - now) = 0, all entries pass
@@ -151,6 +409,26 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
             }
         }
     }
+
+    /**
+     * Goal-period window in milliseconds. Identical to [periodWindowMs] unless the metric has
+     * a separate `goalPeriodMode` configured, in which case the goal window may differ from the
+     * reset window (e.g. reset daily, goal window = 2 days rolling).
+     */
+    private fun goalPeriodWindowMs(metricCfg: JSONObject, now: Long): Long =
+        when (metricCfg.optString("goalPeriodMode", "same")) {
+            "rolling" -> {
+                val hours = metricCfg.optDouble("goalPeriodHours",
+                    metricCfg.optDouble("periodHours", 24.0))
+                (hours * 3_600_000.0).toLong().coerceAtLeast(1L)
+            }
+            "fixed" -> {
+                val anchor = metricCfg.optString("goalPeriodAnchor",
+                    metricCfg.optString("periodResetAnchor", "04:00"))
+                (now - periodAnchorMs(anchor, now)).coerceAtLeast(1L)
+            }
+            else -> periodWindowMs(metricCfg, now)  // "same" → use reset period
+        }
 
     /** Merge period keys from [panelCfg] over [metricCfg] — panel config wins when present. */
     private fun effectivePeriodCfg(panelCfg: JSONObject, metricCfg: JSONObject): JSONObject {
@@ -167,98 +445,4 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
 
     private fun safeCfg(config: String?): JSONObject =
         try { JSONObject(config ?: "{}") } catch (_: Exception) { JSONObject() }
-
-    /**
-     * Compute the most recent past occurrence of the given anchor.
-     *
-     * Formats supported:
-     *  - "HH:mm"              — time-of-day (daily)
-     *  - "DAY HH:mm"          — single weekday, e.g. "MON 04:00"
-     *  - "DAY1,DAY2 HH:mm"    — multiple weekdays, e.g. "MON,WED,FRI 04:00"
-     *  - "D HH:mm"            — single day of month, e.g. "1 04:00"
-     *  - "D1,D2 HH:mm"        — multiple days of month, e.g. "1,15,28 04:00"
-     *  Returns the most recent past occurrence among all listed days.
-     */
-    private fun todayAnchorMs(anchor: String, now: Long): Long {
-        return try {
-            val trimmed = anchor.trim()
-            val dayNames = mapOf(
-                "MON" to Calendar.MONDAY, "TUE" to Calendar.TUESDAY,
-                "WED" to Calendar.WEDNESDAY, "THU" to Calendar.THURSDAY,
-                "FRI" to Calendar.FRIDAY, "SAT" to Calendar.SATURDAY, "SUN" to Calendar.SUNDAY,
-            )
-            val parts = trimmed.split(" ")
-            val fallbackMidnight: Long = Calendar.getInstance().apply {
-                timeInMillis = now
-                set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
-                set(Calendar.SECOND, 0);      set(Calendar.MILLISECOND, 0)
-            }.timeInMillis
-
-            if (parts.size >= 2) {
-                val dayPart  = parts[0]
-                val timePart = parts[1]
-                val tp       = timePart.split(":")
-                val hour     = tp[0].trim().toInt()
-                val min      = if (tp.size > 1) tp[1].trim().toInt() else 0
-
-                if (dayPart.any { it.isLetter() }) {
-                    // Weekday anchor(s): "MON" or "MON,WED,FRI"
-                    val targets = dayPart.split(",").mapNotNull { dayNames[it.trim().uppercase()] }
-                    targets.mapNotNull { weekdayTarget ->
-                        val cal = Calendar.getInstance().apply { timeInMillis = now }
-                        cal.set(Calendar.HOUR_OF_DAY, hour)
-                        cal.set(Calendar.MINUTE, min)
-                        cal.set(Calendar.SECOND, 0)
-                        cal.set(Calendar.MILLISECOND, 0)
-                        repeat(8) {
-                            if (cal.get(Calendar.DAY_OF_WEEK) != weekdayTarget || cal.timeInMillis > now) {
-                                cal.add(Calendar.DAY_OF_MONTH, -1)
-                            }
-                        }
-                        cal.timeInMillis.takeIf { it <= now }
-                    }.maxOrNull() ?: fallbackMidnight
-                } else {
-                    // Day-of-month anchor(s): "1" or "1,15,28"
-                    val targets = dayPart.split(",").mapNotNull { it.trim().toIntOrNull() }
-                    targets.mapNotNull { dayOfMonth ->
-                        val cal = Calendar.getInstance().apply { timeInMillis = now }
-                        cal.set(Calendar.HOUR_OF_DAY, hour)
-                        cal.set(Calendar.MINUTE, min)
-                        cal.set(Calendar.SECOND, 0)
-                        cal.set(Calendar.MILLISECOND, 0)
-                        cal.set(Calendar.DAY_OF_MONTH,
-                            dayOfMonth.coerceIn(1, cal.getActualMaximum(Calendar.DAY_OF_MONTH)))
-                        if (cal.timeInMillis > now) {
-                            cal.add(Calendar.MONTH, -1)
-                            cal.set(Calendar.DAY_OF_MONTH,
-                                dayOfMonth.coerceIn(1, cal.getActualMaximum(Calendar.DAY_OF_MONTH)))
-                        }
-                        cal.timeInMillis.takeIf { it <= now }
-                    }.maxOrNull() ?: fallbackMidnight
-                }
-            } else {
-                // "HH:mm" — daily anchor
-                val tp   = trimmed.split(":")
-                val hour = tp[0].trim().toInt()
-                val min  = if (tp.size > 1) tp[1].trim().toInt() else 0
-                val cal  = Calendar.getInstance().apply {
-                    timeInMillis = now
-                    set(Calendar.HOUR_OF_DAY, hour)
-                    set(Calendar.MINUTE, min)
-                    set(Calendar.SECOND, 0)
-                    set(Calendar.MILLISECOND, 0)
-                }
-                val ms = cal.timeInMillis
-                if (ms > now) ms - 86_400_000L else ms
-            }
-        } catch (_: Exception) {
-            Calendar.getInstance().apply {
-                timeInMillis = now
-                set(Calendar.HOUR_OF_DAY, 0)
-                set(Calendar.MINUTE, 0)
-                set(Calendar.SECOND, 0)
-                set(Calendar.MILLISECOND, 0)
-            }.timeInMillis
-        }
-    }
 }

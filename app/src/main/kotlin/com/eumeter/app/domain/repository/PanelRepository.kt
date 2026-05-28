@@ -12,4 +12,16 @@ interface PanelRepository {
     suspend fun updatePanel(panel: Panel)
     suspend fun updatePanelMetrics(panelId: Long, metricIds: List<Long>)
     suspend fun deletePanel(panel: Panel)
+    /** Move [childId] inside [parentId] as a nested sub-panel. */
+    suspend fun nestPanelInside(childId: Long, parentId: Long)
+    /** Return [childId] to the home grid (remove from its parent). */
+    suspend fun detachChildPanel(childId: Long)
+    /** Persist a unified reorder of metrics + child panels for [parentId].
+     *  [metricPositions]: list of (metricId, unifiedPosition) in the new order.
+     *  [childPositions]:  list of (childPanelId, unifiedPosition) in the new order. */
+    suspend fun updateFolderOrder(
+        parentId        : Long,
+        metricPositions : List<Pair<Long, Int>>,
+        childPositions  : List<Pair<Long, Int>>,
+    )
 }

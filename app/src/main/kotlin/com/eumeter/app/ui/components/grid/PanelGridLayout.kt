@@ -11,7 +11,7 @@ import com.eumeter.app.domain.model.Panel
 import kotlin.math.ceil
 import kotlin.math.max
 
-const val GRID_COLUMNS = 4
+const val GRID_COLUMNS = 8
 
 data class PanelGridItem(
     val panel: Panel,
@@ -34,7 +34,7 @@ fun PanelGridLayout(
     modifier: Modifier = Modifier,
     columnGap: Dp = 8.dp,
     rowGap: Dp    = 8.dp,
-    cellHeight: Dp = 96.dp,
+    cellHeight: Dp = 36.dp,
 ) {
     Layout(
         content = {

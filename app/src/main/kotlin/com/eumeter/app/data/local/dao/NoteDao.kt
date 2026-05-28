@@ -25,4 +25,7 @@ interface NoteDao {
 
     @Query("DELETE FROM notes WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    @Query("SELECT COUNT(*) FROM notes WHERE type = :type AND timestamp = :timestamp")
+    suspend fun countByTypeAndTimestamp(type: String, timestamp: Long): Int
 }

@@ -11,4 +11,17 @@ data class PanelWithMetrics(
     val metricSatisfied: Map<Long, Boolean> = emptyMap(),
     /** Aggregate goal satisfaction state for multi-metric panels (I5). */
     val compoundSatisfied: Boolean = false,
-)
+    /**
+     * Per-metric goal saturation in [0.0, 1.0] (see docs/SATURATION_SPEC.md). Absent key
+     * means the metric has no goal configured — renderers fall back to activity-based colour.
+     */
+    val metricSaturation: Map<Long, Float> = emptyMap(),
+    /** Aggregate goal saturation for multi-metric panels. 0f when the panel has no metrics. */
+    val compoundSaturation: Float = 0f,
+    /** True when each metric has ≥1 user entry in its current reset period. Drives dimmed-vs-full colour. */
+    val metricActiveThisPeriod: Map<Long, Boolean> = emptyMap(),
+    /** Compound "active this period" — mirrors compoundSatisfied logic but for activity. */
+    val compoundActiveThisPeriod: Boolean = true,    /** Child panels nested inside this compound panel, sorted by positionInParent. */
+    val childPanels: List<PanelWithMetrics> = emptyList(),
+    /** Unified display positions for this panel’s direct metrics (metricId → positionInParent). */
+    val metricPositions: Map<Long, Int> = emptyMap(),)

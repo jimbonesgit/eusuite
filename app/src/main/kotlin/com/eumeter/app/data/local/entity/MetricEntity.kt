@@ -1,9 +1,13 @@
 package com.eumeter.app.data.local.entity
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
-@Entity(tableName = "metrics")
+@Entity(
+    tableName = "metrics",
+    indices   = [Index(value = ["name"], unique = true)],
+)
 data class MetricEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
@@ -16,7 +20,10 @@ data class MetricEntity(
     val incompleteColorHex: String? = null,
     val description: String? = null,
     val groupTag: String? = null,
+    val tags: String? = null,
     val editLockMode: String = "GRACE_WINDOW",
     val editGraceMinutes: Int? = 5,
     val isArchived: Boolean = false,
+    val createdAt: Long = 0L,
+    val lifecycleLog: String? = null,
 )

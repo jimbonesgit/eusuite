@@ -9,4 +9,5 @@ data class AudioEntity(
     val filePath: String,
     val durationMs: Long,
     val timestamp: Long,
+    val tags: String? = null,
 )

@@ -29,6 +29,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -59,7 +60,8 @@ fun CreateMetricScreen(
     onBack: () -> Unit,
     viewModel: CreateMetricViewModel = hiltViewModel(),
 ) {
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val state             by viewModel.uiState.collectAsStateWithLifecycle()
+    val availableTagNames by viewModel.availableTagNames.collectAsStateWithLifecycle()
 
     LaunchedEffect(state.savedSuccessfully) {
         if (state.savedSuccessfully) onBack()
@@ -163,16 +165,17 @@ fun CreateMetricScreen(
 
             Spacer(Modifier.height(12.dp))
 
-            OutlinedTextField(
-                value         = state.name,
-                onValueChange = { viewModel.update { copy(name = it) } },
-                label         = { Text("Name") },
-                singleLine    = true,
-                modifier      = Modifier.fillMaxWidth(),
-                isError       = state.error != null && state.name.isBlank(),
-            )
-
-            Spacer(Modifier.height(12.dp))
+            if (state.inputType != Metric.InputType.SPACER) {
+                OutlinedTextField(
+                    value         = state.name,
+                    onValueChange = { viewModel.update { copy(name = it) } },
+                    label         = { Text("Name") },
+                    singleLine    = true,
+                    modifier      = Modifier.fillMaxWidth(),
+                    isError       = state.error != null && state.name.isBlank(),
+                )
+                Spacer(Modifier.height(12.dp))
+            }
 
             // Input type picker
             var typeMenuExpanded by remember { mutableStateOf(false) }
@@ -198,7 +201,7 @@ fun CreateMetricScreen(
                             DropdownMenuItem(
                                 text    = { Text(type.displayName) },
                                 onClick = {
-                                    viewModel.update { copy(inputType = type) }
+                                    viewModel.update { copy(inputType = type).withTypeDefaults() }
                                     typeMenuExpanded = false
                                 },
                             )
@@ -209,21 +212,41 @@ fun CreateMetricScreen(
             Spacer(Modifier.height(12.dp))
 
             // Type-specific + shared config fields (goal, period, editLock, description, etc.)
-            MetricTypeFields(state = state, onUpdate = viewModel::update)
+            MetricTypeFields(
+                state         = state,
+                onUpdate      = viewModel::update,
+                availableTags = availableTagNames,
+            )
 
             state.error?.let { err ->
                 Spacer(Modifier.height(8.dp))
                 Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
 
-            Spacer(Modifier.height(24.dp))
+            if (state.inputType != Metric.InputType.SPACER) {
+                Spacer(Modifier.height(24.dp))
+                Row(
+                    modifier             = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    verticalAlignment    = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("Show current value", style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface)
+                    Switch(
+                        checked         = state.showValue,
+                        onCheckedChange = { viewModel.update { copy(showValue = it) } },
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
 
             FilledTonalButton(
                 onClick  = viewModel::save,
                 enabled  = !state.isSaving,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(if (state.isSaving) "Saving…" else "Create Metric & Panel")
+                Text(if (state.isSaving) "Saving…" else if (state.targetPanelId > 0L) "Add to Compound Panel" else "Create Metric & Panel")
             }
             Spacer(Modifier.height(32.dp))
         }

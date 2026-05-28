@@ -21,6 +21,9 @@ interface MetricEntryDao {
     @Delete
     suspend fun delete(entry: MetricEntryEntity)
 
+    @Query("DELETE FROM metric_entries WHERE metricId = :metricId")
+    suspend fun deleteAllForMetric(metricId: Long)
+
     @Query("SELECT * FROM metric_entries ORDER BY timestamp DESC")
     fun observeAll(): Flow<List<MetricEntryEntity>>
 
@@ -48,4 +51,41 @@ interface MetricEntryDao {
 
     @Query("UPDATE metric_entries SET editLockedAt = :lockedAt WHERE id IN (:ids)")
     suspend fun lockEntries(ids: List<Long>, lockedAt: Long)
+
+    @Query(
+        """
+        SELECT * FROM metric_entries
+        WHERE metricId = :metricId
+          AND isSummary = 0
+          AND timestamp >= :startMs
+          AND timestamp <= :endMs
+        ORDER BY timestamp ASC
+        """
+    )
+    suspend fun getRawEntriesInRange(metricId: Long, startMs: Long, endMs: Long): List<MetricEntryEntity>
+
+    @Query(
+        """
+        SELECT COUNT(*) FROM metric_entries
+        WHERE metricId = :metricId
+          AND isSummary = 1
+          AND timestamp >= :startMs
+          AND timestamp <= :endMs
+        """
+    )
+    suspend fun countSummaryEntriesInRange(metricId: Long, startMs: Long, endMs: Long): Int
+
+    @Query(
+        """
+        SELECT * FROM metric_entries
+        WHERE metricId = :metricId
+          AND isSummary = 0
+        ORDER BY timestamp ASC
+        LIMIT 1
+        """
+    )
+    suspend fun getOldestRawEntry(metricId: Long): MetricEntryEntity?
+
+    @Query("SELECT COUNT(*) FROM metric_entries WHERE metricId = :metricId")
+    suspend fun countAllForMetric(metricId: Long): Int
 }

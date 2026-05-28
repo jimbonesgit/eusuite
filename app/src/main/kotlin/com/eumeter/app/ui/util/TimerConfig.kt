@@ -1,10 +1,7 @@
 package com.eumeter.app.ui.util
 
-import androidx.compose.ui.geometry.Offset
 import org.json.JSONArray
 import org.json.JSONObject
-import kotlin.math.cos
-import kotlin.math.sin
 
 /**
  * A single configured timer option for a metric panel.
@@ -97,46 +94,4 @@ fun parseTimerEditItems(config: String?): List<TimerEditItem> {
     if (cfg.optBoolean("enableStopwatch", false)) items.add(TimerEditItem("stopwatch", 0))
     if (cfg.optBoolean("enableCountdown", false)) items.add(TimerEditItem("countdown", cfg.optInt("countdownMinutes", 5)))
     return items
-}
-
-/**
- * Computes the screen positions of N timer-menu option buttons radiating from
- * [center], spaced [gapPx] away, fanning from directly UP to directly RIGHT.
- */
-fun computeTimerOptionPositions(center: Offset, count: Int, gapPx: Float): List<Offset> {
-    if (count == 0) return emptyList()
-    if (count == 1) return listOf(Offset(center.x, center.y - gapPx))
-    val startAngle = -Math.PI / 2  // UP
-    val endAngle   = 0.0           // RIGHT
-    return (0 until count).map { i ->
-        val t     = i.toDouble() / (count - 1)
-        val angle = startAngle + t * (endAngle - startAngle)
-        Offset(
-            (center.x + gapPx * cos(angle)).toFloat(),
-            (center.y + gapPx * sin(angle)).toFloat(),
-        )
-    }
-}
-
-/**
- * Returns the index of the timer option closest to [dragPos], or null if [dragPos]
- * is within the cancel zone ([cancelPx] radius around [center]).
- */
-fun hitTestTimerMenu(
-    dragPos  : Offset,
-    center   : Offset,
-    count    : Int,
-    gapPx    : Float,
-    cancelPx : Float,
-): Int? {
-    if (count == 0 || center == Offset.Zero) return null
-    val ddx = dragPos.x - center.x
-    val ddy = dragPos.y - center.y
-    if (ddx * ddx + ddy * ddy < cancelPx * cancelPx) return null
-    val positions = computeTimerOptionPositions(center, count, gapPx)
-    return positions.indices.minByOrNull { i ->
-        val dx = dragPos.x - positions[i].x
-        val dy = dragPos.y - positions[i].y
-        dx * dx + dy * dy
-    }
 }

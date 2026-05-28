@@ -26,6 +26,23 @@ sealed class SatRule {
                     else            children.any { it.evaluate(satisfied) }
     }
 
+    /**
+     * Float-domain evaluation for goal saturation (see docs/SATURATION_SPEC.md).
+     *
+     * - [Leaf] returns the metric's saturation, defaulting to `0f` if absent.
+     * - AND-groups return `min()` of children (weakest caps the whole).
+     * - OR-groups return `max()` of children (best-performing wins).
+     * - Empty groups return `0f`.
+     */
+    fun evaluateFloat(saturations: Map<Long, Float>): Float = when (this) {
+        is Leaf  -> saturations[metricId] ?: 0f
+        is Group -> when {
+            children.isEmpty() -> 0f
+            isAnd              -> children.minOf { it.evaluateFloat(saturations) }
+            else               -> children.maxOf { it.evaluateFloat(saturations) }
+        }
+    }
+
     fun toJson(): JSONObject = when (this) {
         is Leaf  -> JSONObject().put("metric", metricId)
         is Group -> JSONObject()

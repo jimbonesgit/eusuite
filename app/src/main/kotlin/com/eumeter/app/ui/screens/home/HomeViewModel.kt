@@ -9,6 +9,9 @@ import com.eumeter.app.domain.repository.MetricRepository
 import com.eumeter.app.domain.repository.PanelRepository
 import com.eumeter.app.domain.usecase.LogMetricEntryUseCase
 import com.eumeter.app.domain.usecase.ObservePanelsWithLatestEntriesUseCase
+import com.eumeter.app.domain.usecase.ResetMetricsUseCase
+import com.eumeter.app.ui.EntryUndoPhase
+import com.eumeter.app.ui.EntryUndoStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -23,6 +26,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 import javax.inject.Inject
 
 sealed class HomeUiState {
@@ -37,6 +41,8 @@ class HomeViewModel @Inject constructor(
     private val logMetricEntry: LogMetricEntryUseCase,
     private val panelRepository: PanelRepository,
     private val metricRepository: MetricRepository,
+    private val entryUndoStore: EntryUndoStore,
+    private val resetMetrics: ResetMetricsUseCase,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow<HomeUiState>(HomeUiState.Loading)
@@ -53,6 +59,12 @@ class HomeViewModel @Inject constructor(
                 .collect { panels ->
                     _uiState.value = HomeUiState.Success(panels)
                 }
+        }
+        viewModelScope.launch {
+            while (true) {
+                resetMetrics()
+                delay(60_000L)
+            }
         }
     }
 
@@ -72,8 +84,8 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             val latest = metricRepository.getLatestEntry(metricId)?.valueBool ?: currentValue
             val next   = explicitValue ?: !(latest ?: false)
-            logMetricEntry(metricId = metricId, valueBool = next)
-            markRecentlyLogged(metricId)
+            val entryId = logMetricEntry(metricId = metricId, valueBool = next)
+            markRecentlyLogged(metricId, entryId)
         }
     }
 
@@ -89,10 +101,17 @@ class HomeViewModel @Inject constructor(
         incrementJobs[metricId]?.cancel()
         incrementJobs[metricId] = viewModelScope.launch {
             delay(50L)
-            val acc    = incrementQueue.remove(metricId) ?: return@launch
-            val latest = metricRepository.getLatestEntry(metricId)?.valueInt ?: (currentInt ?: 0L)
-            logMetricEntry(metricId = metricId, valueInt = latest + acc)
-            markRecentlyLogged(metricId)
+            val acc      = incrementQueue.remove(metricId) ?: return@launch
+            val metric   = metricRepository.getMetricById(metricId)
+            val isAccum  = try {
+                JSONObject(metric?.config ?: "{}").optBoolean("accumulate", metric?.inputType == Metric.InputType.INTEGER)
+            } catch (_: Exception) { false }
+            val valueInt = if (isAccum) acc else {
+                val latest = metricRepository.getLatestEntry(metricId)?.valueInt ?: (currentInt ?: 0L)
+                latest + acc
+            }
+            val entryId = logMetricEntry(metricId = metricId, valueInt = valueInt)
+            markRecentlyLogged(metricId, entryId)
             incrementJobs.remove(metricId)
         }
     }
@@ -102,39 +121,46 @@ class HomeViewModel @Inject constructor(
         incrementNumJobs[metricId]?.cancel()
         incrementNumJobs[metricId] = viewModelScope.launch {
             delay(50L)
-            val acc    = incrementNumQueue.remove(metricId) ?: return@launch
-            val latest = metricRepository.getLatestEntry(metricId)?.valueNumeric ?: (currentNumeric ?: 0.0)
-            logMetricEntry(metricId = metricId, valueNumeric = latest + acc)
-            markRecentlyLogged(metricId)
+            val acc         = incrementNumQueue.remove(metricId) ?: return@launch
+            val metric      = metricRepository.getMetricById(metricId)
+            val isAccum     = try {
+                JSONObject(metric?.config ?: "{}").optBoolean("accumulate", false)
+            } catch (_: Exception) { false }
+            val valueNumeric = if (isAccum) acc else {
+                val latest = metricRepository.getLatestEntry(metricId)?.valueNumeric ?: (currentNumeric ?: 0.0)
+                latest + acc
+            }
+            val entryId = logMetricEntry(metricId = metricId, valueNumeric = valueNumeric)
+            markRecentlyLogged(metricId, entryId)
             incrementNumJobs.remove(metricId)
         }
     }
 
     fun logString(metricId: Long, text: String) {
         viewModelScope.launch {
-            logMetricEntry(metricId = metricId, valueText = text)
-            markRecentlyLogged(metricId)
+            val entryId = logMetricEntry(metricId = metricId, valueText = text)
+            markRecentlyLogged(metricId, entryId)
         }
     }
 
     fun logMultipleChoice(metricId: Long, selected: String) {
         viewModelScope.launch {
-            logMetricEntry(metricId = metricId, valueText = selected)
-            markRecentlyLogged(metricId)
+            val entryId = logMetricEntry(metricId = metricId, valueText = selected)
+            markRecentlyLogged(metricId, entryId)
         }
     }
 
     fun logNumericValue(metricId: Long, value: Double) {
         viewModelScope.launch {
-            logMetricEntry(metricId = metricId, valueNumeric = value)
-            markRecentlyLogged(metricId)
+            val entryId = logMetricEntry(metricId = metricId, valueNumeric = value)
+            markRecentlyLogged(metricId, entryId)
         }
     }
 
     fun logIntValue(metricId: Long, value: Long) {
         viewModelScope.launch {
-            logMetricEntry(metricId = metricId, valueInt = value)
-            markRecentlyLogged(metricId)
+            val entryId = logMetricEntry(metricId = metricId, valueInt = value)
+            markRecentlyLogged(metricId, entryId)
         }
     }
 
@@ -175,23 +201,37 @@ class HomeViewModel @Inject constructor(
     /** Removes metricId from the compound panel and creates a new standalone panel for it. */
     fun splitMetricFromPanel(panelId: Long, metricId: Long) {
         viewModelScope.launch {
-            val pwm = panelRepository.observePanelsWithMetrics().first()
-                .firstOrNull { it.panel.id == panelId } ?: return@launch
+            val allPanels = panelRepository.observePanelsWithMetrics().first()
+            val pwm = allPanels.firstOrNull { it.panel.id == panelId } ?: return@launch
             val remaining = pwm.metrics.map { it.id }.filter { it != metricId }
             if (remaining.isNotEmpty()) {
                 panelRepository.updatePanelMetrics(panelId, remaining)
             } else {
-                // Last metric: just reassign rather than leaving an empty panel.
+                // Last metric: can't split — leave the panel as-is.
                 return@launch
             }
-            // Place the new panel directly below the source panel.
-            val srcPanel = pwm.panel
+            // Find the first free 2×2 block in the grid (same logic as addToHome).
+            val occupied = buildSet<Pair<Int, Int>> {
+                allPanels.forEach { p ->
+                    for (r in 0 until p.panel.gridRowSpan)
+                        for (c in 0 until p.panel.gridColSpan)
+                            add((p.panel.gridCol + c) to (p.panel.gridRow + r))
+                }
+            }
+            var col = 0; var row = 0
+            outer@ for (r in 0..999) {
+                for (c in 0 until com.eumeter.app.ui.components.grid.GRID_COLUMNS step 2) {
+                    if ((c to r) !in occupied && (c + 1 to r) !in occupied
+                        && (c to r + 1) !in occupied && (c + 1 to r + 1) !in occupied
+                    ) { col = c; row = r; break@outer }
+                }
+            }
             panelRepository.insertPanel(
                 Panel(
-                    gridCol     = srcPanel.gridCol,
-                    gridRow     = srcPanel.gridRow + srcPanel.gridRowSpan,
-                    gridColSpan = 1,
-                    gridRowSpan = 1,
+                    gridCol     = col,
+                    gridRow     = row,
+                    gridColSpan = 2,
+                    gridRowSpan = 2,
                 ),
                 listOf(metricId),
             )
@@ -279,12 +319,22 @@ class HomeViewModel @Inject constructor(
      * Merges all metrics from [movingId] into [targetId], then deletes [movingId].
      * Called when the user drag-drops a panel directly onto another with centers aligned.
      * Stores undo state so the action can be reversed via [undoLastMerge].
+     *
+     * If the moving panel is itself compound (has multiple metrics OR nested children),
+     * it is nested inside the target instead of flat-merged.
      */
     fun mergePanelInto(movingId: Long, targetId: Long) {
         viewModelScope.launch {
             val allPwm    = panelRepository.observePanelsWithMetrics().first()
             val movingPwm = allPwm.firstOrNull { it.panel.id == movingId } ?: return@launch
             val targetPwm = allPwm.firstOrNull { it.panel.id == targetId } ?: return@launch
+
+            val movingIsCompound = movingPwm.metrics.size > 1 || movingPwm.childPanels.isNotEmpty()
+            if (movingIsCompound) {
+                panelRepository.nestPanelInside(movingId, targetId)
+                return@launch
+            }
+
             lastMergeUndo = MergeUndoState(
                 deletedPanel           = movingPwm.panel,
                 deletedPanelMetricIds  = movingPwm.metrics.map { it.id },
@@ -305,6 +355,27 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             panelRepository.updatePanelMetrics(undo.targetId, undo.targetOriginalMetricIds)
             panelRepository.insertPanel(undo.deletedPanel, undo.deletedPanelMetricIds)
+        }
+    }
+
+    /** Nest [childId] inside [parentId] as a sub-panel. */
+    fun nestPanelInside(childId: Long, parentId: Long) {
+        viewModelScope.launch { panelRepository.nestPanelInside(childId, parentId) }
+    }
+
+    /** Remove [childId] from its parent and return it to the home grid. */
+    fun detachChildPanel(childId: Long) {
+        viewModelScope.launch { panelRepository.detachChildPanel(childId) }
+    }
+
+    /** Persist a reordered folder — [metricPositions] and [childPositions] are (id, position) pairs. */
+    fun updateFolderOrder(
+        parentId        : Long,
+        metricPositions : List<Pair<Long, Int>>,
+        childPositions  : List<Pair<Long, Int>>,
+    ) {
+        viewModelScope.launch {
+            panelRepository.updateFolderOrder(parentId, metricPositions, childPositions)
         }
     }
 
@@ -360,9 +431,9 @@ class HomeViewModel @Inject constructor(
         val s = _sliderState.value ?: return
         _sliderState.value = null
         viewModelScope.launch {
-            if (s.isInteger) logMetricEntry(metricId = s.metricId, valueInt = s.value.toLong())
-            else             logMetricEntry(metricId = s.metricId, valueNumeric = s.value.toDouble())
-            markRecentlyLogged(s.metricId)
+            val entryId = if (s.isInteger) logMetricEntry(metricId = s.metricId, valueInt = s.value.toLong())
+                          else             logMetricEntry(metricId = s.metricId, valueNumeric = s.value.toDouble())
+            markRecentlyLogged(s.metricId, entryId)
         }
     }
 
@@ -409,11 +480,11 @@ class HomeViewModel @Inject constructor(
                     _timerStates.value = _timerStates.value + (metricId to s.copy(isRunning = false, elapsedMs = target))
                     val metric = metricRepository.getMetricById(metricId)
                     val secs   = target / 1000L
-                    if (metric?.inputType == Metric.InputType.NUMERIC)
+                    val entryId = if (metric?.inputType == Metric.InputType.NUMERIC)
                         logMetricEntry(metricId = metricId, valueNumeric = secs.toDouble())
                     else
                         logMetricEntry(metricId = metricId, valueInt = secs)
-                    markRecentlyLogged(metricId)
+                    markRecentlyLogged(metricId, entryId)
                     _countdownFinished.tryEmit(metricId)
                     timerJobs.remove(metricId)
                     break
@@ -438,11 +509,11 @@ class HomeViewModel @Inject constructor(
         _timerStates.value = _timerStates.value - metricId
         viewModelScope.launch {
             val metric = metricRepository.getMetricById(metricId)
-            if (metric?.inputType == Metric.InputType.NUMERIC)
+            val entryId = if (metric?.inputType == Metric.InputType.NUMERIC)
                 logMetricEntry(metricId = metricId, valueNumeric = seconds.toDouble())
             else
                 logMetricEntry(metricId = metricId, valueInt = seconds)
-            markRecentlyLogged(metricId)
+            markRecentlyLogged(metricId, entryId)
         }
     }
 
@@ -455,18 +526,21 @@ class HomeViewModel @Inject constructor(
     // ── Manual numeric entry ────────────────────────────────────────────────
 
     data class ManualEntryState(
-        val metricId  : Long,
-        val isInteger : Boolean,
-        val unit      : String,
-        val current   : String,
-        val parseError: Boolean = false,
+        val metricId   : Long,
+        val isInteger  : Boolean,
+        val unit       : String,
+        val current    : String,
+        val metricLabel: String = "",
+        val parseError : Boolean = false,
     )
 
     private val _manualEntryState = MutableStateFlow<ManualEntryState?>(null)
     val manualEntryState: StateFlow<ManualEntryState?> = _manualEntryState.asStateFlow()
 
     fun activateManualEntry(metricId: Long, isInteger: Boolean, unit: String, currentValue: String) {
-        _manualEntryState.value = ManualEntryState(metricId, isInteger, unit, currentValue)
+        val label = (_uiState.value as? HomeUiState.Success)
+            ?.panels?.flatMap { it.metrics }?.firstOrNull { it.id == metricId }?.name ?: ""
+        _manualEntryState.value = ManualEntryState(metricId, isInteger, unit, currentValue, metricLabel = label)
     }
 
     fun commitManualEntry(text: String) {
@@ -479,9 +553,9 @@ class HomeViewModel @Inject constructor(
         }
         _manualEntryState.value = null
         viewModelScope.launch {
-            if (s.isInteger) logMetricEntry(metricId = s.metricId, valueInt = longVal!!)
-            else             logMetricEntry(metricId = s.metricId, valueNumeric = doubleVal!!)
-            markRecentlyLogged(s.metricId)
+            val entryId = if (s.isInteger) logMetricEntry(metricId = s.metricId, valueInt = longVal!!)
+                          else             logMetricEntry(metricId = s.metricId, valueNumeric = doubleVal!!)
+            markRecentlyLogged(s.metricId, entryId)
         }
     }
 
@@ -504,7 +578,8 @@ class HomeViewModel @Inject constructor(
 
     private val recentlyLoggedJobs = mutableMapOf<Long, Job>()
 
-    private fun markRecentlyLogged(metricId: Long) {
+    private fun markRecentlyLogged(metricId: Long, entryId: Long) {
+        recordLastEntry(entryId)
         _recentlyLoggedMetricIds.value = _recentlyLoggedMetricIds.value + metricId
         recentlyLoggedJobs[metricId]?.cancel()
         recentlyLoggedJobs[metricId] = viewModelScope.launch {
@@ -515,6 +590,21 @@ class HomeViewModel @Inject constructor(
             delay(50L)
             _recentlyLoggedMetricIds.value = _recentlyLoggedMetricIds.value - metricId
             recentlyLoggedJobs.remove(metricId)
+        }
+    }
+
+    // ── Last-logged entry undo ─────────────────────────────────────────────
+    // State lives in EntryUndoStore (singleton) so EumeterRoot can render
+    // the chip above PulseOverlay without z-order issues.
+
+    private var entryUndoJob: Job? = null
+
+    private fun recordLastEntry(entryId: Long) {
+        entryUndoJob?.cancel()
+        entryUndoStore.set(EntryUndoPhase.Pending(entryId))
+        entryUndoJob = viewModelScope.launch {
+            delay(4_000L)
+            if (entryUndoStore.phase.value is EntryUndoPhase.Pending) entryUndoStore.set(null)
         }
     }
 }

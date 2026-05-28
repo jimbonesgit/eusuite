@@ -30,6 +30,12 @@ interface MetricDao {
     @Query("SELECT * FROM metrics WHERE id IN (:ids)")
     suspend fun getByIds(ids: List<Long>): List<MetricEntity>
 
+    @Query("SELECT * FROM metrics WHERE name = :name LIMIT 1")
+    suspend fun getByName(name: String): MetricEntity?
+
+    @Delete
+    suspend fun delete(metric: MetricEntity)
+
     @Query("UPDATE metrics SET isArchived = :archived WHERE id = :id")
     suspend fun setArchived(id: Long, archived: Boolean)
 }

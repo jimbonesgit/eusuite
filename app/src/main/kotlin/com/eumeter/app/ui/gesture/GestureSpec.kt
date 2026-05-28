@@ -18,10 +18,10 @@ object GestureSpec {
     val TAP_MAX_DRIFT_DP: Dp = 8.dp
 
     /** Time-still after which an overlay may appear under the finger. */
-    val HOLD_OVERLAY_MS: Long = 250L
+    val HOLD_OVERLAY_MS: Long = 200L
 
     /** Time-still after which edit-mode commits (must be > overlay). */
-    val HOLD_EDIT_MS: Long = 550L
+    val HOLD_EDIT_MS: Long = 800L
 
     /** Drift threshold to leave a press state into a drag state. */
     val DRAG_ACTIVATE_DP: Dp = 12.dp

@@ -1,5 +1,6 @@
 package com.eumeter.app.ui.screens.settings
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,6 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.ArrowForwardIos
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -32,7 +34,8 @@ import kotlin.math.roundToInt
 
 @Composable
 fun SettingsScreen(
-    onBack: () -> Unit,
+    onBack      : () -> Unit,
+    onManageTags: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val pulseGraceMinutes  by viewModel.pulseGraceMinutes.collectAsStateWithLifecycle()
@@ -142,6 +145,31 @@ fun SettingsScreen(
             Switch(
                 checked         = isDarkTheme,
                 onCheckedChange = { viewModel.setIsDarkTheme(it) },
+            )
+        }
+
+        Spacer(Modifier.height(24.dp))
+        HorizontalDivider()
+        Spacer(Modifier.height(16.dp))
+
+        // ── Tag management ────────────────────────────────────
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier          = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onManageTags)
+                .padding(vertical = 12.dp),
+        ) {
+            Text(
+                text     = "Manage tags",
+                style    = MaterialTheme.typography.bodyMedium,
+                color    = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                imageVector        = Icons.AutoMirrored.Outlined.ArrowForwardIos,
+                contentDescription = null,
+                tint               = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
 

@@ -28,14 +28,39 @@ class MetricRepositoryImpl @Inject constructor(
     override suspend fun getMetricById(id: Long): Metric? =
         metricDao.getById(id)?.toDomain()
 
-    override suspend fun insertMetric(metric: Metric): Long =
-        metricDao.insert(metric.toEntity())
+    override suspend fun getMetricByName(name: String): Metric? =
+        metricDao.getByName(name)?.toDomain()
 
-    override suspend fun updateMetric(metric: Metric) =
-        metricDao.update(metric.toEntity())
+    override suspend fun insertMetric(metric: Metric): Long {
+        val ts     = metric.createdAt.takeIf { it > 0L } ?: System.currentTimeMillis()
+        val event  = """{"event":"CREATED","timestamp":$ts}"""
+        val entity = metric.toEntity().copy(lifecycleLog = "[$event]")
+        return metricDao.insert(entity)
+    }
 
-    override suspend fun setArchived(id: Long, archived: Boolean) =
-        metricDao.setArchived(id, archived)
+    override suspend fun updateMetric(metric: Metric) {
+        val existing = metricDao.getById(metric.id)
+        metricDao.update(metric.toEntity().copy(
+            createdAt    = existing?.createdAt ?: 0L,
+            lifecycleLog = existing?.lifecycleLog,
+        ))
+    }
+
+    override suspend fun setArchived(id: Long, archived: Boolean) {
+        val entity = metricDao.getById(id) ?: return
+        val event = """{"event":"${if (archived) "ARCHIVED" else "UNARCHIVED"}","timestamp":${System.currentTimeMillis()}}"""
+        val existing = entity.lifecycleLog
+        val newLog = when {
+            existing.isNullOrBlank() || existing == "[]" -> "[$event]"
+            else -> "${existing.dropLast(1)},$event]"
+        }
+        metricDao.update(entity.copy(isArchived = archived, lifecycleLog = newLog))
+    }
+
+    override suspend fun deleteMetric(id: Long) {
+        entryDao.deleteAllForMetric(id)
+        metricDao.getById(id)?.let { metricDao.delete(it) }
+    }
 
     override suspend fun insertEntry(entry: MetricEntry): Long =
         entryDao.insert(entry.toEntity())
@@ -46,8 +71,20 @@ class MetricRepositoryImpl @Inject constructor(
     override suspend fun deleteEntry(entry: MetricEntry) =
         entryDao.delete(entry.toEntity())
 
+    override suspend fun getEntryById(id: Long): MetricEntry? =
+        entryDao.getById(id)?.toDomain()
+
     override suspend fun getLatestEntry(metricId: Long): MetricEntry? =
         entryDao.getLatestForMetric(metricId)?.toDomain()
+
+    override suspend fun getRawEntriesInRange(metricId: Long, startMs: Long, endMs: Long): List<MetricEntry> =
+        entryDao.getRawEntriesInRange(metricId, startMs, endMs).map { it.toDomain() }
+
+    override suspend fun hasSummaryEntryInRange(metricId: Long, startMs: Long, endMs: Long): Boolean =
+        entryDao.countSummaryEntriesInRange(metricId, startMs, endMs) > 0
+
+    override suspend fun getOldestRawEntry(metricId: Long): MetricEntry? =
+        entryDao.getOldestRawEntry(metricId)?.toDomain()
 
     override suspend fun enforceEntryLocks(nowEpochMillis: Long) {
         val unlocked = entryDao.getUnlockedBefore(nowEpochMillis)
@@ -76,9 +113,12 @@ class MetricRepositoryImpl @Inject constructor(
         incompleteColorHex = incompleteColorHex,
         description = description,
         groupTag = groupTag,
+        tags = tags,
         editLockMode = Metric.EditLockMode.valueOf(editLockMode),
         editGraceMinutes = editGraceMinutes,
         isArchived = isArchived,
+        createdAt = createdAt,
+        lifecycleLog = lifecycleLog,
     )
 
     private fun Metric.toEntity() = MetricEntity(
@@ -93,9 +133,12 @@ class MetricRepositoryImpl @Inject constructor(
         incompleteColorHex = incompleteColorHex,
         description = description,
         groupTag = groupTag,
+        tags = tags,
         editLockMode = editLockMode.name,
         editGraceMinutes = editGraceMinutes,
         isArchived = isArchived,
+        createdAt = createdAt,
+        lifecycleLog = lifecycleLog,
     )
 
     private fun MetricEntryEntity.toDomain() = MetricEntry(
@@ -108,6 +151,8 @@ class MetricRepositoryImpl @Inject constructor(
         valueText = valueText,
         note = note,
         editLockedAt = editLockedAt,
+        isSummary = isSummary,
+        isReset = isReset,
     )
 
     private fun MetricEntry.toEntity() = MetricEntryEntity(
@@ -120,5 +165,7 @@ class MetricRepositoryImpl @Inject constructor(
         valueText = valueText,
         note = note,
         editLockedAt = editLockedAt,
+        isSummary = isSummary,
+        isReset = isReset,
     )
 }

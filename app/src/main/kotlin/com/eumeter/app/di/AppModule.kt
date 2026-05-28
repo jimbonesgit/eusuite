@@ -10,12 +10,15 @@ import com.eumeter.app.data.local.dao.MetricEntryDao
 import com.eumeter.app.data.local.dao.NoteDao
 import com.eumeter.app.data.local.dao.PanelDao
 import com.eumeter.app.data.local.dao.PulseDao
+import com.eumeter.app.data.local.dao.TagDao
 import com.eumeter.app.data.repository.MetricRepositoryImpl
 import com.eumeter.app.data.repository.PanelRepositoryImpl
 import com.eumeter.app.data.repository.PulseRepositoryImpl
+import com.eumeter.app.data.repository.TagRepositoryImpl
 import com.eumeter.app.domain.repository.MetricRepository
 import com.eumeter.app.domain.repository.PanelRepository
 import com.eumeter.app.domain.repository.PulseRepository
+import com.eumeter.app.domain.repository.TagRepository
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
@@ -38,6 +41,15 @@ object DatabaseModule {
                 com.eumeter.app.data.local.MIGRATION_3_4,
                 com.eumeter.app.data.local.MIGRATION_4_5,
                 com.eumeter.app.data.local.MIGRATION_5_6,
+                com.eumeter.app.data.local.MIGRATION_6_7,
+                com.eumeter.app.data.local.MIGRATION_7_8,
+                com.eumeter.app.data.local.MIGRATION_8_9,
+                com.eumeter.app.data.local.MIGRATION_9_10,
+                com.eumeter.app.data.local.MIGRATION_10_11,
+                com.eumeter.app.data.local.MIGRATION_11_12,
+                com.eumeter.app.data.local.MIGRATION_12_13,
+                com.eumeter.app.data.local.MIGRATION_13_14,
+                com.eumeter.app.data.local.MIGRATION_14_15,
             )
             .build()
 
@@ -60,6 +72,9 @@ object DatabaseModule {
 
     @Provides
     fun providePanelDao(db: EumeterDatabase): PanelDao = db.panelDao()
+
+    @Provides
+    fun provideTagDao(db: EumeterDatabase): TagDao = db.tagDao()
 }
 
 @Module
@@ -77,4 +92,8 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindPanelRepository(impl: PanelRepositoryImpl): PanelRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindTagRepository(impl: TagRepositoryImpl): TagRepository
 }

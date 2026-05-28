@@ -41,15 +41,40 @@ interface PanelDao {
     @Query("SELECT * FROM panels ORDER BY sortOrder ASC, id ASC")
     fun observeAll(): Flow<List<PanelEntity>>
 
+    @Query("SELECT * FROM panels ORDER BY sortOrder ASC, id ASC")
+    suspend fun getAllPanelsSuspend(): List<PanelEntity>
+
     @Query("SELECT * FROM panels WHERE id = :id")
     suspend fun getPanelById(id: Long): PanelEntity?
 
+    @Query("UPDATE panels SET parentPanelId = :parentId WHERE id = :panelId")
+    suspend fun updateParentPanelId(panelId: Long, parentId: Long?)
+
+    @Query("UPDATE panels SET positionInParent = :position WHERE id = :panelId")
+    suspend fun updatePositionInParent(panelId: Long, position: Int)
+
     @Query("SELECT * FROM panel_metrics ORDER BY panelId ASC, position ASC")
     fun observeAllPanelMetrics(): Flow<List<PanelMetricEntity>>
+
+    @Query("SELECT * FROM panel_metrics ORDER BY panelId ASC, position ASC")
+    suspend fun getAllPanelMetricsSuspend(): List<PanelMetricEntity>
 
     @Transaction
     suspend fun replacePanelMetrics(panelId: Long, joins: List<PanelMetricEntity>) {
         clearPanelMetrics(panelId)
         joins.forEach { insertPanelMetric(it) }
+    }
+
+    @Transaction
+    suspend fun updateFolderOrderBatch(
+        parentId      : Long,
+        joins         : List<PanelMetricEntity>,
+        childPositions: List<Pair<Long, Int>>,
+    ) {
+        if (joins.isNotEmpty()) {
+            clearPanelMetrics(parentId)
+            joins.forEach { insertPanelMetric(it) }
+        }
+        childPositions.forEach { (childId, pos) -> updatePositionInParent(childId, pos) }
     }
 }
