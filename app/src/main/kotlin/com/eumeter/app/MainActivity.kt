@@ -126,7 +126,7 @@ private fun EumeterRoot() {
                         ) { _, amount -> undoSwipeX += amount }
                     }
                     .clickable {
-                        when (phase) {
+                        when (val p = phase) {
                             is EntryUndoPhase.Pending -> undoVm.undo()
                             is EntryUndoPhase.Undone  -> undoVm.redo()
                             null                      -> {}
@@ -134,9 +134,10 @@ private fun EumeterRoot() {
                     }
                     .wrapContentWidth(),
             ) {
+                val p = phase
                 Text(
-                    text     = when (phase) {
-                        is EntryUndoPhase.Pending -> "Saved  ·  Undo"
+                    text     = when (p) {
+                        is EntryUndoPhase.Pending -> if (p.isRedo) "Redone  ·  tap to undo" else "Saved  ·  Undo"
                         is EntryUndoPhase.Undone  -> "Undone  ·  tap to redo"
                         null                      -> ""
                     },

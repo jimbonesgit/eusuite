@@ -1268,6 +1268,7 @@ private fun CompoundFolderAccessOverlay(
                             periodTotal       = panelWithMetrics.periodTotals[metric.id],
                             periodCount       = panelWithMetrics.periodCounts[metric.id] ?: 0,
                             goalSatisfied     = panelWithMetrics.metricSatisfied[metric.id],
+                            goalSaturation    = panelWithMetrics.metricSaturation[metric.id],
                             activeThisPeriod  = panelWithMetrics.metricActiveThisPeriod[metric.id] ?: true,
                             onTapBoolean      = onTapBoolean,
                             onTapIncrement    = onTapIncrement,

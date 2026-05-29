@@ -5,6 +5,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.eumeter.app.data.local.dao.AudioDao
+import com.eumeter.app.data.local.dao.GoalExprHistoryDao
 import com.eumeter.app.data.local.dao.HueDao
 import com.eumeter.app.data.local.dao.MetricDao
 import com.eumeter.app.data.local.dao.MetricEntryDao
@@ -18,8 +19,10 @@ import com.eumeter.app.data.local.entity.AudioEntity
 import com.eumeter.app.data.local.entity.HueEntity
 import com.eumeter.app.data.local.entity.MetricEntity
 import com.eumeter.app.data.local.entity.MetricEntryEntity
+import com.eumeter.app.data.local.entity.MetricGoalExprHistoryEntity
 import com.eumeter.app.data.local.entity.NoteEntity
 import com.eumeter.app.data.local.entity.PanelEntity
+import com.eumeter.app.data.local.entity.PanelGoalExprHistoryEntity
 import com.eumeter.app.data.local.entity.PanelMetricEntity
 import com.eumeter.app.data.local.entity.PulseEntity
 import com.eumeter.app.data.local.entity.QuestionEntity
@@ -42,8 +45,10 @@ import com.eumeter.app.data.local.entity.TagEntity
         SurveyResponseEntity::class,
         AnswerEntity::class,
         TagEntity::class,
+        MetricGoalExprHistoryEntity::class,
+        PanelGoalExprHistoryEntity::class,
     ],
-    version = 15,
+    version = 16,
     exportSchema = true,
 )
 abstract class EumeterDatabase : RoomDatabase() {
@@ -56,6 +61,7 @@ abstract class EumeterDatabase : RoomDatabase() {
     abstract fun panelDao(): PanelDao
     abstract fun surveyDao(): SurveyDao
     abstract fun tagDao(): TagDao
+    abstract fun goalExprHistoryDao(): GoalExprHistoryDao
 }
 
 val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -255,6 +261,39 @@ val MIGRATION_14_15 = object : Migration(14, 15) {
         )
         db.execSQL(
             "CREATE UNIQUE INDEX IF NOT EXISTS `index_metrics_name` ON `metrics` (`name`)"
+        )
+    }
+}
+
+val MIGRATION_15_16 = object : Migration(15, 16) {
+    // GoalExpr history tables: audit trail for metric- and panel-level goalExpr changes.
+    // One row per save that introduces a new or changed expression (see GOAL_LOGIC_SPEC.md §9).
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS `metric_goal_expr_history` (
+                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                `metricId` INTEGER NOT NULL,
+                `exprJson` TEXT NOT NULL,
+                `effectiveFrom` INTEGER NOT NULL,
+                FOREIGN KEY(`metricId`) REFERENCES `metrics`(`id`) ON DELETE CASCADE
+            )"""
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_metric_goal_expr_history_metricId`" +
+            " ON `metric_goal_expr_history` (`metricId`)"
+        )
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS `panel_goal_expr_history` (
+                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                `panelId` INTEGER NOT NULL,
+                `exprJson` TEXT NOT NULL,
+                `effectiveFrom` INTEGER NOT NULL,
+                FOREIGN KEY(`panelId`) REFERENCES `panels`(`id`) ON DELETE CASCADE
+            )"""
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_panel_goal_expr_history_panelId`" +
+            " ON `panel_goal_expr_history` (`panelId`)"
         )
     }
 }

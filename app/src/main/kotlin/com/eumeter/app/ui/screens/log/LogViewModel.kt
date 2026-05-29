@@ -43,7 +43,7 @@ enum class LogEntryKind { METRIC, PULSE, WORD, HUE, AUDIO, FREE_NOTE, LIFECYCLE 
 data class LogFilter(
     val kinds         : Set<LogEntryKind> = LogEntryKind.entries.toSet(),
     val metricIdNarrow: Set<Long>         = emptySet(),
-    val metricScope   : MetricScope       = MetricScope.All,
+    val metricScope   : MetricScope       = MetricScope.Active,
     /**
      * Optional time window. Both bounds inclusive in epoch-millis. `null` on
      * either side means "unbounded on that side". Both null = no date filter.
@@ -309,8 +309,11 @@ class LogViewModel @Inject constructor(
     fun toggleMetricNarrow(metricId: Long) {
         _filter.value = _filter.value.let {
             val next = if (metricId in it.metricIdNarrow) it.metricIdNarrow - metricId else it.metricIdNarrow + metricId
-            // Ensure METRIC kind is enabled when narrowing.
-            it.copy(metricIdNarrow = next, kinds = it.kinds + LogEntryKind.METRIC)
+            // When narrowing to specific metrics, focus to METRIC kind only.
+            // When the narrow set is cleared, restore all kinds.
+            val nextKinds = if (next.isNotEmpty()) setOf(LogEntryKind.METRIC)
+                            else LogEntryKind.entries.toSet()
+            it.copy(metricIdNarrow = next, kinds = nextKinds)
         }
     }
 

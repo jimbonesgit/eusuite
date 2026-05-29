@@ -51,8 +51,11 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.MenuAnchorType
@@ -597,11 +600,11 @@ internal fun PeriodResetFields(
 ) {
     SegmentedSelector(
         label    = "Resets",
-        options  = listOf("never" to "Never", "rolling" to "Rolling", "fixed" to "Fixed"),
-        selected = state.periodMode,
-        onSelect = { onUpdate { copy(periodMode = it) } },
+        options  = listOf("none" to "Never", "rolling" to "Rolling", "fixed" to "Fixed"),
+        selected = state.resetMode,
+        onSelect = { onUpdate { copy(resetMode = it) } },
     )
-    if (state.periodMode == "rolling") {
+    if (state.resetMode == "rolling") {
         OutlinedTextField(
             value         = state.periodValue,
             onValueChange = { onUpdate { copy(periodValue = it) } },
@@ -621,7 +624,7 @@ internal fun PeriodResetFields(
                     )
                 }
         }
-    } else if (state.periodMode == "fixed") {
+    } else if (state.resetMode == "fixed") {
         Spacer(Modifier.height(4.dp))
         SegmentedSelector(
             label    = "Frequency",
@@ -691,6 +694,69 @@ internal fun PeriodResetFields(
                             }
                         },
                         label    = { Text(day.toString()) },
+                    )
+                }
+            }
+        }
+    }
+    // Reset value — power-user option; right-aligned small control, same pattern as slider scale.
+    if (state.resetMode != "none") {
+        Spacer(Modifier.height(6.dp))
+        Row(
+            modifier              = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment     = Alignment.CenterVertically,
+        ) {
+            Text(
+                text  = "Resets to:",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+            )
+            Spacer(Modifier.width(4.dp))
+            when (state.inputType) {
+                Metric.InputType.BOOLEAN -> {
+                    var menuOpen by remember { mutableStateOf(false) }
+                    Box {
+                        TextButton(
+                            onClick        = { menuOpen = true },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        ) {
+                            Text(
+                                text  = if (state.resetValue == "true") "Yes" else "No",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                            )
+                        }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(
+                                text    = { Text("No (default)") },
+                                onClick = { onUpdate { copy(resetValue = "false") }; menuOpen = false },
+                            )
+                            DropdownMenuItem(
+                                text    = { Text("Yes") },
+                                onClick = { onUpdate { copy(resetValue = "true") }; menuOpen = false },
+                            )
+                        }
+                    }
+                }
+                Metric.InputType.NUMERIC, Metric.InputType.INTEGER -> {
+                    BasicTextField(
+                        value         = state.resetValue.ifBlank { "0" },
+                        onValueChange = { onUpdate { copy(resetValue = it) } },
+                        singleLine    = true,
+                        textStyle     = MaterialTheme.typography.labelSmall.copy(
+                            color     = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                        ),
+                        modifier      = Modifier.width(56.dp),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    )
+                }
+                else -> {
+                    Text(
+                        text  = "blank",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
                     )
                 }
             }
@@ -967,23 +1033,16 @@ internal fun MetricTypeFields(
                 TimerTypeFields(state = state, onUpdate = onUpdate)
                 Spacer(Modifier.height(8.dp))
             }
-            // Reset interval comes before the goal — matches the Boolean editor
-            // ordering so the user sees "every <period>" framing before being
-            // asked what counts as success within that period.
-            // For non-accumulate metrics the period also governs when the displayed
-            // value resets to absent; "Never" means the latest entry persists until changed.
-            PeriodResetFields(
-                state    = state,
-                onUpdate = { block ->
-                    onUpdate {
-                        val updated = block()
-                        if (!updated.accumulate) {
-                            val synced = if (updated.periodMode == "never") "persist-until-changed" else "reset"
-                            updated.copy(stateMode = synced)
-                        } else updated
-                    }
-                },
-            )
+            PeriodResetFields(state = state, onUpdate = onUpdate)
+            if (state.resetMode == "none" && !state.accumulate) {
+                Spacer(Modifier.height(4.dp))
+                SegmentedSelector(
+                    label    = "Entry",
+                    options  = listOf("until-changed" to "Until changed", "timestamped" to "Timestamped"),
+                    selected = state.entryBehavior,
+                    onSelect = { onUpdate { copy(entryBehavior = it) } },
+                )
+            }
             Spacer(Modifier.height(8.dp))
             SegmentedSelector(
                 label    = "Goal",
@@ -1036,40 +1095,45 @@ internal fun MetricTypeFields(
         Metric.InputType.BOOLEAN -> {
             Spacer(Modifier.height(4.dp))
             SegmentedSelector(
-                label    = "State mode",
-                options  = listOf(
-                    "timestamped"           to "Timestamp",
-                    "daily-reset"           to "Reset",
-                    "persist-until-changed" to "Until changed",
-                ),
-                selected = state.stateMode,
+                label    = "Resets",
+                options  = listOf("none" to "Never", "rolling" to "Rolling", "fixed" to "Fixed"),
+                selected = state.resetMode,
                 onSelect = { newMode ->
                     onUpdate {
                         copy(
-                            stateMode    = newMode,
-                            // Split tap mode requires timestamped — flip back to toggle otherwise.
-                            tapMode      = if (newMode != "timestamped" && tapMode == "split") "toggle" else tapMode,
-                            // Count goal requires timestamped; frequency goal requires daily-reset — clear if mismatch.
+                            resetMode    = newMode,
+                            // Split tap mode requires timestamped entry — flip back to toggle otherwise.
+                            tapMode      = if (newMode != "none" && tapMode == "split") "toggle" else tapMode,
+                            // Count goal requires timestamped; frequency goal requires a reset — clear if mismatch.
                             boolGoalType = when {
-                                newMode != "timestamped" && boolGoalType == "count" -> ""
-                                newMode != "daily-reset" && boolGoalType == "frequency" -> ""
+                                newMode == "none" && boolGoalType == "frequency" -> ""
+                                newMode != "none" && boolGoalType == "count" -> ""
                                 else -> boolGoalType
                             },
                         )
                     }
                 },
             )
-            // Tap mode only matters in timestamped state mode — in reset / until-changed
-            // there is a single current value, so only "toggle" is meaningful and the
-            // control is hidden. Group all state-mode-specific options in a tonal
-            // panel so it's visually clear they are consequences of the State mode
-            // choice above.
-            val stateModeLabel = when (state.stateMode) {
-                "timestamped" -> "Timestamp"
-                "daily-reset" -> "Reset"
-                else          -> ""
+            if (state.resetMode == "none") {
+                Spacer(Modifier.height(4.dp))
+                SegmentedSelector(
+                    label    = "Entry",
+                    options  = listOf("until-changed" to "Until changed", "timestamped" to "Timestamped"),
+                    selected = state.entryBehavior,
+                    onSelect = { newBehavior ->
+                        onUpdate {
+                            copy(
+                                entryBehavior = newBehavior,
+                                tapMode       = if (newBehavior != "timestamped" && tapMode == "split") "toggle" else tapMode,
+                                boolGoalType  = if (newBehavior != "timestamped" && boolGoalType == "count") "" else boolGoalType,
+                            )
+                        }
+                    },
+                )
             }
-            if (state.stateMode == "timestamped" || state.stateMode == "daily-reset") {
+            val showOptionsPanel = state.resetMode != "none" || state.entryBehavior == "timestamped"
+            val optionsPanelLabel = if (state.resetMode != "none") "Resets" else "Timestamped"
+            if (showOptionsPanel) {
                 Spacer(Modifier.height(8.dp))
                 Column(
                     modifier = Modifier
@@ -1081,12 +1145,12 @@ internal fun MetricTypeFields(
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                 ) {
                     Text(
-                        text  = "Options for $stateModeLabel",
+                        text  = "Options for $optionsPanelLabel",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(6.dp))
-                    if (state.stateMode == "timestamped") {
+                    if (state.resetMode == "none" && state.entryBehavior == "timestamped") {
                         SegmentedSelector(
                             label    = "Tap mode",
                             options  = listOf("toggle" to "Toggle", "split" to "Split"),
@@ -1105,7 +1169,7 @@ internal fun MetricTypeFields(
                             )
                         }
                     }
-                    if (state.stateMode == "daily-reset") {
+                    if (state.resetMode != "none") {
                         PeriodResetFields(state = state, onUpdate = onUpdate)
                     }
                 }
@@ -1116,8 +1180,8 @@ internal fun MetricTypeFields(
                 options  = buildList {
                     add("" to "None")
                     add("target" to "Target")
-                    if (state.stateMode == "timestamped") add("count" to "Count")
-                    if (state.stateMode == "daily-reset")  add("frequency" to "Frequency")
+                    if (state.resetMode == "none" && state.entryBehavior == "timestamped") add("count" to "Count")
+                    if (state.resetMode != "none")  add("frequency" to "Frequency")
                 },
                 selected = state.boolGoalType,
                 onSelect = { newType ->
@@ -1235,17 +1299,17 @@ internal fun MetricTypeFields(
             )
             Spacer(Modifier.height(8.dp))
             // The period governs both count goals and when the displayed selection
-            // resets to absent.  "Never" means the latest choice persists until changed.
-            PeriodResetFields(
-                state    = state,
-                onUpdate = { block ->
-                    onUpdate {
-                        val updated = block()
-                        val synced = if (updated.periodMode == "never") "persist-until-changed" else "reset"
-                        updated.copy(stateMode = synced)
-                    }
-                },
-            )
+            // resets to absent.
+            PeriodResetFields(state = state, onUpdate = onUpdate)
+            if (state.resetMode == "none") {
+                Spacer(Modifier.height(4.dp))
+                SegmentedSelector(
+                    label    = "Entry",
+                    options  = listOf("until-changed" to "Until changed", "timestamped" to "Timestamped"),
+                    selected = state.entryBehavior,
+                    onSelect = { onUpdate { copy(entryBehavior = it) } },
+                )
+            }
             Spacer(Modifier.height(8.dp))
             SegmentedSelector(
                 label    = "Goal",
@@ -1269,17 +1333,17 @@ internal fun MetricTypeFields(
         Metric.InputType.STRING -> {
             Spacer(Modifier.height(8.dp))
             // The period governs both count goals and when the displayed value resets
-            // to absent.  "Never" means the latest entry persists until changed.
-            PeriodResetFields(
-                state    = state,
-                onUpdate = { block ->
-                    onUpdate {
-                        val updated = block()
-                        val synced = if (updated.periodMode == "never") "persist-until-changed" else "reset"
-                        updated.copy(stateMode = synced)
-                    }
-                },
-            )
+            // to absent.
+            PeriodResetFields(state = state, onUpdate = onUpdate)
+            if (state.resetMode == "none") {
+                Spacer(Modifier.height(4.dp))
+                SegmentedSelector(
+                    label    = "Entry",
+                    options  = listOf("until-changed" to "Until changed", "timestamped" to "Timestamped"),
+                    selected = state.entryBehavior,
+                    onSelect = { onUpdate { copy(entryBehavior = it) } },
+                )
+            }
             Spacer(Modifier.height(8.dp))
             SegmentedSelector(
                 label    = "Goal",
@@ -1332,6 +1396,18 @@ internal fun MetricTypeFields(
     if (hasGoal) {
         GoalPeriodExpander(state = state, onUpdate = onUpdate)
     }
+
+    Spacer(Modifier.height(8.dp))
+    SegmentedSelector(
+        label    = "Goal state",
+        options  = listOf(
+            "natural"      to "Natural",
+            "always-true"  to "Always met",
+            "always-false" to "Always unmet",
+        ),
+        selected = state.goalAlwaysState,
+        onSelect = { onUpdate { copy(goalAlwaysState = it) } },
+    )
 
     Spacer(Modifier.height(12.dp))
 

@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.lerp as colorLerp
 import androidx.compose.ui.unit.dp
 import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.MetricEntry
+import com.eumeter.app.domain.effectiveEntryBehavior
 import com.eumeter.app.ui.gesture.PanelGestureEvent
 import com.eumeter.app.ui.gesture.panelGestures
 import com.eumeter.app.ui.util.completeColor
@@ -54,6 +55,10 @@ fun BooleanPanelContent(
     recentlyLogged: Boolean = false,
     /** Pre-computed goal satisfaction using the goal-period window (wider than reset period when dissociated). */
     goalSatisfied: Boolean? = null,
+    /** Rendered goal saturation [0,1] with DIM_FACTOR already applied for GoalExpr-driven metrics.
+     *  Non-null iff a goal is configured. When present, drives a continuous colour lerp
+     *  (falseColor → accentColor) instead of the legacy binary switch. */
+    goalSaturation: Float? = null,
     /** Whether the metric has ≥1 user entry in the current reset period. Drives dimmed-vs-full colour. */
     activeThisPeriod: Boolean = true,
     onTap: (Boolean?) -> Unit,
@@ -67,10 +72,10 @@ fun BooleanPanelContent(
     }
     val tapMode = metricCfg.optString("tapMode", "toggle")
     val isSplit = tapMode == "split"
-    val stateMode = metricCfg.optString("stateMode", "timestamped")
+    val entryBehavior = effectiveEntryBehavior(metricCfg, metric.inputType)
     // In timestamped+toggle each tap logs a fixed value (no prior state to flip).
     // Default "true" if unset for backward compatibility.
-    val toggleTapValue: Boolean? = if (stateMode == "timestamped" && tapMode == "toggle") {
+    val toggleTapValue: Boolean? = if (entryBehavior == "timestamped" && tapMode == "toggle") {
         metricCfg.optString("tapMeans", "true") != "false"
     } else null
 
@@ -94,7 +99,7 @@ fun BooleanPanelContent(
     // Timestamped Boolean: every tap is an independent event, so the panel must
     // not stay lit indefinitely. The background and value glyph illuminate during
     // the recentlyLogged pulse window, then fade to a neutral resting state.
-    val isTimestamped = stateMode == "timestamped"
+    val isTimestamped = entryBehavior == "timestamped"
     val valueAlpha by animateFloatAsState(
         targetValue   = when {
             isTimestamped  -> if (recentlyLogged) 1f else 0f
@@ -134,14 +139,18 @@ fun BooleanPanelContent(
             // independent record; the accent flash signals "kept".
             isTimestamped && recentlyLogged                   -> accentColor
             isTimestamped                                     -> neutralColor
-            // When show-value is off, only the log flash illuminates — background
-            // returns to neutral immediately after the flash, hiding value state.
-            !showValue && !recentlyLogged                     -> neutralColor
-            // Goal met via a longer goal period but not logged in the current reset period:
-            // show a dimmed accent so the user can see the goal is satisfied while still
-            // knowing there's no entry today (tapping it still makes sense).
-            isComplete && !activeThisPeriod && goalSet        -> colorLerp(falseColor, accentColor, 0.45f)
+            // Saturation-based colour: lerp(falseColor → accentColor, goalSaturation).
+            // Goal colour always wins when configured — hide-value only hides the
+            // value text (via valueAlpha), never the background colour.
+            // For the legacy wider-window case (sat=1.0 but no entry this reset), apply
+            // DIM_FACTOR (0.85) to signal that the goal window is met but not yet active.
+            goalSaturation != null                            -> colorLerp(falseColor, accentColor,
+                if (goalSaturation >= 1.0f && !activeThisPeriod && goalSet) 0.85f else goalSaturation)
+            // Legacy fallback: binary isComplete (no goalSaturation computed yet).
+            isComplete && !activeThisPeriod && goalSet        -> colorLerp(falseColor, accentColor, 0.85f)
             isComplete                                        -> accentColor
+            // When show-value is off and no goal, only the log flash illuminates.
+            !showValue && !recentlyLogged                     -> neutralColor
             else                                              -> falseColor
         },
         animationSpec = tween(if (isTimestamped && !recentlyLogged) 2500 else 300),

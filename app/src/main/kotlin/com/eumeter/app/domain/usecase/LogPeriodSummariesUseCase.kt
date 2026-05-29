@@ -2,6 +2,7 @@ package com.eumeter.app.domain.usecase
 
 import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.MetricEntry
+import com.eumeter.app.domain.effectiveResetMode
 import com.eumeter.app.domain.periodAnchorMs
 import com.eumeter.app.domain.repository.MetricRepository
 import kotlinx.coroutines.flow.first
@@ -15,8 +16,8 @@ import javax.inject.Inject
  * Walks backwards through periods (up to 100, or 2 years) so gaps caused by the
  * app not being opened are filled in.
  *
- * Only NUMERIC, INTEGER, and BOOLEAN metrics with periodMode == "fixed" are
- * processed. Rolling/never periods have no discrete boundary and are skipped.
+ * Only NUMERIC, INTEGER, and BOOLEAN metrics with resetMode == "fixed" are
+ * processed. Rolling/none periods have no discrete boundary and are skipped.
  */
 class LogPeriodSummariesUseCase @Inject constructor(
     private val metricRepository: MetricRepository,
@@ -32,7 +33,7 @@ class LogPeriodSummariesUseCase @Inject constructor(
                 metric.inputType != Metric.InputType.BOOLEAN) continue
 
             val cfg = try { JSONObject(metric.config ?: "{}") } catch (_: Exception) { continue }
-            if (cfg.optString("periodMode", "rolling") != "fixed") continue
+            if (effectiveResetMode(cfg, metric.inputType) != "fixed") continue
 
             val anchor = cfg.optString("periodResetAnchor", "")
             if (anchor.isBlank()) continue

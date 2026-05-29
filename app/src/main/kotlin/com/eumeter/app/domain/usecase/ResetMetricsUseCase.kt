@@ -1,5 +1,6 @@
 package com.eumeter.app.domain.usecase
 
+import com.eumeter.app.domain.effectiveResetMode
 import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.MetricEntry
 import com.eumeter.app.domain.periodAnchorMs
@@ -10,17 +11,38 @@ import javax.inject.Inject
 
 /**
  * Writes automatic reset entries to the database when a metric's period boundary passes.
+ * Applies to **all** metric types — BOOLEAN, NUMERIC, INTEGER, STRING, MULTIPLE_CHOICE, and
+ * SURVEY — so that "reset period" has uniform meaning regardless of type.
  *
  * - **Fixed period**: a reset entry is written at the anchor timestamp when the most recent
  *   user entry falls before that anchor and no reset entry already covers that boundary.
- * - **Rolling window**: a reset entry is written at [lastUserEntry.timestamp + windowMs]
- *   once that moment has passed.
+ * - **Rolling window**: no DB entries are written. Rolling is a pure query-time sliding
+ *   window — the boundary is always `now − windowMs` computed in
+ *   [ObservePanelsWithLatestEntriesUseCase]. Entries age out silently as time passes.
+ *   Only fixed-period metrics receive [MetricEntry.isReset] entries.
  *
- * Reset entries carry [MetricEntry.isReset] = true.  They represent the persisted
- * "reset state" for the metric (valueBool = false for BOOLEAN; null values for
- * NUMERIC / INTEGER) and are excluded from period-total sums.  Because they are
- * real DB rows, [ObservePanelsWithLatestEntriesUseCase] picks them up via the
- * normal Room Flow and the home screen updates without any in-memory time tricks.
+ * Not every metric receives reset entries — only those whose display/accumulation mode
+ * has a concept of "starting fresh" at a period boundary:
+ *
+ * - **BOOLEAN `daily-reset`**: reset entry written with `valueBool = false`.
+ * - **BOOLEAN `timestamped`**: no reset — each tap is a standalone event.
+ * - **BOOLEAN `persist-until-changed`**: no reset — value carries forward.
+ * - **NUMERIC/INTEGER `accumulate: true`** (the default): running total must clear at
+ *   boundary → reset entry written.
+ * - **NUMERIC/INTEGER `accumulate: false, stateMode: reset`**: entry only valid within
+ *   the fixed period → reset entry written.
+ * - **NUMERIC/INTEGER `accumulate: false`** (default stateMode = persist): shows latest
+ *   entry regardless of period boundary → no reset entry.
+ * - **STRING / MULTIPLE_CHOICE / SURVEY `stateMode: reset`**: entry only valid within
+ *   fixed period → reset entry written (value fields null).
+ * - **STRING / MULTIPLE_CHOICE / SURVEY** (default stateMode = persist): no reset.
+ *
+ * All types: `periodMode: "rolling"` and `periodMode: "never"` → no reset entries.
+ * Rolling window boundaries are computed at read time, not stored as DB entries.
+ *
+ * Reset entries are excluded from period-total sums and goal evaluation queries.
+ * Because they are real DB rows, [ObservePanelsWithLatestEntriesUseCase] picks them up
+ * via the normal Room Flow and the home screen updates without any in-memory time tricks.
  *
  * Call [invoke] on app start and periodically (e.g. every minute) from HomeViewModel.
  */
@@ -63,8 +85,19 @@ class ResetMetricsUseCase @Inject constructor(
                 MetricEntry(
                     metricId  = metric.id,
                     timestamp = resetTs,
-                    // Carry the reset state appropriate for the metric type.
-                    valueBool = if (metric.inputType == Metric.InputType.BOOLEAN) false else null,
+                    // Reset value: read from config if the user has set one; otherwise
+                    // use the type default (false for BOOLEAN, null for all other types).
+                    valueBool    = if (metric.inputType == Metric.InputType.BOOLEAN)
+                        cfg.optString("resetValue", "false") == "true"
+                    else null,
+                    valueNumeric = if (metric.inputType == Metric.InputType.NUMERIC ||
+                                       metric.inputType == Metric.InputType.INTEGER)
+                        cfg.optString("resetValue", "").toDoubleOrNull()
+                    else null,
+                    valueText    = if (metric.inputType == Metric.InputType.STRING ||
+                                       metric.inputType == Metric.InputType.MULTIPLE_CHOICE)
+                        cfg.optString("resetValue", "").ifBlank { null }
+                    else null,
                     isReset   = true,
                 )
             )
@@ -73,18 +106,13 @@ class ResetMetricsUseCase @Inject constructor(
 
     // ── Eligibility ──────────────────────────────────────────────────────────
 
-    private fun needsResetEntries(metric: Metric, cfg: JSONObject): Boolean {
-        // "never" period means no resets.
-        if (effectivePeriodMode(cfg, metric.inputType) == "never") return false
-        return when (metric.inputType) {
-            Metric.InputType.BOOLEAN ->
-                cfg.optString("stateMode", "timestamped") == "daily-reset"
-            // All numeric/integer metrics reset at period boundaries — accumulators clear
-            // their running total; persist-until-changed ones clear their displayed value.
-            Metric.InputType.NUMERIC, Metric.InputType.INTEGER -> true
-            else -> false
-        }
-    }
+    /**
+     * Only fixed-period metrics get DB reset entries. Rolling window boundaries
+     * are computed at read time — no DB write is ever needed for rolling metrics.
+     * See docs/METRIC_ENTRY_SEMANTICS.md §8.
+     */
+    private fun needsResetEntries(metric: Metric, cfg: JSONObject): Boolean =
+        effectiveResetMode(cfg, metric.inputType) == "fixed"
 
     // ── Reset timestamp computation ───────────────────────────────────────────
 
@@ -98,30 +126,12 @@ class ResetMetricsUseCase @Inject constructor(
         lastUserEntry: MetricEntry,
         now          : Long,
     ): Long? {
-        return when (effectivePeriodMode(cfg, inputType)) {
-            "fixed" -> {
-                val anchor       = cfg.optString("periodResetAnchor", "04:00")
-                val latestAnchor = periodAnchorMs(anchor, now)
-                // Only reset if the last user entry predates the current period start.
-                if (lastUserEntry.timestamp < latestAnchor) latestAnchor else null
-            }
-            "rolling" -> {
-                val hours     = cfg.optDouble("periodHours", 24.0)
-                val windowMs  = (hours * 3_600_000.0).toLong()
-                val expiresAt = lastUserEntry.timestamp + windowMs
-                if (expiresAt <= now) expiresAt else null
-            }
-            else -> null
-        }
+        // Only "fixed" reaches here — rolling is excluded before this point.
+        val anchor       = cfg.optString("periodResetAnchor", "04:00")
+        val latestAnchor = periodAnchorMs(anchor, now)
+        // Only reset if the last user entry predates the current period start.
+        return if (lastUserEntry.timestamp < latestAnchor) latestAnchor else null
     }
-
-    /**
-     * BOOLEAN metrics don't store periodMode in their config (the buildConfig
-     * section only writes stateMode + tap settings).  Treat them as "fixed"
-     * by default — consistent with the UI default of [CreateMetricUiState.periodMode].
-     */
-    private fun effectivePeriodMode(cfg: JSONObject, inputType: Metric.InputType): String =
-        cfg.optString("periodMode", "fixed")
 
     private fun safeCfg(config: String?): JSONObject =
         try { JSONObject(config ?: "{}") } catch (_: Exception) { JSONObject() }

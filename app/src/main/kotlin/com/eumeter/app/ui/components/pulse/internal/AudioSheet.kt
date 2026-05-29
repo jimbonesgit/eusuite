@@ -126,7 +126,8 @@ fun AudioSheet(
 
     // ── Note text (optional, shown once recording has started) ────────────────
     var noteText      by remember { mutableStateOf(initialNoteText) }
-    var showNoteField by remember { mutableStateOf(initialNoteText.isNotEmpty()) }    var tags          by remember { mutableStateOf(initialTags) }
+    var showNoteField by remember { mutableStateOf(initialNoteText.isNotEmpty()) }
+    var tags          by remember { mutableStateOf(initialTags) }
 
     // Timer — ticks while isRecording; always shows prior duration + new recording
     LaunchedEffect(isRecording) {

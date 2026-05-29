@@ -1,0 +1,81 @@
+package com.eumeter.app.domain
+
+import com.eumeter.app.domain.model.Metric
+import org.json.JSONObject
+
+/**
+ * Migration bridge: translates the legacy config schema to the target "resetMode /
+ * entryBehavior" model on the fly. New metrics written after the schema update carry the
+ * new keys directly; old metrics are translated transparently here so callers never need
+ * to know which format they are reading.
+ *
+ * See docs/METRIC_ENTRY_SEMANTICS.md §7 for the full spec.
+ */
+
+/**
+ * Returns `"none"`, `"fixed"`, or `"rolling"` regardless of whether the config was
+ * written with old or new keys.
+ *
+ * New key (`resetMode`) is trusted when present. Otherwise the legacy type-specific
+ * `stateMode` / `periodMode` / `accumulate` combo is translated on the fly.
+ */
+fun effectiveResetMode(cfg: JSONObject, inputType: Metric.InputType): String {
+    // New key — if present, trust it.
+    cfg.optString("resetMode", "").takeIf { it.isNotEmpty() }?.let { return it }
+
+    // Legacy translation
+    return when (inputType) {
+        Metric.InputType.BOOLEAN -> when (cfg.optString("stateMode", "timestamped")) {
+            "daily-reset" -> cfg.optString("periodMode", "fixed").let {
+                if (it == "never") "none" else it
+            }
+            else -> "none"  // timestamped or persist-until-changed
+        }
+
+        Metric.InputType.NUMERIC, Metric.InputType.INTEGER -> when {
+            cfg.optBoolean("accumulate", true) ->
+                cfg.optString("periodMode", "fixed").let { if (it == "never") "none" else it }
+            cfg.optString("stateMode", "") == "reset" ->
+                cfg.optString("periodMode", "fixed").let { if (it == "never") "none" else it }
+            else -> "none"
+        }
+
+        Metric.InputType.STRING, Metric.InputType.MULTIPLE_CHOICE, Metric.InputType.SURVEY ->
+            if (cfg.optString("stateMode", "") == "reset")
+                cfg.optString("periodMode", "fixed").let { if (it == "never") "none" else it }
+            else "none"
+
+        else -> "none"
+    }
+}
+
+/**
+ * Returns `"until-changed"` or `"timestamped"`. Only meaningful when
+ * [effectiveResetMode] returns `"none"`.
+ *
+ * New key (`entryBehavior`) is trusted when present. Otherwise the legacy `stateMode`
+ * is translated.
+ */
+fun effectiveEntryBehavior(cfg: JSONObject, inputType: Metric.InputType): String {
+    // New key — if present, trust it.
+    cfg.optString("entryBehavior", "").takeIf { it.isNotEmpty() }?.let { return it }
+
+    // Legacy translation
+    return when (inputType) {
+        Metric.InputType.BOOLEAN -> when (cfg.optString("stateMode", "timestamped")) {
+            "timestamped"           -> "timestamped"
+            "persist-until-changed" -> "until-changed"
+            else                    -> "until-changed"  // daily-reset → not applicable; default
+        }
+
+        Metric.InputType.NUMERIC, Metric.InputType.INTEGER ->
+            if (cfg.optBoolean("accumulate", true)) "until-changed"
+            else when (cfg.optString("stateMode", "persist-until-changed")) {
+                "reset" -> "until-changed"  // not applicable (has reset); default
+                else    -> "until-changed"  // persist-until-changed
+            }
+
+        // STRING / MC / SURVEY default was always until-changed
+        else -> "until-changed"
+    }
+}

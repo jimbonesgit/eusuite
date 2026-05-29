@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import com.eumeter.app.data.local.EumeterDatabase
 import com.eumeter.app.data.local.dao.AudioDao
+import com.eumeter.app.data.local.dao.GoalExprHistoryDao
 import com.eumeter.app.data.local.dao.HueDao
 import com.eumeter.app.data.local.dao.MetricDao
 import com.eumeter.app.data.local.dao.MetricEntryDao
@@ -50,6 +51,7 @@ object DatabaseModule {
                 com.eumeter.app.data.local.MIGRATION_12_13,
                 com.eumeter.app.data.local.MIGRATION_13_14,
                 com.eumeter.app.data.local.MIGRATION_14_15,
+                com.eumeter.app.data.local.MIGRATION_15_16,
             )
             .build()
 
@@ -75,6 +77,9 @@ object DatabaseModule {
 
     @Provides
     fun provideTagDao(db: EumeterDatabase): TagDao = db.tagDao()
+
+    @Provides
+    fun provideGoalExprHistoryDao(db: EumeterDatabase): GoalExprHistoryDao = db.goalExprHistoryDao()
 }
 
 @Module

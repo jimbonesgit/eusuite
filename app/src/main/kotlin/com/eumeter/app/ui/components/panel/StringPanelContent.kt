@@ -28,6 +28,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.lerp as colorLerp
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.eumeter.app.domain.model.Metric
@@ -47,6 +48,9 @@ fun StringPanelContent(
     displayConfig: String = "{}",
     recentlyLogged: Boolean = false,
     periodCount: Int = 0,
+    /** Rendered goal saturation [0,1] with DIM_FACTOR already applied. Non-null iff a goal is
+     *  configured. When present, drives a continuous colour lerp instead of the log-flash-only logic. */
+    goalSaturation: Float? = null,
     onLogString: (String) -> Unit,
     onLongPress: () -> Unit,
     modifier: Modifier = Modifier,
@@ -76,10 +80,15 @@ fun StringPanelContent(
     )
 
     // Per docs/design-system/COLOUR.md: incomplete colour at rest, complete
-    // colour as the just-logged flash. Universal across all panel types.
+    // colour as the just-logged flash. When goalSaturation is available, the
+    // panel uses a continuous lerp (incompleteColor → completeColor) so goal
+    // progress is visible even without a recent log flash.
     val surfaceColor by animateColorAsState(
-        targetValue   = if (recentlyLogged) metric.completeColor()
-                        else metric.incompleteColor(),
+        targetValue   = when {
+            recentlyLogged        -> metric.completeColor()
+            goalSaturation != null -> colorLerp(metric.incompleteColor(), metric.completeColor(), goalSaturation)
+            else                   -> metric.incompleteColor()
+        },
         animationSpec = tween(if (recentlyLogged) 0 else 2500),
         label         = "log_flash",
     )
@@ -114,22 +123,6 @@ fun StringPanelContent(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-            }
-            // Goal progress bar
-            if (satisfactionCount > 0) {
-                val goalMet    = periodCount >= satisfactionCount
-                val goalColor  = metric.activeColor(goalMet)
-                val trackColor = contentColor.copy(alpha = 0.12f)
-                val progress = (periodCount.toFloat() / satisfactionCount).coerceIn(0f, 1f)
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(4.dp)
-                        .align(Alignment.BottomStart),
-                ) {
-                    drawRect(color = trackColor, size = size)
-                    drawRect(color = goalColor, size = size.copy(width = size.width * progress))
-                }
             }
         }
     }

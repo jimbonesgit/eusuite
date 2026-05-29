@@ -2,18 +2,22 @@ package com.eumeter.app.data.repository
 
 import com.eumeter.app.data.local.dao.MetricEntryDao
 import com.eumeter.app.data.local.dao.MetricDao
+import com.eumeter.app.data.local.dao.GoalExprHistoryDao
 import com.eumeter.app.data.local.entity.MetricEntity
 import com.eumeter.app.data.local.entity.MetricEntryEntity
+import com.eumeter.app.data.local.entity.MetricGoalExprHistoryEntity
 import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.MetricEntry
 import com.eumeter.app.domain.repository.MetricRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import org.json.JSONObject
 import javax.inject.Inject
 
 class MetricRepositoryImpl @Inject constructor(
     private val metricDao: MetricDao,
     private val entryDao: MetricEntryDao,
+    private val goalExprHistoryDao: GoalExprHistoryDao,
 ) : MetricRepository {
 
     override fun observeActive(): Flow<List<Metric>> =
@@ -35,11 +39,35 @@ class MetricRepositoryImpl @Inject constructor(
         val ts     = metric.createdAt.takeIf { it > 0L } ?: System.currentTimeMillis()
         val event  = """{"event":"CREATED","timestamp":$ts}"""
         val entity = metric.toEntity().copy(lifecycleLog = "[$event]")
-        return metricDao.insert(entity)
+        val newId = metricDao.insert(entity)
+        // Record initial goalExpr in history if present.
+        val exprJson = goalExprJsonFrom(metric.config)
+        if (exprJson != null) {
+            goalExprHistoryDao.insertMetricHistory(
+                MetricGoalExprHistoryEntity(
+                    metricId      = newId,
+                    exprJson      = exprJson,
+                    effectiveFrom = ts,
+                )
+            )
+        }
+        return newId
     }
 
     override suspend fun updateMetric(metric: Metric) {
         val existing = metricDao.getById(metric.id)
+        // Write a history entry when goalExpr is introduced or changed.
+        val oldExprJson = goalExprJsonFrom(existing?.config)
+        val newExprJson = goalExprJsonFrom(metric.config)
+        if (newExprJson != null && newExprJson != oldExprJson) {
+            goalExprHistoryDao.insertMetricHistory(
+                MetricGoalExprHistoryEntity(
+                    metricId      = metric.id,
+                    exprJson      = newExprJson,
+                    effectiveFrom = System.currentTimeMillis(),
+                )
+            )
+        }
         metricDao.update(metric.toEntity().copy(
             createdAt    = existing?.createdAt ?: 0L,
             lifecycleLog = existing?.lifecycleLog,
@@ -120,6 +148,12 @@ class MetricRepositoryImpl @Inject constructor(
         createdAt = createdAt,
         lifecycleLog = lifecycleLog,
     )
+
+    /** Returns the `goalExpr` object from a config JSON string as a canonical string, or null. */
+    private fun goalExprJsonFrom(config: String?): String? = runCatching {
+        val json = JSONObject(config ?: return null)
+        json.optJSONObject("goalExpr")?.toString()
+    }.getOrNull()
 
     private fun Metric.toEntity() = MetricEntity(
         id = id,

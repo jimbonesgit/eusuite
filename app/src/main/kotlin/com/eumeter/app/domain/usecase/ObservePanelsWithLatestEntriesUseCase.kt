@@ -1,5 +1,8 @@
 package com.eumeter.app.domain.usecase
 
+import com.eumeter.app.domain.effectiveResetMode
+import com.eumeter.app.domain.model.GoalExpr
+import com.eumeter.app.domain.model.GoalResult
 import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.MetricEntry
 import com.eumeter.app.domain.model.PanelWithMetrics
@@ -17,6 +20,7 @@ import javax.inject.Inject
 class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
     private val panelRepository: PanelRepository,
     private val metricRepository: MetricRepository,
+    private val goalExprEvaluator: GoalExprEvaluator,
 ) {
     private companion object {
         /** Boolean multi-period: shown when frequency goal met but current reset not yet completed. */
@@ -48,7 +52,7 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                     val metricCfg = safeCfg(metric.config)
                     // Metric's own periodMode always wins; panel config is a fallback for
                     // metrics that pre-date periodMode storage (migration compatibility).
-                    val cfg       = if (metricCfg.has("periodMode")) metricCfg
+                    val cfg       = if (metricCfg.has("periodMode") || metricCfg.has("resetMode")) metricCfg
                                     else effectivePeriodCfg(panelCfg, metricCfg)
                     val entries   = entriesByMetric[metric.id] ?: emptyList()
                     val windowMs  = periodWindowMs(cfg, now)
@@ -64,7 +68,7 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                     val count = if (metric.inputType == Metric.InputType.STRING ||
                                     metric.inputType == Metric.InputType.MULTIPLE_CHOICE) {
                         val metricCfg = safeCfg(metric.config)
-                        val cfg       = if (metricCfg.has("periodMode")) metricCfg
+                        val cfg       = if (metricCfg.has("periodMode") || metricCfg.has("resetMode")) metricCfg
                                         else effectivePeriodCfg(panelCfg, metricCfg)
                         val windowMs  = periodWindowMs(cfg, now)
                         val cutoff    = now - windowMs
@@ -94,9 +98,38 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                     metric.id to count
                 }
 
+                // GoalExpr evaluation (§GOAL_LOGIC_SPEC): metrics with a `goalExpr` in their
+                // config bypass all legacy goal keys. Results are cached here and consumed by
+                // both metricSatisfied and metricSaturation below.
+                val metricGoalResults: Map<Long, GoalResult> = buildMap {
+                    pwm.metrics.forEach { metric ->
+                        val cfg = safeCfg(metric.config)
+                        val exprJson = cfg.optJSONObject("goalExpr") ?: return@forEach
+                        val expr = GoalExpr.fromJson(exprJson) ?: return@forEach
+                        val entries = entriesByMetric[metric.id] ?: emptyList()
+                        val resetMode = effectiveResetMode(cfg, metric.inputType)
+                        val ownerResetStart: Long = when (resetMode) {
+                            "fixed" -> periodAnchorMs(
+                                cfg.optString("periodResetAnchor", "04:00"), now
+                            )
+                            "rolling" -> now - periodWindowMs(cfg, now)
+                            else -> 0L  // "none"
+                        }
+                        val ctx = GoalExprEvaluator.EvalContext(
+                            now             = now,
+                            ownerResetStart = ownerResetStart,
+                            defaultWindowMs = goalPeriodWindowMs(cfg, now),
+                        )
+                        put(metric.id, goalExprEvaluator.evaluate(expr, entries, ctx))
+                    }
+                }
+
                 // I5: compound satisfaction for multi-metric panels
                 val metricSatisfied: Map<Long, Boolean> = pwm.metrics.associate { metric ->
                     val cfg = safeCfg(metric.config)
+                    // GoalExpr takes precedence over all legacy keys.
+                    val goalResult = metricGoalResults[metric.id]
+                    if (goalResult != null) return@associate metric.id to goalResult.met
                     val sat = when (metric.inputType) {
                         Metric.InputType.NUMERIC, Metric.InputType.INTEGER -> when {
                             cfg.has("goalCount") -> {
@@ -136,12 +169,11 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                             } else {
                                 val goalValue = if (cfg.has("goalValue")) cfg.optBoolean("goalValue", true) else true
                                 val hasGoal   = cfg.has("goalValue")
-                                val stateMode = cfg.optString("stateMode", "timestamped")
-                                // Use raw entries (not latestEntries) when a goal is explicitly set AND either:
-                                // - stateMode is daily-reset: synthetic reset entries after the period boundary
-                                //   would wrongly fail the check for a goal with a longer window
-                                // - a custom goal period is configured: need a wider window than latestEntries
-                                if (hasGoal && (stateMode == "daily-reset" ||
+                                // Use raw entries when a goal is set and the metric has a reset (synthetic
+                                // reset entries after the boundary would fail a goal with a longer window)
+                                // or when a custom goal period is configured.
+                                val hasReset  = effectiveResetMode(cfg, metric.inputType) != "none"
+                                if (hasGoal && (hasReset ||
                                         cfg.optString("goalPeriodMode", "same") != "same")) {
                                     val goalCutoff = now - goalPeriodWindowMs(cfg, now)
                                     // Use the LATEST user entry in the goal window, not any entry.
@@ -167,6 +199,16 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                 val metricSaturation: Map<Long, Float> = buildMap {
                     pwm.metrics.forEach { metric ->
                         val cfg = safeCfg(metric.config)
+                        // GoalExpr takes precedence over all legacy keys.
+                        val goalResult = metricGoalResults[metric.id]
+                        if (goalResult != null) {
+                            // Apply DIM_FACTOR when dimState is true so that metricSaturation
+                            // always carries the final render-ready value (UI does a plain lerp).
+                            val renderSat = if (goalResult.dimState) goalResult.saturation * DIM_FACTOR
+                                            else goalResult.saturation
+                            put(metric.id, renderSat)
+                            return@forEach
+                        }
                         val sat: Float? = when (metric.inputType) {
                             Metric.InputType.NUMERIC, Metric.InputType.INTEGER -> when {
                                 cfg.has("goalCount") -> {
@@ -250,8 +292,40 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                     }
                 }
 
+                // Dim-state map: only includes metrics where GoalExpr reported dimState=true.
+                val metricDimState: Map<Long, Boolean> = buildMap {
+                    metricGoalResults.forEach { (id, result) ->
+                        if (result.dimState) put(id, true)
+                    }
+                }
+
+                // Apply always-true/false overrides so SingleMetricPanel sees the correct
+                // saturation/satisfied values. Previously these overrides only affected
+                // compoundSaturation; single-metric rendering was unchanged.
+                // Panel-level satisfactionMode takes precedence over per-metric goalAlwaysState.
+                val panelAlways = panelCfg.optString("satisfactionMode", "")
+                val finalMetricSaturation: Map<Long, Float>
+                val finalMetricSatisfied: Map<Long, Boolean>
+                if (panelAlways == "always-true" || panelAlways == "always-false") {
+                    val sat  = if (panelAlways == "always-true") 1f else 0f
+                    val bool = panelAlways == "always-true"
+                    finalMetricSaturation = pwm.metrics.associate { m -> m.id to sat }
+                    finalMetricSatisfied  = pwm.metrics.associate { m -> m.id to bool }
+                } else {
+                    val satMut  = metricSaturation.toMutableMap()
+                    val boolMut = metricSatisfied.toMutableMap()
+                    pwm.metrics.forEach { m ->
+                        when (safeCfg(m.config).optString("goalAlwaysState", "natural")) {
+                            "always-true"  -> { satMut[m.id] = 1f; boolMut[m.id] = true  }
+                            "always-false" -> { satMut[m.id] = 0f; boolMut[m.id] = false }
+                        }
+                    }
+                    finalMetricSaturation = satMut
+                    finalMetricSatisfied  = boolMut
+                }
+
                 val compoundMode      = panelCfg.optString("satisfactionMode", "all")
-                val satisfiedCount    = metricSatisfied.values.count { it }
+                val satisfiedCount    = finalMetricSatisfied.values.count { it }
                 val total             = pwm.metrics.size
                 val compoundSatisfied = when {
                     total == 0                     -> false
@@ -261,14 +335,14 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                     compoundMode == "all"          -> satisfiedCount == total
                     compoundMode == "custom" && panelCfg.has("satisfactionRule") -> {
                         val rule = SatRule.fromJson(panelCfg.getJSONObject("satisfactionRule"))
-                        rule?.evaluate(metricSatisfied) ?: (satisfiedCount == total)
+                        rule?.evaluate(finalMetricSatisfied) ?: (satisfiedCount == total)
                     }
                     else                           -> satisfiedCount == total  // default: all
                 }
 
                 // Aggregate saturation across the panel's metrics. Metrics without a goal
                 // (absent from metricSaturation) contribute 0f. Empty panel → 0f.
-                val saturationsForAgg: List<Float> = pwm.metrics.map { m -> metricSaturation[m.id] ?: 0f }
+                val saturationsForAgg: List<Float> = pwm.metrics.map { m -> finalMetricSaturation[m.id] ?: 0f }
                 val compoundSaturation: Float = when {
                     total == 0                     -> 0f
                     compoundMode == "always-true"  -> 1f
@@ -277,14 +351,14 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                     compoundMode == "all"          -> saturationsForAgg.min()
                     compoundMode == "custom" && panelCfg.has("satisfactionRule") -> {
                         val rule = SatRule.fromJson(panelCfg.getJSONObject("satisfactionRule"))
-                        rule?.evaluateFloat(metricSaturation) ?: saturationsForAgg.min()
+                        rule?.evaluateFloat(finalMetricSaturation) ?: saturationsForAgg.min()
                     }
                     else                           -> saturationsForAgg.min()
                 }
 
                 val metricActiveThisPeriod: Map<Long, Boolean> = pwm.metrics.associate { metric ->
                     val metricCfg = safeCfg(metric.config)
-                    val cfg = if (metricCfg.has("periodMode")) metricCfg
+                    val cfg = if (metricCfg.has("periodMode") || metricCfg.has("resetMode")) metricCfg
                               else effectivePeriodCfg(panelCfg, metricCfg)
                     val cutoff = now - periodWindowMs(cfg, now)
                     val active = (entriesByMetric[metric.id] ?: emptyList())
@@ -303,18 +377,48 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                     else                  -> activeCount == total
                 }
 
+                // Panel-level GoalExpr (Layer 2): evaluated when `panelGoalExpr` is present
+                // in displayConfig. Operates on ConstituentSat leaves (per-metric GoalResults)
+                // and/or RawCheck leaves (raw entry histories).
+                val panelGoalResult: GoalResult? = run {
+                    val exprJson = panelCfg.optJSONObject("panelGoalExpr") ?: return@run null
+                    val expr = GoalExpr.fromJson(exprJson) ?: return@run null
+                    // Merge GoalExpr-driven results with legacy-path results so that
+                    // ConstituentSat works for both new and old metric config styles.
+                    val constituentResults: Map<Long, GoalResult> = buildMap {
+                        pwm.metrics.forEach { m ->
+                            val gr = metricGoalResults[m.id] ?: GoalResult(
+                                saturation = finalMetricSaturation[m.id] ?: 0f,
+                                met        = finalMetricSatisfied[m.id] == true,
+                                dimState   = false,
+                            )
+                            put(m.id, gr)
+                        }
+                    }
+                    val panelCtx = GoalExprEvaluator.EvalContext(
+                        now                = now,
+                        ownerResetStart    = 0L,
+                        defaultWindowMs    = 24L * 3_600_000L,
+                        constituentResults = constituentResults,
+                        metricHistories    = entriesByMetric,
+                    )
+                    goalExprEvaluator.evaluate(expr, emptyList(), panelCtx)
+                }
+
                 val enrichedChildren = pwm.childPanels.map { enrichPanel(it) }
                 return pwm.copy(
                     latestEntries            = latestEntries,
                     periodTotals             = periodTotals,
                     periodCounts             = periodCounts,
-                    metricSatisfied          = metricSatisfied,
+                    metricSatisfied          = finalMetricSatisfied,
                     compoundSatisfied        = compoundSatisfied,
-                    metricSaturation         = metricSaturation,
+                    metricSaturation         = finalMetricSaturation,
                     compoundSaturation       = compoundSaturation,
                     metricActiveThisPeriod   = metricActiveThisPeriod,
                     compoundActiveThisPeriod = compoundActiveThisPeriod,
                     childPanels              = enrichedChildren,
+                    metricDimState           = metricDimState,
+                    panelGoalResult          = panelGoalResult,
                 )
             }
 
@@ -355,6 +459,19 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
 
     // ── stateMode ─────────────────────────────────────────────────────────────
 
+    /**
+     * Returns the entry that should be displayed for a metric on the home screen,
+     * applying the metric's reset semantics (via the migration bridge) to filter or
+     * synthesise a value.
+     *
+     * - `resetMode: "none"` — always return the latest entry as-is (until-changed or
+     *   timestamped; no cutoff applies).
+     * - `resetMode: "fixed"` — if a real [MetricEntry.isReset] entry exists and it is
+     *   the latest, return it (null values = period not yet started). Otherwise apply the
+     *   anchor cutoff and synthesise the reset value when the entry predates the period.
+     * - `resetMode: "rolling"` — apply the sliding-window cutoff; return null if the
+     *   latest entry is older than the window.
+     */
     private fun applyStateMode(
         entry    : MetricEntry?,
         config   : String?,
@@ -363,49 +480,49 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
         metricId : Long = 0,
     ): MetricEntry? {
         val cfg = safeCfg(config)
-        return when (inputType) {
-            Metric.InputType.BOOLEAN -> {
-                val stateMode = cfg.optString("stateMode", "timestamped")
-                if (stateMode != "daily-reset") entry   // timestamped / persist-until-changed → as-is
-                else {
-                    // Reset entry written by ResetMetricsUseCase — already the correct state.
-                    if (entry?.isReset == true) return entry
-                    // daily-reset: entries before today's anchor are treated as reset.
-                    val anchor  = cfg.optString("periodResetAnchor", "04:00")
-                    val resetMs = periodAnchorMs(anchor, now)
-                    if (entry == null || entry.timestamp < resetMs)
+        return when (effectiveResetMode(cfg, inputType)) {
+            "none" -> entry  // until-changed or timestamped: always show latest as-is
+
+            "fixed" -> {
+                // A real isReset=true DB entry was written at the boundary — trust it.
+                if (entry?.isReset == true) return entry
+                val cutoff = now - periodWindowMs(cfg, now)  // time since last anchor
+                if (entry == null || entry.timestamp < cutoff) {
+                    // Before current period. Synthesise the reset value for display.
+                    // BOOLEAN: false (the off/reset state). Others: null (no value shown).
+                    if (inputType == Metric.InputType.BOOLEAN)
                         MetricEntry(metricId = metricId, timestamp = 0L, valueBool = false)
                     else
-                        entry
-                }
+                        null
+                } else entry
             }
-            else -> {
-                // For all other types, default is "persist-until-changed" — show latest entry
-                // regardless of period boundary.  When stateMode is "reset", the entry must
-                // fall within the current period window or it is treated as absent (null).
-                val stateMode = cfg.optString("stateMode", "persist-until-changed")
-                if (stateMode != "reset") entry
-                else {
-                    val cutoff = now - periodWindowMs(cfg, now)
-                    if (entry == null || entry.timestamp < cutoff) null else entry
-                }
+
+            "rolling" -> {
+                // No DB reset entry exists for rolling metrics.
+                // Boundary is purely now − windowMs, computed at read time.
+                val cutoff = now - periodWindowMs(cfg, now)
+                if (entry == null || entry.timestamp < cutoff) null else entry
             }
+
+            else -> entry
         }
     }
 
     // ── Period window ─────────────────────────────────────────────────────────
 
     private fun periodWindowMs(cfg: JSONObject, now: Long): Long {
-        return when (cfg.optString("periodMode", "fixed")) {
+        // Support new schema (resetMode) transparently alongside legacy (periodMode).
+        val mode = cfg.optString("resetMode", "").ifEmpty { cfg.optString("periodMode", "fixed") }
+        return when (mode) {
             "fixed" -> {
                 val anchor = cfg.optString("periodResetAnchor", "04:00")
                 val resetMs = periodAnchorMs(anchor, now)
                 (now - resetMs).coerceAtLeast(1L)
             }
-            "never" -> now // window spans all time → cutoff (now - now) = 0, all entries pass
+            "none", "never" -> now  // no window → cutoff = 0, all entries pass
             else -> { // rolling
-                val hours = cfg.optInt("periodHours", 24)
-                hours.toLong() * 3_600_000L
+                val hours = cfg.optDouble("periodHours", 24.0)
+                (hours * 3_600_000.0).toLong().coerceAtLeast(1L)
             }
         }
     }
@@ -432,10 +549,12 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
 
     /** Merge period keys from [panelCfg] over [metricCfg] — panel config wins when present. */
     private fun effectivePeriodCfg(panelCfg: JSONObject, metricCfg: JSONObject): JSONObject {
-        if (!panelCfg.has("periodMode") && !panelCfg.has("periodHours") &&
-            !panelCfg.has("periodResetAnchor")) return metricCfg
+        if (!panelCfg.has("resetMode") && !panelCfg.has("periodMode") &&
+            !panelCfg.has("periodHours") && !panelCfg.has("periodResetAnchor")) return metricCfg
         val merged = JSONObject(metricCfg.toString())
-        if (panelCfg.has("periodMode"))        merged.put("periodMode",        panelCfg.getString("periodMode"))
+        // Copy panel's reset mode under the canonical key; fall back to legacy periodMode for old data.
+        val panelResetMode = panelCfg.optString("resetMode", "").ifEmpty { panelCfg.optString("periodMode", "") }
+        if (panelResetMode.isNotEmpty()) merged.put("resetMode", panelResetMode)
         if (panelCfg.has("periodHours"))       merged.put("periodHours",       panelCfg.getInt("periodHours"))
         if (panelCfg.has("periodResetAnchor")) merged.put("periodResetAnchor", panelCfg.getString("periodResetAnchor"))
         return merged

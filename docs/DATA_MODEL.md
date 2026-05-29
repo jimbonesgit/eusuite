@@ -97,6 +97,8 @@ One timestamped log of a Metric. Multiple entries per day are always allowed (ev
 | valueText    | String?   | STRING, MULTIPLE_CHOICE                         |
 | note         | String?   |                                                 |
 | editLockedAt | Long?     | null = in grace window (if applicable); set = locked |
+| isSummary    | Boolean   | default false — marks a summary/aggregate row; excluded from period sums and goal checks |
+| isReset      | Boolean   | default false — auto-written by `ResetMetricsUseCase` at a fixed-period boundary; marks the start of a new period; never a real user entry |
 
 SURVEY-type Metrics do not produce MetricEntry rows — they produce SurveyResponse rows.
 

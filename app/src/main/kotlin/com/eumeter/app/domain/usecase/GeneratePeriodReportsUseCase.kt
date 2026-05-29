@@ -5,6 +5,7 @@ import android.os.Environment
 import com.eumeter.app.data.local.dao.NoteDao
 import com.eumeter.app.data.local.entity.NoteEntity
 import com.eumeter.app.data.local.entity.NoteType
+import com.eumeter.app.domain.effectiveResetMode
 import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.MetricEntry
 import com.eumeter.app.domain.periodAnchorMs
@@ -42,7 +43,7 @@ class GeneratePeriodReportsUseCase @Inject constructor(
         val byAnchor: Map<String, List<Metric>> = metrics
             .mapNotNull { metric ->
                 val cfg = try { JSONObject(metric.config ?: "{}") } catch (_: Exception) { return@mapNotNull null }
-                if (cfg.optString("periodMode", "rolling") != "fixed") return@mapNotNull null
+                if (effectiveResetMode(cfg, metric.inputType) != "fixed") return@mapNotNull null
                 val anchor = cfg.optString("periodResetAnchor", "")
                 if (anchor.isBlank()) return@mapNotNull null
                 anchor to metric

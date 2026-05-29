@@ -31,9 +31,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -150,8 +152,14 @@ fun LogScreen(
                 // ── Sub-row: per-metric narrow (only when METRIC kind is on) ─
                 if (LogEntryKind.METRIC in state.filter.kinds) {
                     val hasArchived = state.allMetrics.any { it.isArchived }
+                    var metricSearchOpen  by remember { mutableStateOf(false) }
+                    var metricSearchQuery by remember { mutableStateOf("") }
+                    val displayedMetrics = if (metricSearchQuery.isBlank()) state.metrics
+                                          else state.metrics.filter {
+                                              it.name.contains(metricSearchQuery, ignoreCase = true)
+                                          }
                     LazyRow(
-                        modifier              = Modifier.padding(bottom = 8.dp),
+                        modifier              = Modifier.padding(bottom = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment     = Alignment.CenterVertically,
                     ) {
@@ -185,6 +193,22 @@ fun LogScreen(
                                 )
                             }
                         }
+                        // Search icon button — toggles the search field below.
+                        item {
+                            IconButton(
+                                onClick  = {
+                                    metricSearchOpen = !metricSearchOpen
+                                    if (!metricSearchOpen) metricSearchQuery = ""
+                                },
+                                modifier = Modifier.size(36.dp),
+                            ) {
+                                Icon(
+                                    imageVector        = if (metricSearchOpen) Icons.Outlined.Close else Icons.Outlined.Search,
+                                    contentDescription = if (metricSearchOpen) "Close search" else "Search metrics",
+                                    modifier           = Modifier.size(18.dp),
+                                )
+                            }
+                        }
                         // "All" sub-chip = clear the narrow set, i.e. include every metric in scope.
                         item {
                             FilterChip(
@@ -193,13 +217,34 @@ fun LogScreen(
                                 label    = { Text("Every metric") },
                             )
                         }
-                        items(state.metrics) { metric ->
+                        items(displayedMetrics) { metric ->
                             FilterChip(
                                 selected = metric.id in state.filter.metricIdNarrow,
                                 onClick  = { viewModel.toggleMetricNarrow(metric.id) },
                                 label    = { Text(metric.name) },
                             )
                         }
+                    }
+                    AnimatedVisibility(
+                        visible = metricSearchOpen,
+                        enter   = expandVertically(),
+                        exit    = shrinkVertically(),
+                    ) {
+                        OutlinedTextField(
+                            value         = metricSearchQuery,
+                            onValueChange = { metricSearchQuery = it },
+                            placeholder   = { Text("Search metrics") },
+                            singleLine    = true,
+                            trailingIcon  = if (metricSearchQuery.isNotEmpty()) ({
+                                IconButton(onClick = { metricSearchQuery = "" }) {
+                                    Icon(Icons.Outlined.Close, contentDescription = "Clear")
+                                }
+                            }) else null,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            modifier      = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 8.dp),
+                        )
                     }
                 }
 
@@ -247,9 +292,10 @@ fun LogScreen(
                                         timeFormat = timeFormat,
                                     )
                                     is LogEntry.AudioLogEntry -> AudioRow(
-                                        entry      = logEntry,
-                                        timeFormat = timeFormat,
-                                        viewModel  = viewModel,
+                                        entry         = logEntry,
+                                        timeFormat    = timeFormat,
+                                        viewModel     = viewModel,
+                                        availableTags = availableTagNames,
                                     )
                                     is LogEntry.LifecycleLogEntry -> LifecycleRow(
                                         logEntry   = logEntry,
@@ -714,9 +760,10 @@ private fun NoteRow(
 
 @Composable
 private fun AudioRow(
-    entry      : LogEntry.AudioLogEntry,
-    timeFormat : SimpleDateFormat,
-    viewModel  : LogViewModel,
+    entry         : LogEntry.AudioLogEntry,
+    timeFormat    : SimpleDateFormat,
+    viewModel     : LogViewModel,
+    availableTags : List<String>,
 ) {
     val audio        = entry.audio
     val durationSec  = audio.durationMs / 1000
@@ -760,6 +807,23 @@ private fun AudioRow(
                 )
             }
         }
+        // ── Audio tag picker — always visible, same pattern as free notes ────
+        var showTagPicker by remember(audio.id) {
+            mutableStateOf(audio.tags?.isNotBlank() == true)
+        }
+        if (!showTagPicker) {
+            TextButton(
+                onClick  = { showTagPicker = true },
+                modifier = Modifier.padding(start = 40.dp),
+            ) { Text("+ Tags", style = MaterialTheme.typography.labelMedium) }
+        } else {
+            TagPickerSection(
+                currentTags   = audio.tags,
+                availableTags = availableTags,
+                onTagsChanged = { viewModel.saveAudioTags(audio.id, it) },
+                modifier      = Modifier.padding(start = 44.dp, end = 8.dp, bottom = 4.dp),
+            )
+        }
         AnimatedVisibility(
             visible = expanded,
             enter   = expandVertically(),
@@ -775,13 +839,9 @@ private fun AudioRow(
                     audioTimestamp = audio.timestamp,
                     existingNoteId = entry.noteId,
                     existingText   = entry.noteText.orEmpty(),
-                    audioId        = audio.id,
-                    currentTags    = audio.tags,
-                    availableTags  = viewModel.availableTagNames.value,
                     onSave         = { text ->
                         viewModel.saveAudioNote(audio.timestamp, entry.noteId, text)
                     },
-                    onSaveTags     = { tags -> viewModel.saveAudioTags(audio.id, tags) },
                 )
             }
         }
@@ -793,11 +853,7 @@ private fun AudioNoteEditor(
     audioTimestamp: Long,
     existingNoteId: Long?,
     existingText  : String,
-    audioId       : Long,
-    currentTags   : String?,
-    availableTags : List<String>,
     onSave        : (String) -> Unit,
-    onSaveTags    : (String?) -> Unit,
 ) {
     var text by remember(audioTimestamp, existingNoteId, existingText) {
         mutableStateOf(existingText)
@@ -806,7 +862,7 @@ private fun AudioNoteEditor(
         OutlinedTextField(
             value         = text,
             onValueChange = { text = it },
-            placeholder   = { Text("Add a note or tag…") },
+            placeholder   = { Text("Add a note…") },
             singleLine    = false,
             maxLines      = 4,
             modifier      = Modifier.weight(1f),
@@ -816,21 +872,6 @@ private fun AudioNoteEditor(
             onClick = { onSave(text) },
             enabled = text != existingText,
         ) { Text("Save") }
-    }
-    Spacer(Modifier.height(8.dp))
-    var showTagPicker by remember(audioId) {
-        mutableStateOf(currentTags?.isNotBlank() == true)
-    }
-    if (!showTagPicker) {
-        TextButton(onClick = { showTagPicker = true }) {
-            Text("+ Tags", style = MaterialTheme.typography.labelMedium)
-        }
-    } else {
-        TagPickerSection(
-            currentTags   = currentTags,
-            availableTags = availableTags,
-            onTagsChanged = onSaveTags,
-        )
     }
 }
 

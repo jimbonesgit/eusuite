@@ -26,6 +26,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.lerp as colorLerp
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
@@ -56,6 +57,9 @@ fun MultipleChoicePanelContent(
     displayConfig: String = "{}",
     recentlyLogged: Boolean = false,
     periodCount: Int = 0,
+    /** Rendered goal saturation [0,1] with DIM_FACTOR already applied. Non-null iff a goal is
+     *  configured. When present, drives a continuous colour lerp instead of the log-flash-only logic. */
+    goalSaturation: Float? = null,
     onLogChoice: (String) -> Unit,
     onLongPress: () -> Unit,
     modifier: Modifier = Modifier,
@@ -108,11 +112,14 @@ fun MultipleChoicePanelContent(
 
     // Per docs/design-system/COLOUR.md: every panel uses the metric's
     // incomplete colour at rest and complete colour as the just-logged flash.
-    // Defaults to the universal warm-grey / amber pair so all panels share
-    // the same resting look unless overridden.
+    // When goalSaturation is available, the panel uses a continuous lerp
+    // (incompleteColor → completeColor) so goal progress is visible.
     val surfaceColor by animateColorAsState(
-        targetValue   = if (recentlyLogged) metric.completeColor()
-                        else metric.incompleteColor(),
+        targetValue   = when {
+            recentlyLogged        -> metric.completeColor()
+            goalSaturation != null -> colorLerp(metric.incompleteColor(), metric.completeColor(), goalSaturation)
+            else                   -> metric.incompleteColor()
+        },
         // Snap to peak on entry, then fade back over the full window so the
         // panel never "sits" at the complete colour — it begins decaying
         // immediately, leaving a rapid follow-up tap still visible.
@@ -211,23 +218,6 @@ fun MultipleChoicePanelContent(
                     )
                 }
             }
-            // Goal progress bar
-            if (satisfactionCount > 0) {
-                val goalMet    = periodCount >= satisfactionCount
-                val goalColor  = metric.activeColor(goalMet)
-                val trackColor = contentColor.copy(alpha = 0.12f)
-                val progress   = (periodCount.toFloat() / satisfactionCount).coerceIn(0f, 1f)
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(4.dp)
-                        .align(Alignment.BottomStart),
-                ) {
-                    drawRect(color = trackColor, size = size)
-                    drawRect(color = goalColor, size = size.copy(width = size.width * progress))
-                }
-            }
-
             // Options popup -- floats outside panel bounds
             if (showOverlay || showTapMenu) {
                 Popup(

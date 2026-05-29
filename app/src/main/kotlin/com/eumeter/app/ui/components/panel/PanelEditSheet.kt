@@ -137,11 +137,12 @@ fun PanelEditSheet(
     var valueMode      by remember { mutableStateOf(cfg.optString("valueMode", "latest")) }
 
     // Full period config — matches metric creation screen format
-    // Support both old chip labels ("daily"/"weekly") and new "fixed"/"rolling"/"never"
-    val cfgPeriodModeRaw = cfg.optString("periodMode", "fixed")
+    // Read new resetMode key first; fall back to legacy periodMode for old panel data.
+    // Support both old chip labels ("daily"/"weekly") and canonical "fixed"/"rolling"/"none".
+    val cfgPeriodModeRaw = cfg.optString("resetMode", "").ifEmpty { cfg.optString("periodMode", "fixed") }
     val initPeriodMode2 = when (cfgPeriodModeRaw) {
         "fixed", "daily", "weekly" -> "fixed"
-        "never"                    -> "never"
+        "never", "none"           -> "none"
         else                       -> "rolling"
     }
     val cfgPeriodHoursD = cfg.optDouble("periodHours", 24.0)
@@ -287,8 +288,8 @@ fun PanelEditSheet(
         val out = JSONObject()
         colorHex?.let { out.put("colorHex", it) }
         out.put("valueMode", valueMode)
-        // Period — new format matching metric config (periodMode = "rolling"/"fixed"/"never")
-        out.put("periodMode", periodMode2)
+        // Period — new schema (resetMode = "rolling"/"fixed"/"none")
+        out.put("resetMode", periodMode2)
         when (periodMode2) {
             "rolling" -> {
                 periodValue2.toDoubleOrNull()?.let { v ->
@@ -308,7 +309,7 @@ fun PanelEditSheet(
                 }
                 out.put("periodResetAnchor", anchor)
             }
-            // "never" → no extra fields; window spans all time at read.
+            // "none" → no window; cumulative total at read.
         }
         if (timerSound != "none") out.put("timerSound", timerSound)
         if (satisfactionMode != "all") out.put("satisfactionMode", satisfactionMode)

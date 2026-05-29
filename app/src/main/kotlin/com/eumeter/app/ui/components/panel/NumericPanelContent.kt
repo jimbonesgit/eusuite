@@ -140,12 +140,14 @@ fun NumericPanelContent(
     onTimerStop   : () -> Unit = {},
     onTimerCancel : () -> Unit = {},
     goalSatisfied : Boolean? = null,
+    goalSaturation: Float? = null,
     modifier      : Modifier = Modifier,
 ) = NumericOrIntegerContent(
     metric         = metric,
     latestEntry    = latestEntry,
     isInteger      = false,
     goalSatisfied  = goalSatisfied,
+    goalSaturation = goalSaturation,
     timerState     = timerState,
     displayConfig  = displayConfig,
     recentlyLogged = recentlyLogged,
@@ -179,12 +181,14 @@ fun IntegerPanelContent(
     onTimerStop   : () -> Unit = {},
     onTimerCancel : () -> Unit = {},
     goalSatisfied : Boolean? = null,
+    goalSaturation: Float? = null,
     modifier      : Modifier = Modifier,
 ) = NumericOrIntegerContent(
     metric             = metric,
     latestEntry        = latestEntry,
     isInteger          = true,
     goalSatisfied      = goalSatisfied,
+    goalSaturation     = goalSaturation,
     timerState         = timerState,
     displayConfig      = displayConfig,
     recentlyLogged     = recentlyLogged,
@@ -220,6 +224,7 @@ private fun NumericOrIntegerContent(
     onTimerStop   : () -> Unit,
     onTimerCancel : () -> Unit,
     goalSatisfied : Boolean? = null,
+    goalSaturation: Float? = null,
     modifier                : Modifier = Modifier,
 ) {
     val density = LocalDensity.current.density
@@ -433,11 +438,13 @@ private fun NumericOrIntegerContent(
     val surfaceColor by animateColorAsState(
         targetValue   = when {
             recentlyLogged             -> metric.completeColor()
-            // When show-value is off, only the log flash illuminates — background
-            // returns to neutral immediately after the flash, hiding value state.
-            !showValue                 -> metric.incompleteColor()
+            // Goal saturation always wins when configured — hide-value only
+            // hides the value text (via valueAlpha), never the colour.
+            goalSaturation != null     -> colorLerp(metric.incompleteColor(), metric.completeColor(), goalSaturation)
             goalSatisfied == true      -> metric.completeColor()
-            hasGoalConfigured          -> metric.incompleteColor()  // goal set but not met
+            hasGoalConfigured          -> metric.incompleteColor()  // goal set but not met (legacy fallback)
+            // When show-value is off and no goal, only the log flash illuminates.
+            !showValue                 -> metric.incompleteColor()
             // No goal configured — drive colour from nonzero-entry presence:
             hasNonzeroValue ->
                 colorLerp(metric.incompleteColor(), metric.completeColor(), 0.45f)
@@ -588,52 +595,6 @@ private fun NumericOrIntegerContent(
             // Release-target ghost icons removed - the popup now owns
             // all action-selection UI (X / Edit / Done in tap mode,
             // release-outside-popup in drag mode).
-
-            // ── Goal bar ───────────────────────────────────────────────────
-            val goalProgress: Float = run {
-                val cfg = try { org.json.JSONObject(metric.config ?: "{}") } catch (_: Exception) { org.json.JSONObject() }
-                val goalRaw = cfg.optDouble("goalValue", Double.NaN)
-                if (goalRaw.isNaN() || goalRaw == 0.0) return@run -1f  // no goal
-                val goalDirection = cfg.optString("goalDirection", "over")
-                val goalCheckMode = cfg.optString("goalCheckMode", "latest")
-                val current: Double? = when {
-                    (isAccumulate || goalCheckMode == "total") && periodTotal != null -> periodTotal
-                    isInteger -> displayInt?.toDouble()
-                    else -> displayNumeric
-                }
-                current ?: return@run 0f
-                val fraction = (current / goalRaw).toFloat().coerceIn(0f, 1f)
-                if (goalDirection == "under") (1f - (current / goalRaw).toFloat()).coerceIn(0f, 1f) else fraction
-            }
-            if (goalProgress >= 0f) {
-                val animProgress by animateFloatAsState(
-                    targetValue   = goalProgress,
-                    animationSpec = tween(600),
-                    label         = "goal_progress",
-                )
-                val dimColor     = contentColor.copy(alpha = 0.12f)
-                val isMet        = goalProgress >= 1f
-                val primaryColor = metric.activeColor(isMet)
-                val barColor     = colorLerp(dimColor, primaryColor, animProgress)
-                Canvas(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .padding(horizontal = 0.dp),
-                ) {
-                    val barH = 3.dp.toPx()
-                    drawRect(
-                        color      = dimColor,
-                        topLeft    = androidx.compose.ui.geometry.Offset(0f, size.height - barH),
-                        size       = androidx.compose.ui.geometry.Size(size.width, barH),
-                    )
-                    drawRect(
-                        color      = barColor,
-                        topLeft    = androidx.compose.ui.geometry.Offset(0f, size.height - barH),
-                        size       = androidx.compose.ui.geometry.Size(size.width * animProgress, barH),
-                    )
-                }
-            }
 
             // ── Value popup ────────────────────────────────────────────────
             // Two modes share most of the inner layout, but they need very

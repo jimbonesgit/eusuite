@@ -1,5 +1,17 @@
 # Goal Saturation Specification
 
+> **Implementation status (as of 2026-05-29): ✅ Fully implemented.**
+>
+> All 6 touch points are complete:
+> 1. `PanelWithMetrics` — `metricSaturation: Map<Long, Float>`, `compoundSaturation: Float` added ✅
+> 2. `ObservePanelsWithLatestEntriesUseCase` — computes both fields; DIM_FACTOR baked into `metricSaturation` ✅
+> 3. `SatRule.evaluateFloat()` — added ✅
+> 4. All single-metric content composables (`BooleanPanelContent`, `NumericPanelContent`, `StringPanelContent`, `MultipleChoicePanelContent`) — `goalSaturation: Float?` param, `lerp(incompleteColor, completeColor, sat)` ✅
+> 5. `CompoundFrontFace` — uses `compoundSaturation` float for background and progress bar ✅
+> 6. Compound slot indicators — arc-fill Canvas; dim-state draws full circle at reduced opacity per §6.2 ✅
+
+---
+
 ## Color Encoding
 
 Panel/metric color is driven by a single continuous value `goalSaturation: Float` in [0.0, 1.0]:

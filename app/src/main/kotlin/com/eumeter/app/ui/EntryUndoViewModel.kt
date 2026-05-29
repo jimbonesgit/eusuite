@@ -44,9 +44,9 @@ class EntryUndoViewModel @Inject constructor(
     fun redo() {
         val undone = store.phase.value as? EntryUndoPhase.Undone ?: return
         undoneExpireJob?.cancel()
-        store.set(null)
         viewModelScope.launch {
-            metricRepository.insertEntry(undone.entry)
+            val newId = metricRepository.insertEntry(undone.entry)
+            store.set(EntryUndoPhase.Pending(newId, isRedo = true))
         }
     }
 

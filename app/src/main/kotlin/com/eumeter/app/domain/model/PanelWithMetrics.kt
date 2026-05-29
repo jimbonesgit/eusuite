@@ -24,4 +24,16 @@ data class PanelWithMetrics(
     val compoundActiveThisPeriod: Boolean = true,    /** Child panels nested inside this compound panel, sorted by positionInParent. */
     val childPanels: List<PanelWithMetrics> = emptyList(),
     /** Unified display positions for this panel’s direct metrics (metricId → positionInParent). */
-    val metricPositions: Map<Long, Int> = emptyMap(),)
+    val metricPositions: Map<Long, Int> = emptyMap(),
+    /**
+     * Per-metric dim signal from [GoalResult.dimState]. True when the goal is met over the
+     * goal window but no qualifying entry has been made in the current reset period.
+     * UI-only — never persisted, never used as an analytic signal.
+     */
+    val metricDimState: Map<Long, Boolean> = emptyMap(),
+    /**
+     * Layer-2 panel-goal result when the compound panel's displayConfig contains a
+     * `panelGoalExpr` key. `null` when no panel-level goal is configured.
+     */
+    val panelGoalResult: GoalResult? = null,
+)

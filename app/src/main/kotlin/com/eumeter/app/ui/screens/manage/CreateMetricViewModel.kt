@@ -47,7 +47,8 @@ data class CreateMetricUiState(
     val goalDirection: String = "over",
     val goalCheckMode: String = "latest",
     val satisfactionCount: String = "",
-    val periodMode: String = "fixed",
+    val resetMode: String = "fixed",       // "fixed" | "rolling" | "none"
+    val resetValue: String = "",           // power-user: value metric resets to; empty = type default
     val periodValue: String = "24",        // number of period units
     val periodUnit: String = "hours",      // "minutes" | "hours" | "days"
     val periodResetAnchor: String = "",
@@ -64,8 +65,8 @@ data class CreateMetricUiState(
     val timerPresets: List<TimerEditItem> = emptyList(), // TIMER type: preset list
     val timerSound: String = "none",                   // TIMER type: completion sound
     val tapMode: String = "toggle",        // BOOLEAN: "toggle" | "split"
-    val stateMode: String = "daily-reset",  // BOOLEAN: "timestamped" | "daily-reset" | "persist-until-changed"
-    val tapMeans: String = "true",         // BOOLEAN (stateMode=timestamped, tapMode=toggle): "true" | "false"
+    val entryBehavior: String = "until-changed", // "until-changed" | "timestamped"; only when resetMode == "none"
+    val tapMeans: String = "true",         // BOOLEAN (entryBehavior=timestamped, tapMode=toggle): "true" | "false"
     // BOOLEAN goal
     val boolGoalType: String = "",              // "" = none | "target" = on/off target | "count" = X times per period | "frequency" = N sub-periods with target state
     val boolGoalValue: String = "",             // for boolGoalType=="target": "true" | "false"
@@ -84,6 +85,7 @@ data class CreateMetricUiState(
     val goalPeriodFixedTime: String = "04:00",
     val goalPeriodFixedWeekdays: List<String> = listOf("MON"),
     val goalPeriodFixedDaysOfMonth: List<Int> = listOf(1),
+    val goalAlwaysState: String = "natural",            // "natural" | "always-true" | "always-false"
     val isSaving: Boolean = false,
     val savedSuccessfully: Boolean = false,
     val error: String? = null,
@@ -95,22 +97,20 @@ data class CreateMetricUiState(
  * Apply sensible per-type defaults when the user switches input types.
  * Called from the type-picker dropdown onClick in both Create and Edit screens.
  *
- * - BOOLEAN / NUMERIC : reset periodMode from "never" back to "fixed" (STRING/MC
- *   leave it as "never", which is wrong for tracking metrics).
- * - BOOLEAN           : also reset stateMode from "persist-until-changed" back to
- *   "daily-reset" (the BOOLEAN default).
- * - STRING / MC       : set periodMode="never" and stateMode="persist-until-changed"
- *   unless they were already there (idempotent, mirrors the existing LaunchedEffect
- *   guards in MetricTypeFields).
+ * - BOOLEAN / NUMERIC : reset resetMode from "none" back to "fixed" when switching
+ *   from a type that defaults to no-reset.
+ * - BOOLEAN           : preserve "timestamped" entry behavior when switching back;
+ *   only until-changed (the non-BOOLEAN default) is bumped to fixed-reset.
  */
 internal fun CreateMetricUiState.withTypeDefaults(): CreateMetricUiState = when (inputType) {
     Metric.InputType.BOOLEAN ->
+        // "until-changed" with no reset is the STRING/MC default — not meaningful for BOOLEAN.
+        // "timestamped" BOOLEAN is valid and preserved.
         copy(
-            stateMode  = if (stateMode == "persist-until-changed") "daily-reset" else stateMode,
-            periodMode = if (periodMode == "never") "fixed" else periodMode,
+            resetMode = if (resetMode == "none" && entryBehavior == "until-changed") "fixed" else resetMode,
         )
     Metric.InputType.NUMERIC, Metric.InputType.INTEGER ->
-        copy(periodMode = if (periodMode == "never") "fixed" else periodMode)
+        copy(resetMode = if (resetMode == "none") "fixed" else resetMode)
     else -> this
 }
 
@@ -270,25 +270,10 @@ class CreateMetricViewModel @Inject constructor(
                     }
                     "record"    -> obj.put("goalType", "record-${state.numericGoalSubtype}")
                 }
-                // Period
-                obj.put("periodMode", state.periodMode)
-                // Convert periodValue + periodUnit → hours
-                val periodHours = state.periodValue.toDoubleOrNull()?.let { v ->
-                    when (state.periodUnit) {
-                        "minutes" -> v / 60.0
-                        "days"    -> v * 24.0
-                        else      -> v  // hours
-                    }
-                }
-                periodHours?.let { obj.put("periodHours", it) }
-                if (state.periodMode == "fixed") {
-                    val anchor = when (state.fixedPeriodType) {
-                        "weekly"  -> "${state.fixedPeriodWeekdays.sorted().joinToString(",")} ${state.fixedPeriodTime}"
-                        "monthly" -> "${state.fixedPeriodDaysOfMonth.sorted().joinToString(",")} ${state.fixedPeriodTime}"
-                        else      -> state.fixedPeriodTime
-                    }
-                    obj.put("periodResetAnchor", anchor)
-                }
+                // Reset mode
+                obj.put("resetMode", state.resetMode)
+                if (state.resetMode == "none") obj.put("entryBehavior", state.entryBehavior)
+                writePeriodDetails(obj, state)
                 when (state.timerMode) {
                     "stopwatch" -> obj.put("enableStopwatch", true)
                     "countdown" -> {
@@ -300,17 +285,19 @@ class CreateMetricViewModel @Inject constructor(
                     if (state.timerPresets.isNotEmpty()) obj.put("timers", timerOptionsToJson(state.timerPresets))
                     if (state.timerSound != "none") obj.put("timerSound", state.timerSound)
                 }
-                // State mode: written only for non-accumulate, and only when non-default.
-                if (!state.accumulate && state.stateMode == "reset") obj.put("stateMode", "reset")
             }
             Metric.InputType.BOOLEAN -> {
                 obj.put("tapMode",   state.tapMode)
-                obj.put("stateMode", state.stateMode)
-                if (state.stateMode == "timestamped" && state.tapMode == "toggle") {
+                if (state.resetMode == "none" && state.entryBehavior == "timestamped" && state.tapMode == "toggle") {
                     obj.put("tapMeans", state.tapMeans)
                 }
-                if (state.stateMode == "daily-reset") {
-                    writePeriodConfig(obj, state)
+                // Reset mode
+                obj.put("resetMode", state.resetMode)
+                if (state.resetMode == "none") {
+                    obj.put("entryBehavior", state.entryBehavior)
+                }
+                if (state.resetMode != "none") {
+                    writePeriodDetails(obj, state)
                 }
                 when (state.boolGoalType) {
                     "target" -> when (state.boolGoalValue) {
@@ -322,19 +309,26 @@ class CreateMetricViewModel @Inject constructor(
             }
             Metric.InputType.STRING, Metric.InputType.SURVEY -> {
                 state.satisfactionCount.toIntOrNull()?.let { obj.put("satisfactionCount", it) }
-                if (state.stateMode == "reset") obj.put("stateMode", "reset")
-                writePeriodConfig(obj, state)
+                obj.put("resetMode", state.resetMode)
+                if (state.resetMode == "none") obj.put("entryBehavior", state.entryBehavior)
+                writePeriodDetails(obj, state)
             }
             Metric.InputType.MULTIPLE_CHOICE -> {
                 val arr = JSONArray()
                 state.multipleChoiceOptions.forEach { arr.put(it) }
                 obj.put("options", arr)
                 state.satisfactionCount.toIntOrNull()?.let { obj.put("satisfactionCount", it) }
-                if (state.stateMode == "reset") obj.put("stateMode", "reset")
-                writePeriodConfig(obj, state)
+                obj.put("resetMode", state.resetMode)
+                if (state.resetMode == "none") obj.put("entryBehavior", state.entryBehavior)
+                writePeriodDetails(obj, state)
                 if (state.allowFreeEntry) obj.put("allowFreeEntry", true)
             }
             Metric.InputType.SPACER -> {}
+        }
+        // Power-user reset value — written when the user has explicitly set one.
+        // Only meaningful when resetMode != "none"; ignored otherwise by the reset use case.
+        if (state.resetMode != "none" && state.resetValue.isNotBlank()) {
+            obj.put("resetValue", state.resetValue)
         }
         if (state.goalPeriodMode != "same") {
             obj.put("goalPeriodMode", state.goalPeriodMode)
@@ -361,17 +355,16 @@ class CreateMetricViewModel @Inject constructor(
         }
         if (state.displayName.isNotBlank()) obj.put("displayName", state.displayName.trim())
         if (!state.showValue) obj.put("showValue", false)
+        if (state.goalAlwaysState != "natural") obj.put("goalAlwaysState", state.goalAlwaysState)
         return obj.toString()
     }
 
     /**
-     * Write the user-defined reset-period to [obj]: periodMode, periodHours,
-     * and (when fixed) periodResetAnchor. Mirrors the numeric branch so that
-     * STRING / SURVEY / MULTIPLE_CHOICE "entries in period" goals work with a
-     * real, user-configured period rather than the default 24-hour fallback.
+     * Write the period detail keys (`periodHours`, `periodResetAnchor`) to [obj].
+     * Does NOT write `resetMode` — callers are responsible for that before calling here.
+     * Mirrors the numeric branch so that all types work with a consistent period config.
      */
-    private fun writePeriodConfig(obj: JSONObject, state: CreateMetricUiState) {
-        obj.put("periodMode", state.periodMode)
+    private fun writePeriodDetails(obj: JSONObject, state: CreateMetricUiState) {
         val periodHours = state.periodValue.toDoubleOrNull()?.let { v ->
             when (state.periodUnit) {
                 "minutes" -> v / 60.0
@@ -380,7 +373,7 @@ class CreateMetricViewModel @Inject constructor(
             }
         }
         periodHours?.let { obj.put("periodHours", it) }
-        if (state.periodMode == "fixed") {
+        if (state.resetMode == "fixed") {
             val anchor = when (state.fixedPeriodType) {
                 "weekly"  -> "${state.fixedPeriodWeekdays.sorted().joinToString(",")} ${state.fixedPeriodTime}"
                 "monthly" -> "${state.fixedPeriodDaysOfMonth.sorted().joinToString(",")} ${state.fixedPeriodTime}"

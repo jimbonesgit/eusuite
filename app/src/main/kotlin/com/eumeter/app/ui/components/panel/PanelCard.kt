@@ -50,7 +50,9 @@ import com.eumeter.app.ui.gesture.panelGestures
 import com.eumeter.app.ui.screens.home.HomeViewModel
 import com.eumeter.app.ui.theme.AmberGlow
 import com.eumeter.app.ui.theme.BoolFalseDefault
+import com.eumeter.app.ui.util.completeColor
 import com.eumeter.app.ui.util.contrastingContentColor
+import com.eumeter.app.ui.util.incompleteColor
 import com.eumeter.app.ui.util.label
 import com.eumeter.app.ui.util.parseColorOrDefault
 import org.json.JSONObject
@@ -110,6 +112,7 @@ fun PanelCard(
             periodTotal    = panelWithMetrics.periodTotals[metrics[0].id],
             periodCount    = panelWithMetrics.periodCounts[metrics[0].id] ?: 0,
             goalSatisfied  = panelWithMetrics.metricSatisfied[metrics[0].id],
+            goalSaturation = panelWithMetrics.metricSaturation[metrics[0].id],
             activeThisPeriod = panelWithMetrics.metricActiveThisPeriod[metrics[0].id] ?: true,
             onTapBoolean      = onTapBoolean,
             onTapIncrement    = onTapIncrement,
@@ -195,12 +198,17 @@ private fun CompoundSlidingPanel(
         try { parseColorOrDefault(JSONObject(displayConfig).optString("colorHex", ""), AmberGlow) }
         catch (_: Exception) { AmberGlow }
     }
+    // Compound panel colour: use panelGoalResult (Layer 2) saturation when present, otherwise
+    // fall back to the Layer 1 compoundSaturation aggregate. DIM_FACTOR (0.85) applied when
+    // the goal window is met but not active in the current reset period.
+    val effectiveCompoundSat = panelWithMetrics.panelGoalResult?.let { r ->
+        if (r.dimState) r.saturation * 0.85f else r.saturation
+    } ?: run {
+        val s = panelWithMetrics.compoundSaturation
+        if (s >= 1.0f && !panelWithMetrics.compoundActiveThisPeriod) s * 0.85f else s
+    }
     val bgColor by animateColorAsState(
-        targetValue   = when {
-            !panelWithMetrics.compoundSatisfied          -> BoolFalseDefault
-            panelWithMetrics.compoundActiveThisPeriod    -> satisfiedColor
-            else -> lerp(BoolFalseDefault, satisfiedColor, 0.45f)
-        },
+        targetValue   = lerp(BoolFalseDefault, satisfiedColor, effectiveCompoundSat),
         animationSpec = tween(300),
         label         = "compound_bg",
     )
@@ -259,6 +267,7 @@ private fun CompoundSlidingPanel(
                             periodTotal       = panelWithMetrics.periodTotals[item.metric.id],
                             periodCount       = panelWithMetrics.periodCounts[item.metric.id] ?: 0,
                             goalSatisfied     = panelWithMetrics.metricSatisfied[item.metric.id],
+                            goalSaturation    = panelWithMetrics.metricSaturation[item.metric.id],
                             activeThisPeriod  = panelWithMetrics.metricActiveThisPeriod[item.metric.id] ?: true,
                             onTapBoolean      = onTapBoolean,
                             onTapIncrement    = onTapIncrement,
@@ -350,18 +359,19 @@ private fun CompoundFrontFace(
         try { parseColorOrDefault(JSONObject(displayConfig).optString("colorHex", ""), AmberGlow) }
         catch (_: Exception) { AmberGlow }
     }
+    // Same effective-saturation logic as CompoundSlidingPanel: prefer panelGoalResult (Layer 2).
+    val effectiveCompoundSat = panelWithMetrics.panelGoalResult?.let { r ->
+        if (r.dimState) r.saturation * 0.85f else r.saturation
+    } ?: run {
+        val s = panelWithMetrics.compoundSaturation
+        if (s >= 1.0f && !panelWithMetrics.compoundActiveThisPeriod) s * 0.85f else s
+    }
     val bgColor by animateColorAsState(
-        targetValue   = when {
-            !panelWithMetrics.compoundSatisfied          -> BoolFalseDefault
-            panelWithMetrics.compoundActiveThisPeriod    -> satisfiedColor
-            else -> lerp(BoolFalseDefault, satisfiedColor, 0.45f)
-        },
+        targetValue   = lerp(BoolFalseDefault, satisfiedColor, effectiveCompoundSat),
         animationSpec = tween(300),
         label         = "compound_front_bg",
     )
     val contentColor = contrastingContentColor(bgColor)
-    val trackColor = contentColor.copy(alpha = 0.12f)
-    val fillColor  = MaterialTheme.colorScheme.primary
 
     Surface(
         shape    = MaterialTheme.shapes.medium,
@@ -443,58 +453,188 @@ private fun CompoundFrontFace(
                             modifier = Modifier.weight(1f).padding(end = 4.dp),
                         )
                         if (showValue) {
-                            if (isBool && boolEntry != null) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(7.dp)
-                                        .clip(androidx.compose.foundation.shape.CircleShape)
-                                        .background(contentColor.copy(alpha = if (boolEntry) 1f else 0.25f)),
-                                )
-                            } else if (!isBool && valueStr != null) {
-                                Text(
-                                    text  = valueStr,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = contentColor,
-                                )
+                            val slotSat = panelWithMetrics.metricSaturation[metric.id]
+                            val slotDim = panelWithMetrics.metricDimState[metric.id] == true
+                            if (slotSat != null) {
+                                // Goal configured: draw a circular arc fill at the goal saturation level.
+                                // dimState (from GoalExpr) renders the fill at reduced opacity.
+                                val slotComplete   = metric.completeColor()
+                                val slotIncomplete = metric.incompleteColor()
+                                Canvas(modifier = Modifier.size(8.dp)) {
+                                    val r = size.minDimension / 2f
+                                    val c = Offset(r, r)
+                                    drawCircle(color = slotIncomplete, radius = r, center = c)
+                                    if (slotSat > 0f) {
+                                        val fillAlpha = if (slotDim) 0.5f else 1f
+                                        // dim = met but not active this reset → full circle, faded (§6.2)
+                                        // in-progress → partial arc proportional to saturation
+                                        val sweep = if (slotDim) 360f else 360f * slotSat.coerceIn(0f, 1f)
+                                        drawArc(
+                                            color      = slotComplete.copy(alpha = fillAlpha),
+                                            startAngle = -90f,
+                                            sweepAngle = sweep,
+                                            useCenter  = true,
+                                            size       = size,
+                                        )
+                                    }
+                                }
+                            } else {
+                                // No goal: legacy indicator (boolean dot or text value).
+                                if (isBool && boolEntry != null) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(7.dp)
+                                            .clip(androidx.compose.foundation.shape.CircleShape)
+                                            .background(contentColor.copy(alpha = if (boolEntry) 1f else 0.25f)),
+                                    )
+                                } else if (!isBool && valueStr != null) {
+                                    Text(
+                                        text  = valueStr,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = contentColor,
+                                    )
+                                }
                             }
                         }
                     }
                 }
-                // Child panel rows — visually distinct with a left accent bar
+                // Child panel rows — each child expanded into its metrics,
+                // grouped under the child panel name and visually indented with a left accent bar.
                 panelWithMetrics.childPanels.forEach { childPwm ->
                     val childName = remember(childPwm.panel.displayConfig) {
                         try { JSONObject(childPwm.panel.displayConfig).optString("panelName", "") }
                         catch (_: Exception) { "" }
                     }.ifBlank { childPwm.metrics.firstOrNull()?.name ?: "Panel" }
-                    Row(
-                        modifier              = Modifier
+                    Column(
+                        modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 3.dp)
                             .drawBehind {
                                 drawRect(
-                                    color  = contentColor.copy(alpha = 0.35f),
-                                    size   = androidx.compose.ui.geometry.Size(3f, size.height),
+                                    color = contentColor.copy(alpha = 0.35f),
+                                    size  = androidx.compose.ui.geometry.Size(3f, size.height),
                                 )
                             }
                             .padding(start = 7.dp),
-                        verticalAlignment     = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
+                        // Child panel name header
                         Text(
                             text     = childName,
                             style    = MaterialTheme.typography.labelSmall,
-                            color    = contentColor.copy(alpha = 0.6f),
+                            color    = contentColor.copy(alpha = 0.45f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f).padding(end = 4.dp),
                         )
-                        // Satisfied dot for the child panel
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .clip(androidx.compose.foundation.shape.CircleShape)
-                                .background(contentColor.copy(alpha = if (childPwm.compoundSatisfied) 1f else 0.25f)),
-                        )
+                        // Child metrics expanded inline
+                        childPwm.metrics.forEach { childMetric ->
+                            val childEntry   = childPwm.latestEntries[childMetric.id]
+                            val childIsAccum = try { JSONObject(childMetric.config ?: "{}").optBoolean("accumulate", childMetric.inputType == Metric.InputType.INTEGER) } catch (_: Exception) { childMetric.inputType == Metric.InputType.INTEGER }
+                            val childIsBool  = childMetric.inputType == Metric.InputType.BOOLEAN
+                            val childBool    = if (childIsBool) childEntry?.valueBool else null
+                            val childValue: String? = if (childIsAccum) {
+                                val t = childPwm.periodTotals[childMetric.id]
+                                if (t != null) {
+                                    if (childMetric.inputType == Metric.InputType.INTEGER) Math.round(t).toString()
+                                    else formatCompoundValue(t)
+                                } else null
+                            } else {
+                                compoundFrontValueStr(childEntry)
+                            }
+                            val childShowValue = try { JSONObject(childMetric.config ?: "{}").optBoolean("showValue", true) } catch (_: Exception) { true }
+                            Row(
+                                modifier              = Modifier.fillMaxWidth(),
+                                verticalAlignment     = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text     = childMetric.label(),
+                                    style    = MaterialTheme.typography.labelSmall,
+                                    color    = contentColor.copy(alpha = 0.7f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f).padding(end = 4.dp),
+                                )
+                                if (childShowValue) {
+                                    val childSlotSat = childPwm.metricSaturation[childMetric.id]
+                                    val childSlotDim = childPwm.metricDimState[childMetric.id] == true
+                                    if (childSlotSat != null) {
+                                        val slotComplete   = childMetric.completeColor()
+                                        val slotIncomplete = childMetric.incompleteColor()
+                                        Canvas(modifier = Modifier.size(8.dp)) {
+                                            val r = size.minDimension / 2f
+                                            val c = Offset(r, r)
+                                            drawCircle(color = slotIncomplete, radius = r, center = c)
+                                            if (childSlotSat > 0f) {
+                                                val fillAlpha = if (childSlotDim) 0.5f else 1f
+                                                val sweep = if (childSlotDim) 360f else 360f * childSlotSat.coerceIn(0f, 1f)
+                                                drawArc(
+                                                    color      = slotComplete.copy(alpha = fillAlpha),
+                                                    startAngle = -90f,
+                                                    sweepAngle = sweep,
+                                                    useCenter  = true,
+                                                    size       = size,
+                                                )
+                                            }
+                                        }
+                                    } else {
+                                        if (childIsBool && childBool != null) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(7.dp)
+                                                    .clip(androidx.compose.foundation.shape.CircleShape)
+                                                    .background(contentColor.copy(alpha = if (childBool) 1f else 0.25f)),
+                                            )
+                                        } else if (!childIsBool && childValue != null) {
+                                            Text(
+                                                text  = childValue,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = contentColor,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        // Grandchild panels — single summary row per panel
+                        childPwm.childPanels.forEach { grandPwm ->
+                            val grandName = remember(grandPwm.panel.displayConfig) {
+                                try { JSONObject(grandPwm.panel.displayConfig).optString("panelName", "") }
+                                catch (_: Exception) { "" }
+                            }.ifBlank { grandPwm.metrics.firstOrNull()?.name ?: "Panel" }
+                            Row(
+                                modifier              = Modifier.fillMaxWidth(),
+                                verticalAlignment     = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text     = grandName,
+                                    style    = MaterialTheme.typography.labelSmall,
+                                    color    = contentColor.copy(alpha = 0.45f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f).padding(end = 4.dp),
+                                )
+                                val grandSatisfiedColor = try {
+                                    parseColorOrDefault(JSONObject(grandPwm.panel.displayConfig).optString("colorHex", ""), AmberGlow)
+                                } catch (_: Exception) { AmberGlow }
+                                val grandSat = grandPwm.compoundSaturation.coerceIn(0f, 1f)
+                                Canvas(modifier = Modifier.size(8.dp)) {
+                                    val r = size.minDimension / 2f
+                                    val c = Offset(r, r)
+                                    drawCircle(color = contentColor.copy(alpha = 0.2f), radius = r, center = c)
+                                    if (grandSat > 0f) {
+                                        drawArc(
+                                            color      = grandSatisfiedColor,
+                                            startAngle = -90f,
+                                            sweepAngle = 360f * grandSat,
+                                            useCenter  = true,
+                                            size       = size,
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -509,25 +649,7 @@ private fun CompoundFrontFace(
                         .background(Brush.verticalGradient(listOf(Color.Transparent, bgColor))),
                 )
             }
-            // Satisfaction progress bar at bottom
-            if (total > 0) {
-                val progress = if (panelWithMetrics.compoundSatisfied) 1f
-                               else (satisfiedCount.toFloat() / total).coerceIn(0f, 1f)
-                Canvas(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .fillMaxWidth()
-                        .height(3.dp),
-                ) {
-                    drawRect(color = trackColor, size = size)
-                    if (progress > 0f) {
-                        drawRect(
-                            color = fillColor,
-                            size  = Size(size.width * progress, size.height),
-                        )
-                    }
-                }
-            }
+
         }
     }
 }
@@ -557,36 +679,12 @@ internal fun SingleMetricPanel(
     onTimerCancel: () -> Unit = {},
     goalSatisfied    : Boolean? = null,
     activeThisPeriod : Boolean = true,
+    /** Rendered goal saturation [0,1] with DIM_FACTOR already applied. Non-null iff a goal is
+     *  configured. Threaded down to each panel content composable for continuous colour lerp. */
+    goalSaturation   : Float? = null,
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(modifier = modifier) {
-    if (maxHeight < 56.dp) {
-        val bgColor   = BoolFalseDefault
-        val textColor = contrastingContentColor(bgColor)
-        Surface(
-            shape    = MaterialTheme.shapes.medium,
-            color    = bgColor,
-            modifier = Modifier
-                .fillMaxSize()
-                .panelGestures(key = metric.id to "compact") { event ->
-                    if (event is PanelGestureEvent.EditMode) onLongPress()
-                },
-        ) {
-            Box(
-                modifier         = Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 4.dp),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                Text(
-                    text     = metric.label(),
-                    style    = MaterialTheme.typography.labelSmall,
-                    color    = textColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        return@BoxWithConstraints
-    }
     when (metric.inputType) {
         Metric.InputType.BOOLEAN ->
             BooleanPanelContent(
@@ -595,6 +693,7 @@ internal fun SingleMetricPanel(
                 displayConfig    = displayConfig,
                 recentlyLogged   = recentlyLogged,
                 goalSatisfied    = goalSatisfied,
+                goalSaturation   = goalSaturation,
                 activeThisPeriod = activeThisPeriod,
                 onTap            = { value -> onTapBoolean(metric.id, value) },
                 onLongPress      = onLongPress,
@@ -632,6 +731,7 @@ internal fun SingleMetricPanel(
                     recentlyLogged   = recentlyLogged,
                     periodTotal      = periodTotal,
                     goalSatisfied    = goalSatisfied,
+                    goalSaturation   = goalSaturation,
                     onTap            = { onTapIncrement(metric.id, latestEntry?.valueNumeric, configTapIncrementNumeric(metric.config)) },
                     onSliderRelease  = { value -> onSliderRelease(metric.id, value) },
                     onSliderActivate = { value, min, max -> onSliderActivate(metric.id, value, min, max, false, metric.unit ?: "") },
@@ -675,6 +775,7 @@ internal fun SingleMetricPanel(
                     recentlyLogged     = recentlyLogged,
                     periodTotal        = periodTotal,
                     goalSatisfied      = goalSatisfied,
+                    goalSaturation     = goalSaturation,
                     onTap              = { onTapIncrementInt(metric.id, latestEntry?.valueInt, configTapIncrementInt(metric.config)) },
                     onSliderReleaseInt = { value -> onSliderReleaseInt(metric.id, value) },
                     onSliderActivate   = { value, min, max -> onSliderActivate(metric.id, value, min, max, true, metric.unit ?: "") },
@@ -694,6 +795,7 @@ internal fun SingleMetricPanel(
                 displayConfig  = displayConfig,
                 recentlyLogged = recentlyLogged,
                 periodCount    = periodCount,
+                goalSaturation = goalSaturation,
                 onLogString    = { text -> onLogString(metric.id, text) },
                 onLongPress    = onLongPress,
                 modifier       = modifier,
@@ -706,6 +808,7 @@ internal fun SingleMetricPanel(
                 displayConfig  = displayConfig,
                 recentlyLogged = recentlyLogged,
                 periodCount    = periodCount,
+                goalSaturation = goalSaturation,
                 onLogChoice    = { selected -> onLogChoice(metric.id, selected) },
                 onLongPress    = onLongPress,
                 modifier       = modifier,
