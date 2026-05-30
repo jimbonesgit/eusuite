@@ -85,7 +85,6 @@ data class CreateMetricUiState(
     val goalPeriodFixedTime: String = "04:00",
     val goalPeriodFixedWeekdays: List<String> = listOf("MON"),
     val goalPeriodFixedDaysOfMonth: List<Int> = listOf(1),
-    val goalAlwaysState: String = "natural",            // "natural" | "always-true" | "always-false"
     val isSaving: Boolean = false,
     val savedSuccessfully: Boolean = false,
     val error: String? = null,
@@ -355,7 +354,6 @@ class CreateMetricViewModel @Inject constructor(
         }
         if (state.displayName.isNotBlank()) obj.put("displayName", state.displayName.trim())
         if (!state.showValue) obj.put("showValue", false)
-        if (state.goalAlwaysState != "natural") obj.put("goalAlwaysState", state.goalAlwaysState)
         return obj.toString()
     }
 

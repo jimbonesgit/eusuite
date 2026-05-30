@@ -198,17 +198,12 @@ private fun CompoundSlidingPanel(
         try { parseColorOrDefault(JSONObject(displayConfig).optString("colorHex", ""), AmberGlow) }
         catch (_: Exception) { AmberGlow }
     }
-    // Compound panel colour: use panelGoalResult (Layer 2) saturation when present, otherwise
-    // fall back to the Layer 1 compoundSaturation aggregate. DIM_FACTOR (0.85) applied when
-    // the goal window is met but not active in the current reset period.
-    val effectiveCompoundSat = panelWithMetrics.panelGoalResult?.let { r ->
-        if (r.dimState) r.saturation * 0.85f else r.saturation
-    } ?: run {
-        val s = panelWithMetrics.compoundSaturation
-        if (s >= 1.0f && !panelWithMetrics.compoundActiveThisPeriod) s * 0.85f else s
-    }
     val bgColor by animateColorAsState(
-        targetValue   = lerp(BoolFalseDefault, satisfiedColor, effectiveCompoundSat),
+        targetValue   = when {
+            !panelWithMetrics.compoundSatisfied          -> BoolFalseDefault
+            panelWithMetrics.compoundActiveThisPeriod    -> satisfiedColor
+            else -> lerp(BoolFalseDefault, satisfiedColor, 0.45f)
+        },
         animationSpec = tween(300),
         label         = "compound_bg",
     )
@@ -359,15 +354,12 @@ private fun CompoundFrontFace(
         try { parseColorOrDefault(JSONObject(displayConfig).optString("colorHex", ""), AmberGlow) }
         catch (_: Exception) { AmberGlow }
     }
-    // Same effective-saturation logic as CompoundSlidingPanel: prefer panelGoalResult (Layer 2).
-    val effectiveCompoundSat = panelWithMetrics.panelGoalResult?.let { r ->
-        if (r.dimState) r.saturation * 0.85f else r.saturation
-    } ?: run {
-        val s = panelWithMetrics.compoundSaturation
-        if (s >= 1.0f && !panelWithMetrics.compoundActiveThisPeriod) s * 0.85f else s
-    }
     val bgColor by animateColorAsState(
-        targetValue   = lerp(BoolFalseDefault, satisfiedColor, effectiveCompoundSat),
+        targetValue   = when {
+            !panelWithMetrics.compoundSatisfied          -> BoolFalseDefault
+            panelWithMetrics.compoundActiveThisPeriod    -> satisfiedColor
+            else -> lerp(BoolFalseDefault, satisfiedColor, 0.45f)
+        },
         animationSpec = tween(300),
         label         = "compound_front_bg",
     )
@@ -453,47 +445,19 @@ private fun CompoundFrontFace(
                             modifier = Modifier.weight(1f).padding(end = 4.dp),
                         )
                         if (showValue) {
-                            val slotSat = panelWithMetrics.metricSaturation[metric.id]
-                            val slotDim = panelWithMetrics.metricDimState[metric.id] == true
-                            if (slotSat != null) {
-                                // Goal configured: draw a circular arc fill at the goal saturation level.
-                                // dimState (from GoalExpr) renders the fill at reduced opacity.
-                                val slotComplete   = metric.completeColor()
-                                val slotIncomplete = metric.incompleteColor()
-                                Canvas(modifier = Modifier.size(8.dp)) {
-                                    val r = size.minDimension / 2f
-                                    val c = Offset(r, r)
-                                    drawCircle(color = slotIncomplete, radius = r, center = c)
-                                    if (slotSat > 0f) {
-                                        val fillAlpha = if (slotDim) 0.5f else 1f
-                                        // dim = met but not active this reset → full circle, faded (§6.2)
-                                        // in-progress → partial arc proportional to saturation
-                                        val sweep = if (slotDim) 360f else 360f * slotSat.coerceIn(0f, 1f)
-                                        drawArc(
-                                            color      = slotComplete.copy(alpha = fillAlpha),
-                                            startAngle = -90f,
-                                            sweepAngle = sweep,
-                                            useCenter  = true,
-                                            size       = size,
-                                        )
-                                    }
-                                }
-                            } else {
-                                // No goal: legacy indicator (boolean dot or text value).
-                                if (isBool && boolEntry != null) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(7.dp)
-                                            .clip(androidx.compose.foundation.shape.CircleShape)
-                                            .background(contentColor.copy(alpha = if (boolEntry) 1f else 0.25f)),
-                                    )
-                                } else if (!isBool && valueStr != null) {
-                                    Text(
-                                        text  = valueStr,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = contentColor,
-                                    )
-                                }
+                            if (isBool && boolEntry != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(androidx.compose.foundation.shape.CircleShape)
+                                        .background(contentColor.copy(alpha = if (boolEntry) 1f else 0.25f)),
+                                )
+                            } else if (!isBool && valueStr != null) {
+                                Text(
+                                    text  = valueStr,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = contentColor,
+                                )
                             }
                         }
                     }
@@ -556,42 +520,19 @@ private fun CompoundFrontFace(
                                     modifier = Modifier.weight(1f).padding(end = 4.dp),
                                 )
                                 if (childShowValue) {
-                                    val childSlotSat = childPwm.metricSaturation[childMetric.id]
-                                    val childSlotDim = childPwm.metricDimState[childMetric.id] == true
-                                    if (childSlotSat != null) {
-                                        val slotComplete   = childMetric.completeColor()
-                                        val slotIncomplete = childMetric.incompleteColor()
-                                        Canvas(modifier = Modifier.size(8.dp)) {
-                                            val r = size.minDimension / 2f
-                                            val c = Offset(r, r)
-                                            drawCircle(color = slotIncomplete, radius = r, center = c)
-                                            if (childSlotSat > 0f) {
-                                                val fillAlpha = if (childSlotDim) 0.5f else 1f
-                                                val sweep = if (childSlotDim) 360f else 360f * childSlotSat.coerceIn(0f, 1f)
-                                                drawArc(
-                                                    color      = slotComplete.copy(alpha = fillAlpha),
-                                                    startAngle = -90f,
-                                                    sweepAngle = sweep,
-                                                    useCenter  = true,
-                                                    size       = size,
-                                                )
-                                            }
-                                        }
-                                    } else {
-                                        if (childIsBool && childBool != null) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(7.dp)
-                                                    .clip(androidx.compose.foundation.shape.CircleShape)
-                                                    .background(contentColor.copy(alpha = if (childBool) 1f else 0.25f)),
-                                            )
-                                        } else if (!childIsBool && childValue != null) {
-                                            Text(
-                                                text  = childValue,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = contentColor,
-                                            )
-                                        }
+                                    if (childIsBool && childBool != null) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(7.dp)
+                                                .clip(androidx.compose.foundation.shape.CircleShape)
+                                                .background(contentColor.copy(alpha = if (childBool) 1f else 0.25f)),
+                                        )
+                                    } else if (!childIsBool && childValue != null) {
+                                        Text(
+                                            text  = childValue,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = contentColor,
+                                        )
                                     }
                                 }
                             }

@@ -764,6 +764,113 @@ internal fun PeriodResetFields(
     }
 }
 
+/**
+ * The period detail fields from [PeriodResetFields] without the top-level "Resets" selector.
+ * Used inside the BOOLEAN options panel where the "Resets" selector is already shown above.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+internal fun PeriodResetSubFields(
+    state   : CreateMetricUiState,
+    onUpdate: (CreateMetricUiState.() -> CreateMetricUiState) -> Unit,
+) {
+    if (state.resetMode == "rolling") {
+        OutlinedTextField(
+            value         = state.periodValue,
+            onValueChange = { onUpdate { copy(periodValue = it) } },
+            label         = { Text("Every") },
+            singleLine    = true,
+            modifier      = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(6.dp))
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            listOf("minutes" to "Min", "hours" to "Hours", "days" to "Days")
+                .forEachIndexed { i, (v, lbl) ->
+                    SegmentedButton(
+                        selected = state.periodUnit == v,
+                        onClick  = { onUpdate { copy(periodUnit = v) } },
+                        shape    = SegmentedButtonDefaults.itemShape(index = i, count = 3),
+                        label    = { Text(lbl) },
+                    )
+                }
+        }
+    } else if (state.resetMode == "fixed") {
+        Spacer(Modifier.height(4.dp))
+        SegmentedSelector(
+            label    = "Frequency",
+            options  = listOf("daily" to "Daily", "weekly" to "Weekly", "monthly" to "Monthly"),
+            selected = state.fixedPeriodType,
+            onSelect = { onUpdate { copy(fixedPeriodType = it) } },
+        )
+        OutlinedTextField(
+            value         = state.fixedPeriodTime,
+            onValueChange = { onUpdate { copy(fixedPeriodTime = it) } },
+            label         = { Text("At time (HH:MM)") },
+            singleLine    = true,
+            modifier      = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            "New period starts at this time — e.g. 04:00 means 4am (start of morning, not end of night)",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (state.fixedPeriodType == "weekly") {
+            Spacer(Modifier.height(4.dp))
+            val weekDays = listOf(
+                "MON" to "Mo", "TUE" to "Tu", "WED" to "We", "THU" to "Th",
+                "FRI" to "Fr", "SAT" to "Sa", "SUN" to "Su"
+            )
+            MultiChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                weekDays.forEachIndexed { i, (value, lbl) ->
+                    SegmentedButton(
+                        checked         = value in state.fixedPeriodWeekdays,
+                        onCheckedChange = {
+                            onUpdate {
+                                val newDays = if (value in fixedPeriodWeekdays)
+                                    (fixedPeriodWeekdays - value).ifEmpty { listOf(value) }
+                                else
+                                    fixedPeriodWeekdays + value
+                                copy(fixedPeriodWeekdays = newDays)
+                            }
+                        },
+                        shape = SegmentedButtonDefaults.itemShape(index = i, count = weekDays.size),
+                        icon  = {},
+                        label = { Text(lbl) },
+                    )
+                }
+            }
+        }
+        if (state.fixedPeriodType == "monthly") {
+            Spacer(Modifier.height(4.dp))
+            Text("Days", style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(4.dp))
+            androidx.compose.foundation.layout.FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement   = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                (1..31).forEach { day ->
+                    FilterChip(
+                        selected = day in state.fixedPeriodDaysOfMonth,
+                        onClick  = {
+                            onUpdate {
+                                val newDays = if (day in fixedPeriodDaysOfMonth)
+                                    (fixedPeriodDaysOfMonth - day).ifEmpty { listOf(day) }
+                                else
+                                    fixedPeriodDaysOfMonth + day
+                                copy(fixedPeriodDaysOfMonth = newDays)
+                            }
+                        },
+                        label    = { Text(day.toString()) },
+                    )
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun PeriodGoalFields(
@@ -1170,7 +1277,7 @@ internal fun MetricTypeFields(
                         }
                     }
                     if (state.resetMode != "none") {
-                        PeriodResetFields(state = state, onUpdate = onUpdate)
+                        PeriodResetSubFields(state = state, onUpdate = onUpdate)
                     }
                 }
             }
@@ -1396,18 +1503,6 @@ internal fun MetricTypeFields(
     if (hasGoal) {
         GoalPeriodExpander(state = state, onUpdate = onUpdate)
     }
-
-    Spacer(Modifier.height(8.dp))
-    SegmentedSelector(
-        label    = "Goal state",
-        options  = listOf(
-            "natural"      to "Natural",
-            "always-true"  to "Always met",
-            "always-false" to "Always unmet",
-        ),
-        selected = state.goalAlwaysState,
-        onSelect = { onUpdate { copy(goalAlwaysState = it) } },
-    )
 
     Spacer(Modifier.height(12.dp))
 

@@ -282,7 +282,6 @@ class MetricDetailViewModel @Inject constructor(
             goalPeriodFixedTime       = gpFpTime,
             goalPeriodFixedWeekdays   = gpFpWeekdays,
             goalPeriodFixedDaysOfMonth = gpFpDaysOfMonth,
-            goalAlwaysState        = cfg.optString("goalAlwaysState", "natural"),
             resetValue             = cfg.optString("resetValue", ""),
         )
     }
@@ -398,7 +397,6 @@ class MetricDetailViewModel @Inject constructor(
         if (state.resetMode != "none" && state.resetValue.isNotBlank()) {
             obj.put("resetValue", state.resetValue)
         }
-        if (state.goalAlwaysState != "natural") obj.put("goalAlwaysState", state.goalAlwaysState)
         return obj.toString()
     }
 
