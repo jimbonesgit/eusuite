@@ -79,3 +79,24 @@ fun effectiveEntryBehavior(cfg: JSONObject, inputType: Metric.InputType): String
         else -> "until-changed"
     }
 }
+
+/**
+ * Returns `"state"` or `"event"`.
+ *
+ * - Event: an occurrence (exercise, tap, meal). Always timestamped. Entries accumulate within a
+ *   period. Rolling reset is NOT valid — events don't have a stale value to expire.
+ * - State: a current value (mood, weight, pain). Persists until changed or expires via rolling
+ *   window. One "active" value at a time. Rolling reset IS valid.
+ *
+ * New key (`entrySemantics`) is trusted when present. Otherwise inferred from legacy keys.
+ */
+fun effectiveEntrySemantics(cfg: JSONObject, inputType: Metric.InputType): String {
+    cfg.optString("entrySemantics", "").takeIf { it.isNotEmpty() }?.let { return it }
+    return when (inputType) {
+        Metric.InputType.BOOLEAN ->
+            if (effectiveEntryBehavior(cfg, inputType) == "timestamped") "event" else "state"
+        Metric.InputType.NUMERIC, Metric.InputType.INTEGER ->
+            if (cfg.optBoolean("accumulate", true)) "event" else "state"
+        else -> "state"  // STRING, MC, SURVEY are always states
+    }
+}

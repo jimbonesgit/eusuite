@@ -1,5 +1,6 @@
 package com.eumeter.app.domain.usecase
 
+import com.eumeter.app.domain.effectiveEntrySemantics
 import com.eumeter.app.domain.effectiveResetMode
 import com.eumeter.app.domain.model.GoalExpr
 import com.eumeter.app.domain.model.GoalResult
@@ -498,6 +499,9 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
             }
 
             "rolling" -> {
+                // Rolling reset is only meaningful for states (a stale value expires).
+                // Event metrics (timestamped occurrences) have no stale value — return as-is.
+                if (effectiveEntrySemantics(cfg, inputType) == "event") return entry
                 // No DB reset entry exists for rolling metrics.
                 // Boundary is purely now − windowMs, computed at read time.
                 val cutoff = now - periodWindowMs(cfg, now)

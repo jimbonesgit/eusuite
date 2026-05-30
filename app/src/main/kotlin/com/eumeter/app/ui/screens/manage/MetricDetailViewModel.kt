@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.eumeter.app.data.local.dao.MetricEntryDao
 import com.eumeter.app.domain.effectiveEntryBehavior
+import com.eumeter.app.domain.effectiveEntrySemantics
 import com.eumeter.app.domain.effectiveResetMode
 import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.repository.MetricRepository
@@ -127,7 +128,10 @@ class MetricDetailViewModel @Inject constructor(
         }
         // Derive UI fields from the bridge so that both old (stateMode/periodMode)
         // and new (resetMode/entryBehavior) config formats round-trip correctly.
-        val resolvedResetMode     = effectiveResetMode(cfg, inputType)
+        val resolvedResetMode     = effectiveResetMode(cfg, inputType).let { mode ->
+            // Rolling reset is only valid for states. Auto-correct event metrics with rolling to "none".
+            if (mode == "rolling" && effectiveEntrySemantics(cfg, inputType) == "event") "none" else mode
+        }
         val resolvedEntryBehavior = effectiveEntryBehavior(cfg, inputType)
         val anchor = cfg.optString("periodResetAnchor", "")
         val anchorParts = anchor.trim().split(" ")
@@ -311,7 +315,8 @@ class MetricDetailViewModel @Inject constructor(
                 }
                 // Reset mode
                 obj.put("resetMode", state.resetMode)
-                if (state.resetMode == "none") obj.put("entryBehavior", state.entryBehavior)
+                // entryBehavior: accumulate=true → always "timestamped" (event); otherwise use configured value
+                obj.put("entryBehavior", if (state.accumulate) "timestamped" else state.entryBehavior)
                 writePeriodDetails(obj, state)
                 when (state.timerMode) {
                     "stopwatch" -> obj.put("enableStopwatch", true)
@@ -327,14 +332,12 @@ class MetricDetailViewModel @Inject constructor(
             }
             Metric.InputType.BOOLEAN -> {
                 obj.put("tapMode",   state.tapMode)
-                if (state.resetMode == "none" && state.entryBehavior == "timestamped" && state.tapMode == "toggle") {
+                if (state.entryBehavior == "timestamped" && state.tapMode == "toggle") {
                     obj.put("tapMeans", state.tapMeans)
                 }
                 // Reset mode
                 obj.put("resetMode", state.resetMode)
-                if (state.resetMode == "none") {
-                    obj.put("entryBehavior", state.entryBehavior)
-                }
+                obj.put("entryBehavior", state.entryBehavior)  // always written
                 if (state.resetMode != "none") {
                     writePeriodDetails(obj, state)
                 }
@@ -354,7 +357,7 @@ class MetricDetailViewModel @Inject constructor(
             Metric.InputType.STRING, Metric.InputType.SURVEY -> {
                 state.satisfactionCount.toIntOrNull()?.let { obj.put("satisfactionCount", it) }
                 obj.put("resetMode", state.resetMode)
-                if (state.resetMode == "none") obj.put("entryBehavior", state.entryBehavior)
+                obj.put("entryBehavior", state.entryBehavior)
                 writePeriodDetails(obj, state)
             }
             Metric.InputType.MULTIPLE_CHOICE -> {
@@ -363,7 +366,7 @@ class MetricDetailViewModel @Inject constructor(
                 obj.put("options", arr)
                 state.satisfactionCount.toIntOrNull()?.let { obj.put("satisfactionCount", it) }
                 obj.put("resetMode", state.resetMode)
-                if (state.resetMode == "none") obj.put("entryBehavior", state.entryBehavior)
+                obj.put("entryBehavior", state.entryBehavior)
                 writePeriodDetails(obj, state)
                 if (state.allowFreeEntry) obj.put("allowFreeEntry", true)
             }
