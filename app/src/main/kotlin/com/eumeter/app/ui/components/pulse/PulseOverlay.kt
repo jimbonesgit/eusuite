@@ -100,6 +100,7 @@ import com.eumeter.app.ui.components.pulse.internal.hueArcContains
 import com.eumeter.app.ui.screens.pulse.EntryOrigin
 import com.eumeter.app.ui.screens.pulse.PendingEntry
 import com.eumeter.app.ui.screens.pulse.PulseViewModel
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -111,6 +112,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.io.File
+import android.net.Uri
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 @OptIn(ExperimentalMaterial3Api::class)
@@ -126,6 +128,9 @@ fun PulseOverlay(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val availableTagNames by viewModel.availableTagNames.collectAsStateWithLifecycle()
+    val storageFolderUri by viewModel.storageFolderUri.collectAsStateWithLifecycle()
+
+    val context = LocalContext.current
 
     // Activity-root view + its on-screen position; needed to translate sheet-popup
     // coords (which live in a separate window) into root-Box coords.
@@ -774,7 +779,13 @@ fun PulseOverlay(
                         }
                         discardedRecorder       = null
                         val path = discardedAudioPath
-                        if (path.isNotEmpty()) File(path).takeIf { it.exists() }?.delete()
+                        if (path.isNotEmpty()) {
+                            if (path.startsWith("content://")) {
+                                runCatching { context.contentResolver.delete(Uri.parse(path), null, null) }
+                            } else {
+                                File(path).takeIf { it.exists() }?.delete()
+                            }
+                        }
                         discardedAudioPath      = ""
                         audioSheetRecoveredPath = ""
                         audioSheetRecoveredMs   = 0L
@@ -1504,6 +1515,7 @@ fun PulseOverlay(
             recoveredAudioPath  = audioSheetRecoveredPath,
             recoveredDurationMs = audioSheetRecoveredMs,
             resumeRecorder      = audioSheetResumeRecorder,
+            storageFolderUri    = storageFolderUri,
             onDiscardPending    = { path, ms, note, recorder ->
                 discardedAudioPath = path
                 discardedAudioMs   = ms

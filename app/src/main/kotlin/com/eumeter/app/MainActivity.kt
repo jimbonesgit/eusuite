@@ -36,9 +36,14 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import com.eumeter.app.data.local.SettingsDataStore
+import com.eumeter.app.domain.usecase.BackupUseCase
 import com.eumeter.app.ui.EntryUndoPhase
 import com.eumeter.app.ui.EntryUndoViewModel
 import com.eumeter.app.ui.components.pulse.PulseOverlay
@@ -54,12 +59,24 @@ import kotlin.math.roundToInt
 class MainActivity : ComponentActivity() {
 
     @Inject lateinit var settings: SettingsDataStore
+    @Inject lateinit var backupUseCase: BackupUseCase
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Let Compose own all window insets (incl. IME) so imePadding() works
         // correctly with adjustNothing in the manifest.
         WindowCompat.setDecorFitsSystemWindows(window, false)
+
+        // Trigger backup on fresh app opens when schedule == "on_open".
+        // savedInstanceState != null means the activity is being recreated
+        // (e.g. rotation) — skip in that case.
+        if (savedInstanceState == null) {
+            lifecycleScope.launch {
+                if (settings.backupSchedule.first() == "on_open") {
+                    launch(Dispatchers.IO) { backupUseCase() }
+                }
+            }
+        }
 
         // Lock enforcement runs once per process in EumeterApplication.onCreate().
 

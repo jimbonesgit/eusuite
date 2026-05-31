@@ -48,7 +48,7 @@ import com.eumeter.app.data.local.entity.TagEntity
         MetricGoalExprHistoryEntity::class,
         PanelGoalExprHistoryEntity::class,
     ],
-    version = 16,
+    version = 17,
     exportSchema = true,
 )
 abstract class EumeterDatabase : RoomDatabase() {
@@ -261,6 +261,36 @@ val MIGRATION_14_15 = object : Migration(14, 15) {
         )
         db.execSQL(
             "CREATE UNIQUE INDEX IF NOT EXISTS `index_metrics_name` ON `metrics` (`name`)"
+        )
+    }
+}
+
+val MIGRATION_16_17 = object : Migration(16, 17) {
+    // Audio text: companion notes for recordings are now stored directly on
+    // AudioEntity.text instead of as FREE_NOTE rows in the notes table.
+    // This migration adds the column and moves any existing companion notes across.
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `audio_recordings` ADD COLUMN `text` TEXT")
+        // Copy the text of any FREE_NOTE whose timestamp matches an audio recording.
+        db.execSQL(
+            """UPDATE `audio_recordings`
+               SET `text` = (
+                   SELECT `text` FROM `notes`
+                   WHERE `notes`.`timestamp` = `audio_recordings`.`timestamp`
+                     AND `notes`.`type` = 'FREE_NOTE'
+                   LIMIT 1
+               )
+               WHERE EXISTS (
+                   SELECT 1 FROM `notes`
+                   WHERE `notes`.`timestamp` = `audio_recordings`.`timestamp`
+                     AND `notes`.`type` = 'FREE_NOTE'
+               )""".trimIndent()
+        )
+        // Remove those notes — they are now represented by audio.text.
+        db.execSQL(
+            """DELETE FROM `notes`
+               WHERE `type` = 'FREE_NOTE'
+                 AND `timestamp` IN (SELECT `timestamp` FROM `audio_recordings`)""".trimIndent()
         )
     }
 }

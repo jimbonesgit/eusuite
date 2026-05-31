@@ -70,6 +70,9 @@ class PulseViewModel @Inject constructor(
     val availableTagNames: StateFlow<List<String>> = tagRepository.observeAll()
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    val storageFolderUri: StateFlow<String?> = settings.storageFolderUri
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
     fun addTag(name: String) {
         viewModelScope.launch { tagRepository.insert(name) }
     }
@@ -124,18 +127,15 @@ class PulseViewModel @Inject constructor(
     fun logAudio(filePath: String, durationMs: Long, noteText: String? = null, tags: String? = null) {
         viewModelScope.launch {
             val ts  = System.currentTimeMillis()
-            val aid = audioDao.insert(AudioEntity(filePath = filePath, durationMs = durationMs, timestamp = ts, tags = tags))
-            var entry = PendingEntry(
+            val text = noteText?.trim()?.ifBlank { null }
+            val aid = audioDao.insert(AudioEntity(filePath = filePath, durationMs = durationMs, timestamp = ts, tags = tags, text = text))
+            val entry = PendingEntry(
                 originTimestamp = ts,
                 originType      = EntryOrigin.AUDIO,
                 audioId         = aid,
                 audioFilePath   = filePath,
                 audioDurationMs = durationMs,
             )
-            if (!noteText.isNullOrBlank()) {
-                val nid = noteDao.insert(NoteEntity(text = noteText, timestamp = ts, type = NoteType.FREE_NOTE.name))
-                entry = entry.copy(noteId = nid, noteText = noteText)
-            }
             addEntry(entry)
         }
     }

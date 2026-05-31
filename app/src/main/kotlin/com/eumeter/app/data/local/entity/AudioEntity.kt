@@ -10,4 +10,7 @@ data class AudioEntity(
     val durationMs: Long,
     val timestamp: Long,
     val tags: String? = null,
+    /** Optional text note attached to this recording. Stored directly on the entity;
+     *  never duplicated into the notes table. */
+    val text: String? = null,
 )

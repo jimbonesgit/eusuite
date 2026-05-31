@@ -2,9 +2,12 @@ package com.eumeter.app.ui.components.pulse.internal
 
 import android.Manifest
 import android.media.MediaRecorder
+import android.net.Uri
 import android.os.Build
+import android.os.ParcelFileDescriptor
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.documentfile.provider.DocumentFile
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -56,6 +59,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.eumeter.app.ui.components.TagPickerSection
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -89,6 +93,7 @@ fun AudioSheet(
     recoveredAudioPath: String = "",
     recoveredDurationMs: Long = 0L,
     resumeRecorder: MediaRecorder? = null,
+    storageFolderUri: String? = null,
     onDiscardPending: ((path: String, durationMs: Long, noteText: String, recorder: MediaRecorder?) -> Unit)? = null,
     onSave: (filePath: String, durationMs: Long, noteText: String?, tags: String?) -> Unit,
     onDismiss: () -> Unit,
@@ -118,6 +123,7 @@ fun AudioSheet(
     var isPaused       by remember { mutableStateOf(resumeRecorder != null || recoveredAudioPath.isNotEmpty()) }
     var audioPath      by remember { mutableStateOf(recoveredAudioPath) }
     var recorder       by remember { mutableStateOf<MediaRecorder?>(resumeRecorder) }
+    var activePfd      by remember { mutableStateOf<ParcelFileDescriptor?>(null) }
     var accumulatedMs  by remember { mutableLongStateOf(recoveredDurationMs) }
     var segmentStartMs by remember { mutableLongStateOf(0L) }
     // Seeded with initialDurationMs + recoveredDurationMs so the timer shows the correct total
@@ -142,6 +148,14 @@ fun AudioSheet(
     fun currentTotalMs(): Long =
         accumulatedMs + if (isRecording) System.currentTimeMillis() - segmentStartMs else 0L
 
+    fun deleteAudioFile(path: String) {
+        if (path.startsWith("content://")) {
+            runCatching { context.contentResolver.delete(Uri.parse(path), null, null) }
+        } else {
+            File(path).takeIf { it.exists() }?.delete()
+        }
+    }
+
     fun finalizeAndClose(save: Boolean) {
         val newMs = currentTotalMs()  // duration of ONLY the new recording this session
         isRecording = false
@@ -150,7 +164,9 @@ fun AudioSheet(
             try { it.stop() } catch (_: Exception) {}
             it.release()
         }
-        recorder = null
+        activePfd?.close()
+        recorder  = null
+        activePfd = null
         val hasNewAudio = audioPath.isNotEmpty() && newMs > 500L
         val text        = noteText.trim().ifBlank { null }
         if (save) {
@@ -159,20 +175,16 @@ fun AudioSheet(
                 onSave(audioPath, newMs, text, tags)
             }
         } else {
-            if (hasNewAudio) File(audioPath).takeIf { it.exists() }?.delete()
+            if (hasNewAudio) deleteAudioFile(audioPath)
         }
         onDismiss()
     }
 
     fun startRecording() {
         if (!permissionGranted) return
-        val file = File(
-            context.getExternalFilesDir(null),
-            "audio_${System.currentTimeMillis()}.m4a",
-        )
-        audioPath      = file.absolutePath
+        val ts = System.currentTimeMillis()
         accumulatedMs  = 0L
-        segmentStartMs = System.currentTimeMillis()
+        segmentStartMs = ts
         val mr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             MediaRecorder(context)
         } else {
@@ -182,14 +194,43 @@ fun AudioSheet(
         mr.setAudioSource(MediaRecorder.AudioSource.MIC)
         mr.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
         mr.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-        mr.setOutputFile(file.absolutePath)
+
+        val folderUri = storageFolderUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
+        val pfd: ParcelFileDescriptor?
+        if (folderUri != null) {
+            // SAF path: write directly into the user-chosen storage folder
+            val root     = DocumentFile.fromTreeUri(context, folderUri)
+            val audioDir = root?.findFile("audio") ?: root?.createDirectory("audio")
+            val docFile  = audioDir?.createFile("audio/mp4", "$ts")
+            val docUri   = docFile?.uri
+            pfd = docUri?.let {
+                runCatching { context.contentResolver.openFileDescriptor(it, "w") }.getOrNull()
+            }
+            if (pfd != null && docUri != null) {
+                audioPath = docUri.toString()
+                mr.setOutputFile(pfd.fileDescriptor)
+            } else {
+                // SAF failed — fall back to internal storage
+                mr.release()
+                return
+            }
+        } else {
+            // No folder configured: fall back to app-internal external storage
+            pfd = null
+            val file = File(context.getExternalFilesDir(null), "audio_$ts.m4a")
+            audioPath = file.absolutePath
+            mr.setOutputFile(file.absolutePath)
+        }
+
         try {
             mr.prepare()
             mr.start()
             recorder    = mr
+            activePfd   = pfd
             isRecording = true
             isPaused    = false
         } catch (_: Exception) {
+            pfd?.close()
             mr.release()
         }
     }
@@ -222,7 +263,9 @@ fun AudioSheet(
                 try { it.stop() } catch (_: Exception) {}
                 it.release()
             }
-            recorder = null
+            activePfd?.close()
+            recorder  = null
+            activePfd = null
         }
     }
 
@@ -492,8 +535,10 @@ fun AudioSheet(
                                     try { r.stop() } catch (_: Exception) {}
                                     r.release()
                                 }
-                                recorder = null
-                                if (audioPath.isNotEmpty()) File(audioPath).takeIf { it.exists() }?.delete()
+                                activePfd?.close()
+                                recorder  = null
+                                activePfd = null
+                                if (audioPath.isNotEmpty()) deleteAudioFile(audioPath)
                                 onDelete()
                                 onDismiss()
                             },

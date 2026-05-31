@@ -250,8 +250,15 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                             Metric.InputType.BOOLEAN -> {
                                 val hasFrequency = cfg.has("goalFrequencyCount")
                                 val hasGoalValue = cfg.has("goalValue")
-                                if (!hasFrequency && !hasGoalValue) null
-                                else if (hasFrequency) {
+                                val hasGoalCount = cfg.has("goalCount")
+                                if (!hasFrequency && !hasGoalValue && !hasGoalCount) null
+                                else if (hasGoalCount) {
+                                    // Count goal: N taps within the goal period.
+                                    val required = cfg.optInt("goalCount", 0)
+                                    if (required <= 0) null
+                                    else ((goalPeriodCounts[metric.id] ?: 0).toFloat() / required)
+                                        .coerceIn(0f, 1f)
+                                } else if (hasFrequency) {
                                     val required = cfg.optInt("goalFrequencyCount", 0)
                                     val target   = cfg.optBoolean("goalFrequencyTarget", true)
                                     if (required <= 0) null

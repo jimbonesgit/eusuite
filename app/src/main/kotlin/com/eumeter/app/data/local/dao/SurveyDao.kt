@@ -28,6 +28,18 @@ interface SurveyDao {
     @Query("SELECT * FROM surveys WHERE isArchived = 0 ORDER BY title ASC")
     suspend fun getActiveSurveys(): List<SurveyEntity>
 
+    @Query("SELECT * FROM surveys")
+    suspend fun getAllSurveys(): List<SurveyEntity>
+
     @Query("SELECT * FROM questions WHERE surveyId = :surveyId ORDER BY sortOrder ASC")
     suspend fun getQuestionsForSurvey(surveyId: Long): List<QuestionEntity>
+
+    @Query("SELECT * FROM questions")
+    suspend fun getAllQuestions(): List<QuestionEntity>
+
+    @Query("SELECT * FROM survey_responses")
+    suspend fun getAllResponses(): List<SurveyResponseEntity>
+
+    @Query("SELECT * FROM answers")
+    suspend fun getAllAnswers(): List<AnswerEntity>
 }

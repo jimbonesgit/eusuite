@@ -77,8 +77,8 @@ sealed class LogEntry {
     ) : LogEntry()
     data class AudioLogEntry(
         val audio: AudioEntity,
-        /** Note typed alongside the recording (or later from the log), if any. */
-        val noteId: Long? = null,
+        /** Note typed alongside the recording (or later from the log), if any.
+         *  Sourced directly from [AudioEntity.text]. */
         val noteText: String? = null,
     ) : LogEntry()
     data class MetricLogEntry(
@@ -167,17 +167,7 @@ class LogViewModel @Inject constructor(
                 val metricMap = metrics.associateBy { it.id }
 
                 // Tag every entry with its kind so filtering is a single set-membership test.
-                // Notes that share a timestamp with an audio recording are inherently linked
-                // to that recording (created by logAudio / AudioSheet) and are attached to
-                // the AudioLogEntry as a subtitle rather than emitted as a separate row.
-                val audioByTs   = audioList.associateBy { it.timestamp }
-                val audioNoteIds: Set<Long> = notes
-                    .filter { it.timestamp in audioByTs.keys }
-                    .map { it.id }
-                    .toSet()
-                val audioTsToNote: Map<Long, NoteEntity> = notes
-                    .filter { it.timestamp in audioByTs.keys }
-                    .associateBy { it.timestamp }
+                // Audio text is now stored directly on AudioEntity.text — no NoteEntity linking needed.
 
                 val tagged: List<Triple<Long, LogEntryKind, LogEntry>> = buildList {
                     // Metric lifecycle events (created / archived / unarchived)
@@ -201,7 +191,6 @@ class LogViewModel @Inject constructor(
                         add(Triple(it.timestamp, LogEntryKind.PULSE, LogEntry.PulseLogEntry(it)))
                     }
                     notes.forEach {
-                        if (it.id in audioNoteIds) return@forEach
                         val kind = when (it.type) {
                             NoteType.FREE_NOTE.name,
                             NoteType.PERIOD_REPORT.name -> LogEntryKind.FREE_NOTE
@@ -213,11 +202,10 @@ class LogViewModel @Inject constructor(
                         add(Triple(it.timestamp, LogEntryKind.HUE, LogEntry.HueLogEntry(it)))
                     }
                     audioList.forEach {
-                        val n = audioTsToNote[it.timestamp]
                         add(Triple(
                             it.timestamp,
                             LogEntryKind.AUDIO,
-                            LogEntry.AudioLogEntry(it, n?.id, n?.text),
+                            LogEntry.AudioLogEntry(it, it.text),
                         ))
                     }
                     entries.forEach { e ->
@@ -390,29 +378,14 @@ class LogViewModel @Inject constructor(
     }
 
     /**
-     * Add or update the note attached to an audio entry. Notes are linked to
-     * audio by sharing the audio entry's timestamp (the same convention used
-     * by [com.eumeter.app.ui.screens.pulse.PulseViewModel.logAudio]).
+     * Update the text note attached to an audio entry.
+     * Text is stored directly on AudioEntity — no NoteEntity involved.
      */
-    fun saveAudioNote(audioTimestamp: Long, existingNoteId: Long?, text: String) {
+    fun updateAudioText(audioId: Long, text: String) {
         viewModelScope.launch {
+            val audio = audioDao.getById(audioId) ?: return@launch
             val trimmed = text.trim()
-            if (existingNoteId != null) {
-                val n = noteDao.getById(existingNoteId) ?: return@launch
-                if (trimmed.isBlank()) {
-                    noteDao.deleteById(existingNoteId)
-                } else {
-                    noteDao.update(n.copy(text = trimmed))
-                }
-            } else if (trimmed.isNotBlank()) {
-                noteDao.insert(
-                    NoteEntity(
-                        text      = trimmed,
-                        timestamp = audioTimestamp,
-                        type      = NoteType.FREE_NOTE.name,
-                    ),
-                )
-            }
+            audioDao.update(audio.copy(text = trimmed.ifBlank { null }))
         }
     }
 

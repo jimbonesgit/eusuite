@@ -836,11 +836,10 @@ private fun AudioRow(
                 )
                 Spacer(Modifier.height(8.dp))
                 AudioNoteEditor(
-                    audioTimestamp = audio.timestamp,
-                    existingNoteId = entry.noteId,
-                    existingText   = entry.noteText.orEmpty(),
-                    onSave         = { text ->
-                        viewModel.saveAudioNote(audio.timestamp, entry.noteId, text)
+                    audioId      = audio.id,
+                    existingText = entry.noteText.orEmpty(),
+                    onSave       = { text ->
+                        viewModel.updateAudioText(audio.id, text)
                     },
                 )
             }
@@ -850,12 +849,11 @@ private fun AudioRow(
 
 @Composable
 private fun AudioNoteEditor(
-    audioTimestamp: Long,
-    existingNoteId: Long?,
-    existingText  : String,
-    onSave        : (String) -> Unit,
+    audioId     : Long,
+    existingText: String,
+    onSave      : (String) -> Unit,
 ) {
-    var text by remember(audioTimestamp, existingNoteId, existingText) {
+    var text by remember(audioId, existingText) {
         mutableStateOf(existingText)
     }
     Row(verticalAlignment = Alignment.CenterVertically) {

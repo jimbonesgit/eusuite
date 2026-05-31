@@ -3,7 +3,6 @@ package com.eumeter.app.ui.components.panel
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Box
@@ -202,14 +201,16 @@ fun BooleanPanelContent(
             }
             // Labels — name only; the divider line alone
             // distinguishes the two tap halves (left = false, right = true).
-            Box(modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 12.dp)) {
+            Box(modifier = Modifier.fillMaxSize()) {
                 Text(
                     text     = metric.label(),
                     style    = MaterialTheme.typography.bodySmall,
                     color    = contentColor.copy(alpha = 0.9f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.align(Alignment.BottomStart),
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(horizontal = 10.dp, bottom = 12.dp),
                 )
             }
         } else {
@@ -224,10 +225,9 @@ fun BooleanPanelContent(
                             is PanelGestureEvent.EditMode -> onLongPress()
                             else                          -> Unit
                         }
-                    }
-                    .padding(horizontal = 10.dp, vertical = 12.dp),
+                    },
             ) {
-                // No big centre glyph — the panel-wide fill colour (see surfaceColor
+                // No big centre glyph — the panel-wide fill colour (see backgroundColor
                 // animation above) is the only true/false indication.
                 Text(
                     text     = metric.label(),
@@ -235,7 +235,9 @@ fun BooleanPanelContent(
                     color    = contentColor.copy(alpha = 0.9f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.align(Alignment.BottomStart),
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(horizontal = 10.dp, bottom = 12.dp),
                 )
             }
         }

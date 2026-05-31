@@ -83,6 +83,12 @@ dependencies {
     // DataStore
     implementation(libs.datastore.preferences)
 
+    // DocumentFile (SAF)
+    implementation(libs.documentfile)
+
+    // WorkManager
+    implementation(libs.work.runtime.ktx)
+
     // Coroutines
     implementation(libs.coroutines.android)
 

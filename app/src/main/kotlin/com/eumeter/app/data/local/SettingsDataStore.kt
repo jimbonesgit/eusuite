@@ -95,4 +95,32 @@ class SettingsDataStore @Inject constructor(
                 .joinToString(",")
         }
     }
+
+    // ── Storage folder (SAF tree URI) ─────────────────────────────────────
+    // Stores the persisted tree URI for the user-chosen backup/audio folder.
+
+    private val storageFolderUriKey = stringPreferencesKey("storage_folder_uri")
+
+    val storageFolderUri: Flow<String?> = context.dataStore.data
+        .map { prefs -> prefs[storageFolderUriKey] }
+
+    suspend fun setStorageFolderUri(uri: String) {
+        context.dataStore.edit { it[storageFolderUriKey] = uri }
+    }
+
+    suspend fun clearStorageFolderUri() {
+        context.dataStore.edit { it.remove(storageFolderUriKey) }
+    }
+
+    // ── Backup schedule ───────────────────────────────────────────────────
+    // Values: "manual" | "on_open" | "daily"
+
+    private val backupScheduleKey = stringPreferencesKey("backup_schedule")
+
+    val backupSchedule: Flow<String> = context.dataStore.data
+        .map { prefs -> prefs[backupScheduleKey] ?: "manual" }
+
+    suspend fun setBackupSchedule(schedule: String) {
+        context.dataStore.edit { it[backupScheduleKey] = schedule }
+    }
 }

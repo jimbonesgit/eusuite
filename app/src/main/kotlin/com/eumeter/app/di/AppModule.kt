@@ -11,6 +11,7 @@ import com.eumeter.app.data.local.dao.MetricEntryDao
 import com.eumeter.app.data.local.dao.NoteDao
 import com.eumeter.app.data.local.dao.PanelDao
 import com.eumeter.app.data.local.dao.PulseDao
+import com.eumeter.app.data.local.dao.SurveyDao
 import com.eumeter.app.data.local.dao.TagDao
 import com.eumeter.app.data.repository.MetricRepositoryImpl
 import com.eumeter.app.data.repository.PanelRepositoryImpl
@@ -52,6 +53,7 @@ object DatabaseModule {
                 com.eumeter.app.data.local.MIGRATION_13_14,
                 com.eumeter.app.data.local.MIGRATION_14_15,
                 com.eumeter.app.data.local.MIGRATION_15_16,
+                com.eumeter.app.data.local.MIGRATION_16_17,
             )
             .build()
 
@@ -77,6 +79,9 @@ object DatabaseModule {
 
     @Provides
     fun provideTagDao(db: EumeterDatabase): TagDao = db.tagDao()
+
+    @Provides
+    fun provideSurveyDao(db: EumeterDatabase): SurveyDao = db.surveyDao()
 
     @Provides
     fun provideGoalExprHistoryDao(db: EumeterDatabase): GoalExprHistoryDao = db.goalExprHistoryDao()
