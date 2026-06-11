@@ -123,4 +123,18 @@ class SettingsDataStore @Inject constructor(
     suspend fun setBackupSchedule(schedule: String) {
         context.dataStore.edit { it[backupScheduleKey] = schedule }
     }
+
+    // ── Day change time ───────────────────────────────────────────────────
+    // "HH:mm" at which the logical day rolls over. Default "04:00".
+    // Controls log day-grouping headers and is shown as a reminder in metric
+    // edit screens so users understand why periods reset when they do.
+
+    private val dayChangeTimeKey = stringPreferencesKey("day_change_time")
+
+    val dayChangeTime: Flow<String> = context.dataStore.data
+        .map { prefs -> prefs[dayChangeTimeKey] ?: "04:00" }
+
+    suspend fun setDayChangeTime(time: String) {
+        context.dataStore.edit { it[dayChangeTimeKey] = time }
+    }
 }

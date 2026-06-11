@@ -24,6 +24,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
@@ -53,6 +54,7 @@ fun SettingsScreen(
     val isDarkTheme         by viewModel.isDarkTheme.collectAsStateWithLifecycle()
     val storageFolderUri    by viewModel.storageFolderUri.collectAsStateWithLifecycle()
     val backupSchedule      by viewModel.backupSchedule.collectAsStateWithLifecycle()
+    val dayChangeTime       by viewModel.dayChangeTime.collectAsStateWithLifecycle()
     val backupState         by backupViewModel.state.collectAsStateWithLifecycle()
 
     // Resolve display name for the chosen folder
@@ -97,6 +99,30 @@ fun SettingsScreen(
             Text("Settings", style = MaterialTheme.typography.titleLarge)
         }
 
+        HorizontalDivider()
+        Spacer(Modifier.height(16.dp))
+
+        // ── Day change time ───────────────────────────────────────────────
+        Text(
+            text  = "Day change time",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            text  = "Entries logged before this time are grouped with the previous day in the log.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value         = dayChangeTime,
+            onValueChange = { viewModel.setDayChangeTime(it) },
+            label         = { Text("Time (HH:MM)") },
+            singleLine    = true,
+            modifier      = Modifier.fillMaxWidth(),
+        )
+
+        Spacer(Modifier.height(24.dp))
         HorizontalDivider()
         Spacer(Modifier.height(16.dp))
 

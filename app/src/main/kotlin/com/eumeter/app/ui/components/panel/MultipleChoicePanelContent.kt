@@ -60,6 +60,7 @@ fun MultipleChoicePanelContent(
     /** Rendered goal saturation [0,1] with DIM_FACTOR already applied. Non-null iff a goal is
      *  configured. When present, drives a continuous colour lerp instead of the log-flash-only logic. */
     goalSaturation: Float? = null,
+    activeThisPeriod: Boolean = true,
     onLogChoice: (String) -> Unit,
     onLongPress: () -> Unit,
     modifier: Modifier = Modifier,
@@ -116,8 +117,11 @@ fun MultipleChoicePanelContent(
     // (incompleteColor → completeColor) so goal progress is visible.
     val surfaceColor by animateColorAsState(
         targetValue   = when {
-            recentlyLogged        -> metric.completeColor()
+            recentlyLogged         -> metric.completeColor()
+            // goalSaturation is the pre-baked render value: lerp it directly.
+            // DIM_FACTOR (0.85) for "met but not fresh" is already applied by the use case.
             goalSaturation != null -> colorLerp(metric.incompleteColor(), metric.completeColor(), goalSaturation)
+            activeThisPeriod       -> metric.completeColor()
             else                   -> metric.incompleteColor()
         },
         // Snap to peak on entry, then fade back over the full window so the
@@ -194,27 +198,37 @@ fun MultipleChoicePanelContent(
             },
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
+            // Name — always visible at 0.7f. If value overlaps on small panels,
+            // the value's own background covers it naturally.
             Box(
-                modifier         = Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 12.dp),
+                modifier         = Modifier.fillMaxSize().padding(horizontal = 8.dp),
                 contentAlignment = Alignment.BottomStart,
             ) {
-                Column {
-                    val display = latestEntry?.valueText
-                    if (display != null) {
-                        Text(
-                            text     = display,
-                            style    = MaterialTheme.typography.bodyMedium,
-                            color    = contentColor.copy(alpha = valueAlpha),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                Text(
+                    text     = metric.label(),
+                    style    = MaterialTheme.typography.bodySmall,
+                    color    = contentColor.copy(alpha = 0.7f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(bottom = 12.dp),
+                )
+            }
+            // Value — shifted down from center toward original position; overlays name on small panels
+            val display = latestEntry?.valueText
+            if (display != null) {
+                Box(
+                    modifier         = Modifier.fillMaxSize().padding(horizontal = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
                     Text(
-                        text     = metric.label(),
-                        style    = MaterialTheme.typography.bodySmall,
-                        color    = contentColor.copy(alpha = 0.7f),
-                        maxLines = 1,
+                        text     = display,
+                        style    = MaterialTheme.typography.bodyMedium,
+                        color    = contentColor.copy(alpha = valueAlpha),
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .background(surfaceColor.copy(alpha = valueAlpha))
+                            .padding(horizontal = 4.dp),
                     )
                 }
             }

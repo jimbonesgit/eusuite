@@ -94,6 +94,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.ui.components.TagPickerSection
+import com.eumeter.app.ui.screens.settings.SettingsViewModel
 import com.eumeter.app.ui.util.TimerEditItem
 import com.eumeter.app.ui.util.timerSoundOptions
 import kotlinx.coroutines.launch
@@ -649,6 +650,13 @@ internal fun PeriodResetFields(
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        val settingsVmReset: SettingsViewModel = hiltViewModel()
+        val dayChangeTimeReset by settingsVmReset.dayChangeTime.collectAsStateWithLifecycle()
+        Text(
+            "Day change time (global): $dayChangeTimeReset — change in Settings",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
+        )
         if (state.fixedPeriodType == "weekly") {
             Spacer(Modifier.height(4.dp))
             val weekDays = listOf(
@@ -818,6 +826,13 @@ internal fun PeriodResetSubFields(
             "New period starts at this time — e.g. 04:00 means 4am (start of morning, not end of night)",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        val settingsVmSub: SettingsViewModel = hiltViewModel()
+        val dayChangeTimeSub by settingsVmSub.dayChangeTime.collectAsStateWithLifecycle()
+        Text(
+            "Day change time (global): $dayChangeTimeSub — change in Settings",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
         )
         if (state.fixedPeriodType == "weekly") {
             Spacer(Modifier.height(4.dp))

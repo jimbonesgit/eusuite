@@ -42,6 +42,7 @@ import com.eumeter.app.domain.model.PanelWithMetrics
 import com.eumeter.app.ui.components.grid.PanelGridItem
 import com.eumeter.app.ui.components.grid.PanelGridLayout
 import com.eumeter.app.ui.components.panel.PanelCard
+import com.eumeter.app.ui.components.panel.CompoundFrontFace
 import com.eumeter.app.ui.components.panel.SingleMetricPanel
 import com.eumeter.app.ui.components.panel.SliderOverlay
 import java.util.Date
@@ -1251,71 +1252,58 @@ private fun CompoundFolderAccessOverlay(
                     }
                 }
                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                // One interactive row per metric
-                panelWithMetrics.metrics.forEach { metric ->
+                // Metrics and child panels interleaved by position — all equal 88dp tiles
+                val overlayItems = remember(panelWithMetrics.metrics, panelWithMetrics.childPanels, panelWithMetrics.metricPositions) {
+                    buildList<Pair<Int, Any>> {
+                        panelWithMetrics.metrics.forEach { m ->
+                            add((panelWithMetrics.metricPositions[m.id] ?: Int.MAX_VALUE) to m)
+                        }
+                        panelWithMetrics.childPanels.forEach { c ->
+                            add(c.panel.positionInParent to c)
+                        }
+                    }.sortedBy { it.first }
+                }
+                overlayItems.forEach { (_, item) ->
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(88.dp)
                             .padding(vertical = 4.dp),
                     ) {
-                        SingleMetricPanel(
-                            metric            = metric,
-                            latestEntry       = panelWithMetrics.latestEntries[metric.id],
-                            displayConfig     = panelWithMetrics.panel.displayConfig,
-                            timerState        = timerStates[metric.id],
-                            recentlyLogged    = metric.id in recentlyLoggedMetricIds,
-                            periodTotal       = panelWithMetrics.periodTotals[metric.id],
-                            periodCount       = panelWithMetrics.periodCounts[metric.id] ?: 0,
-                            goalSatisfied     = panelWithMetrics.metricSatisfied[metric.id],
-                            goalSaturation    = panelWithMetrics.metricSaturation[metric.id],
-                            activeThisPeriod  = panelWithMetrics.metricActiveThisPeriod[metric.id] ?: true,
-                            onTapBoolean      = onTapBoolean,
-                            onTapIncrement    = onTapIncrement,
-                            onTapIncrementInt = onTapIncrementInt,
-                            onLogString       = onLogString,
-                            onLogChoice       = onLogChoice,
-                            onSliderRelease   = { _, _ -> /* handled by SliderOverlay via onSliderActivate */ },
-                            onSliderReleaseInt = { _, _ -> },
-                            onSliderActivate  = onSliderActivate,
-                            onLongPress       = onClose,
-                            onManualEntry     = onManualEntry,
-                            onTimerTap    = { onTimerTap(metric.id) },
-                            onTimerStart  = { targetMs -> onTimerStart(metric.id, targetMs) },
-                            onTimerStop   = { onTimerStop(metric.id) },
-                            onTimerCancel = { onTimerCancel(metric.id) },
-                            modifier      = Modifier.fillMaxSize(),
-                        )
-                    }
-                }
-                // Child panels — tap to navigate into them
-                if (panelWithMetrics.childPanels.isNotEmpty()) {
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                    panelWithMetrics.childPanels.forEach { childPwm ->
-                        val childName = runCatching {
-                            org.json.JSONObject(childPwm.panel.displayConfig).optString("panelName", "")
-                        }.getOrDefault("").ifBlank { childPwm.metrics.firstOrNull()?.name ?: "Panel" }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp)
-                                .clickable { onPushChildPanel(childPwm.panel.id) },
-                        ) {
-                            Icon(
-                                imageVector        = Icons.Outlined.Folder,
-                                contentDescription = null,
-                                modifier           = Modifier.padding(end = 8.dp).size(20.dp),
+                        when (item) {
+                            is Metric -> SingleMetricPanel(
+                                metric            = item,
+                                latestEntry       = panelWithMetrics.latestEntries[item.id],
+                                displayConfig     = panelWithMetrics.panel.displayConfig,
+                                timerState        = timerStates[item.id],
+                                recentlyLogged    = item.id in recentlyLoggedMetricIds,
+                                periodTotal       = panelWithMetrics.periodTotals[item.id],
+                                periodCount       = panelWithMetrics.periodCounts[item.id] ?: 0,
+                                goalSatisfied     = panelWithMetrics.metricSatisfied[item.id],
+                                goalSaturation    = panelWithMetrics.metricSaturation[item.id],
+                                activeThisPeriod  = panelWithMetrics.metricActiveThisPeriod[item.id] ?: true,
+                                onTapBoolean      = onTapBoolean,
+                                onTapIncrement    = onTapIncrement,
+                                onTapIncrementInt = onTapIncrementInt,
+                                onLogString       = onLogString,
+                                onLogChoice       = onLogChoice,
+                                onSliderRelease   = { _, _ -> },
+                                onSliderReleaseInt = { _, _ -> },
+                                onSliderActivate  = onSliderActivate,
+                                onLongPress       = onClose,
+                                onManualEntry     = onManualEntry,
+                                onTimerTap    = { onTimerTap(item.id) },
+                                onTimerStart  = { targetMs -> onTimerStart(item.id, targetMs) },
+                                onTimerStop   = { onTimerStop(item.id) },
+                                onTimerCancel = { onTimerCancel(item.id) },
+                                modifier      = Modifier.fillMaxSize(),
                             )
-                            Text(
-                                text  = childName,
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Icon(
-                                imageVector        = Icons.AutoMirrored.Outlined.ArrowForwardIos,
-                                contentDescription = "Open",
-                                modifier           = Modifier.size(16.dp),
+                            is PanelWithMetrics -> CompoundFrontFace(
+                                panelWithMetrics = item,
+                                displayConfig    = item.panel.displayConfig,
+                                onLongPress      = onClose,
+                                onTap            = { onPushChildPanel(item.panel.id) },
+                                modifier         = Modifier.fillMaxSize(),
                             )
                         }
                     }

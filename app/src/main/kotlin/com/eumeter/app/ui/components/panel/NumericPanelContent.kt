@@ -141,6 +141,7 @@ fun NumericPanelContent(
     onTimerCancel : () -> Unit = {},
     goalSatisfied : Boolean? = null,
     goalSaturation: Float? = null,
+    activeThisPeriod: Boolean = true,
     modifier      : Modifier = Modifier,
 ) = NumericOrIntegerContent(
     metric         = metric,
@@ -148,6 +149,7 @@ fun NumericPanelContent(
     isInteger      = false,
     goalSatisfied  = goalSatisfied,
     goalSaturation = goalSaturation,
+    activeThisPeriod = activeThisPeriod,
     timerState     = timerState,
     displayConfig  = displayConfig,
     recentlyLogged = recentlyLogged,
@@ -182,6 +184,7 @@ fun IntegerPanelContent(
     onTimerCancel : () -> Unit = {},
     goalSatisfied : Boolean? = null,
     goalSaturation: Float? = null,
+    activeThisPeriod: Boolean = true,
     modifier      : Modifier = Modifier,
 ) = NumericOrIntegerContent(
     metric             = metric,
@@ -189,6 +192,7 @@ fun IntegerPanelContent(
     isInteger          = true,
     goalSatisfied      = goalSatisfied,
     goalSaturation     = goalSaturation,
+    activeThisPeriod   = activeThisPeriod,
     timerState         = timerState,
     displayConfig      = displayConfig,
     recentlyLogged     = recentlyLogged,
@@ -225,6 +229,7 @@ private fun NumericOrIntegerContent(
     onTimerCancel : () -> Unit,
     goalSatisfied : Boolean? = null,
     goalSaturation: Float? = null,
+    activeThisPeriod: Boolean = true,
     modifier                : Modifier = Modifier,
 ) {
     val density = LocalDensity.current.density
@@ -412,13 +417,6 @@ private fun NumericOrIntegerContent(
     }
 
     // Per docs/design-system/COLOUR.md: incomplete colour at rest, complete
-    // Whether a goal is actually configured for this metric.
-    // metricSatisfied in the UseCase returns false (not null) when no goal exists,
-    // so we can't rely on goalSatisfied == null to detect the no-goal case.
-    val hasGoalConfigured = remember(metric.config) {
-        cfg.has("goalValue") || cfg.has("goalCount") || cfg.has("goalAlways")
-    }
-
     // Whether the current period has a nonzero value — used for resting-state colour
     // when no goal is configured. Accumulate mode uses the running period total;
     // single-entry mode uses the latest entry's value.
@@ -437,18 +435,16 @@ private fun NumericOrIntegerContent(
     //   no entries/zero      → incompleteColor
     val surfaceColor by animateColorAsState(
         targetValue   = when {
-            recentlyLogged             -> metric.completeColor()
-            // Goal saturation always wins when configured — hide-value only
-            // hides the value text (via valueAlpha), never the colour.
-            goalSaturation != null     -> colorLerp(metric.incompleteColor(), metric.completeColor(), goalSaturation)
-            goalSatisfied == true      -> metric.completeColor()
-            hasGoalConfigured          -> metric.incompleteColor()  // goal set but not met (legacy fallback)
+            recentlyLogged         -> metric.completeColor()
+            // goalSaturation is the pre-baked render value: lerp it directly.
+            // DIM_FACTOR (0.85) for "met but not fresh" is already applied by the use case.
+            goalSaturation != null -> colorLerp(metric.incompleteColor(), metric.completeColor(), goalSaturation)
             // When show-value is off and no goal, only the log flash illuminates.
-            !showValue                 -> metric.incompleteColor()
-            // No goal configured — drive colour from nonzero-entry presence:
-            hasNonzeroValue ->
-                colorLerp(metric.incompleteColor(), metric.completeColor(), 0.45f)
-            else -> metric.incompleteColor()
+            !showValue             -> metric.incompleteColor()
+            // No goal: full illumination if ≥1 entries in the period, else incomplete.
+            // 0-value entries count — activeThisPeriod is the correct check.
+            activeThisPeriod       -> metric.completeColor()
+            else                   -> metric.incompleteColor()
         },
         animationSpec = tween(if (recentlyLogged) 0 else 2500),
         label         = "log_flash",
@@ -563,31 +559,40 @@ private fun NumericOrIntegerContent(
             },
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
+            // Name — always visible at 0.7f. If value overlaps on small panels,
+            // the value's own background covers it naturally.
             Box(
-                modifier         = Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 12.dp),
+                modifier         = Modifier.fillMaxSize().padding(horizontal = 8.dp),
                 contentAlignment = Alignment.BottomStart,
             ) {
-                Column {
-                    val valueText = when {
-                        (valueMode == "total" || isAccumulate) && periodTotal != null -> formatNumeric(periodTotal) + unit
-                        isInteger && displayInt != null -> "$displayInt$unit"
-                        !isInteger && displayNumeric != null -> formatNumeric(displayNumeric) + unit
-                        else -> null
-                    }
-                    if (valueText != null) {
-                        Text(
-                            text  = valueText,
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = contentColor.copy(alpha = valueAlpha),
-                        )
-                    }
+                Text(
+                    text     = metric.label(),
+                    style    = MaterialTheme.typography.bodySmall,
+                    color    = contentColor.copy(alpha = 0.7f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(bottom = 12.dp),
+                )
+            }
+            // Value — centered, alpha-driven; overlays name on small panels
+            val valueText = when {
+                (valueMode == "total" || isAccumulate) && periodTotal != null -> formatNumeric(periodTotal) + unit
+                isInteger && displayInt != null -> "$displayInt$unit"
+                !isInteger && displayNumeric != null -> formatNumeric(displayNumeric) + unit
+                else -> null
+            }
+            if (valueText != null) {
+                Box(
+                    modifier         = Modifier.fillMaxSize().padding(horizontal = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
                     Text(
-                        text     = metric.label(),
-                        style    = MaterialTheme.typography.bodySmall,
-                        color    = contentColor.copy(alpha = 0.7f),
-                        modifier = Modifier.align(Alignment.Start),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        text     = valueText,
+                        style    = MaterialTheme.typography.headlineSmall,
+                        color    = contentColor.copy(alpha = valueAlpha),
+                        modifier = Modifier
+                            .background(illuminatedColor.copy(alpha = valueAlpha))
+                            .padding(horizontal = 4.dp),
                     )
                 }
             }

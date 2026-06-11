@@ -133,24 +133,16 @@ fun BooleanPanelContent(
     val neutralColor = falseColor
     val backgroundColor by animateColorAsState(
         targetValue   = when {
-            // Timestamped: pulse to the accent (complete) colour on every
-            // tap regardless of value, then fade to neutral. Each tap is an
-            // independent record; the accent flash signals "kept".
-            isTimestamped && recentlyLogged                   -> accentColor
-            isTimestamped                                     -> neutralColor
-            // Saturation-based colour: lerp(falseColor → accentColor, goalSaturation).
-            // Goal colour always wins when configured — hide-value only hides the
-            // value text (via valueAlpha), never the background colour.
-            // For the legacy wider-window case (sat=1.0 but no entry this reset), apply
-            // DIM_FACTOR (0.85) to signal that the goal window is met but not yet active.
-            goalSaturation != null                            -> colorLerp(falseColor, accentColor,
-                if (goalSaturation >= 1.0f && !activeThisPeriod && goalSet) 0.85f else goalSaturation)
-            // Legacy fallback: binary isComplete (no goalSaturation computed yet).
-            isComplete && !activeThisPeriod && goalSet        -> colorLerp(falseColor, accentColor, 0.85f)
-            isComplete                                        -> accentColor
-            // When show-value is off and no goal, only the log flash illuminates.
-            !showValue && !recentlyLogged                     -> neutralColor
-            else                                              -> falseColor
+            // Log flash fires for all boolean types.
+            isTimestamped && recentlyLogged -> accentColor
+            // Goal saturation applies to all boolean types (timestamped or not).
+            // DIM_FACTOR for "met but not refreshed this period" is pre-baked by the use case.
+            goalSaturation != null          -> colorLerp(falseColor, accentColor, goalSaturation)
+            // No goal, timestamped: partial when active this period (leaves room for flash feedback).
+            isTimestamped                   -> if (activeThisPeriod) colorLerp(falseColor, accentColor, 0.5f) else neutralColor
+            // No goal, until-changed: current value drives the colour.
+            isComplete                      -> accentColor
+            else                            -> falseColor
         },
         animationSpec = tween(if (isTimestamped && !recentlyLogged) 2500 else 300),
         label         = "bool_bg",
@@ -210,7 +202,7 @@ fun BooleanPanelContent(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .align(Alignment.BottomStart)
-                        .padding(horizontal = 10.dp, bottom = 12.dp),
+                        .padding(start = 10.dp, end = 10.dp, bottom = 12.dp),
                 )
             }
         } else {
@@ -237,7 +229,7 @@ fun BooleanPanelContent(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .align(Alignment.BottomStart)
-                        .padding(horizontal = 10.dp, bottom = 12.dp),
+                        .padding(start = 10.dp, end = 10.dp, bottom = 12.dp),
                 )
             }
         }

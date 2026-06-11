@@ -68,4 +68,11 @@ class SettingsViewModel @Inject constructor(
             wm.cancelUniqueWork(BackupWorker.WORK_NAME)
         }
     }
+
+    val dayChangeTime: StateFlow<String> = settings.dayChangeTime
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "04:00")
+
+    fun setDayChangeTime(time: String) {
+        viewModelScope.launch { settings.setDayChangeTime(time) }
+    }
 }

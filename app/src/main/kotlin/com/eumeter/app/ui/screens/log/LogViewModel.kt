@@ -124,6 +124,17 @@ class LogViewModel @Inject constructor(
         .map { it.toLong() * 60_000L }
         .stateIn(viewModelScope, SharingStarted.Eagerly, 5 * 60_000L)
 
+    // Milliseconds before midnight that define the "start" of a logical day.
+    // e.g. "04:00" → 14_400_000 ms. Entries before this time are grouped with the previous day.
+    private val dayChangeOffsetMs: StateFlow<Long> = settings.dayChangeTime
+        .map { time ->
+            val parts = time.trim().split(":")
+            val h = parts.getOrNull(0)?.toIntOrNull() ?: 4
+            val m = parts.getOrNull(1)?.toIntOrNull() ?: 0
+            (h * 60L + m) * 60_000L
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 4 * 3_600_000L)
+
     val availableTagNames: StateFlow<List<String>> = tagRepository.observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
@@ -158,12 +169,13 @@ class LogViewModel @Inject constructor(
                     metricRepository.observeAllEntries(),
                     metricRepository.observeAll(),
                 ) { entries, metrics -> entries to metrics },
-                _filter,
+                combine(_filter, dayChangeOffsetMs) { filter, offset -> filter to offset },
                 _interaction,
-            ) { pulsesAndNotes, huesAndAudio, entriesAndMetrics, filter, interaction ->
+            ) { pulsesAndNotes, huesAndAudio, entriesAndMetrics, filterAndOffset, interaction ->
                 val (pulses, notes)          = pulsesAndNotes
                 val (hues, audioList)        = huesAndAudio
                 val (entries, metrics)       = entriesAndMetrics
+                val (filter, dayOffset)      = filterAndOffset
                 val metricMap = metrics.associateBy { it.id }
 
                 // Tag every entry with its kind so filtering is a single set-membership test.
@@ -247,7 +259,7 @@ class LogViewModel @Inject constructor(
 
                 val days = filtered
                     .sortedByDescending { it.first }
-                    .groupBy { dayKey(it.first) }
+                    .groupBy { dayKey(it.first, dayOffset) }
                     .map { (label, dayEntries) ->
                         LogDay(dateLabel = label, entries = dayEntries.map { it.third })
                     }
@@ -417,6 +429,6 @@ class LogViewModel @Inject constructor(
         }
     }
 
-    private fun dayKey(timestampMs: Long): String =
-        dateFormat.format(Date(timestampMs))
+    private fun dayKey(timestampMs: Long, offsetMs: Long): String =
+        dateFormat.format(Date(timestampMs - offsetMs))
 }

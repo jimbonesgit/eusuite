@@ -308,7 +308,7 @@ private fun CompoundSlidingPanel(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun CompoundFrontFace(
+internal fun CompoundFrontFace(
     panelWithMetrics: PanelWithMetrics,
     displayConfig   : String,
     onLongPress     : () -> Unit,
@@ -446,17 +446,30 @@ private fun CompoundFrontFace(
                         )
                         if (showValue) {
                             if (isBool && boolEntry != null) {
+                                val metSatisfied = panelWithMetrics.metricSatisfied[metric.id]
+                                val metActive    = panelWithMetrics.metricActiveThisPeriod[metric.id] ?: true
+                                // Only override colour for the one new case: goal met but not active.
+                                // Everything else uses the original alpha-based dot so nothing else changes.
+                                val dotColor = if (metSatisfied == true && !metActive) {
+                                    contentColor.copy(alpha = 0.55f)
+                                } else {
+                                    val dotAlpha = (panelWithMetrics.metricSaturation[metric.id]
+                                        ?: if (boolEntry) 1f else 0.25f).coerceAtLeast(0.25f)
+                                    contentColor.copy(alpha = dotAlpha)
+                                }
                                 Box(
                                     modifier = Modifier
                                         .size(7.dp)
                                         .clip(androidx.compose.foundation.shape.CircleShape)
-                                        .background(contentColor.copy(alpha = if (boolEntry) 1f else 0.25f)),
+                                        .background(dotColor),
                                 )
                             } else if (!isBool && valueStr != null) {
                                 Text(
-                                    text  = valueStr,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = contentColor,
+                                    text     = valueStr,
+                                    style    = MaterialTheme.typography.labelSmall,
+                                    color    = contentColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
@@ -521,20 +534,31 @@ private fun CompoundFrontFace(
                                 )
                                 if (childShowValue) {
                                     if (childIsBool && childBool != null) {
+                                        val childMetSatisfied = childPwm.metricSatisfied[childMetric.id]
+                                        val childMetActive    = childPwm.metricActiveThisPeriod[childMetric.id] ?: true
+                                        val dotColor = if (childMetSatisfied == true && !childMetActive) {
+                                            contentColor.copy(alpha = 0.55f)
+                                        } else {
+                                            val dotAlpha = (childPwm.metricSaturation[childMetric.id]
+                                                ?: if (childBool) 1f else 0.25f).coerceAtLeast(0.25f)
+                                            contentColor.copy(alpha = dotAlpha)
+                                        }
                                         Box(
                                             modifier = Modifier
                                                 .size(7.dp)
                                                 .clip(androidx.compose.foundation.shape.CircleShape)
-                                                .background(contentColor.copy(alpha = if (childBool) 1f else 0.25f)),
+                                                .background(dotColor),
                                         )
                                     } else if (!childIsBool && childValue != null) {
-                                        Text(
-                                            text  = childValue,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = contentColor,
-                                        )
+                                            Text(
+                                                text     = childValue,
+                                                style    = MaterialTheme.typography.labelSmall,
+                                                color    = contentColor,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
                                     }
-                                }
                             }
                         }
                         // Grandchild panels — single summary row per panel
@@ -560,15 +584,24 @@ private fun CompoundFrontFace(
                                     parseColorOrDefault(JSONObject(grandPwm.panel.displayConfig).optString("colorHex", ""), AmberGlow)
                                 } catch (_: Exception) { AmberGlow }
                                 val grandSat = grandPwm.compoundSaturation.coerceIn(0f, 1f)
+                                val grandArcColor = when {
+                                    grandPwm.compoundSatisfied && grandPwm.compoundActiveThisPeriod  -> grandSatisfiedColor
+                                    grandPwm.compoundSatisfied && !grandPwm.compoundActiveThisPeriod -> lerp(contentColor.copy(alpha = 0.2f), grandSatisfiedColor, 0.45f)
+                                    else                                                              -> grandSatisfiedColor
+                                }
+                                val grandArcSweep = when {
+                                    grandPwm.compoundSatisfied -> 360f
+                                    else                       -> 360f * grandSat
+                                }
                                 Canvas(modifier = Modifier.size(8.dp)) {
                                     val r = size.minDimension / 2f
                                     val c = Offset(r, r)
                                     drawCircle(color = contentColor.copy(alpha = 0.2f), radius = r, center = c)
-                                    if (grandSat > 0f) {
+                                    if (grandArcSweep > 0f) {
                                         drawArc(
-                                            color      = grandSatisfiedColor,
+                                            color      = grandArcColor,
                                             startAngle = -90f,
-                                            sweepAngle = 360f * grandSat,
+                                            sweepAngle = grandArcSweep,
                                             useCenter  = true,
                                             size       = size,
                                         )
@@ -586,7 +619,6 @@ private fun CompoundFrontFace(
                         .align(Alignment.BottomStart)
                         .fillMaxWidth()
                         .height(36.dp)
-                        .padding(bottom = 3.dp)
                         .background(Brush.verticalGradient(listOf(Color.Transparent, bgColor))),
                 )
             }
@@ -673,6 +705,7 @@ internal fun SingleMetricPanel(
                     periodTotal      = periodTotal,
                     goalSatisfied    = goalSatisfied,
                     goalSaturation   = goalSaturation,
+                    activeThisPeriod = activeThisPeriod,
                     onTap            = { onTapIncrement(metric.id, latestEntry?.valueNumeric, configTapIncrementNumeric(metric.config)) },
                     onSliderRelease  = { value -> onSliderRelease(metric.id, value) },
                     onSliderActivate = { value, min, max -> onSliderActivate(metric.id, value, min, max, false, metric.unit ?: "") },
@@ -717,6 +750,7 @@ internal fun SingleMetricPanel(
                     periodTotal        = periodTotal,
                     goalSatisfied      = goalSatisfied,
                     goalSaturation     = goalSaturation,
+                    activeThisPeriod   = activeThisPeriod,
                     onTap              = { onTapIncrementInt(metric.id, latestEntry?.valueInt, configTapIncrementInt(metric.config)) },
                     onSliderReleaseInt = { value -> onSliderReleaseInt(metric.id, value) },
                     onSliderActivate   = { value, min, max -> onSliderActivate(metric.id, value, min, max, true, metric.unit ?: "") },
@@ -737,6 +771,7 @@ internal fun SingleMetricPanel(
                 recentlyLogged = recentlyLogged,
                 periodCount    = periodCount,
                 goalSaturation = goalSaturation,
+                activeThisPeriod = activeThisPeriod,
                 onLogString    = { text -> onLogString(metric.id, text) },
                 onLongPress    = onLongPress,
                 modifier       = modifier,
@@ -750,6 +785,7 @@ internal fun SingleMetricPanel(
                 recentlyLogged = recentlyLogged,
                 periodCount    = periodCount,
                 goalSaturation = goalSaturation,
+                activeThisPeriod = activeThisPeriod,
                 onLogChoice    = { selected -> onLogChoice(metric.id, selected) },
                 onLongPress    = onLongPress,
                 modifier       = modifier,

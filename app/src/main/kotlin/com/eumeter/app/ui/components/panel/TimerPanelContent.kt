@@ -17,7 +17,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -187,19 +186,6 @@ fun TimerPanelContent(
                     modifier = Modifier.align(Alignment.Center),
                 )
 
-                // Pencil icon (top-right) — manual entry
-                IconButton(
-                    onClick  = onManualEntry,
-                    modifier = Modifier.align(Alignment.TopEnd).size(32.dp),
-                ) {
-                    Icon(
-                        imageVector        = Icons.Outlined.Edit,
-                        contentDescription = "Manual entry",
-                        tint               = contentColor.copy(alpha = 0.70f),
-                        modifier           = Modifier.size(16.dp),
-                    )
-                }
-
                 // ── Bottom section ────────────────────────────────────────
                 Box(modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth()) {
                     if (showPresets && !hasTimer) {
@@ -208,7 +194,6 @@ fun TimerPanelContent(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .horizontalScroll(rememberScrollState())
-                                // Consume DOWN so panelGestures on the Surface does not also fire Tap
                                 .pointerInput(Unit) {
                                     awaitEachGesture {
                                         awaitFirstDown(requireUnconsumed = false).consume()
@@ -243,69 +228,51 @@ fun TimerPanelContent(
                                 )
                             }
                         }
-                    } else {
-                        // Label row: metric name + hint (idle) or stop/discard controls (active)
+                    } else if (hasTimer) {
+                        // Active: discard (✕) and save (✓) at bottom-end; no label
                         Row(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .let { m ->
-                                    // Consume DOWN on controls row so parent Surface tap does not also fire
-                                    if (hasTimer) m.pointerInput(Unit) {
-                                        awaitEachGesture {
-                                            awaitFirstDown(requireUnconsumed = false).consume()
-                                        }
-                                    } else m
+                                .align(Alignment.BottomEnd)
+                                .pointerInput(Unit) {
+                                    awaitEachGesture {
+                                        awaitFirstDown(requireUnconsumed = false).consume()
+                                    }
                                 },
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment     = Alignment.CenterVertically,
                         ) {
-                            Text(
-                                text     = metric.label(),
-                                style    = MaterialTheme.typography.bodySmall,
-                                color    = contentColor.copy(alpha = 0.7f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false),
-                            )
-                            if (hasTimer) {
-                                // Stop/discard controls — small icon buttons inline with label
-                                Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
-                                    IconButton(
-                                        onClick  = onTimerCancel,
-                                        modifier = Modifier.size(28.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector        = Icons.Outlined.Close,
-                                            contentDescription = "Discard",
-                                            tint               = contentColor.copy(alpha = 0.60f),
-                                            modifier           = Modifier.size(14.dp),
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick  = onTimerStop,
-                                        modifier = Modifier.size(28.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector        = Icons.Outlined.Check,
-                                            contentDescription = "Save",
-                                            tint               = contentColor,
-                                            modifier           = Modifier.size(14.dp),
-                                        )
-                                    }
-                                }
-                            } else {
-                                val hint = when {
-                                    timerOptions.size > 1                        -> "Tap to choose"
-                                    timerOptions.firstOrNull()?.targetMs != null -> timerOptions[0].label
-                                    else                                         -> "Tap to start"
-                                }
-                                Text(
-                                    text  = hint,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = contentColor.copy(alpha = 0.50f),
+                            IconButton(
+                                onClick  = onTimerCancel,
+                                modifier = Modifier.size(36.dp),
+                            ) {
+                                Icon(
+                                    imageVector        = Icons.Outlined.Close,
+                                    contentDescription = "Discard",
+                                    tint               = contentColor.copy(alpha = 0.60f),
+                                    modifier           = Modifier.size(18.dp),
+                                )
+                            }
+                            IconButton(
+                                onClick  = onTimerStop,
+                                modifier = Modifier.size(36.dp),
+                            ) {
+                                Icon(
+                                    imageVector        = Icons.Outlined.Check,
+                                    contentDescription = "Save",
+                                    tint               = contentColor,
+                                    modifier           = Modifier.size(18.dp),
                                 )
                             }
                         }
+                    } else {
+                        // Idle: just the metric name
+                        Text(
+                            text     = metric.label(),
+                            style    = MaterialTheme.typography.bodySmall,
+                            color    = contentColor.copy(alpha = 0.7f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }

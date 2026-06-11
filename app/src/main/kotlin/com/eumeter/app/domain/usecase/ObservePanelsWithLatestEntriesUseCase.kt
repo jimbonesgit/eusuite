@@ -141,17 +141,36 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                                 val goalValue = cfg.optDouble("goalValue", Double.NaN)
                                 val dir       = cfg.optString("goalDirection", "over")
                                 val checkMode = cfg.optString("goalCheckMode", "latest")
-                                val isAccum   = cfg.optBoolean("accumulate", metric.inputType == Metric.InputType.INTEGER)
-                                val value     = if (isAccum || checkMode == "total") goalPeriodTotals[metric.id] ?: 0.0
-                                               else latestEntries[metric.id]?.let {
-                                                   it.valueNumeric ?: it.valueInt?.toDouble()
-                                               } ?: Double.NaN
+                                // INTEGER defaults to accumulate (matches UI). NUMERIC does not.
+                                // Legacy goalCheckMode="total" also enables accumulate.
+                                val isAccum      = cfg.optBoolean("accumulate",
+                                    metric.inputType == Metric.InputType.INTEGER || checkMode == "total")
+                                val useGoalPeriod = cfg.optString("goalPeriodMode", "same") != "same"
+                                val value     = when {
+                                    isAccum || checkMode == "total" -> goalPeriodTotals[metric.id] ?: 0.0
+                                    useGoalPeriod -> {
+                                        // Goal period wider than reset: bypass applyStateMode (which filters to
+                                        // the shorter reset period) and look up the latest entry in goal window.
+                                        val goalCutoff = now - goalPeriodWindowMs(cfg, now)
+                                        (entriesByMetric[metric.id] ?: emptyList())
+                                            .filter { it.timestamp >= goalCutoff && !it.isReset && !it.isSummary }
+                                            .maxByOrNull { it.timestamp }
+                                            ?.let { it.valueNumeric ?: it.valueInt?.toDouble() } ?: Double.NaN
+                                    }
+                                    else -> latestEntries[metric.id]?.let {
+                                        it.valueNumeric ?: it.valueInt?.toDouble()
+                                    } ?: Double.NaN
+                                }
                                 if (value.isNaN()) false
+                                // "over" = value ≥ goalValue (at-or-above, inclusive).
+                                // "under" = value ≤ goalValue (at-or-below, inclusive).
                                 else if (dir == "over") value >= goalValue else value <= goalValue
                             }
                             else -> false
                         }
                         Metric.InputType.STRING, Metric.InputType.MULTIPLE_CHOICE -> {
+                            // satisfactionCount is a minimum threshold: goal met when entry count ≥ required.
+                            // required=0 (key absent) means no goal configured → always false.
                             val required = cfg.optInt("satisfactionCount", 0)
                             required > 0 && (goalPeriodCounts[metric.id] ?: 0) >= required
                         }
@@ -167,6 +186,10 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                                     .filter { it.timestamp >= goalCutoff && !it.isSummary }
                                     .sortedBy { it.timestamp }
                                 required > 0 && countQualifyingSubPeriods(allInWindow, target) >= required
+                            } else if (cfg.has("goalCount")) {
+                                // Count goal: N taps within the goal period.
+                                val required = cfg.optInt("goalCount", 0)
+                                required > 0 && (goalPeriodCounts[metric.id] ?: 0) >= required
                             } else {
                                 val goalValue = if (cfg.has("goalValue")) cfg.optBoolean("goalValue", true) else true
                                 val hasGoal   = cfg.has("goalValue")
@@ -215,8 +238,16 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                                 cfg.has("goalCount") -> {
                                     val required = cfg.optInt("goalCount", 0)
                                     if (required <= 0) null
-                                    else ((goalPeriodCounts[metric.id] ?: 0).toFloat() / required)
-                                        .coerceIn(0f, 1f)
+                                    else {
+                                        val progress = ((goalPeriodCounts[metric.id] ?: 0).toFloat() / required).coerceIn(0f, 1f)
+                                        // DIM when goal met via wider window but nothing logged in current reset period.
+                                        if (progress >= 1f && cfg.optString("goalPeriodMode", "same") != "same") {
+                                            val resetCutoff = now - periodWindowMs(cfg, now)
+                                            val done = (entriesByMetric[metric.id] ?: emptyList())
+                                                .any { it.timestamp >= resetCutoff && !it.isReset && !it.isSummary }
+                                            if (done) 1f else DIM_FACTOR
+                                        } else progress
+                                    }
                                 }
                                 cfg.has("goalValue") -> {
                                     val goalValue = cfg.optDouble("goalValue", Double.NaN)
@@ -224,19 +255,36 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                                     else {
                                         val dir       = cfg.optString("goalDirection", "over")
                                         val checkMode = cfg.optString("goalCheckMode", "latest")
-                                        val isAccum   = cfg.optBoolean("accumulate",
-                                            metric.inputType == Metric.InputType.INTEGER &&
-                                                checkMode == "total")
-                                        val value     = if (isAccum || checkMode == "total")
-                                            goalPeriodTotals[metric.id] ?: 0.0
-                                        else latestEntries[metric.id]?.let {
-                                            it.valueNumeric ?: it.valueInt?.toDouble()
-                                        } ?: Double.NaN
-                                        if (value.isNaN()) 0f
-                                        else if (dir == "over")
-                                            (value / goalValue).toFloat().coerceIn(0f, 1f)
-                                        else if (value <= 0.0) 1f
-                                        else (goalValue / value).toFloat().coerceIn(0f, 1f)
+                                        // INTEGER defaults to accumulate (matches UI). Legacy checkMode=total also enables it.
+                                        val isAccum      = cfg.optBoolean("accumulate",
+                                            metric.inputType == Metric.InputType.INTEGER || checkMode == "total")
+                                        val useGoalPeriod = cfg.optString("goalPeriodMode", "same") != "same"
+                                        val value     = when {
+                                            isAccum || checkMode == "total" -> goalPeriodTotals[metric.id] ?: 0.0
+                                            useGoalPeriod -> {
+                                                // Goal period wider than reset: bypass applyStateMode (which filters to
+                                                // the shorter reset period) and look up the latest entry in goal window.
+                                                val goalCutoff = now - goalPeriodWindowMs(cfg, now)
+                                                (entriesByMetric[metric.id] ?: emptyList())
+                                                    .filter { it.timestamp >= goalCutoff && !it.isReset && !it.isSummary }
+                                                    .maxByOrNull { it.timestamp }
+                                                    ?.let { it.valueNumeric ?: it.valueInt?.toDouble() } ?: Double.NaN
+                                            }
+                                            else -> latestEntries[metric.id]?.let {
+                                                it.valueNumeric ?: it.valueInt?.toDouble()
+                                            } ?: Double.NaN
+                                        }
+                                        val progress = if (value.isNaN()) 0f
+                                            else if (dir == "over") (value / goalValue).toFloat().coerceIn(0f, 1f)
+                                            else if (value <= 0.0) 1f
+                                            else (goalValue / value).toFloat().coerceIn(0f, 1f)
+                                        // DIM when goal met via wider window but nothing logged in current reset period.
+                                        if (progress >= 1f && useGoalPeriod) {
+                                            val resetCutoff = now - periodWindowMs(cfg, now)
+                                            val done = (entriesByMetric[metric.id] ?: emptyList())
+                                                .any { it.timestamp >= resetCutoff && !it.isReset && !it.isSummary }
+                                            if (done) 1f else DIM_FACTOR
+                                        } else progress
                                     }
                                 }
                                 else -> null
@@ -244,8 +292,16 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                             Metric.InputType.STRING, Metric.InputType.MULTIPLE_CHOICE -> {
                                 val required = cfg.optInt("satisfactionCount", 0)
                                 if (required <= 0) null
-                                else ((goalPeriodCounts[metric.id] ?: 0).toFloat() / required)
-                                    .coerceIn(0f, 1f)
+                                else {
+                                    val progress = ((goalPeriodCounts[metric.id] ?: 0).toFloat() / required).coerceIn(0f, 1f)
+                                    // DIM when goal met via wider window but nothing logged in current reset period.
+                                    if (progress >= 1f && cfg.optString("goalPeriodMode", "same") != "same") {
+                                        val resetCutoff = now - periodWindowMs(cfg, now)
+                                        val done = (entriesByMetric[metric.id] ?: emptyList())
+                                            .any { it.timestamp >= resetCutoff && !it.isReset && !it.isSummary }
+                                        if (done) 1f else DIM_FACTOR
+                                    } else progress
+                                }
                             }
                             Metric.InputType.BOOLEAN -> {
                                 val hasFrequency = cfg.has("goalFrequencyCount")
@@ -256,8 +312,16 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                                     // Count goal: N taps within the goal period.
                                     val required = cfg.optInt("goalCount", 0)
                                     if (required <= 0) null
-                                    else ((goalPeriodCounts[metric.id] ?: 0).toFloat() / required)
-                                        .coerceIn(0f, 1f)
+                                    else {
+                                        val progress = ((goalPeriodCounts[metric.id] ?: 0).toFloat() / required).coerceIn(0f, 1f)
+                                        // DIM when goal met via wider window but nothing logged in current reset period.
+                                        if (progress >= 1f && cfg.optString("goalPeriodMode", "same") != "same") {
+                                            val resetCutoff = now - periodWindowMs(cfg, now)
+                                            val done = (entriesByMetric[metric.id] ?: emptyList())
+                                                .any { it.timestamp >= resetCutoff && !it.isReset && !it.isSummary }
+                                            if (done) 1f else DIM_FACTOR
+                                        } else progress
+                                    }
                                 } else if (hasFrequency) {
                                     val required = cfg.optInt("goalFrequencyCount", 0)
                                     val target   = cfg.optBoolean("goalFrequencyTarget", true)
@@ -270,17 +334,13 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                                         val n = countQualifyingSubPeriods(allInWindow, target)
                                         val progress = (n.toFloat() / required).coerceIn(0f, 1f)
                                         val goalMet = n >= required
-                                        // doneThisReset: latest non-reset user entry in the
-                                        // current (ongoing) sub-period matches the target.
-                                        val currentSub = allInWindow
-                                            .dropWhile { false }
-                                            .let { list ->
-                                                val lastReset = list.indexOfLast { it.isReset }
-                                                if (lastReset < 0) list
-                                                else list.subList(lastReset + 1, list.size)
-                                            }
-                                        val doneThisReset = currentSub
-                                            .filter { !it.isReset }
+                                        // doneThisReset: latest non-reset entry in the metric's
+                                        // own reset period matches the target. Always use
+                                        // periodWindowMs — the metric period is the only relevant
+                                        // boundary for "done this period?".
+                                        val resetCutoff = now - periodWindowMs(cfg, now)
+                                        val doneThisReset = (entriesByMetric[metric.id] ?: emptyList())
+                                            .filter { it.timestamp >= resetCutoff && !it.isReset && !it.isSummary }
                                             .maxByOrNull { it.timestamp }
                                             ?.valueBool == target
                                         when {
@@ -290,8 +350,25 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                                         }
                                     }
                                 } else {
-                                    // Same-period boolean goal: 1.0 if metric is currently satisfied, else 0.
-                                    if (metricSatisfied[metric.id] == true) 1f else 0f
+                                    // Boolean goal without frequency counting.
+                                    // Same-period: binary 1/0. Wider goal window: apply DIM when
+                                    // the goal is met in the wider window but the metric's own
+                                    // reset period has not yet been completed.
+                                    val goalMet = metricSatisfied[metric.id] == true
+                                    val goalPeriodIsSame = cfg.optString("goalPeriodMode", "same") == "same"
+                                    when {
+                                        !goalMet -> 0f
+                                        goalPeriodIsSame -> 1f
+                                        else -> {
+                                            val goalValue = cfg.optBoolean("goalValue", true)
+                                            val resetCutoff = now - periodWindowMs(cfg, now)
+                                            val doneThisReset = (entriesByMetric[metric.id] ?: emptyList())
+                                                .filter { it.timestamp >= resetCutoff && !it.isReset && !it.isSummary }
+                                                .maxByOrNull { it.timestamp }
+                                                ?.valueBool == goalValue
+                                            if (doneThisReset) 1f else DIM_FACTOR
+                                        }
+                                    }
                                 }
                             }
                             else -> null
@@ -307,29 +384,25 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                     }
                 }
 
-                // Apply always-true/false overrides so SingleMetricPanel sees the correct
-                // saturation/satisfied values. Previously these overrides only affected
-                // compoundSaturation; single-metric rendering was unchanged.
+                // always-true/false overrides apply only to compound-panel satisfaction logic
+                // (does this metric count as done when summing the panel?). They must NOT touch
+                // metricSaturation — visual color must always come from real data.
                 // Panel-level satisfactionMode takes precedence over per-metric goalAlwaysState.
                 val panelAlways = panelCfg.optString("satisfactionMode", "")
-                val finalMetricSaturation: Map<Long, Float>
+                val finalMetricSaturation: Map<Long, Float> = metricSaturation
                 val finalMetricSatisfied: Map<Long, Boolean>
                 if (panelAlways == "always-true" || panelAlways == "always-false") {
-                    val sat  = if (panelAlways == "always-true") 1f else 0f
                     val bool = panelAlways == "always-true"
-                    finalMetricSaturation = pwm.metrics.associate { m -> m.id to sat }
-                    finalMetricSatisfied  = pwm.metrics.associate { m -> m.id to bool }
+                    finalMetricSatisfied = pwm.metrics.associate { m -> m.id to bool }
                 } else {
-                    val satMut  = metricSaturation.toMutableMap()
                     val boolMut = metricSatisfied.toMutableMap()
                     pwm.metrics.forEach { m ->
                         when (safeCfg(m.config).optString("goalAlwaysState", "natural")) {
-                            "always-true"  -> { satMut[m.id] = 1f; boolMut[m.id] = true  }
-                            "always-false" -> { satMut[m.id] = 0f; boolMut[m.id] = false }
+                            "always-true"  -> boolMut[m.id] = true
+                            "always-false" -> boolMut[m.id] = false
                         }
                     }
-                    finalMetricSaturation = satMut
-                    finalMetricSatisfied  = boolMut
+                    finalMetricSatisfied = boolMut
                 }
 
                 val compoundMode      = panelCfg.optString("satisfactionMode", "all")
@@ -366,9 +439,11 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
 
                 val metricActiveThisPeriod: Map<Long, Boolean> = pwm.metrics.associate { metric ->
                     val metricCfg = safeCfg(metric.config)
-                    val cfg = if (metricCfg.has("periodMode") || metricCfg.has("resetMode")) metricCfg
-                              else effectivePeriodCfg(panelCfg, metricCfg)
-                    val cutoff = now - periodWindowMs(cfg, now)
+                    // Always use the metric's own config — never the panel-merged cfg.
+                    // effectivePeriodCfg can stamp a panel-level "none"/"never" onto legacy
+                    // accumulate metrics that have no explicit period keys, making cutoff = 0
+                    // and any historical entry keep the panel fully illuminated forever.
+                    val cutoff = now - periodWindowMs(metricCfg, now)
                     val active = (entriesByMetric[metric.id] ?: emptyList())
                         .any { it.timestamp >= cutoff && !it.isSummary && !it.isReset }
                     metric.id to active
