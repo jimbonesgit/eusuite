@@ -866,7 +866,7 @@ private fun NumericOrIntegerContent(
                             .padding(horizontal = 20.dp, vertical = 16.dp),
                     ) {
                         Text(
-                            text  = metric.name + if (unit.isNotBlank()) " \u00b7 $unit" else "",
+                            text  = metric.label() + if (unit.isNotBlank()) " \u00b7 $unit" else "",
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurface,
                         )

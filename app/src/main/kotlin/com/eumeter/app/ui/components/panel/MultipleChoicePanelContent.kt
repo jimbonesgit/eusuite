@@ -3,6 +3,9 @@ package com.eumeter.app.ui.components.panel
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,6 +30,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.lerp as colorLerp
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
@@ -48,7 +52,16 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.foundation.layout.widthIn
 
-private const val MC_OPTION_ITEM_HEIGHT_DP = 48f
+private const val MC_CELL_WIDTH_DP  = 108f
+private const val MC_CELL_HEIGHT_DP = 52f
+
+/** Column count for the option grid — kept square-ish so it reads like the home
+ *  grid rather than a single tall column. */
+private fun mcGridCols(count: Int): Int = when {
+    count <= 1 -> 1
+    count <= 4 -> 2
+    else       -> 3
+}
 
 @Composable
 fun MultipleChoicePanelContent(
@@ -94,21 +107,31 @@ fun MultipleChoicePanelContent(
         label         = "mc_value_alpha",
     )
 
-    val density            = LocalDensity.current.density
-    val optionItemHeightPx = MC_OPTION_ITEM_HEIGHT_DP * density
+    val density        = LocalDensity.current.density
+    val cellWidthPx    = MC_CELL_WIDTH_DP  * density
+    val cellHeightPx   = MC_CELL_HEIGHT_DP * density
     var showTapMenu by remember { mutableStateOf(false) }
-    // Panel height in pixels — captured by the Surface onSizeChanged so we can
-    // translate finger-in-panel coordinates into option-index under the popup
-    // (popup is anchored BottomCenter and grows upward from the panel bottom).
+    // Panel size in pixels — captured by the Surface onSizeChanged so we can
+    // translate finger-in-panel coordinates into the option cell under the popup.
+    // The popup is anchored BottomCenter, so it is horizontally centred on the
+    // panel with its bottom edge on the panel's bottom edge, growing upward.
+    var panelWidthPx  by remember { mutableStateOf(0f) }
     var panelHeightPx by remember { mutableStateOf(0f) }
 
-    fun indexUnderFinger(fingerY: Float): Int {
+    fun indexUnderFinger(fingerX: Float, fingerY: Float): Int {
         val optionCount = options.size + if (allowFreeEntry) 1 else 0
         if (optionCount <= 0) return -1
-        val popupHeightPx = optionCount * optionItemHeightPx
-        val popupTopY     = panelHeightPx - popupHeightPx
-        val rawIdx        = ((fingerY - popupTopY) / optionItemHeightPx).toInt()
-        return rawIdx.coerceIn(0, optionCount - 1)
+        val cols   = mcGridCols(optionCount)
+        val rows   = (optionCount + cols - 1) / cols
+        val popupW = cols * cellWidthPx
+        val popupH = rows * cellHeightPx
+        val left   = (panelWidthPx - popupW) / 2f
+        val top    = panelHeightPx - popupH
+        val col = ((fingerX - left) / cellWidthPx).toInt().coerceIn(0, cols - 1)
+        val row = ((fingerY - top)  / cellHeightPx).toInt().coerceIn(0, rows - 1)
+        val idx = row * cols + col
+        // Trailing cells of a partially-filled last row map to nothing.
+        return if (idx in 0 until optionCount) idx else -1
     }
 
     // Per docs/design-system/COLOUR.md: every panel uses the metric's
@@ -137,7 +160,10 @@ fun MultipleChoicePanelContent(
         color    = surfaceColor,
         modifier = modifier
             .fillMaxSize()
-            .onSizeChanged { panelHeightPx = it.height.toFloat() }
+            .onSizeChanged {
+                panelWidthPx  = it.width.toFloat()
+                panelHeightPx = it.height.toFloat()
+            }
             .panelGestures(key = metric.id) { event ->
                 when (event) {
                     is PanelGestureEvent.Tap -> {
@@ -154,18 +180,18 @@ fun MultipleChoicePanelContent(
                         // point edit-mode is permanently cancelled for this
                         // pointer.
                         if (options.isNotEmpty()) {
-                            hoveredIndex = indexUnderFinger(event.position.y)
+                            hoveredIndex = indexUnderFinger(event.position.x, event.position.y)
                         }
                     }
                     is PanelGestureEvent.OverlayDragStart -> {
                         if (options.isNotEmpty()) {
                             showOverlay  = true
-                            hoveredIndex = indexUnderFinger(event.position.y)
+                            hoveredIndex = indexUnderFinger(event.position.x, event.position.y)
                         }
                     }
                     is PanelGestureEvent.DragMove -> {
                         if (showOverlay && options.isNotEmpty()) {
-                            hoveredIndex = indexUnderFinger(event.position.y)
+                            hoveredIndex = indexUnderFinger(event.position.x, event.position.y)
                         }
                     }
                     is PanelGestureEvent.OverlayCommit -> {
@@ -244,60 +270,64 @@ fun MultipleChoicePanelContent(
                     // ongoing pointer stream in the parent Surface isn't cancelled.
                     properties       = PopupProperties(focusable = showTapMenu),
                 ) {
+                    // Grid of equal cells. Cell size MUST match the constants used by
+                    // indexUnderFinger so the hold-and-drag hit-test lines up with what
+                    // is drawn. Cells flow left-to-right, top-to-bottom; the optional
+                    // free-entry "Other…" is the final cell.
+                    val optionCount = options.size + if (allowFreeEntry) 1 else 0
+                    val cols        = mcGridCols(optionCount)
                     Surface(
                         shape           = MaterialTheme.shapes.medium,
                         color           = MaterialTheme.colorScheme.surface,
                         tonalElevation  = 8.dp,
                         shadowElevation = 8.dp,
-                        modifier        = Modifier.widthIn(min = 160.dp),
                     ) {
                         Column {
-                            options.forEachIndexed { index, option ->
-                                val isHovered = index == hoveredIndex
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .background(
-                                            if (isHovered) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
-                                            else Color.Transparent
-                                        )
-                                        .clickable(enabled = showTapMenu) {
-                                            onLogChoice(option)
-                                            showTapMenu  = false
-                                            hoveredIndex = -1
+                            (0 until optionCount step cols).forEach { rowStart ->
+                                Row {
+                                    for (c in 0 until cols) {
+                                        val index = rowStart + c
+                                        if (index >= optionCount) {
+                                            Spacer(
+                                                Modifier
+                                                    .width(MC_CELL_WIDTH_DP.dp)
+                                                    .height(MC_CELL_HEIGHT_DP.dp),
+                                            )
+                                            continue
                                         }
-                                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                                ) {
-                                    Text(
-                                        text  = option,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = if (isHovered) MaterialTheme.colorScheme.primary
-                                                else MaterialTheme.colorScheme.onSurface,
-                                    )
-                                }
-                            }
-                            if (allowFreeEntry) {
-                                val isHovered = hoveredIndex == options.size
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .background(
-                                            if (isHovered) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
-                                            else Color.Transparent
-                                        )
-                                        .clickable(enabled = showTapMenu) {
-                                            showFreeTextDialog = true
-                                            showTapMenu  = false
-                                            hoveredIndex = -1
+                                        val isFree    = allowFreeEntry && index == options.size
+                                        val isHovered = index == hoveredIndex
+                                        Box(
+                                            modifier = Modifier
+                                                .width(MC_CELL_WIDTH_DP.dp)
+                                                .height(MC_CELL_HEIGHT_DP.dp)
+                                                .background(
+                                                    if (isHovered) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
+                                                    else Color.Transparent
+                                                )
+                                                .clickable(enabled = showTapMenu) {
+                                                    if (isFree) showFreeTextDialog = true
+                                                    else onLogChoice(options[index])
+                                                    showTapMenu  = false
+                                                    hoveredIndex = -1
+                                                }
+                                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(
+                                                text      = if (isFree) "Other…" else options[index],
+                                                style     = MaterialTheme.typography.bodyLarge,
+                                                color     = when {
+                                                    isHovered -> MaterialTheme.colorScheme.primary
+                                                    isFree    -> MaterialTheme.colorScheme.onSurfaceVariant
+                                                    else      -> MaterialTheme.colorScheme.onSurface
+                                                },
+                                                maxLines  = 2,
+                                                overflow  = TextOverflow.Ellipsis,
+                                                textAlign = TextAlign.Center,
+                                            )
                                         }
-                                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                                ) {
-                                    Text(
-                                        text  = "Other…",
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = if (isHovered) MaterialTheme.colorScheme.primary
-                                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
+                                    }
                                 }
                             }
                         }

@@ -10,8 +10,8 @@ import com.eumeter.app.domain.repository.PanelRepository
 import com.eumeter.app.domain.usecase.LogMetricEntryUseCase
 import com.eumeter.app.domain.usecase.ObservePanelsWithLatestEntriesUseCase
 import com.eumeter.app.domain.usecase.ResetMetricsUseCase
-import com.eumeter.app.ui.EntryUndoPhase
 import com.eumeter.app.ui.EntryUndoStore
+import com.eumeter.app.ui.util.label
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -168,21 +168,36 @@ class HomeViewModel @Inject constructor(
      * Snapshot of a recently removed panel so the user can undo the deletion.
      * Captures both the [Panel] (for grid placement) and the metric IDs that
      * were assigned to it so re-insert restores the original metric set.
+     * [archivedMetricIds] holds metrics that were auto-archived as part of the
+     * deletion (because they had no other home panel) — undo must unarchive them.
      */
-    data class RemovedPanelSnapshot(val panel: Panel, val metricIds: List<Long>)
+    data class RemovedPanelSnapshot(
+        val panel: Panel,
+        val metricIds: List<Long>,
+        val archivedMetricIds: List<Long> = emptyList(),
+    )
 
     private val _lastRemovedPanel = MutableStateFlow<RemovedPanelSnapshot?>(null)
     val lastRemovedPanel: StateFlow<RemovedPanelSnapshot?> = _lastRemovedPanel.asStateFlow()
 
     fun removePanel(panelId: Long) {
         viewModelScope.launch {
-            val pwm = panelRepository.observePanelsWithMetrics().first()
-                .firstOrNull { it.panel.id == panelId } ?: return@launch
+            val allPanels = panelRepository.observePanelsWithMetrics().first()
+            val pwm = allPanels.firstOrNull { it.panel.id == panelId } ?: return@launch
+            // Invariant: archived ⇔ no home panel. For each metric that lived
+            // only in this panel, archive it so it doesn't become orphaned.
+            val toArchive = pwm.metrics.map { it.id }.filter { metricId ->
+                allPanels.none { other ->
+                    other.panel.id != panelId && other.metrics.any { it.id == metricId }
+                }
+            }
             _lastRemovedPanel.value = RemovedPanelSnapshot(
-                panel      = pwm.panel,
-                metricIds  = pwm.metrics.map { it.id },
+                panel             = pwm.panel,
+                metricIds         = pwm.metrics.map { it.id },
+                archivedMetricIds = toArchive,
             )
             panelRepository.deletePanel(pwm.panel)
+            toArchive.forEach { metricRepository.setArchived(it, true) }
         }
     }
 
@@ -191,6 +206,7 @@ class HomeViewModel @Inject constructor(
         val snap = _lastRemovedPanel.value ?: return
         _lastRemovedPanel.value = null
         viewModelScope.launch {
+            snap.archivedMetricIds.forEach { metricRepository.setArchived(it, false) }
             panelRepository.insertPanel(snap.panel, snap.metricIds)
         }
     }
@@ -539,7 +555,7 @@ class HomeViewModel @Inject constructor(
 
     fun activateManualEntry(metricId: Long, isInteger: Boolean, unit: String, currentValue: String) {
         val label = (_uiState.value as? HomeUiState.Success)
-            ?.panels?.flatMap { it.metrics }?.firstOrNull { it.id == metricId }?.name ?: ""
+            ?.panels?.flatMap { it.metrics }?.firstOrNull { it.id == metricId }?.label() ?: ""
         _manualEntryState.value = ManualEntryState(metricId, isInteger, unit, currentValue, metricLabel = label)
     }
 
@@ -579,7 +595,7 @@ class HomeViewModel @Inject constructor(
     private val recentlyLoggedJobs = mutableMapOf<Long, Job>()
 
     private fun markRecentlyLogged(metricId: Long, entryId: Long) {
-        recordLastEntry(entryId)
+        recordLastEntry(metricId, entryId)
         _recentlyLoggedMetricIds.value = _recentlyLoggedMetricIds.value + metricId
         recentlyLoggedJobs[metricId]?.cancel()
         recentlyLoggedJobs[metricId] = viewModelScope.launch {
@@ -595,16 +611,13 @@ class HomeViewModel @Inject constructor(
 
     // ── Last-logged entry undo ─────────────────────────────────────────────
     // State lives in EntryUndoStore (singleton) so EumeterRoot can render
-    // the chip above PulseOverlay without z-order issues.
+    // the chips above PulseOverlay without z-order issues. The store owns
+    // per-chip coalescing and 4 s auto-expiry.
 
-    private var entryUndoJob: Job? = null
-
-    private fun recordLastEntry(entryId: Long) {
-        entryUndoJob?.cancel()
-        entryUndoStore.set(EntryUndoPhase.Pending(entryId))
-        entryUndoJob = viewModelScope.launch {
-            delay(4_000L)
-            if (entryUndoStore.phase.value is EntryUndoPhase.Pending) entryUndoStore.set(null)
+    private fun recordLastEntry(metricId: Long, entryId: Long) {
+        viewModelScope.launch {
+            val label = metricRepository.getMetricById(metricId)?.label() ?: ""
+            entryUndoStore.appendPending(metricId, label, entryId)
         }
     }
 }

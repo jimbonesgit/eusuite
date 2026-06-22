@@ -92,6 +92,12 @@ class ManageViewModel @Inject constructor(
                         }
                     }
                 }
+            } else {
+                // Invariant: archived ⇔ no home panel. Unarchiving must restore
+                // a home panel if the metric has none.
+                val hasPanel = panelRepository.observePanelsWithMetrics().first()
+                    .any { pwm -> pwm.metrics.any { it.id == metric.id } }
+                if (!hasPanel) addToHome(metric.id)
             }
         }
     }

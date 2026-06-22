@@ -198,11 +198,21 @@ private fun CompoundSlidingPanel(
         try { parseColorOrDefault(JSONObject(displayConfig).optString("colorHex", ""), AmberGlow) }
         catch (_: Exception) { AmberGlow }
     }
+    val partialIllumination = remember(displayConfig) {
+        try { JSONObject(displayConfig).optBoolean("partialIllumination", true) }
+        catch (_: Exception) { true }
+    }
     val bgColor by animateColorAsState(
         targetValue   = when {
-            !panelWithMetrics.compoundSatisfied          -> BoolFalseDefault
-            panelWithMetrics.compoundActiveThisPeriod    -> satisfiedColor
-            else -> lerp(BoolFalseDefault, satisfiedColor, 0.45f)
+            partialIllumination -> when {
+                !panelWithMetrics.compoundSatisfied          -> BoolFalseDefault
+                panelWithMetrics.compoundActiveThisPeriod    -> satisfiedColor
+                else -> lerp(BoolFalseDefault, satisfiedColor, 0.45f)
+            }
+            else -> when {
+                panelWithMetrics.compoundActiveThisPeriod -> satisfiedColor
+                else                                      -> BoolFalseDefault
+            }
         },
         animationSpec = tween(300),
         label         = "compound_bg",
@@ -354,11 +364,21 @@ internal fun CompoundFrontFace(
         try { parseColorOrDefault(JSONObject(displayConfig).optString("colorHex", ""), AmberGlow) }
         catch (_: Exception) { AmberGlow }
     }
+    val partialIllumination = remember(displayConfig) {
+        try { JSONObject(displayConfig).optBoolean("partialIllumination", true) }
+        catch (_: Exception) { true }
+    }
     val bgColor by animateColorAsState(
         targetValue   = when {
-            !panelWithMetrics.compoundSatisfied          -> BoolFalseDefault
-            panelWithMetrics.compoundActiveThisPeriod    -> satisfiedColor
-            else -> lerp(BoolFalseDefault, satisfiedColor, 0.45f)
+            partialIllumination -> when {
+                !panelWithMetrics.compoundSatisfied          -> BoolFalseDefault
+                panelWithMetrics.compoundActiveThisPeriod    -> satisfiedColor
+                else -> lerp(BoolFalseDefault, satisfiedColor, 0.45f)
+            }
+            else -> when {
+                panelWithMetrics.compoundActiveThisPeriod -> satisfiedColor
+                else                                      -> BoolFalseDefault
+            }
         },
         animationSpec = tween(300),
         label         = "compound_front_bg",
@@ -481,7 +501,7 @@ internal fun CompoundFrontFace(
                     val childName = remember(childPwm.panel.displayConfig) {
                         try { JSONObject(childPwm.panel.displayConfig).optString("panelName", "") }
                         catch (_: Exception) { "" }
-                    }.ifBlank { childPwm.metrics.firstOrNull()?.name ?: "Panel" }
+                    }.ifBlank { childPwm.metrics.firstOrNull()?.label() ?: "Panel" }
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -566,7 +586,7 @@ internal fun CompoundFrontFace(
                             val grandName = remember(grandPwm.panel.displayConfig) {
                                 try { JSONObject(grandPwm.panel.displayConfig).optString("panelName", "") }
                                 catch (_: Exception) { "" }
-                            }.ifBlank { grandPwm.metrics.firstOrNull()?.name ?: "Panel" }
+                            }.ifBlank { grandPwm.metrics.firstOrNull()?.label() ?: "Panel" }
                             Row(
                                 modifier              = Modifier.fillMaxWidth(),
                                 verticalAlignment     = Alignment.CenterVertically,

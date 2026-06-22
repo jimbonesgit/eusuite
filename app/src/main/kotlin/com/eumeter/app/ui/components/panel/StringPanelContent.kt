@@ -145,7 +145,7 @@ fun StringPanelContent(
     if (showInput) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { showInput = false },
-            title  = { Text(metric.name) },
+            title  = { Text(metric.label()) },
             text   = {
                 OutlinedTextField(
                     value         = inputText,

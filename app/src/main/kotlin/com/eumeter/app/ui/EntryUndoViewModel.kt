@@ -4,15 +4,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.eumeter.app.domain.repository.MetricRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
- * ViewModel scoped to the Activity that drives the undo/redo chip rendered in
- * EumeterRoot (above PulseOverlay). Reads/writes state from [EntryUndoStore].
+ * ViewModel scoped to the Activity that drives the undo/redo chips rendered
+ * in EumeterRoot (above PulseOverlay). Per-chip expiry lives in
+ * [EntryUndoStore]; this VM just translates UI taps into store mutations.
  */
 @HiltViewModel
 class EntryUndoViewModel @Inject constructor(
@@ -20,38 +19,31 @@ class EntryUndoViewModel @Inject constructor(
     private val metricRepository: MetricRepository,
 ) : ViewModel() {
 
-    val phase: StateFlow<EntryUndoPhase?> = store.phase
+    val chips: StateFlow<List<UndoChip>> = store.chips
 
-    private var undoneExpireJob: Job? = null
-
-    fun undo() {
-        val pending = store.phase.value as? EntryUndoPhase.Pending ?: return
+    fun undo(chipId: Long) {
+        val chip = store.chips.value.firstOrNull { it.id == chipId } ?: return
+        val pending = chip.phase as? UndoChip.Phase.Pending ?: return
         viewModelScope.launch {
-            val entry = metricRepository.getEntryById(pending.entryId) ?: run {
-                store.set(null)
-                return@launch
-            }
-            metricRepository.deleteEntry(entry)
-            store.set(EntryUndoPhase.Undone(entry))
-            undoneExpireJob?.cancel()
-            undoneExpireJob = viewModelScope.launch {
-                delay(4_000L)
-                store.set(null)
-            }
+            val entries = pending.entryIds.mapNotNull { metricRepository.getEntryById(it) }
+            entries.forEach { metricRepository.deleteEntry(it) }
+            store.replace(chipId) { it.copy(phase = UndoChip.Phase.Undone(entries)) }
         }
     }
 
-    fun redo() {
-        val undone = store.phase.value as? EntryUndoPhase.Undone ?: return
-        undoneExpireJob?.cancel()
+    fun redo(chipId: Long) {
+        val chip = store.chips.value.firstOrNull { it.id == chipId } ?: return
+        val undone = chip.phase as? UndoChip.Phase.Undone ?: return
         viewModelScope.launch {
-            val newId = metricRepository.insertEntry(undone.entry)
-            store.set(EntryUndoPhase.Pending(newId, isRedo = true))
+            val newIds = undone.entries.map { metricRepository.insertEntry(it) }
+            store.replace(chipId) { it.copy(
+                phase  = UndoChip.Phase.Pending(newIds),
+                isRedo = true,
+            ) }
         }
     }
 
-    fun dismiss() {
-        undoneExpireJob?.cancel()
-        store.set(null)
+    fun dismiss(chipId: Long) {
+        store.remove(chipId)
     }
 }

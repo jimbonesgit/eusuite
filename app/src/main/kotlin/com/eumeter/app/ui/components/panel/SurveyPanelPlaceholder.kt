@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.ui.theme.BoolFalseDefault
+import com.eumeter.app.ui.util.label
 
 // Survey system is deferred. This placeholder is shown if a SURVEY-type panel is ever rendered.
 @OptIn(ExperimentalFoundationApi::class)
@@ -34,7 +35,7 @@ fun SurveyPanelPlaceholder(
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                text  = metric.name,
+                text  = metric.label(),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

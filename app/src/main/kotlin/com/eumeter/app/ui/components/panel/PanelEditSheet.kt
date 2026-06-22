@@ -89,6 +89,7 @@ import com.eumeter.app.ui.components.pulse.internal.hueArcColorAt
 import com.eumeter.app.ui.components.pulse.internal.hueArcContains
 import com.eumeter.app.ui.screens.manage.SegmentedSelector
 import com.eumeter.app.ui.util.COLOUR_PRESETS
+import com.eumeter.app.ui.util.label
 import com.eumeter.app.ui.util.parseColorOrDefault
 import com.eumeter.app.domain.model.PanelWithMetrics
 import com.eumeter.app.domain.model.SatRule
@@ -205,6 +206,7 @@ fun PanelEditSheet(
         )
     }
     var frontNumericMode by remember { mutableStateOf(cfg.optString("frontNumericMode", "none")) }
+    var partialIllumination by remember { mutableStateOf(cfg.optBoolean("partialIllumination", true)) }
 
     val hasNumericOrInteger = panelWithMetrics.metrics.any {
         it.inputType == Metric.InputType.NUMERIC || it.inputType == Metric.InputType.INTEGER
@@ -318,6 +320,7 @@ fun PanelEditSheet(
             if (satisfactionMode == "custom") out.put("satisfactionRule", satisfactionRule.toJson())
             if (showFrontPage) out.put("showFrontPage", true)
             if (frontNumericMode != "none") out.put("frontNumericMode", frontNumericMode)
+            if (!partialIllumination) out.put("partialIllumination", false)
         }
         onDisplayConfigChange(out.toString())
     }
@@ -517,6 +520,17 @@ fun PanelEditSheet(
                             onRemove  = null,
                         )
                     }
+                    Spacer(Modifier.height(4.dp))
+                    SwitchRow(
+                        label           = "Partial illumination",
+                        checked         = partialIllumination,
+                        onCheckedChange = { partialIllumination = it; pushDisplayConfig() },
+                    )
+                    Text(
+                        text  = "When off, the panel only glows if active this period (ignores goal history)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
                 HorizontalDivider()
             }
@@ -999,7 +1013,7 @@ private fun RuleGroupEditor(
                         modifier              = Modifier.fillMaxWidth(),
                     ) {
                         Text(
-                            text     = metric?.name ?: "Unknown",
+                            text     = metric?.label() ?: "Unknown",
                             style    = MaterialTheme.typography.bodyMedium,
                             color    = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.weight(1f),
@@ -1041,7 +1055,7 @@ private fun RuleGroupEditor(
                         DropdownMenuItem(
                             text    = {
                                 Text(
-                                    text  = m.name,
+                                    text  = m.label(),
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )
                             },

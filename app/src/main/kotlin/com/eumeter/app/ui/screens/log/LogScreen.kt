@@ -6,6 +6,9 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -63,6 +66,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -74,6 +80,10 @@ import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.MetricEntry
 import com.eumeter.app.domain.model.Pulse
 import com.eumeter.app.ui.components.TagPickerSection
+import com.eumeter.app.ui.util.completeColor
+import com.eumeter.app.ui.util.contrastingContentColor
+import com.eumeter.app.ui.util.incompleteColor
+import com.eumeter.app.ui.util.label
 import java.text.SimpleDateFormat
 import java.util.Date
 
@@ -109,6 +119,16 @@ fun LogScreen(
                 Text(state.message, color = MaterialTheme.colorScheme.error)
             }
             is LogUiState.Success -> {
+                // ── View-mode toggle: chronological timeline vs habit grid ──
+                LogViewToggle(mode = state.viewMode, onSelect = { viewModel.setViewMode(it) })
+
+                if (state.viewMode == LogViewMode.GRID) {
+                    HabitGridView(
+                        grid      = state.grid,
+                        onCellTap = { metricId, startMs, endMs -> viewModel.openGridCell(metricId, startMs, endMs) },
+                        modifier  = Modifier.weight(1f),
+                    )
+                } else {
                 // ── Date-range filter row ──────────────────────────────────
                 DateRangeFilterRow(
                     startMs   = state.filter.dateStartMs,
@@ -156,7 +176,7 @@ fun LogScreen(
                     var metricSearchQuery by remember { mutableStateOf("") }
                     val displayedMetrics = if (metricSearchQuery.isBlank()) state.metrics
                                           else state.metrics.filter {
-                                              it.name.contains(metricSearchQuery, ignoreCase = true)
+                                              it.label().contains(metricSearchQuery, ignoreCase = true)
                                           }
                     LazyRow(
                         modifier              = Modifier.padding(bottom = 4.dp),
@@ -193,21 +213,25 @@ fun LogScreen(
                                 )
                             }
                         }
-                        // Search icon button — toggles the search field below.
+                        // Search affordance — a labelled chip (icon + text) so it
+                        // reads clearly as "search metrics" rather than a bare,
+                        // easily-missed icon. Toggles the search field below.
                         item {
-                            IconButton(
+                            FilterChip(
+                                selected = metricSearchOpen,
                                 onClick  = {
                                     metricSearchOpen = !metricSearchOpen
                                     if (!metricSearchOpen) metricSearchQuery = ""
                                 },
-                                modifier = Modifier.size(36.dp),
-                            ) {
-                                Icon(
-                                    imageVector        = if (metricSearchOpen) Icons.Outlined.Close else Icons.Outlined.Search,
-                                    contentDescription = if (metricSearchOpen) "Close search" else "Search metrics",
-                                    modifier           = Modifier.size(18.dp),
-                                )
-                            }
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector        = if (metricSearchOpen) Icons.Outlined.Close else Icons.Outlined.Search,
+                                        contentDescription = null,
+                                        modifier           = Modifier.size(18.dp),
+                                    )
+                                },
+                                label = { Text(if (metricSearchOpen) "Close" else "Search") },
+                            )
                         }
                         // "All" sub-chip = clear the narrow set, i.e. include every metric in scope.
                         item {
@@ -221,7 +245,7 @@ fun LogScreen(
                             FilterChip(
                                 selected = metric.id in state.filter.metricIdNarrow,
                                 onClick  = { viewModel.toggleMetricNarrow(metric.id) },
-                                label    = { Text(metric.name) },
+                                label    = { Text(metric.label()) },
                             )
                         }
                     }
@@ -307,6 +331,7 @@ fun LogScreen(
                         }
                     }
                 }
+                } // end timeline mode
 
                 // ── Locked confirmation dialog ─────────────────────────────
                 if (state.pendingLockKey != null) {
@@ -1283,4 +1308,156 @@ private fun formatDateRange(startMs: Long?, endMs: Long?): String {
     val s   = startMs?.let { fmt.format(Date(it)) } ?: "…"
     val e   = endMs  ?.let { fmt.format(Date(it)) } ?: "now"
     return "$s → $e"
+}
+
+// ── Habit grid (data view) ──────────────────────────────────────────────────────
+
+@Composable
+private fun LogViewToggle(mode: LogViewMode, onSelect: (LogViewMode) -> Unit) {
+    Row(
+        modifier              = Modifier.padding(top = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        FilterChip(
+            selected = mode == LogViewMode.TIMELINE,
+            onClick  = { onSelect(LogViewMode.TIMELINE) },
+            label    = { Text("Timeline") },
+        )
+        FilterChip(
+            selected = mode == LogViewMode.GRID,
+            onClick  = { onSelect(LogViewMode.GRID) },
+            label    = { Text("Grid") },
+        )
+    }
+}
+
+/**
+ * Metrics × periods matrix. Each row is bucketed by that metric's OWN reset period
+ * (daily/weekly/rolling/etc., honouring its reset time-of-day), so cells carry their
+ * own absolute date and rows need not align. The metric-label column on the left is
+ * fixed; the period columns scroll horizontally together (all rows share one scroll
+ * state). Cells are coloured by goal-met using the metric's complete/incomplete
+ * colours, matching the home screen. Tapping a cell drills into the timeline filtered
+ * to that metric and period, where entries can be edited (lock confirmation applies).
+ *
+ * Columns are positional (leftmost = current period); since intervals can differ per
+ * row, each cell shows its own period date rather than relying on a shared header.
+ */
+@Composable
+private fun HabitGridView(
+    grid     : LogGrid,
+    onCellTap: (metricId: Long, startMs: Long, endMs: Long) -> Unit,
+    modifier : Modifier = Modifier,
+) {
+    if (grid.rows.isEmpty() || grid.columnCount == 0) {
+        Spacer(Modifier.height(64.dp))
+        Text(
+            text  = "No metric data yet.",
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        return
+    }
+    val hScroll = rememberScrollState()
+    val labelW  = 104.dp
+    val cellW   = 58.dp
+    val cellH   = 52.dp
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp)
+            .verticalScroll(rememberScrollState()),
+    ) {
+        // Positional header: leftmost = current period, then older.
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.width(labelW))
+            Row(modifier = Modifier.horizontalScroll(hScroll)) {
+                for (j in 0 until grid.columnCount) {
+                    Text(
+                        text      = if (j == 0) "Now" else "−$j",
+                        style     = MaterialTheme.typography.labelSmall,
+                        color     = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines  = 1,
+                        textAlign = TextAlign.Center,
+                        modifier  = Modifier.width(cellW).padding(vertical = 4.dp),
+                    )
+                }
+            }
+        }
+        HorizontalDivider()
+        grid.rows.forEach { row ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text     = row.metric.label(),
+                    style    = MaterialTheme.typography.bodySmall,
+                    color    = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.width(labelW).padding(end = 8.dp, top = 4.dp, bottom = 4.dp),
+                )
+                Row(modifier = Modifier.horizontalScroll(hScroll)) {
+                    row.cells.forEach { cell ->
+                        HabitCell(
+                            metric = row.metric,
+                            cell   = cell,
+                            width  = cellW,
+                            height = cellH,
+                            onTap  = { onCellTap(row.metric.id, cell.startMs, cell.endMs) },
+                        )
+                    }
+                }
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+        }
+        Spacer(Modifier.height(96.dp))
+    }
+}
+
+@Composable
+private fun HabitCell(
+    metric: Metric,
+    cell  : LogGridCell,
+    width : Dp,
+    height: Dp,
+    onTap : () -> Unit,
+) {
+    val bg = when {
+        !cell.hasData -> MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.25f)
+        cell.goalMet  -> metric.completeColor()
+        else          -> metric.incompleteColor()
+    }
+    val fg = if (cell.hasData) contrastingContentColor(bg)
+             else MaterialTheme.colorScheme.onSurfaceVariant
+    Column(
+        modifier = Modifier
+            .width(width)
+            .height(height)
+            .padding(2.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(bg)
+            .clickable { onTap() }
+            .padding(horizontal = 2.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        if (cell.display.isNotEmpty()) {
+            Text(
+                text      = cell.display,
+                style     = MaterialTheme.typography.labelMedium,
+                color     = fg,
+                maxLines  = 1,
+                overflow  = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+        }
+        // Each cell carries its own period date, since rows can use different intervals.
+        Text(
+            text      = cell.label,
+            style     = MaterialTheme.typography.labelSmall,
+            color     = fg.copy(alpha = 0.6f),
+            maxLines  = 1,
+            overflow  = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+        )
+    }
 }

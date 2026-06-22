@@ -75,11 +75,33 @@ fun Metric.incompleteColor(): Color = parseColorOrDefault(incompleteColorHex, Bo
 fun Metric.activeColor(goalMet: Boolean): Color =
     if (goalMet) completeColor() else incompleteColor()
 
-/** Display label for this metric on the home screen.
- *  Returns the `displayName` from config JSON when set, otherwise [name]. */
-fun Metric.label(): String =
-    try { JSONObject(config ?: "{}").optString("displayName", "").takeIf { it.isNotBlank() } ?: name }
-    catch (_: Exception) { name }
+/** Display label for this metric, used everywhere a metric name is shown to the user.
+ *  Returns the user-set `displayName` from config JSON when present, otherwise the
+ *  metric [name] with any internal de-duplication suffix stripped (see
+ *  [stripDedupeSuffix]). */
+fun Metric.label(): String {
+    val custom = try {
+        JSONObject(config ?: "{}").optString("displayName", "").takeIf { it.isNotBlank() }
+    } catch (_: Exception) { null }
+    return custom ?: name.stripDedupeSuffix(id)
+}
+
+/**
+ * The 14→15 schema migration appended " (<rowId>)" to duplicate metric names so a
+ * unique index could be added. That suffix is an internal artefact the user never
+ * typed and which confuses people ("where did this number come from?"), so it is
+ * hidden from display.
+ *
+ * To avoid clobbering a parenthetical the user *did* type, we only strip when the
+ * number inside the parentheses equals this metric's own row id — the exact value
+ * the migration used. A user-typed "Round (3)" is left intact unless 3 happens to be
+ * its row id, which is astronomically unlikely for any real label.
+ */
+private fun String.stripDedupeSuffix(id: Long): String {
+    if (id <= 0) return this
+    val match = Regex("""^(.*?)\s+\((\d+)\)$""").find(this) ?: return this
+    return if (match.groupValues[2].toLongOrNull() == id) match.groupValues[1] else this
+}
 
 /**
  * Returns the appropriate text colour for overlaying [background].

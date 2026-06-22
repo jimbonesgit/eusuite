@@ -1084,7 +1084,7 @@ private fun CompoundFolderOverlay(
                             // the row is dragged sideways out of the folder it sits over
                             // the dark scrim/homescreen, where only white reads.
                             Text(
-                                text  = metric.name,
+                                text  = metric.label(),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = Color.White,
                             )
@@ -1231,9 +1231,17 @@ private fun CompoundFolderAccessOverlay(
                     verticalAlignment     = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
+                    // The enclosing card is a Box+background (not a Surface), so
+                    // LocalContentColor is never set to onSurface and text/icons would
+                    // fall back to near-invisible black on the dark card — set the
+                    // colour explicitly. (Same class of bug as the dragged-row text.)
                     if (showBack) {
                         IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
+                            Icon(
+                                Icons.AutoMirrored.Outlined.ArrowBack,
+                                contentDescription = "Back",
+                                tint               = MaterialTheme.colorScheme.onSurface,
+                            )
                         }
                     }
                     val panelName = runCatching {
@@ -1242,13 +1250,18 @@ private fun CompoundFolderAccessOverlay(
                     }.getOrDefault("")
                     Text(
                         text     = panelName.ifBlank {
-                            panelWithMetrics.metrics.firstOrNull()?.name ?: "Panel"
+                            panelWithMetrics.metrics.firstOrNull()?.label() ?: "Panel"
                         },
                         style    = MaterialTheme.typography.titleMedium,
+                        color    = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f),
                     )
                     IconButton(onClick = onClose) {
-                        Icon(Icons.Outlined.Close, contentDescription = "Close")
+                        Icon(
+                            Icons.Outlined.Close,
+                            contentDescription = "Close",
+                            tint               = MaterialTheme.colorScheme.onSurface,
+                        )
                     }
                 }
                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
@@ -1263,13 +1276,19 @@ private fun CompoundFolderAccessOverlay(
                         }
                     }.sortedBy { it.first }
                 }
-                overlayItems.forEach { (_, item) ->
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(88.dp)
-                            .padding(vertical = 4.dp),
+                // Two-column grid, consistent with the home screen layout, instead
+                // of a single stack of full-width rows.
+                overlayItems.chunked(2).forEach { rowItems ->
+                    Row(
+                        modifier              = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                      rowItems.forEach { (_, item) ->
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(88.dp),
+                        ) {
                         when (item) {
                             is Metric -> SingleMetricPanel(
                                 metric            = item,
@@ -1306,6 +1325,10 @@ private fun CompoundFolderAccessOverlay(
                                 modifier         = Modifier.fillMaxSize(),
                             )
                         }
+                        }
+                      }
+                      // Keep a lone trailing tile at half-width rather than stretched.
+                      if (rowItems.size == 1) Spacer(modifier = Modifier.weight(1f))
                     }
                 }
             }
@@ -2255,12 +2278,12 @@ private fun EditFolderPopup(
     data class FolderEntry(val id: Long, val isChild: Boolean, val name: String, val pos: Int)
     var order by remember(pwm.metrics, pwm.childPanels, pwm.metricPositions) {
         val metricEntries = pwm.metrics.map { m ->
-            FolderEntry(m.id, false, m.name, pwm.metricPositions[m.id] ?: 0)
+            FolderEntry(m.id, false, m.label(), pwm.metricPositions[m.id] ?: 0)
         }
         val childEntries = pwm.childPanels.map { c ->
             val childName = runCatching {
                 org.json.JSONObject(c.panel.displayConfig).optString("panelName", "")
-            }.getOrDefault("").ifBlank { c.metrics.firstOrNull()?.name ?: "Panel" }
+            }.getOrDefault("").ifBlank { c.metrics.firstOrNull()?.label() ?: "Panel" }
             FolderEntry(c.panel.id, true, childName, c.panel.positionInParent)
         }
         mutableStateOf((metricEntries + childEntries).sortedBy { it.pos })

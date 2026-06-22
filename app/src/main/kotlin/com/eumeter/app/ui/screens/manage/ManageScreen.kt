@@ -96,6 +96,7 @@ import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.ui.components.TagPickerSection
 import com.eumeter.app.ui.screens.settings.SettingsViewModel
 import com.eumeter.app.ui.util.TimerEditItem
+import com.eumeter.app.ui.util.label
 import com.eumeter.app.ui.util.timerSoundOptions
 import kotlinx.coroutines.launch
 
@@ -190,7 +191,7 @@ fun ManageScreen(
     pendingDeleteMetric?.let { metric ->
         AlertDialog(
             onDismissRequest = { pendingDeleteMetric = null },
-            title   = { Text("Delete \"${metric.name}\"?") },
+            title   = { Text("Delete \"${metric.label()}\"?") },
             text    = { Text("This will permanently delete the metric and all its entries. This cannot be undone.") },
             confirmButton = {
                 TextButton(
@@ -224,7 +225,7 @@ private fun MetricListItem(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text  = metric.name,
+                text  = metric.label(),
                 style = MaterialTheme.typography.titleMedium,
                 color = if (metric.isArchived)
                     MaterialTheme.colorScheme.onSurfaceVariant

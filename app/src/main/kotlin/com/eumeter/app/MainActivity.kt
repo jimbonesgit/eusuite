@@ -12,7 +12,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
@@ -24,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,8 +47,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import com.eumeter.app.data.local.SettingsDataStore
 import com.eumeter.app.domain.usecase.BackupUseCase
-import com.eumeter.app.ui.EntryUndoPhase
 import com.eumeter.app.ui.EntryUndoViewModel
+import com.eumeter.app.ui.UndoChip
 import com.eumeter.app.ui.components.pulse.PulseOverlay
 import com.eumeter.app.ui.navigation.EumeterNavHost
 import com.eumeter.app.ui.navigation.Screen
@@ -101,8 +104,7 @@ private fun EumeterRoot() {
         label         = "scrim",
     )
     val undoVm: EntryUndoViewModel = hiltViewModel()
-    val phase by undoVm.phase.collectAsStateWithLifecycle()
-    var undoSwipeX by remember(phase) { mutableStateOf(0f) }
+    val chips by undoVm.chips.collectAsStateWithLifecycle()
 
     Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         EumeterNavHost(navController = navController)
@@ -114,55 +116,68 @@ private fun EumeterRoot() {
             isOnHome          = isOnHome,
             modifier          = Modifier.fillMaxSize(),
         )
-        // ── Saved · Undo chip ────────────────────────────────────────────────
-        // Rendered above PulseOverlay so it is never hidden behind the overlay.
-        // Design matches PostPulseChip exactly (shapes.extraLarge, surfaceVariant,
-        // tonalElevation 4 dp, labelLarge). Swipe to dismiss, tap to undo.
-        AnimatedVisibility(
-            visible  = phase != null,
-            enter    = fadeIn(),
-            exit     = fadeOut(),
-            modifier = Modifier
+        // ── Undo chip stack ─────────────────────────────────────────────────
+        // Rendered above PulseOverlay so chips are never hidden behind it.
+        // One chip per active metric burst, stacked vertically. Each chip:
+        // swipe-X to dismiss, tap to undo (or redo if Undone).
+        Column(
+            modifier            = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .padding(bottom = 80.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Surface(
-                shape          = MaterialTheme.shapes.extraLarge,
-                color          = MaterialTheme.colorScheme.surfaceVariant,
-                tonalElevation = 4.dp,
-                modifier       = Modifier
-                    .offset { IntOffset(undoSwipeX.roundToInt(), 0) }
-                    .pointerInput(phase) {
-                        detectHorizontalDragGestures(
-                            onDragEnd    = {
-                                if (abs(undoSwipeX) > 80.dp.toPx()) undoVm.dismiss()
-                                else undoSwipeX = 0f
-                            },
-                            onDragCancel = { undoSwipeX = 0f },
-                        ) { _, amount -> undoSwipeX += amount }
-                    }
-                    .clickable {
-                        when (val p = phase) {
-                            is EntryUndoPhase.Pending -> undoVm.undo()
-                            is EntryUndoPhase.Undone  -> undoVm.redo()
-                            null                      -> {}
+            chips.forEach { chip ->
+                key(chip.id) {
+                    var swipeX by remember { mutableStateOf(0f) }
+                    AnimatedVisibility(
+                        visible = true,
+                        enter   = fadeIn(),
+                        exit    = fadeOut(),
+                    ) {
+                        Surface(
+                            shape          = MaterialTheme.shapes.extraLarge,
+                            color          = MaterialTheme.colorScheme.surfaceVariant,
+                            tonalElevation = 4.dp,
+                            modifier       = Modifier
+                                .offset { IntOffset(swipeX.roundToInt(), 0) }
+                                .pointerInput(chip.id) {
+                                    detectHorizontalDragGestures(
+                                        onDragEnd    = {
+                                            if (abs(swipeX) > 80.dp.toPx()) undoVm.dismiss(chip.id)
+                                            else swipeX = 0f
+                                        },
+                                        onDragCancel = { swipeX = 0f },
+                                    ) { _, amount -> swipeX += amount }
+                                }
+                                .clickable {
+                                    when (chip.phase) {
+                                        is UndoChip.Phase.Pending -> undoVm.undo(chip.id)
+                                        is UndoChip.Phase.Undone  -> undoVm.redo(chip.id)
+                                    }
+                                }
+                                .wrapContentWidth(),
+                        ) {
+                            Text(
+                                text     = chipText(chip),
+                                style    = MaterialTheme.typography.labelLarge,
+                                color    = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            )
                         }
                     }
-                    .wrapContentWidth(),
-            ) {
-                val p = phase
-                Text(
-                    text     = when (p) {
-                        is EntryUndoPhase.Pending -> if (p.isRedo) "Redone  ·  tap to undo" else "Saved  ·  Undo"
-                        is EntryUndoPhase.Undone  -> "Undone  ·  tap to redo"
-                        null                      -> ""
-                    },
-                    style    = MaterialTheme.typography.labelLarge,
-                    color    = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                )
+                }
             }
         }
+    }
+}
+
+private fun chipText(chip: UndoChip): String {
+    val name = chip.metricLabel.ifBlank { "Entry" }
+    return when (chip.phase) {
+        is UndoChip.Phase.Pending ->
+            if (chip.isRedo) "$name  ·  Redone — tap to undo" else "$name  ·  Undo"
+        is UndoChip.Phase.Undone  -> "$name  ·  Undone — tap to redo"
     }
 }
