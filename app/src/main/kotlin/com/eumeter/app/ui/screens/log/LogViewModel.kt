@@ -107,14 +107,18 @@ data class LogDay(
 
 enum class LogViewMode { TIMELINE, GRID }
 
-/** One cell: a metric's outcome for one of its own periods. */
+/** Bucket unit for the grid view. Applied uniformly to all metric rows. */
+enum class GridPeriodUnit { DAY, WEEK, MONTH }
+
+/** One cell: a metric's logged entries for one calendar period. */
 data class LogGridCell(
-    val hasData: Boolean,
-    val goalMet: Boolean,
-    val display: String,   // "" when no data
-    val startMs: Long,     // period start (inclusive) — for drill-down
-    val endMs  : Long,     // period end (inclusive)
-    val label  : String,   // absolute period label, e.g. "Jun 18" / "Jun 14–20"
+    val hasData : Boolean,
+    val goalMet : Boolean,
+    val display : String,              // "" when no data; "N×" when multiple entries
+    val startMs : Long,                // period start (inclusive)
+    val endMs   : Long,                // period end (inclusive)
+    val label   : String,              // human period label, e.g. "Jun 18"
+    val entries : List<MetricEntry>,   // raw entries in this period, for detail view
 )
 
 /** One row: a metric and its cells. cells[0] = current period, ascending age. */
@@ -139,6 +143,7 @@ sealed class LogUiState {
         val pendingLockKey: String?,        // confirmation dialog pending key
         val viewMode      : LogViewMode,    // timeline vs grid
         val grid          : LogGrid,        // habit-matrix data view
+        val gridUnit      : GridPeriodUnit, // bucket unit for grid columns
     ) : LogUiState()
     data class Error(val message: String) : LogUiState()
 }
@@ -184,6 +189,7 @@ class LogViewModel @Inject constructor(
 
     private val _filter = MutableStateFlow(LogFilter())
     private val _viewMode = MutableStateFlow(LogViewMode.TIMELINE)
+    private val _gridUnit = MutableStateFlow(GridPeriodUnit.DAY)
 
     /** Single state for expanded/pending-lock to eliminate the race between combine and a
      *  separate patch coroutine. Both are now driven by the same combine flow. */
@@ -207,13 +213,15 @@ class LogViewModel @Inject constructor(
                     metricRepository.observeAllEntries(),
                     metricRepository.observeAll(),
                 ) { entries, metrics -> entries to metrics },
-                combine(_filter, dayChangeOffsetMs, _viewMode) { filter, offset, vm -> Triple(filter, offset, vm) },
+                combine(_filter, dayChangeOffsetMs, _viewMode, _gridUnit) { filter, offset, vm, gu -> (filter to offset) to (vm to gu) },
                 _interaction,
             ) { pulsesAndNotes, huesAndAudio, entriesAndMetrics, filterOffsetMode, interaction ->
                 val (pulses, notes)            = pulsesAndNotes
                 val (hues, audioList)          = huesAndAudio
                 val (entries, metrics)         = entriesAndMetrics
-                val (filter, dayOffset, viewMode) = filterOffsetMode
+                val (filterAndOffset, modeAndUnit) = filterOffsetMode
+                val (filter, dayOffset)        = filterAndOffset
+                val (viewMode, gridUnit)       = modeAndUnit
                 val metricMap = metrics.associateBy { it.id }
 
                 // Tag every entry with its kind so filtering is a single set-membership test.
@@ -310,7 +318,8 @@ class LogViewModel @Inject constructor(
                     expandedKey    = interaction.expandedKey,
                     pendingLockKey = interaction.pendingLockKey,
                     viewMode       = viewMode,
-                    grid           = buildGrid(entries, scopedMetrics, filter, System.currentTimeMillis()),
+                    grid           = buildGrid(entries, scopedMetrics, filter, System.currentTimeMillis(), gridUnit, dayOffset),
+                    gridUnit       = gridUnit,
                 )
             }.collect { state -> _uiState.value = state }
         }
@@ -378,21 +387,7 @@ class LogViewModel @Inject constructor(
     }
 
     fun setViewMode(mode: LogViewMode) { _viewMode.value = mode }
-
-    /**
-     * Drill into a single grid cell: narrow the timeline to that metric on that
-     * logical day and switch to timeline mode, reusing the existing entry editor
-     * and lock-confirmation flow.
-     */
-    fun openGridCell(metricId: Long, startMs: Long, endMs: Long) {
-        _filter.value = _filter.value.copy(
-            kinds          = setOf(LogEntryKind.METRIC),
-            metricIdNarrow = setOf(metricId),
-            dateStartMs    = startMs,
-            dateEndMs      = endMs,
-        )
-        _viewMode.value = LogViewMode.TIMELINE
-    }
+    fun setGridUnit(unit: GridPeriodUnit) { _gridUnit.value = unit }
 
     fun toggleExpanded(key: String) {
         _interaction.value = _interaction.value.let {
@@ -491,88 +486,80 @@ class LogViewModel @Inject constructor(
 
     // ── Habit-grid construction ─────────────────────────────────────────────────
 
-    private val cellDateFormat = java.text.SimpleDateFormat("MMM d", java.util.Locale.getDefault())
-
     /**
-     * Build the metrics × periods matrix. Each row is bucketed by its OWN reset
-     * period (see [periodWindowsBack]); columns are positional. Rows are the scoped,
-     * loggable metrics (honouring the per-metric narrow). The entry-kind chips and
-     * the timeline date-range filter are ignored here — both are timeline concepts;
-     * the grid always shows the most recent [GRID_MAX_PERIODS] periods up to now.
+     * Build the metrics × periods matrix. Columns are bucketed by [unit] (DAY/WEEK/MONTH)
+     * uniformly for all rows — the user controls this via the toggle in the grid view.
+     * Per-metric reset config is used only for goal evaluation, not for column boundaries.
      */
     private fun buildGrid(
         rawEntries   : List<MetricEntry>,
         scopedMetrics: List<Metric>,
         filter       : LogFilter,
         now          : Long,
+        unit         : GridPeriodUnit,
+        dayOffsetMs  : Long,
     ): LogGrid {
         val rowMetrics = scopedMetrics
             .filter { it.inputType != Metric.InputType.SPACER }
             .let { ms -> if (filter.metricIdNarrow.isNotEmpty()) ms.filter { it.id in filter.metricIdNarrow } else ms }
         if (rowMetrics.isEmpty()) return LogGrid(emptyList(), 0)
 
+        val labelFmt = when (unit) {
+            GridPeriodUnit.DAY, GridPeriodUnit.WEEK -> java.text.SimpleDateFormat("MMM d", java.util.Locale.getDefault())
+            GridPeriodUnit.MONTH                    -> java.text.SimpleDateFormat("MMM yy", java.util.Locale.getDefault())
+        }
+        val windows  = unitWindowsBack(unit, now, dayOffsetMs)
         val byMetric = rawEntries.groupBy { it.metricId }
-        var maxCells = 0
         val rows = rowMetrics.map { metric ->
             val cfg     = safeGridCfg(metric.config)
-            val windows = periodWindowsBack(cfg, now, GRID_MAX_PERIODS)
             val entries = byMetric[metric.id].orEmpty()
             val cells = windows.map { (start, end) ->
                 val inPeriod = entries.filter { it.timestamp in start..end }
-                cellFor(metric, cfg, inPeriod, start, end)
+                cellFor(metric, cfg, inPeriod, start, end, labelFmt)
             }
-            maxCells = maxOf(maxCells, cells.size)
             LogGridRow(metric, cells)
         }
-        return LogGrid(rows, maxCells)
+        return LogGrid(rows, windows.size)
     }
 
     /**
-     * The [count] most recent period windows for a metric, current period first,
-     * each as an inclusive [start, end]. Respects resetMode/periodMode:
-     *  - "fixed" (default): anchored periods via [periodAnchorMs] — honours the
-     *    reset time-of-day (default 04:00) and weekly/monthly anchors.
-     *  - "rolling": fixed-width buckets of periodHours back from now.
-     *  - "none"/"never": a single all-time window.
+     * Calendar-aligned period windows back from [now], based on [unit].
+     * All rows share the same windows — the unit is a view-level setting, not per-metric.
+     * Window counts: DAY=30, WEEK=12, MONTH=12.
      */
-    private fun periodWindowsBack(cfg: org.json.JSONObject, now: Long, count: Int): List<Pair<Long, Long>> {
-        val mode = cfg.optString("resetMode", "").ifEmpty { cfg.optString("periodMode", "fixed") }
-        return when (mode) {
-            "none", "never" -> listOf(0L to now)
-            "rolling" -> {
-                val w = (cfg.optDouble("periodHours", 24.0) * 3_600_000.0).toLong().coerceAtLeast(1L)
-                (0 until count).map { k ->
-                    val end = if (k == 0) now else now - k * w - 1
-                    (now - (k + 1) * w) to end
-                }
-            }
-            else -> { // fixed
-                val anchor = cfg.optString("periodResetAnchor", "04:00")
-                val out = ArrayList<Pair<Long, Long>>(count)
-                var end = now
-                repeat(count) {
-                    if (end <= 0) return@repeat
-                    val start = periodAnchorMs(anchor, end)
-                    out.add(start to end)
-                    end = start - 1
-                }
-                out
-            }
+    private fun unitWindowsBack(unit: GridPeriodUnit, now: Long, dayOffsetMs: Long): List<Pair<Long, Long>> {
+        val h = (dayOffsetMs / 3_600_000L).toInt()
+        val m = ((dayOffsetMs % 3_600_000L) / 60_000L).toInt()
+        val timeStr = "%02d:%02d".format(h, m)
+        val (anchor, count) = when (unit) {
+            GridPeriodUnit.DAY   -> timeStr          to 30
+            GridPeriodUnit.WEEK  -> "MON $timeStr"   to 12
+            GridPeriodUnit.MONTH -> "1 $timeStr"     to 12
         }
+        val out = ArrayList<Pair<Long, Long>>(count)
+        var end = now
+        repeat(count) {
+            if (end <= 0) return@repeat
+            val start = periodAnchorMs(anchor, end)
+            out.add(start to end)
+            end = start - 1
+        }
+        return out
     }
 
     private fun cellFor(
-        metric    : Metric,
-        cfg       : org.json.JSONObject,
-        inPeriod  : List<MetricEntry>,
-        startMs   : Long,
-        endMs     : Long,
+        metric   : Metric,
+        cfg      : org.json.JSONObject,
+        inPeriod : List<MetricEntry>,
+        startMs  : Long,
+        endMs    : Long,
+        labelFmt : java.text.SimpleDateFormat,
     ): LogGridCell {
-        val label = cellDateFormat.format(Date(startMs.coerceAtLeast(0L)))
+        val label = labelFmt.format(Date(startMs.coerceAtLeast(0L)))
         if (inPeriod.isEmpty())
-            return LogGridCell(hasData = false, goalMet = false, display = "", startMs = startMs, endMs = endMs, label = label)
+            return LogGridCell(hasData = false, goalMet = false, display = "", startMs = startMs, endMs = endMs, label = label, entries = emptyList())
         val latest = inPeriod.maxByOrNull { it.timestamp }
-        val (met, display) = when (metric.inputType) {
+        val (met, singleDisplay) = when (metric.inputType) {
             Metric.InputType.BOOLEAN -> {
                 val goalBool = if (cfg.has("goalValue")) cfg.optBoolean("goalValue", true) else true
                 val m = if (cfg.has("goalCount"))
@@ -595,7 +582,8 @@ class LogViewModel @Inject constructor(
                 m to (latest?.valueText ?: "").take(8)
             }
         }
-        return LogGridCell(hasData = true, goalMet = met, display = display, startMs = startMs, endMs = endMs, label = label)
+        val display = if (inPeriod.size > 1) "${inPeriod.size}×" else singleDisplay
+        return LogGridCell(hasData = true, goalMet = met, display = display, startMs = startMs, endMs = endMs, label = label, entries = inPeriod)
     }
 
     private fun goalMetNumeric(cfg: org.json.JSONObject, value: Double, count: Int): Boolean = when {
@@ -614,7 +602,5 @@ class LogViewModel @Inject constructor(
     private fun safeGridCfg(config: String?): org.json.JSONObject =
         try { org.json.JSONObject(config ?: "{}") } catch (_: Exception) { org.json.JSONObject() }
 
-    private companion object {
-        const val GRID_MAX_PERIODS = 14
-    }
 }
+

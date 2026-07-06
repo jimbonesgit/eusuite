@@ -124,9 +124,10 @@ fun LogScreen(
 
                 if (state.viewMode == LogViewMode.GRID) {
                     HabitGridView(
-                        grid      = state.grid,
-                        onCellTap = { metricId, startMs, endMs -> viewModel.openGridCell(metricId, startMs, endMs) },
-                        modifier  = Modifier.weight(1f),
+                        grid         = state.grid,
+                        gridUnit     = state.gridUnit,
+                        onUnitChange = { viewModel.setGridUnit(it) },
+                        modifier     = Modifier.weight(1f),
                     )
                 } else {
                 // ── Date-range filter row ──────────────────────────────────
@@ -1332,23 +1333,21 @@ private fun LogViewToggle(mode: LogViewMode, onSelect: (LogViewMode) -> Unit) {
 }
 
 /**
- * Metrics × periods matrix. Each row is bucketed by that metric's OWN reset period
- * (daily/weekly/rolling/etc., honouring its reset time-of-day), so cells carry their
- * own absolute date and rows need not align. The metric-label column on the left is
- * fixed; the period columns scroll horizontally together (all rows share one scroll
- * state). Cells are coloured by goal-met using the metric's complete/incomplete
- * colours, matching the home screen. Tapping a cell drills into the timeline filtered
- * to that metric and period, where entries can be edited (lock confirmation applies).
- *
- * Columns are positional (leftmost = current period); since intervals can differ per
- * row, each cell shows its own period date rather than relying on a shared header.
+ * Metrics × periods matrix. Columns are bucketed by [gridUnit] (Day/Week/Month),
+ * applied uniformly to all rows. Each row is a metric; each cell shows logged
+ * data for that period. Tapping a cell opens a detail sheet listing all entries
+ * in that period — no timeline navigation.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun HabitGridView(
-    grid     : LogGrid,
-    onCellTap: (metricId: Long, startMs: Long, endMs: Long) -> Unit,
-    modifier : Modifier = Modifier,
+    grid        : LogGrid,
+    gridUnit    : GridPeriodUnit,
+    onUnitChange: (GridPeriodUnit) -> Unit,
+    modifier    : Modifier = Modifier,
 ) {
+    var detailCell by remember { mutableStateOf<Pair<Metric, LogGridCell>?>(null) }
+
     if (grid.rows.isEmpty() || grid.columnCount == 0) {
         Spacer(Modifier.height(64.dp))
         Text(
@@ -1368,6 +1367,23 @@ private fun HabitGridView(
             .padding(top = 8.dp)
             .verticalScroll(rememberScrollState()),
     ) {
+        // Unit toggle: Day / Week / Month
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(bottom = 4.dp),
+        ) {
+            GridPeriodUnit.entries.forEach { unit ->
+                FilterChip(
+                    selected = unit == gridUnit,
+                    onClick  = { onUnitChange(unit) },
+                    label    = { Text(when (unit) {
+                        GridPeriodUnit.DAY   -> "Day"
+                        GridPeriodUnit.WEEK  -> "Week"
+                        GridPeriodUnit.MONTH -> "Month"
+                    }) },
+                )
+            }
+        }
         // Positional header: leftmost = current period, then older.
         Row(verticalAlignment = Alignment.CenterVertically) {
             Spacer(Modifier.width(labelW))
@@ -1402,7 +1418,7 @@ private fun HabitGridView(
                             cell   = cell,
                             width  = cellW,
                             height = cellH,
-                            onTap  = { onCellTap(row.metric.id, cell.startMs, cell.endMs) },
+                            onTap  = { detailCell = row.metric to cell },
                         )
                     }
                 }
@@ -1410,6 +1426,66 @@ private fun HabitGridView(
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
         }
         Spacer(Modifier.height(96.dp))
+    }
+
+    val detail = detailCell
+    if (detail != null) {
+        val (metric, cell) = detail
+        val timeFormat = remember { SimpleDateFormat("MMM d, HH:mm", java.util.Locale.getDefault()) }
+        androidx.compose.material3.ModalBottomSheet(
+            onDismissRequest = { detailCell = null },
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text  = metric.label(),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    text  = cell.label,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                if (cell.entries.isEmpty()) {
+                    Text(
+                        text  = "No entries in this period.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    cell.entries.sortedByDescending { it.timestamp }.forEach { entry ->
+                        Row(
+                            modifier              = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment     = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text  = timeFormat.format(Date(entry.timestamp)),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            val value = when {
+                                entry.valueBool    != null -> if (entry.valueBool) "✓" else "✗"
+                                entry.valueNumeric != null -> "%.2g".format(entry.valueNumeric).trimEnd('0').trimEnd('.')
+                                entry.valueInt     != null -> entry.valueInt.toString()
+                                entry.valueText    != null -> entry.valueText
+                                else                       -> "—"
+                            }
+                            Text(
+                                text  = value ?: "—",
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

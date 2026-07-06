@@ -1,6 +1,7 @@
 package com.eumeter.app.domain.usecase
 
 import com.eumeter.app.domain.model.Panel
+import com.eumeter.app.domain.model.allMetricIds
 import com.eumeter.app.domain.repository.MetricRepository
 import com.eumeter.app.domain.repository.PanelRepository
 import com.eumeter.app.ui.components.grid.GRID_COLUMNS
@@ -21,7 +22,7 @@ class RepairArchiveInvariantUseCase @Inject constructor(
         val activeMetrics = metricRepository.observeActive().first()
         if (activeMetrics.isEmpty()) return
         val panels = panelRepository.observePanelsWithMetrics().first()
-        val onHome = panels.flatMap { pwm -> pwm.metrics.map { it.id } }.toSet()
+        val onHome = panels.allMetricIds()
         val orphans = activeMetrics.filter { it.id !in onHome }
         if (orphans.isEmpty()) return
 

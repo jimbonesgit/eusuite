@@ -3,6 +3,7 @@ package com.eumeter.app.ui.screens.manage
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.eumeter.app.domain.model.Metric
+import com.eumeter.app.domain.model.allMetricIds
 import com.eumeter.app.domain.repository.MetricRepository
 import com.eumeter.app.domain.repository.PanelRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -43,9 +44,9 @@ class ManageViewModel @Inject constructor(
         }
     }
 
-    /** metricIds that currently have at least one panel on the home screen. */
+    /** metricIds that currently have at least one panel on the home screen (including nested panels). */
     val metricIdsWithPanels: StateFlow<Set<Long>> = panelRepository.observePanelsWithMetrics()
-        .map { panels -> panels.flatMap { it.metrics.map { m -> m.id } }.toSet() }
+        .map { panels -> panels.allMetricIds() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
     /** Create a 1×1 panel for [metricId] at the next free grid cell. */
@@ -95,8 +96,7 @@ class ManageViewModel @Inject constructor(
             } else {
                 // Invariant: archived ⇔ no home panel. Unarchiving must restore
                 // a home panel if the metric has none.
-                val hasPanel = panelRepository.observePanelsWithMetrics().first()
-                    .any { pwm -> pwm.metrics.any { it.id == metric.id } }
+                val hasPanel = metric.id in panelRepository.observePanelsWithMetrics().first().allMetricIds()
                 if (!hasPanel) addToHome(metric.id)
             }
         }

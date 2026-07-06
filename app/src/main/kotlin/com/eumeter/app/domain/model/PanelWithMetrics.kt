@@ -37,3 +37,11 @@ data class PanelWithMetrics(
      */
     val panelGoalResult: GoalResult? = null,
 )
+
+/** All metric IDs in this panel and recursively in all nested child panels. */
+fun PanelWithMetrics.allMetricIds(): Set<Long> =
+    metrics.map { it.id }.toSet() + childPanels.flatMap { it.allMetricIds() }
+
+/** All metric IDs across a list of top-level panels, including all nested children. */
+fun List<PanelWithMetrics>.allMetricIds(): Set<Long> =
+    flatMap { it.allMetricIds() }.toHashSet()

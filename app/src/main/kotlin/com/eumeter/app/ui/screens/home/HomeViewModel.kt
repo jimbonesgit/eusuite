@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.Panel
 import com.eumeter.app.domain.model.PanelWithMetrics
+import com.eumeter.app.domain.model.allMetricIds
 import com.eumeter.app.domain.repository.MetricRepository
 import com.eumeter.app.domain.repository.PanelRepository
 import com.eumeter.app.domain.usecase.LogMetricEntryUseCase
@@ -184,13 +185,12 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             val allPanels = panelRepository.observePanelsWithMetrics().first()
             val pwm = allPanels.firstOrNull { it.panel.id == panelId } ?: return@launch
-            // Invariant: archived ⇔ no home panel. For each metric that lived
-            // only in this panel, archive it so it doesn't become orphaned.
-            val toArchive = pwm.metrics.map { it.id }.filter { metricId ->
-                allPanels.none { other ->
-                    other.panel.id != panelId && other.metrics.any { it.id == metricId }
-                }
-            }
+            // Collect ALL metric IDs in this panel's subtree (direct + nested children).
+            val idsInSubtree = pwm.allMetricIds()
+            // Metrics that exist in at least one other panel (including other nested panels)
+            // should NOT be archived — only true orphans.
+            val idsInOtherPanels = allPanels.filter { it.panel.id != panelId }.allMetricIds()
+            val toArchive = (idsInSubtree - idsInOtherPanels).toList()
             _lastRemovedPanel.value = RemovedPanelSnapshot(
                 panel             = pwm.panel,
                 metricIds         = pwm.metrics.map { it.id },
