@@ -196,9 +196,10 @@ class PulseViewModel @Inject constructor(
             entry.pulseId?.let { id ->
                 pulseRepository.getById(id)?.let { pulseRepository.delete(it) }
             }
-            entry.noteId?.let { noteDao.deleteById(it) }
-            entry.hueId?.let { hueDao.deleteById(it) }
-            entry.audioId?.let { audioDao.deleteById(it) }
+            val now = System.currentTimeMillis()
+            entry.noteId?.let { noteDao.deleteById(it, now) }
+            entry.hueId?.let { hueDao.deleteById(it, now) }
+            entry.audioId?.let { audioDao.deleteById(it, now) }
             dismissEntry(timestamp)
         }
     }
@@ -271,7 +272,7 @@ class PulseViewModel @Inject constructor(
         viewModelScope.launch {
             val entry = _uiState.value.pendingEntries.find { it.originTimestamp == timestamp } ?: return@launch
             val hid = entry.hueId ?: return@launch
-            hueDao.deleteById(hid)
+            hueDao.deleteById(hid, System.currentTimeMillis())
             transformEntry(timestamp) { it.copy(hueId = null, hueColorArgb = null) }
         }
     }
@@ -281,7 +282,7 @@ class PulseViewModel @Inject constructor(
         viewModelScope.launch {
             val entry = _uiState.value.pendingEntries.find { it.originTimestamp == timestamp } ?: return@launch
             val nid = entry.noteId ?: return@launch
-            noteDao.deleteById(nid)
+            noteDao.deleteById(nid, System.currentTimeMillis())
             transformEntry(timestamp) { it.copy(noteId = null, noteText = null) }
         }
     }

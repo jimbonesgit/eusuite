@@ -20,9 +20,13 @@ interface HueDao {
     @Query("SELECT * FROM hues WHERE id = :id")
     suspend fun getById(id: Long): HueEntity?
 
-    @Query("SELECT * FROM hues ORDER BY timestamp DESC")
+    @Query("SELECT * FROM hues WHERE deletedAt IS NULL ORDER BY timestamp DESC")
     fun observeAll(): Flow<List<HueEntity>>
 
-    @Query("DELETE FROM hues WHERE id = :id")
-    suspend fun deleteById(id: Long)
+    /** Includes soft-deleted rows — backup export only. */
+    @Query("SELECT * FROM hues ORDER BY timestamp DESC")
+    suspend fun getAllForBackup(): List<HueEntity>
+
+    @Query("UPDATE hues SET deletedAt = :now WHERE id = :id")
+    suspend fun deleteById(id: Long, now: Long)
 }

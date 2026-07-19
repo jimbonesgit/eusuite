@@ -13,4 +13,9 @@ data class MetricEntry(
     val isSummary: Boolean = false,
     /** Auto-written by ResetMetricsUseCase at each period boundary; never a real user entry. */
     val isReset: Boolean = false,
+    /** Entered after the fact via the Log's "add past entry" flow — real data,
+     *  but flagged so analysis can distinguish it from live-at-the-time logging. */
+    val isBackfill: Boolean = false,
+    /** Free-form comma-separated tags (annotation). */
+    val tags: String? = null,
 )

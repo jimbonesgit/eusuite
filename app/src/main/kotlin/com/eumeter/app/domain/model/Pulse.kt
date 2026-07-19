@@ -6,4 +6,6 @@ data class Pulse(
     val timestamp: Long,
     val editLockedAt: Long? = null,
     val note: String? = null,
+    /** Free-form comma-separated tags (annotation). */
+    val tags: String? = null,
 )

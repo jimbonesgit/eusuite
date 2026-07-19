@@ -10,6 +10,7 @@ interface MetricRepository {
     fun observeAllEntries(): Flow<List<MetricEntry>>
     suspend fun getMetricById(id: Long): Metric?
     suspend fun getMetricByName(name: String): Metric?
+    suspend fun getMetricBySurveyId(surveyId: Long): Metric?
     suspend fun insertMetric(metric: Metric): Long
     suspend fun updateMetric(metric: Metric)
     suspend fun setArchived(id: Long, archived: Boolean)
@@ -17,6 +18,8 @@ interface MetricRepository {
     suspend fun insertEntry(entry: MetricEntry): Long
     suspend fun updateEntry(entry: MetricEntry)
     suspend fun deleteEntry(entry: MetricEntry)
+    /** Clears a delete tombstone — the redo path of undo/delete. */
+    suspend fun restoreEntry(id: Long)
     suspend fun getEntryById(id: Long): MetricEntry?
     suspend fun getLatestEntry(metricId: Long): MetricEntry?
     suspend fun enforceEntryLocks(nowEpochMillis: Long)

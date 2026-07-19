@@ -52,6 +52,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.input.pointer.pointerInput
@@ -131,7 +133,8 @@ fun AudioSheet(
     var displayedMs    by remember { mutableLongStateOf(initialDurationMs + recoveredDurationMs) }
 
     // ── Note text (optional, shown once recording has started) ────────────────
-    var noteText      by remember { mutableStateOf(initialNoteText) }
+    // Cursor at the END when reopening with existing text (tap-to-edit).
+    var noteText      by remember { mutableStateOf(TextFieldValue(initialNoteText, TextRange(initialNoteText.length))) }
     var showNoteField by remember { mutableStateOf(initialNoteText.isNotEmpty()) }
     var tags          by remember { mutableStateOf(initialTags) }
 
@@ -150,7 +153,15 @@ fun AudioSheet(
 
     fun deleteAudioFile(path: String) {
         if (path.startsWith("content://")) {
-            runCatching { context.contentResolver.delete(Uri.parse(path), null, null) }
+            // SAF documents must go through DocumentsContract — plain
+            // ContentResolver.delete() throws for document providers, so the
+            // old runCatching silently left orphan files in the (cloud-synced)
+            // backup folder every time a recording was discarded.
+            runCatching {
+                android.provider.DocumentsContract.deleteDocument(
+                    context.contentResolver, Uri.parse(path),
+                )
+            }
         } else {
             File(path).takeIf { it.exists() }?.delete()
         }
@@ -168,7 +179,7 @@ fun AudioSheet(
         recorder  = null
         activePfd = null
         val hasNewAudio = audioPath.isNotEmpty() && newMs > 500L
-        val text        = noteText.trim().ifBlank { null }
+        val text        = noteText.text.trim().ifBlank { null }
         if (save) {
             // Fire onSave when there is new audio OR a text note to persist.
             if (hasNewAudio || text != null) {
@@ -491,7 +502,7 @@ fun AudioSheet(
                                             finalizeAndClose(save = false)
                                         } else {
                                             val path = audioPath
-                                            val note = noteText
+                                            val note = noteText.text
                                             // Pause (don't stop) so the file stays intact for recovery.
                                             if (isRecording) {
                                                 recorder?.pause()

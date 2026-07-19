@@ -25,7 +25,7 @@ class PulseRepositoryImpl @Inject constructor(
         dao.update(pulse.toEntity())
 
     override suspend fun delete(pulse: Pulse) =
-        dao.delete(pulse.toEntity())
+        dao.softDelete(pulse.id, System.currentTimeMillis())
 
     override suspend fun enforceLocks(nowEpochMillis: Long, graceWindowMillis: Long) {
         val cutoff = nowEpochMillis - graceWindowMillis
@@ -41,6 +41,7 @@ class PulseRepositoryImpl @Inject constructor(
         timestamp = timestamp,
         editLockedAt = editLockedAt,
         note = note,
+        tags = tags,
     )
 
     private fun Pulse.toEntity() = PulseEntity(
@@ -49,5 +50,6 @@ class PulseRepositoryImpl @Inject constructor(
         timestamp = timestamp,
         editLockedAt = editLockedAt,
         note = note,
+        tags = tags,
     )
 }

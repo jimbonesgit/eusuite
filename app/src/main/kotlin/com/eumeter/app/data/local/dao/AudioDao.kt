@@ -15,12 +15,16 @@ interface AudioDao {
     @Update
     suspend fun update(entity: AudioEntity)
 
-    @Query("SELECT * FROM audio_recordings ORDER BY timestamp DESC")
+    @Query("SELECT * FROM audio_recordings WHERE deletedAt IS NULL ORDER BY timestamp DESC")
     fun observeAll(): Flow<List<AudioEntity>>
+
+    /** Includes soft-deleted rows — backup export only. */
+    @Query("SELECT * FROM audio_recordings ORDER BY timestamp DESC")
+    suspend fun getAllForBackup(): List<AudioEntity>
 
     @Query("SELECT * FROM audio_recordings WHERE id = :id")
     suspend fun getById(id: Long): AudioEntity?
 
-    @Query("DELETE FROM audio_recordings WHERE id = :id")
-    suspend fun deleteById(id: Long)
+    @Query("UPDATE audio_recordings SET deletedAt = :now WHERE id = :id")
+    suspend fun deleteById(id: Long, now: Long)
 }

@@ -1,0 +1,376 @@
+package com.eumeter.app.widget
+
+import android.content.Context
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.glance.GlanceId
+import androidx.glance.GlanceModifier
+import androidx.glance.LocalSize
+import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.SizeMode
+import androidx.glance.appwidget.appWidgetBackground
+import androidx.glance.appwidget.cornerRadius
+import androidx.glance.appwidget.provideContent
+import androidx.glance.appwidget.state.getAppWidgetState
+import androidx.glance.appwidget.updateAll
+import androidx.glance.action.Action
+import androidx.glance.action.ActionParameters
+import androidx.glance.action.actionParametersOf
+import androidx.glance.action.actionStartActivity
+import androidx.glance.action.clickable
+import androidx.glance.appwidget.action.ActionCallback
+import androidx.glance.appwidget.action.actionRunCallback
+import androidx.glance.background
+import androidx.glance.layout.Alignment
+import androidx.glance.layout.Box
+import androidx.glance.layout.Column
+import androidx.glance.layout.Row
+import androidx.glance.layout.Spacer
+import androidx.glance.layout.fillMaxHeight
+import androidx.glance.layout.fillMaxSize
+import androidx.glance.layout.fillMaxWidth
+import androidx.glance.layout.height
+import androidx.glance.layout.padding
+import androidx.glance.layout.width
+import androidx.glance.state.PreferencesGlanceStateDefinition
+import androidx.glance.text.FontWeight
+import androidx.glance.text.Text
+import androidx.glance.text.TextStyle
+import androidx.glance.unit.ColorProvider
+import com.eumeter.app.MainActivity
+import com.eumeter.app.domain.model.Metric
+import com.eumeter.app.domain.model.PanelWithMetrics
+import com.eumeter.app.domain.repository.MetricRepository
+import com.eumeter.app.domain.repository.PanelRepository
+import com.eumeter.app.domain.usecase.LogMetricEntryUseCase
+import com.eumeter.app.domain.usecase.ObservePanelsWithLatestEntriesUseCase
+import com.eumeter.app.ui.theme.BackgroundDeep
+import com.eumeter.app.ui.theme.OnSurfaceWarm
+import com.eumeter.app.ui.util.completeColor
+import com.eumeter.app.ui.util.contrastingContentColor
+import com.eumeter.app.ui.util.incompleteColor
+import com.eumeter.app.ui.util.label
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.flow.first
+import org.json.JSONObject
+
+/**
+ * Home-screen widget showing one eumeter panel.
+ *
+ * The panel is chosen in [PanelWidgetConfigActivity] when the widget is placed;
+ * its id lives in the widget's Glance preferences. Rendering reuses the same
+ * goal evaluation as the in-app grid (ObservePanelsWithLatestEntriesUseCase),
+ * so colours match the home screen. Layout is size-aware (SizeMode.Exact):
+ * columns and visible cell count adapt as the user resizes, down to a single
+ * 1×1 cell.
+ *
+ * Tap behaviour per metric type:
+ *  - BOOLEAN                     → toggles, right on the launcher
+ *  - NUMERIC/INTEGER (tap entry) → logs one tap-increment
+ *  - SURVEY                      → opens the questionnaire
+ *  - everything else             → opens the app
+ */
+class PanelWidget : GlanceAppWidget() {
+
+    override val stateDefinition = PreferencesGlanceStateDefinition
+    override val sizeMode = SizeMode.Exact
+
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val prefs   = getAppWidgetState(context, PreferencesGlanceStateDefinition, id)
+        val panelId = prefs[PANEL_ID_KEY]
+        val entry   = widgetEntryPoint(context)
+        val pwm = panelId?.let { pid ->
+            // Enriched flow first (goal colours). If it ever fails, fall back
+            // to the raw repository so the widget still shows content instead
+            // of the useless "unavailable" card.
+            val panels = runCatching { entry.observePanels()().first() }.getOrNull()
+                ?: runCatching { entry.panelRepository().observePanelsWithMetrics().first() }
+                    .getOrDefault(emptyList())
+            panels.firstOrNull { it.panel.id == pid }
+        }
+        provideContent { WidgetContent(pwm) }
+    }
+
+    companion object {
+        val PANEL_ID_KEY = longPreferencesKey("panelId")
+    }
+}
+
+class PanelWidgetReceiver : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = PanelWidget()
+}
+
+// ── Hilt access from non-injectable Glance classes ────────────────────────────
+
+@EntryPoint
+@InstallIn(SingletonComponent::class)
+interface WidgetEntryPoint {
+    fun observePanels(): ObservePanelsWithLatestEntriesUseCase
+    fun panelRepository(): PanelRepository
+    fun metricRepository(): MetricRepository
+    fun logMetricEntry(): LogMetricEntryUseCase
+}
+
+internal fun widgetEntryPoint(context: Context): WidgetEntryPoint =
+    EntryPointAccessors.fromApplication(context.applicationContext, WidgetEntryPoint::class.java)
+
+// ── Rendering ─────────────────────────────────────────────────────────────────
+
+/**
+ * Depth-first flatten of a compound panel: direct metrics and nested child
+ * panels interleaved in folder order. Each metric is paired with the
+ * PanelWithMetrics that owns it, because goal state (latest entries,
+ * saturation, activity) lives in the owner's maps.
+ */
+internal fun flattenWidgetMetrics(pwm: PanelWithMetrics): List<Pair<PanelWithMetrics, Metric>> {
+    val combined = buildList {
+        pwm.metrics.forEach { m ->
+            add((pwm.metricPositions[m.id] ?: Int.MAX_VALUE) to listOf(pwm to m))
+        }
+        pwm.childPanels.forEach { child ->
+            add(child.panel.positionInParent to flattenWidgetMetrics(child))
+        }
+    }
+    return combined.sortedBy { it.first }
+        .flatMap { it.second }
+        .filter { (_, m) -> m.inputType != Metric.InputType.SPACER }
+}
+
+/** The panel's own name, as set in panel settings (compound panels are usually named). */
+internal fun panelDisplayName(pwm: PanelWithMetrics): String =
+    runCatching { JSONObject(pwm.panel.displayConfig).optString("panelName", "") }
+        .getOrDefault("")
+
+@Composable
+private fun WidgetContent(pwm: PanelWithMetrics?) {
+    val size = LocalSize.current
+    Box(
+        modifier = GlanceModifier
+            .fillMaxSize()
+            .appWidgetBackground()
+            .background(ColorProvider(BackgroundDeep))
+            .cornerRadius(16.dp)
+            .padding(6.dp),
+    ) {
+        val cells = pwm?.let { flattenWidgetMetrics(it) }.orEmpty()
+        if (cells.isEmpty()) {
+            Box(
+                modifier         = GlanceModifier.fillMaxSize().clickable(actionStartActivity<MainActivity>()),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text  = "Panel not found\nTap to open eumeter",
+                    style = TextStyle(color = ColorProvider(OnSurfaceWarm.copy(alpha = 0.7f)), fontSize = 12.sp),
+                )
+            }
+            return@Box
+        }
+
+        // ── Size-aware layout ────────────────────────────────────────────
+        // Columns follow width, visible rows follow height; the smallest
+        // widget (1×1) is a single full-bleed cell.
+        val panelName  = panelDisplayName(pwm!!)
+        val showHeader = panelName.isNotBlank() && size.height >= 90.dp && cells.size > 1
+        val headerDp   = if (showHeader) 18f else 0f
+        val cols       = maxOf(1, ((size.width.value - 12f) / 96f).toInt()).coerceAtMost(cells.size)
+        val cellRows   = maxOf(1, ((size.height.value - 12f - headerDp) / 46f).toInt())
+        val shown      = cells.take(cols * cellRows)
+        val hidden     = cells.size - shown.size
+        val single     = shown.size == 1
+
+        Column(modifier = GlanceModifier.fillMaxSize()) {
+            if (showHeader) {
+                Row(
+                    modifier          = GlanceModifier.fillMaxWidth().height(18.dp).padding(horizontal = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text     = panelName,
+                        maxLines = 1,
+                        style    = TextStyle(
+                            color      = ColorProvider(OnSurfaceWarm.copy(alpha = 0.85f)),
+                            fontSize   = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        modifier = GlanceModifier.defaultWeight(),
+                    )
+                    if (hidden > 0) {
+                        Text(
+                            text  = "+$hidden",
+                            style = TextStyle(color = ColorProvider(OnSurfaceWarm.copy(alpha = 0.5f)), fontSize = 10.sp),
+                        )
+                    }
+                }
+            }
+            shown.chunked(cols).forEachIndexed { rowIndex, row ->
+                if (rowIndex > 0) Spacer(GlanceModifier.height(4.dp))
+                Row(modifier = GlanceModifier.fillMaxWidth().defaultWeight()) {
+                    row.forEachIndexed { colIndex, (owner, metric) ->
+                        if (colIndex > 0) Spacer(GlanceModifier.width(4.dp))
+                        WidgetMetricCell(
+                            owner    = owner,
+                            metric   = metric,
+                            big      = single,
+                            modifier = GlanceModifier.defaultWeight().fillMaxHeight(),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun WidgetMetricCell(
+    owner: PanelWithMetrics?,
+    metric: Metric,
+    modifier: GlanceModifier,
+    big: Boolean = false,
+) {
+    val saturation = owner?.metricSaturation?.get(metric.id)
+    val active     = owner?.metricActiveThisPeriod?.get(metric.id) ?: true
+    val bg = when {
+        saturation != null -> lerp(metric.incompleteColor(), metric.completeColor(), saturation)
+        active             -> metric.completeColor()
+        else               -> metric.incompleteColor()
+    }
+    val fg = contrastingContentColor(bg)
+
+    Column(
+        modifier = modifier
+            .background(ColorProvider(bg))
+            .cornerRadius(10.dp)
+            .clickable(metric.widgetCellAction())
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text     = metric.label(),
+            maxLines = 1,
+            style    = TextStyle(
+                color    = ColorProvider(fg.copy(alpha = 0.75f)),
+                fontSize = if (big) 12.sp else 11.sp,
+            ),
+        )
+        Text(
+            text     = widgetValueText(owner, metric),
+            maxLines = if (big) 2 else 1,
+            style    = TextStyle(
+                color      = ColorProvider(fg),
+                fontSize   = if (big) 17.sp else 14.sp,
+                fontWeight = FontWeight.Medium,
+            ),
+        )
+    }
+}
+
+private fun safeCfg(config: String?): JSONObject =
+    try { JSONObject(config ?: "{}") } catch (_: Exception) { JSONObject() }
+
+internal fun widgetValueText(owner: PanelWithMetrics?, metric: Metric): String = when (metric.inputType) {
+    Metric.InputType.BOOLEAN ->
+        if (owner?.latestEntries?.get(metric.id)?.valueBool == true) "✓" else "—"
+
+    Metric.InputType.NUMERIC, Metric.InputType.INTEGER -> {
+        val cfg   = safeCfg(metric.config)
+        val accum = cfg.optBoolean("accumulate", metric.inputType == Metric.InputType.INTEGER)
+        val value = if (accum) owner?.periodTotals?.get(metric.id) ?: 0.0
+                    else owner?.latestEntries?.get(metric.id)?.let { it.valueNumeric ?: it.valueInt?.toDouble() } ?: 0.0
+        val text  = if (value == value.toLong().toDouble()) value.toLong().toString() else "%.1f".format(value)
+        metric.unit?.let { "$text $it" } ?: text
+    }
+
+    Metric.InputType.STRING, Metric.InputType.MULTIPLE_CHOICE ->
+        owner?.latestEntries?.get(metric.id)?.valueText?.take(14) ?: "—"
+
+    Metric.InputType.SURVEY -> "survey ▸"
+
+    // First real line of the note, markers stripped — a glanceable preview
+    // instead of the old say-nothing "note ▸".
+    Metric.InputType.NOTE -> {
+        owner?.latestEntries?.get(metric.id)?.valueText
+            ?.lineSequence()
+            ?.map { it.trim() }
+            ?.firstOrNull { it.isNotBlank() && !it.startsWith("## ") }
+            ?.removePrefix("### ")
+            ?.removePrefix("# ")
+            ?.replace(Regex("""^[-*] \[( ?|x|X)]\s?"""), "☐ ")
+            ?.replace(Regex("""^[-*] """), "• ")
+            ?.replace(Regex("""[*`]"""), "")
+            ?.take(20)
+            ?: "note ▸"
+    }
+
+    Metric.InputType.SPACER -> ""
+}
+
+internal fun Metric.widgetCellAction(): Action = when (inputType) {
+    Metric.InputType.BOOLEAN ->
+        actionRunCallback<ToggleBooleanAction>(actionParametersOf(METRIC_ID_PARAM to id))
+
+    Metric.InputType.NUMERIC, Metric.InputType.INTEGER -> {
+        val cfg      = safeCfg(config)
+        val tapEntry = cfg.optString(
+            "entryMethod",
+            if (inputType == Metric.InputType.INTEGER) "tap" else "slider",
+        ) == "tap"
+        val accum = cfg.optBoolean("accumulate", inputType == Metric.InputType.INTEGER)
+        if (tapEntry && accum)
+            actionRunCallback<IncrementAction>(actionParametersOf(METRIC_ID_PARAM to id))
+        else actionStartActivity<MainActivity>()
+    }
+
+    // Survey cells open the app straight into the questionnaire. The action
+    // parameter becomes an intent extra, consumed by MainActivity on launch.
+    Metric.InputType.SURVEY -> surveyId?.let { sid ->
+        actionStartActivity<MainActivity>(
+            actionParametersOf(ActionParameters.Key<Long>(MainActivity.EXTRA_OPEN_SURVEY_ID) to sid)
+        )
+    } ?: actionStartActivity<MainActivity>()
+
+    else -> actionStartActivity<MainActivity>()
+}
+
+// ── Tap actions ───────────────────────────────────────────────────────────────
+
+internal val METRIC_ID_PARAM = ActionParameters.Key<Long>("metricId")
+
+/** Refresh every widget instance of both types — several may show this metric. */
+internal suspend fun refreshAllWidgets(context: Context) {
+    runCatching { PanelWidget().updateAll(context) }
+    runCatching { MetricWidget().updateAll(context) }
+}
+
+/** Boolean metric tap: log the toggled value (mirrors HomeViewModel.tapBoolean's default path). */
+class ToggleBooleanAction : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        val metricId = parameters[METRIC_ID_PARAM] ?: return
+        val entry    = widgetEntryPoint(context)
+        val latest   = entry.metricRepository().getLatestEntry(metricId)?.valueBool
+        entry.logMetricEntry()(metricId = metricId, valueBool = !(latest ?: false))
+        refreshAllWidgets(context)
+    }
+}
+
+/** Accumulating tap-entry metric: log one tap increment. */
+class IncrementAction : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        val metricId = parameters[METRIC_ID_PARAM] ?: return
+        val entry    = widgetEntryPoint(context)
+        val metric   = entry.metricRepository().getMetricById(metricId) ?: return
+        val inc      = safeCfg(metric.config).optDouble("tapIncrement", 1.0)
+        if (metric.inputType == Metric.InputType.INTEGER) {
+            entry.logMetricEntry()(metricId = metricId, valueInt = inc.toLong())
+        } else {
+            entry.logMetricEntry()(metricId = metricId, valueNumeric = inc)
+        }
+        refreshAllWidgets(context)
+    }
+}

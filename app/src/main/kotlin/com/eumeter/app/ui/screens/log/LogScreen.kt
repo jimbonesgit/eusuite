@@ -32,15 +32,24 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.ArrowForwardIos
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -48,17 +57,24 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -74,6 +90,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.eumeter.app.data.local.entity.AudioEntity
 import com.eumeter.app.data.local.entity.HueEntity
+import com.eumeter.app.data.local.entity.AnnotatedKind
 import com.eumeter.app.data.local.entity.NoteEntity
 import com.eumeter.app.data.local.entity.NoteType
 import com.eumeter.app.domain.model.Metric
@@ -90,11 +107,35 @@ import java.util.Date
 @Composable
 fun LogScreen(
     onBack: () -> Unit,
+    onOpenSurveyResponse: (responseId: Long) -> Unit = {},
+    /** When set (jump-from-home), the log opens pre-filtered to this metric. */
+    initialMetricId: Long? = null,
     viewModel: LogViewModel = hiltViewModel(),
 ) {
+    LaunchedEffect(initialMetricId) {
+        if (initialMetricId != null) viewModel.focusMetric(initialMetricId)
+    }
     val uiState           by viewModel.uiState.collectAsStateWithLifecycle()
     val availableTagNames by viewModel.availableTagNames.collectAsStateWithLifecycle()
     val timeFormat = com.eumeter.app.ui.util.DateFormatting.timeFormat()
+    var showBackfillSheet by remember { mutableStateOf(false) }
+
+    if (showBackfillSheet) {
+        val backfillMetrics = (uiState as? LogUiState.Success)?.allMetrics.orEmpty()
+            .filter {
+                !it.isArchived && it.inputType != Metric.InputType.SPACER &&
+                    it.inputType != Metric.InputType.SURVEY && it.inputType != Metric.InputType.NOTE
+            }
+        BackfillEntrySheet(
+            metrics           = backfillMetrics,
+            latestTimestampOf = { viewModel.latestEntryTimestamp(it) },
+            onDismiss         = { showBackfillSheet = false },
+            onSave            = { metricId, ts, num, int, bool, text, note ->
+                viewModel.addBackfillEntry(metricId, ts, num, int, bool, text, note)
+                showBackfillSheet = false
+            },
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -108,7 +149,14 @@ fun LogScreen(
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
             }
-            Text("Log", style = MaterialTheme.typography.titleLarge)
+            Text("Log", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            // Backfill: add data you forgot to record at the time. Entries are
+            // flagged isBackfill so analysis can tell them from live logging.
+            TextButton(onClick = { showBackfillSheet = true }) {
+                Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Past entry")
+            }
         }
         HorizontalDivider()
 
@@ -127,6 +175,7 @@ fun LogScreen(
                         grid         = state.grid,
                         gridUnit     = state.gridUnit,
                         onUnitChange = { viewModel.setGridUnit(it) },
+                        viewModel    = viewModel,
                         modifier     = Modifier.weight(1f),
                     )
                 } else {
@@ -141,6 +190,7 @@ fun LogScreen(
                 // ── Filter row: entry kinds (multi-select) ─────────────────
                 val kindDisplayOrder = listOf(
                     LogEntryKind.METRIC,
+                    LogEntryKind.SURVEY,
                     LogEntryKind.PULSE,
                     LogEntryKind.HUE,
                     LogEntryKind.WORD,
@@ -249,6 +299,15 @@ fun LogScreen(
                                 label    = { Text(metric.label()) },
                             )
                         }
+                        // System rows (reset boundaries, period summaries) are
+                        // hidden by default — opt in to inspect the machinery.
+                        item {
+                            FilterChip(
+                                selected = state.filter.showSystemEntries,
+                                onClick  = { viewModel.toggleSystemEntries() },
+                                label    = { Text("System entries") },
+                            )
+                        }
                     }
                     AnimatedVisibility(
                         visible = metricSearchOpen,
@@ -315,6 +374,7 @@ fun LogScreen(
                                     is LogEntry.HueLogEntry -> HueRow(
                                         hue        = logEntry.hue,
                                         timeFormat = timeFormat,
+                                        viewModel  = viewModel,
                                     )
                                     is LogEntry.AudioLogEntry -> AudioRow(
                                         entry         = logEntry,
@@ -325,6 +385,12 @@ fun LogScreen(
                                     is LogEntry.LifecycleLogEntry -> LifecycleRow(
                                         logEntry   = logEntry,
                                         timeFormat = timeFormat,
+                                    )
+                                    is LogEntry.SurveyLogEntry -> SurveyResponseRow(
+                                        logEntry   = logEntry,
+                                        timeFormat = timeFormat,
+                                        viewModel  = viewModel,
+                                        onOpen     = { onOpenSurveyResponse(logEntry.response.id) },
                                     )
                                 }
                                 HorizontalDivider()
@@ -354,6 +420,89 @@ fun LogScreen(
 }
 
 // ── Pulse row ─────────────────────────────────────────────────────────────────
+
+/**
+ * Small per-row annotate affordance. Annotations (a short note + tags) are
+ * deliberately NOT gated by edit locks or grace windows — they can be added to
+ * any observation at any time post hoc; the observation's VALUE stays locked.
+ */
+@Composable
+private fun AnnotateIconButton(onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.size(36.dp)) {
+        Icon(
+            imageVector        = Icons.Outlined.EditNote,
+            contentDescription = "Annotate",
+            tint               = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier           = Modifier.size(20.dp),
+        )
+    }
+}
+
+@Composable
+private fun AnnotationDialog(
+    title        : String,
+    initialNote  : String,
+    initialTags  : String?,
+    availableTags: List<String>,
+    onSave       : (note: String, tags: String?) -> Unit,
+    onDismiss    : () -> Unit,
+) {
+    var noteText by remember { mutableStateOf(TextFieldValue(initialNote, TextRange(initialNote.length))) }
+    var tags     by remember { mutableStateOf(initialTags) }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title            = { Text(title) },
+        text             = {
+            Column {
+                OutlinedTextField(
+                    value         = noteText,
+                    onValueChange = { noteText = it },
+                    label         = { Text("Annotation") },
+                    minLines      = 2,
+                    maxLines      = 5,
+                    modifier      = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                TagPickerSection(
+                    currentTags   = tags,
+                    availableTags = availableTags,
+                    onTagsChanged = { tags = it },
+                )
+            }
+        },
+        confirmButton = {
+            FilledTonalButton(onClick = {
+                onSave(noteText.text.trim(), tags?.ifBlank { null })
+                onDismiss()
+            }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** The registry annotation shown under a row — visually distinct from the entry's own note. */
+@Composable
+private fun AnnotationLine(annotation: com.eumeter.app.data.local.entity.AnnotationEntity?) {
+    annotation?.text?.takeIf { it.isNotBlank() }?.let {
+        Text(
+            text  = "✎ $it",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.tertiary,
+        )
+    }
+}
+
+/** "#tag1 #tag2" annotation-tags line shown under a row's content. */
+@Composable
+private fun TagsLine(tags: String?) {
+    tags?.takeIf { it.isNotBlank() }?.let { t ->
+        Text(
+            text  = t.split(" ").filter { it.isNotBlank() }.joinToString(" ") { "#$it" },
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.75f),
+        )
+    }
+}
 
 @Composable
 private fun PulseRow(
@@ -390,9 +539,26 @@ private fun PulseRow(
                         text  = "\u201c$it\u201d",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        maxLines = 2,
                     )
                 }
+                val annotation = viewModel.annotations.collectAsStateWithLifecycle().value[AnnotatedKind.PULSE.name to pulse.id]
+                AnnotationLine(annotation)
+                TagsLine(pulse.tags)
+            }
+            var showAnnotate by remember(pulse.id) { mutableStateOf(false) }
+            AnnotateIconButton { showAnnotate = true }
+            if (showAnnotate) {
+                val availableTags by viewModel.availableTagNames.collectAsStateWithLifecycle()
+                val existing = viewModel.annotations.collectAsStateWithLifecycle().value[AnnotatedKind.PULSE.name to pulse.id]
+                AnnotationDialog(
+                    title         = "Annotate pulse",
+                    initialNote   = existing?.text ?: "",
+                    initialTags   = pulse.tags,
+                    availableTags = availableTags,
+                    onSave        = { note, tags -> viewModel.annotatePulse(pulse, note, tags) },
+                    onDismiss     = { showAnnotate = false },
+                )
             }
             if (isLocked) {
                 IconButton(onClick = { viewModel.requestEdit(key, true) }) {
@@ -420,7 +586,10 @@ private fun PulseRow(
 @Composable
 private fun PulseEditDetail(pulse: Pulse, viewModel: LogViewModel) {
     var scoreText         by remember(pulse.id) { mutableStateOf(pulse.score.toString()) }
-    var noteText          by remember(pulse.id) { mutableStateOf(pulse.note ?: "") }
+    var noteText          by remember(pulse.id) {
+        val n = pulse.note ?: ""
+        mutableStateOf(TextFieldValue(n, TextRange(n.length)))
+    }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     Column(modifier = Modifier.padding(start = 48.dp, end = 16.dp, bottom = 12.dp)) {
         OutlinedTextField(
@@ -435,7 +604,7 @@ private fun PulseEditDetail(pulse: Pulse, viewModel: LogViewModel) {
             ),
             keyboardActions = KeyboardActions(onDone = {
                 val s = scoreText.trim().toIntOrNull()?.coerceIn(1, 100) ?: pulse.score
-                viewModel.savePulse(pulse.copy(score = s, note = noteText.ifBlank { null }))
+                viewModel.savePulse(pulse.copy(score = s, note = noteText.text.ifBlank { null }))
             }),
         )
         OutlinedTextField(
@@ -461,7 +630,7 @@ private fun PulseEditDetail(pulse: Pulse, viewModel: LogViewModel) {
                 Spacer(Modifier.width(8.dp))
                 TextButton(onClick = {
                     val s = scoreText.trim().toIntOrNull()?.coerceIn(1, 100) ?: pulse.score
-                    viewModel.savePulse(pulse.copy(score = s, note = noteText.ifBlank { null }))
+                    viewModel.savePulse(pulse.copy(score = s, note = noteText.text.ifBlank { null }))
                 }) { Text("Save") }
             }
         }
@@ -522,11 +691,21 @@ private fun MetricEntryRow(
                 modifier = Modifier.padding(end = 12.dp),
             )
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text  = logEntry.metricName,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text  = logEntry.metricName,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    if (entry.isBackfill) {
+                        Text(
+                            text     = "· added later",
+                            style    = MaterialTheme.typography.labelSmall,
+                            color    = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.padding(start = 6.dp),
+                        )
+                    }
+                }
                 valueDisplay?.let {
                     Text(
                         text  = it,
@@ -539,9 +718,26 @@ private fun MetricEntryRow(
                         text  = "“$it”",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        maxLines = 2,
                     )
                 }
+                val annotation = viewModel.annotations.collectAsStateWithLifecycle().value[AnnotatedKind.METRIC_ENTRY.name to entry.id]
+                AnnotationLine(annotation)
+                TagsLine(entry.tags)
+            }
+            var showAnnotate by remember(entry.id) { mutableStateOf(false) }
+            AnnotateIconButton { showAnnotate = true }
+            if (showAnnotate) {
+                val availableTags by viewModel.availableTagNames.collectAsStateWithLifecycle()
+                val existing = viewModel.annotations.collectAsStateWithLifecycle().value[AnnotatedKind.METRIC_ENTRY.name to entry.id]
+                AnnotationDialog(
+                    title         = "Annotate — ${logEntry.metricName}",
+                    initialNote   = existing?.text ?: "",
+                    initialTags   = entry.tags,
+                    availableTags = availableTags,
+                    onSave        = { note, tags -> viewModel.annotateMetricEntry(entry, note, tags) },
+                    onDismiss     = { showAnnotate = false },
+                )
             }
             // Lock icon is always tappable — locked entries can still be edited after
             // confirming in the dialog that appears via requestEdit.
@@ -572,15 +768,18 @@ private fun MetricEntryEditDetail(
     metric   : Metric,
     viewModel: LogViewModel,
 ) {
-    var noteText           by remember(entry.id) { mutableStateOf(entry.note ?: "") }
+    var noteText           by remember(entry.id) {
+        val n = entry.note ?: ""
+        mutableStateOf(TextFieldValue(n, TextRange(n.length)))
+    }
     var showDeleteConfirm  by remember { mutableStateOf(false) }
     Column(modifier = Modifier.padding(start = 48.dp, end = 16.dp, bottom = 12.dp)) {
         when (metric.inputType) {
-            Metric.InputType.BOOLEAN -> BoolEditField(entry = entry, noteText = noteText, viewModel = viewModel)
-            Metric.InputType.NUMERIC -> NumericEditField(entry = entry, metric = metric, isInt = false, noteText = noteText, viewModel = viewModel)
-            Metric.InputType.INTEGER -> NumericEditField(entry = entry, metric = metric, isInt = true,  noteText = noteText, viewModel = viewModel)
+            Metric.InputType.BOOLEAN -> BoolEditField(entry = entry, noteText = noteText.text, viewModel = viewModel)
+            Metric.InputType.NUMERIC -> NumericEditField(entry = entry, metric = metric, isInt = false, noteText = noteText.text, viewModel = viewModel)
+            Metric.InputType.INTEGER -> NumericEditField(entry = entry, metric = metric, isInt = true,  noteText = noteText.text, viewModel = viewModel)
             Metric.InputType.STRING,
-            Metric.InputType.MULTIPLE_CHOICE -> TextEditField(entry = entry, noteText = noteText, viewModel = viewModel)
+            Metric.InputType.MULTIPLE_CHOICE -> TextEditField(entry = entry, noteText = noteText.text, viewModel = viewModel)
             Metric.InputType.SURVEY -> {
                 Text(
                     text  = "Survey responses cannot be edited here.",
@@ -589,6 +788,7 @@ private fun MetricEntryEditDetail(
                 )
             }
             Metric.InputType.SPACER -> {}
+            Metric.InputType.NOTE   -> {}
         }
         // Note field (common)
         OutlinedTextField(
@@ -699,7 +899,7 @@ private fun TextEditField(entry: MetricEntry, noteText: String, viewModel: LogVi
     }
 }
 
-// ── Note row (Word, Free note, or Period report) ──────────────────────────────
+// ── Note row (Word, Quick note, or Period report) ─────────────────────────────
 
 @Composable
 private fun NoteRow(
@@ -712,7 +912,7 @@ private fun NoteRow(
     val isFreeNote     = note.type == NoteType.FREE_NOTE.name
     val label = when {
         isPeriodReport -> "Period report"
-        isFreeNote     -> "Free note"
+        isFreeNote     -> "Quick note"
         else           -> "Word"
     }
     var expanded  by remember { mutableStateOf(false) }
@@ -750,6 +950,19 @@ private fun NoteRow(
                     },
                 )
             }
+            var showAnnotate by remember(note.id) { mutableStateOf(false) }
+            AnnotateIconButton { showAnnotate = true }
+            if (showAnnotate) {
+                val existing = viewModel.annotations.collectAsStateWithLifecycle().value[AnnotatedKind.NOTE.name to note.id]
+                AnnotationDialog(
+                    title         = "Annotate $label",
+                    initialNote   = existing?.text ?: "",
+                    initialTags   = note.tags,
+                    availableTags = availableTags,
+                    onSave        = { text, tags -> viewModel.annotateNote(note, text, tags) },
+                    onDismiss     = { showAnnotate = false },
+                )
+            }
             if (isPeriodReport) {
                 IconButton(onClick = { clipboard.setText(AnnotatedString(note.text)) }) {
                     Icon(
@@ -760,8 +973,9 @@ private fun NoteRow(
                 }
             }
         }
-        // ── Free note tag picker ───────────────────────────────────────────
-        if (isFreeNote) {
+        AnnotationLine(viewModel.annotations.collectAsStateWithLifecycle().value[AnnotatedKind.NOTE.name to note.id])
+        // ── Tag picker: quick notes AND word notes (annotate any entry) ─────
+        if (!isPeriodReport) {
             var showTagPicker by remember(note.id) {
                 mutableStateOf(note.tags?.isNotBlank() == true)
             }
@@ -880,7 +1094,7 @@ private fun AudioNoteEditor(
     onSave      : (String) -> Unit,
 ) {
     var text by remember(audioId, existingText) {
-        mutableStateOf(existingText)
+        mutableStateOf(TextFieldValue(existingText, TextRange(existingText.length)))
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         OutlinedTextField(
@@ -893,8 +1107,8 @@ private fun AudioNoteEditor(
         )
         Spacer(Modifier.width(8.dp))
         TextButton(
-            onClick = { onSave(text) },
-            enabled = text != existingText,
+            onClick = { onSave(text.text) },
+            enabled = text.text != existingText,
         ) { Text("Save") }
     }
 }
@@ -1028,7 +1242,7 @@ private fun formatMs(ms: Int): String {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun HueRow(hue: HueEntity, timeFormat: SimpleDateFormat) {
+private fun HueRow(hue: HueEntity, timeFormat: SimpleDateFormat, viewModel: LogViewModel) {
     val color = Color(hue.colorArgb)
     val hex   = "#%02X%02X%02X".format(
         (color.red   * 255).toInt(),
@@ -1037,6 +1251,7 @@ private fun HueRow(hue: HueEntity, timeFormat: SimpleDateFormat) {
     )
     val clipboard = LocalClipboardManager.current
     val context   = LocalContext.current
+    Column(modifier = Modifier.fillMaxWidth()) {
     Row(
         modifier          = Modifier
             .fillMaxWidth()
@@ -1080,7 +1295,24 @@ private fun HueRow(hue: HueEntity, timeFormat: SimpleDateFormat) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        var showAnnotate by remember(hue.id) { mutableStateOf(false) }
+        AnnotateIconButton { showAnnotate = true }
+        if (showAnnotate) {
+            val availableTags by viewModel.availableTagNames.collectAsStateWithLifecycle()
+            val existing = viewModel.annotations.collectAsStateWithLifecycle().value[AnnotatedKind.HUE.name to hue.id]
+            AnnotationDialog(
+                title         = "Annotate hue",
+                initialNote   = existing?.text ?: "",
+                initialTags   = hue.tags,
+                availableTags = availableTags,
+                onSave        = { note, tags -> viewModel.annotateHueEntry(hue, note, tags) },
+                onDismiss     = { showAnnotate = false },
+            )
+        }
     }
+        AnnotationLine(viewModel.annotations.collectAsStateWithLifecycle().value[AnnotatedKind.HUE.name to hue.id])
+        TagsLine(hue.tags)
+    } // end Column
 }
 
 // ── Lifecycle row ─────────────────────────────────────────────────────────────
@@ -1122,13 +1354,80 @@ private fun LifecycleRow(
     }
 }
 
+// ── Survey response row ───────────────────────────────────────────────────────
+
+/** A completed survey sitting. Tap anywhere on the row to open the response viewer. */
+@Composable
+private fun SurveyResponseRow(
+    logEntry  : LogEntry.SurveyLogEntry,
+    timeFormat: SimpleDateFormat,
+    viewModel : LogViewModel,
+    onOpen    : () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth()) {
+    Row(
+        modifier          = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpen)
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text     = timeFormat.format(Date(logEntry.response.completedAt)),
+            style    = MaterialTheme.typography.labelSmall,
+            color    = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(end = 12.dp),
+        )
+        Text(
+            text  = "Survey",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(end = 6.dp),
+        )
+        Text(
+            text     = logEntry.surveyTitle,
+            style    = MaterialTheme.typography.bodyMedium,
+            color    = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        var showAnnotate by remember(logEntry.response.id) { mutableStateOf(false) }
+        AnnotateIconButton { showAnnotate = true }
+        if (showAnnotate) {
+            val availableTags by viewModel.availableTagNames.collectAsStateWithLifecycle()
+            val existing = viewModel.annotations.collectAsStateWithLifecycle().value[AnnotatedKind.SURVEY_RESPONSE.name to logEntry.response.id]
+            AnnotationDialog(
+                title         = "Annotate — ${logEntry.surveyTitle}",
+                initialNote   = existing?.text ?: "",
+                // Survey responses carry no tags column; tags live on the registry row.
+                initialTags   = existing?.tags,
+                availableTags = availableTags,
+                onSave        = { text, tags -> viewModel.annotateSurveyResponse(logEntry.response.id, text, tags) },
+                onDismiss     = { showAnnotate = false },
+            )
+        }
+        Icon(
+            imageVector        = Icons.AutoMirrored.Outlined.ArrowForwardIos,
+            contentDescription = "View response",
+            tint               = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier           = Modifier.padding(start = 8.dp).size(12.dp),
+        )
+    }
+    val ann = viewModel.annotations.collectAsStateWithLifecycle().value[AnnotatedKind.SURVEY_RESPONSE.name to logEntry.response.id]
+    AnnotationLine(ann)
+    ann?.let { TagsLine(it.tags) }
+    } // end Column
+}
+
 // ── Kind label ────────────────────────────────────────────────────────────────
 
 private fun LogEntryKind.label(): String = when (this) {
     LogEntryKind.PULSE     -> "Pulses"
     LogEntryKind.METRIC    -> "Metrics"
+    LogEntryKind.SURVEY    -> "Surveys"
     LogEntryKind.WORD      -> "Words"
-    LogEntryKind.FREE_NOTE -> "Notes"
+    LogEntryKind.FREE_NOTE -> "Quick notes"
     LogEntryKind.HUE       -> "Hues"
     LogEntryKind.AUDIO     -> "Audio"
     LogEntryKind.LIFECYCLE -> "Actions"
@@ -1344,9 +1643,11 @@ private fun HabitGridView(
     grid        : LogGrid,
     gridUnit    : GridPeriodUnit,
     onUnitChange: (GridPeriodUnit) -> Unit,
+    viewModel   : LogViewModel,
     modifier    : Modifier = Modifier,
 ) {
     var detailCell by remember { mutableStateOf<Pair<Metric, LogGridCell>?>(null) }
+    var searchText by remember { mutableStateOf("") }
 
     if (grid.rows.isEmpty() || grid.columnCount == 0) {
         Spacer(Modifier.height(64.dp))
@@ -1359,8 +1660,16 @@ private fun HabitGridView(
     }
     val hScroll = rememberScrollState()
     val labelW  = 104.dp
-    val cellW   = 58.dp
-    val cellH   = 52.dp
+    // Month columns carry full month names ("September") — give them room.
+    val cellW   = if (gridUnit == GridPeriodUnit.MONTH) 84.dp else 58.dp
+    val cellH   = 40.dp
+    val columnLabels = remember(grid) {
+        grid.rows.firstOrNull()?.cells?.map { it.label }.orEmpty()
+    }
+    val filteredRows = remember(grid.rows, searchText) {
+        if (searchText.isBlank()) grid.rows
+        else grid.rows.filter { row -> row.metric.label().contains(searchText, ignoreCase = true) }
+    }
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -1384,13 +1693,31 @@ private fun HabitGridView(
                 )
             }
         }
-        // Positional header: leftmost = current period, then older.
+        // Search / filter
+        OutlinedTextField(
+            value         = searchText,
+            onValueChange = { searchText = it },
+            placeholder   = { Text("Filter metrics…", style = MaterialTheme.typography.bodySmall) },
+            singleLine    = true,
+            textStyle     = MaterialTheme.typography.bodySmall,
+            leadingIcon   = { Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+            trailingIcon  = if (searchText.isNotEmpty()) {
+                { IconButton(onClick = { searchText = "" }) {
+                    Icon(Icons.Outlined.Close, contentDescription = "Clear", modifier = Modifier.size(18.dp))
+                } }
+            } else null,
+            modifier      = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+        )
+        // Column headers: first column = "Today" (DAY) or actual label; rest = real dates.
         Row(verticalAlignment = Alignment.CenterVertically) {
             Spacer(Modifier.width(labelW))
             Row(modifier = Modifier.horizontalScroll(hScroll)) {
                 for (j in 0 until grid.columnCount) {
                     Text(
-                        text      = if (j == 0) "Now" else "−$j",
+                        text      = when {
+                            j == 0 && gridUnit == GridPeriodUnit.DAY -> "Today"
+                            else -> columnLabels.getOrElse(j) { "−$j" }
+                        },
                         style     = MaterialTheme.typography.labelSmall,
                         color     = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines  = 1,
@@ -1401,7 +1728,7 @@ private fun HabitGridView(
             }
         }
         HorizontalDivider()
-        grid.rows.forEach { row ->
+        filteredRows.forEach { row ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text     = row.metric.label(),
@@ -1438,6 +1765,10 @@ private fun HabitGridView(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    // Scrollable: a period can hold many entries, and the sheet
+                    // opens at partial height — without scroll, everything past
+                    // the newest entry was silently clipped below the fold.
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp)
                     .padding(bottom = 32.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1460,26 +1791,53 @@ private fun HabitGridView(
                     )
                 } else {
                     cell.entries.sortedByDescending { it.timestamp }.forEach { entry ->
-                        Row(
-                            modifier              = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment     = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text  = timeFormat.format(Date(entry.timestamp)),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            val value = when {
-                                entry.valueBool    != null -> if (entry.valueBool) "✓" else "✗"
-                                entry.valueNumeric != null -> "%.2g".format(entry.valueNumeric).trimEnd('0').trimEnd('.')
-                                entry.valueInt     != null -> entry.valueInt.toString()
-                                entry.valueText    != null -> entry.valueText
-                                else                       -> "—"
+                        var showAnnotate by remember(entry.id) { mutableStateOf(false) }
+                        Column(Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier              = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment     = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text  = timeFormat.format(Date(entry.timestamp)),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                val value = when {
+                                    entry.valueBool    != null -> if (entry.valueBool) "✓" else "✗"
+                                    entry.valueNumeric != null -> "%.2g".format(entry.valueNumeric).trimEnd('0').trimEnd('.')
+                                    entry.valueInt     != null -> entry.valueInt.toString()
+                                    entry.valueText    != null -> entry.valueText
+                                    else                       -> "—"
+                                }
+                                Text(
+                                    text      = value ?: "—",
+                                    style     = MaterialTheme.typography.bodyMedium,
+                                    textAlign = TextAlign.End,
+                                    modifier  = Modifier.weight(1f).padding(start = 16.dp),
+                                )
+                                AnnotateIconButton { showAnnotate = true }
                             }
-                            Text(
-                                text  = value ?: "—",
-                                style = MaterialTheme.typography.bodyMedium,
+                            entry.note?.takeIf { it.isNotBlank() }?.let {
+                                Text(
+                                    text  = "“$it”",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            AnnotationLine(viewModel.annotations.collectAsStateWithLifecycle().value[AnnotatedKind.METRIC_ENTRY.name to entry.id])
+                            TagsLine(entry.tags)
+                        }
+                        if (showAnnotate) {
+                            val availableTags by viewModel.availableTagNames.collectAsStateWithLifecycle()
+                            val existing = viewModel.annotations.collectAsStateWithLifecycle().value[AnnotatedKind.METRIC_ENTRY.name to entry.id]
+                            AnnotationDialog(
+                                title         = "Annotate — ${metric.label()}",
+                                initialNote   = existing?.text ?: "",
+                                initialTags   = entry.tags,
+                                availableTags = availableTags,
+                                onSave        = { note, tags -> viewModel.annotateMetricEntry(entry, note, tags) },
+                                onDismiss     = { showAnnotate = false },
                             )
                         }
                     }
@@ -1500,7 +1858,7 @@ private fun HabitCell(
     val bg = when {
         !cell.hasData -> MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.25f)
         cell.goalMet  -> metric.completeColor()
-        else          -> metric.incompleteColor()
+        else          -> metric.completeColor().copy(alpha = 0.45f)
     }
     val fg = if (cell.hasData) contrastingContentColor(bg)
              else MaterialTheme.colorScheme.onSurfaceVariant
@@ -1526,14 +1884,264 @@ private fun HabitCell(
                 textAlign = TextAlign.Center,
             )
         }
-        // Each cell carries its own period date, since rows can use different intervals.
-        Text(
-            text      = cell.label,
-            style     = MaterialTheme.typography.labelSmall,
-            color     = fg.copy(alpha = 0.6f),
-            maxLines  = 1,
-            overflow  = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
+    }
+}
+// ── Backfill: add past data ─────────────────────────────────────────────────────
+
+/**
+ * "Add past entry" — for data the user forgot to log at the time (last night's
+ * sleep, a missed meal). Saved entries carry [MetricEntry.isBackfill] so they
+ * stay distinguishable from live logging in the DB, data.json, and exports.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BackfillEntrySheet(
+    metrics: List<Metric>,
+    latestTimestampOf: suspend (metricId: Long) -> Long?,
+    onDismiss: () -> Unit,
+    onSave: (
+        metricId: Long, timestampMs: Long,
+        valueNumeric: Double?, valueInt: Long?, valueBool: Boolean?, valueText: String?,
+        note: String?,
+    ) -> Unit,
+) {
+    var metric by remember { mutableStateOf<Metric?>(null) }
+
+    // Date + time default to now; the pickers walk backwards from there.
+    val nowCal = remember { java.util.Calendar.getInstance() }
+    var dateMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    var hour   by remember { mutableStateOf(nowCal.get(java.util.Calendar.HOUR_OF_DAY)) }
+    var minute by remember { mutableStateOf(nowCal.get(java.util.Calendar.MINUTE)) }
+    var showDatePicker by remember { mutableStateOf(false) }
+    var showTimePicker by remember { mutableStateOf(false) }
+
+    var numberText by remember { mutableStateOf("") }
+    var textValue  by remember { mutableStateOf("") }
+    var boolValue  by remember { mutableStateOf<Boolean?>(null) }
+    var choice     by remember { mutableStateOf<String?>(null) }
+    var noteText   by remember { mutableStateOf("") }
+
+    val timestampMs = remember(dateMs, hour, minute) {
+        java.util.Calendar.getInstance().apply {
+            timeInMillis = dateMs
+            set(java.util.Calendar.HOUR_OF_DAY, hour)
+            set(java.util.Calendar.MINUTE, minute)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+    }
+
+    val m = metric
+    val choiceOptions = remember(m) {
+        runCatching {
+            val arr = org.json.JSONObject(m?.config ?: "{}").optJSONArray("options")
+            buildList { if (arr != null) repeat(arr.length()) { i -> add(arr.getString(i)) } }
+        }.getOrDefault(emptyList())
+    }
+    val valueReady = when (m?.inputType) {
+        null                             -> false
+        Metric.InputType.BOOLEAN         -> boolValue != null
+        Metric.InputType.NUMERIC,
+        Metric.InputType.INTEGER         -> numberText.toDoubleOrNull() != null
+        Metric.InputType.MULTIPLE_CHOICE -> !choice.isNullOrBlank() || textValue.isNotBlank()
+        else                             -> textValue.isNotBlank()
+    }
+    val inFuture = timestampMs > System.currentTimeMillis()
+
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text("Add past entry", style = MaterialTheme.typography.titleMedium)
+            Text(
+                text  = "For data you forgot to log at the time. Saved entries are marked “added later”.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            // ── Metric ────────────────────────────────────────────────────
+            var metricMenu by remember { mutableStateOf(false) }
+            ExposedDropdownMenuBox(expanded = metricMenu, onExpandedChange = { metricMenu = it }) {
+                OutlinedTextField(
+                    value         = m?.label() ?: "",
+                    onValueChange = {},
+                    readOnly      = true,
+                    label         = { Text("Metric") },
+                    placeholder   = { Text("Choose a metric") },
+                    trailingIcon  = { ExposedDropdownMenuDefaults.TrailingIcon(metricMenu) },
+                    modifier      = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
+                )
+                ExposedDropdownMenu(expanded = metricMenu, onDismissRequest = { metricMenu = false }) {
+                    metrics.forEach { candidate ->
+                        DropdownMenuItem(
+                            text    = { Text(candidate.label()) },
+                            onClick = {
+                                metric = candidate
+                                numberText = ""; textValue = ""; boolValue = null; choice = null
+                                metricMenu = false
+                            },
+                        )
+                    }
+                }
+            }
+
+            // ── When ─────────────────────────────────────────────────────
+            val dayFmt  = remember { SimpleDateFormat("EEE, d MMM yyyy", java.util.Locale.getDefault()) }
+            val timeFmt = remember { SimpleDateFormat("HH:mm", java.util.Locale.getDefault()) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                androidx.compose.material3.OutlinedButton(
+                    onClick  = { showDatePicker = true },
+                    modifier = Modifier.weight(1.5f),
+                ) { Text(dayFmt.format(Date(timestampMs))) }
+                androidx.compose.material3.OutlinedButton(
+                    onClick  = { showTimePicker = true },
+                    modifier = Modifier.weight(1f),
+                ) { Text(timeFmt.format(Date(timestampMs))) }
+            }
+            if (inFuture) {
+                Text(
+                    text  = "That time is in the future.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+
+            // ── "Becomes current state" caution ──────────────────────────
+            // No entry exists after the chosen time, so this backfill will be
+            // the metric's LATEST entry — for until-changed / latest-value
+            // metrics that IS the state panels display and taps toggle from.
+            // Deliberate design: no hidden state-restoring entries are ever
+            // fabricated; the user decides with eyes open instead.
+            var latestTs     by remember { mutableStateOf<Long?>(null) }
+            var latestLoaded by remember { mutableStateOf(false) }
+            LaunchedEffect(m?.id) {
+                latestLoaded = false
+                latestTs     = m?.let { latestTimestampOf(it.id) }
+                latestLoaded = m != null
+            }
+            val becomesCurrent = m != null && latestLoaded && !inFuture &&
+                (latestTs == null || timestampMs > latestTs!!)
+            if (becomesCurrent) {
+                Text(
+                    text  = "No entry exists after this time — this will become the metric's most recent entry, and panels will show it as the current value.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.tertiary,
+                )
+            }
+
+            // ── Value (type-appropriate) ──────────────────────────────────
+            when (m?.inputType) {
+                Metric.InputType.BOOLEAN -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = boolValue == true,  onClick = { boolValue = true },  label = { Text("Yes") })
+                    FilterChip(selected = boolValue == false, onClick = { boolValue = false }, label = { Text("No") })
+                }
+                Metric.InputType.NUMERIC, Metric.InputType.INTEGER -> OutlinedTextField(
+                    value           = numberText,
+                    onValueChange   = { numberText = it },
+                    label           = { Text("Value" + (m.unit?.let { " ($it)" } ?: "")) },
+                    singleLine      = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                    modifier        = Modifier.fillMaxWidth(),
+                )
+                Metric.InputType.MULTIPLE_CHOICE -> {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(choiceOptions) { option ->
+                            FilterChip(
+                                selected = choice == option,
+                                onClick  = { choice = option; textValue = "" },
+                                label    = { Text(option) },
+                            )
+                        }
+                    }
+                }
+                Metric.InputType.STRING -> OutlinedTextField(
+                    value         = textValue,
+                    onValueChange = { textValue = it },
+                    label         = { Text("Value") },
+                    modifier      = Modifier.fillMaxWidth(),
+                )
+                else -> {}
+            }
+
+            OutlinedTextField(
+                value         = noteText,
+                onValueChange = { noteText = it },
+                label         = { Text("Note (optional)") },
+                modifier      = Modifier.fillMaxWidth(),
+            )
+
+            FilledTonalButton(
+                enabled  = m != null && valueReady && !inFuture,
+                onClick  = {
+                    val mm = m ?: return@FilledTonalButton
+                    val note = noteText.trim().ifBlank { null }
+                    when (mm.inputType) {
+                        Metric.InputType.BOOLEAN ->
+                            onSave(mm.id, timestampMs, null, null, boolValue, null, note)
+                        Metric.InputType.NUMERIC ->
+                            onSave(mm.id, timestampMs, numberText.toDoubleOrNull(), null, null, null, note)
+                        Metric.InputType.INTEGER ->
+                            onSave(mm.id, timestampMs, null, numberText.toDoubleOrNull()?.toLong(), null, null, note)
+                        Metric.InputType.MULTIPLE_CHOICE ->
+                            onSave(mm.id, timestampMs, null, null, null, choice ?: textValue.trim(), note)
+                        else ->
+                            onSave(mm.id, timestampMs, null, null, null, textValue.trim(), note)
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Save entry") }
+        }
+    }
+
+    if (showDatePicker) {
+        val dpState = rememberDatePickerState(initialSelectedDateMillis = timestampMs)
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton    = {
+                TextButton(onClick = {
+                    dpState.selectedDateMillis?.let { utcMs ->
+                        // DatePicker reports UTC-midnight of the chosen date;
+                        // re-anchor that calendar date in the local timezone.
+                        val utc = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+                            .apply { timeInMillis = utcMs }
+                        dateMs = java.util.Calendar.getInstance().apply {
+                            set(
+                                utc.get(java.util.Calendar.YEAR),
+                                utc.get(java.util.Calendar.MONTH),
+                                utc.get(java.util.Calendar.DAY_OF_MONTH),
+                                12, 0, 0,
+                            )
+                        }.timeInMillis
+                    }
+                    showDatePicker = false
+                }) { Text("OK") }
+            },
+            dismissButton    = {
+                TextButton(onClick = { showDatePicker = false }) { Text("Cancel") }
+            },
+        ) { DatePicker(state = dpState) }
+    }
+
+    if (showTimePicker) {
+        val tpState = rememberTimePickerState(initialHour = hour, initialMinute = minute, is24Hour = true)
+        AlertDialog(
+            onDismissRequest = { showTimePicker = false },
+            title            = { Text("Time") },
+            text             = { TimePicker(state = tpState) },
+            confirmButton    = {
+                TextButton(onClick = {
+                    hour   = tpState.hour
+                    minute = tpState.minute
+                    showTimePicker = false
+                }) { Text("OK") }
+            },
+            dismissButton    = {
+                TextButton(onClick = { showTimePicker = false }) { Text("Cancel") }
+            },
         )
     }
 }

@@ -6,8 +6,10 @@ import androidx.lifecycle.viewModelScope
 import com.eumeter.app.data.local.SettingsDataStore
 import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.Panel
+import com.eumeter.app.domain.model.Survey
 import com.eumeter.app.domain.repository.MetricRepository
 import com.eumeter.app.domain.repository.PanelRepository
+import com.eumeter.app.domain.repository.SurveyRepository
 import com.eumeter.app.domain.repository.TagRepository
 import com.eumeter.app.ui.util.TimerEditItem
 import com.eumeter.app.ui.util.timerOptionsToJson
@@ -26,6 +28,8 @@ import javax.inject.Inject
 data class CreateMetricUiState(
     val name: String = "",
     val inputType: Metric.InputType = Metric.InputType.BOOLEAN,
+    /** SURVEY type: id of the survey this metric launches; -1 = not chosen yet. */
+    val surveyId: Long = -1L,
     val unit: String = "",
     val icon: String = "",
     // Two-slot colour model (see docs/design-system/COLOUR.md).
@@ -77,6 +81,8 @@ data class CreateMetricUiState(
     val multipleChoiceOptions: List<String> = emptyList(),
     val allowFreeEntry: Boolean = false,
     val showValue: Boolean = true,
+    /** Backup writes this metric's history as a readable exports/ file (NOTE metrics always export). */
+    val exportAsFile: Boolean = false,
     // Goal period (separate from reset period — "same" = tied to reset period)
     val goalPeriodMode: String = "same",                    // "same" | "rolling" | "fixed"
     val goalPeriodValue: String = "48",
@@ -110,6 +116,10 @@ internal fun CreateMetricUiState.withTypeDefaults(): CreateMetricUiState = when 
         )
     Metric.InputType.NUMERIC, Metric.InputType.INTEGER ->
         copy(resetMode = if (resetMode == "none") "fixed" else resetMode)
+    // Standing notes are always editable; the edit-lock UI is hidden for them.
+    // Reset defaults to "none" (never) — log-and-clear periods are opt-in.
+    Metric.InputType.NOTE ->
+        copy(editLockMode = Metric.EditLockMode.ALWAYS_EDITABLE, resetMode = "none")
     else -> this
 }
 
@@ -119,6 +129,7 @@ class CreateMetricViewModel @Inject constructor(
     private val panelRepository : PanelRepository,
     private val settings        : SettingsDataStore,
     private val tagRepository   : TagRepository,
+    surveyRepository            : SurveyRepository,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -128,6 +139,10 @@ class CreateMetricViewModel @Inject constructor(
     val uiState: StateFlow<CreateMetricUiState> = _uiState.asStateFlow()
 
     val availableTagNames: StateFlow<List<String>> = tagRepository.observeAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Surveys offered in the SURVEY-type picker. */
+    val availableSurveys: StateFlow<List<Survey>> = surveyRepository.observeActiveSurveys()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     fun addTag(name: String) {
@@ -174,6 +189,26 @@ class CreateMetricViewModel @Inject constructor(
                     return@launch
                 }
 
+                // SURVEY: a survey IS a metric (1:1). If the chosen survey
+                // already has its metric, add a home panel for it instead of
+                // duplicating the metric.
+                if (state.inputType == Metric.InputType.SURVEY) {
+                    if (state.surveyId <= 0L) {
+                        _uiState.value = _uiState.value.copy(isSaving = false, error = "Choose a survey, or create a new one")
+                        return@launch
+                    }
+                    val surveyMetric = metricRepository.getMetricBySurveyId(state.surveyId)
+                    if (surveyMetric != null) {
+                        val (col, row) = nextFreeCell()
+                        panelRepository.insertPanel(
+                            panel     = Panel(gridCol = col, gridRow = row, gridColSpan = 2, gridRowSpan = 2),
+                            metricIds = listOf(surveyMetric.id),
+                        )
+                        _uiState.value = _uiState.value.copy(isSaving = false, savedSuccessfully = true)
+                        return@launch
+                    }
+                }
+
                 val trimmedName = state.name.trim()
                 val existingMetric = metricRepository.getMetricByName(trimmedName)
                 if (existingMetric != null) {
@@ -191,6 +226,7 @@ class CreateMetricViewModel @Inject constructor(
                 val metric = Metric(
                     name             = state.name.trim(),
                     inputType        = effectiveInputType,
+                    surveyId         = state.surveyId.takeIf { it > 0 && state.inputType == Metric.InputType.SURVEY },
                     config           = config,
                     unit             = state.unit.trimOrNull(),
                     icon             = state.icon.trimOrNull(),
@@ -199,7 +235,9 @@ class CreateMetricViewModel @Inject constructor(
                     description      = state.description.trimOrNull(),
                     groupTag         = state.groupTag.trimOrNull(),
                     tags             = state.tags.trimOrNull(),
-                    editLockMode     = state.editLockMode,
+                    editLockMode     = if (state.inputType == Metric.InputType.NOTE)
+                                           Metric.EditLockMode.ALWAYS_EDITABLE
+                                       else state.editLockMode,
                     editGraceMinutes = state.editGraceMinutes.toIntOrNull() ?: 5,
                     createdAt        = System.currentTimeMillis(),
                 )
@@ -228,7 +266,9 @@ class CreateMetricViewModel @Inject constructor(
     }
 
     private suspend fun nextFreeCell(): Pair<Int, Int> {
+        // New panels are always created on the default home page (gridPage 0).
         val existing = panelRepository.observePanelsWithMetrics().first()
+            .filter { it.panel.gridPage == 0 }
         val occupied = buildSet<Pair<Int, Int>> {
             existing.forEach { pwm ->
                 for (r in 0 until pwm.panel.gridRowSpan)
@@ -322,6 +362,13 @@ class CreateMetricViewModel @Inject constructor(
                 if (state.allowFreeEntry) obj.put("allowFreeEntry", true)
             }
             Metric.InputType.SPACER -> {}
+            Metric.InputType.NOTE   -> {
+                // Standing-note reset: the note is editable up to the boundary,
+                // then its content is logged (it already lives in the entry
+                // history) and the editor clears. "none" (default) = never.
+                obj.put("resetMode", state.resetMode)
+                if (state.resetMode != "none") writePeriodDetails(obj, state)
+            }
         }
         // Power-user reset value — written when the user has explicitly set one.
         // Only meaningful when resetMode != "none"; ignored otherwise by the reset use case.
@@ -353,6 +400,7 @@ class CreateMetricViewModel @Inject constructor(
         }
         if (state.displayName.isNotBlank()) obj.put("displayName", state.displayName.trim())
         if (!state.showValue) obj.put("showValue", false)
+        if (state.exportAsFile) obj.put("exportAsFile", true)
         return obj.toString()
     }
 

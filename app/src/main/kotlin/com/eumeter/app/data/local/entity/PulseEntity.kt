@@ -10,4 +10,8 @@ data class PulseEntity(
     val timestamp: Long,
     val editLockedAt: Long? = null,
     val note: String? = null,
+    /** Free-form comma-separated tags — annotations attachable to any entry, any time. */
+    val tags: String? = null,
+    /** Soft-delete tombstone: set when the user deletes this record; deleted records stay in the DB and backup but are excluded from all UI/analysis queries. */
+    val deletedAt: Long? = null,
 )

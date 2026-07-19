@@ -29,6 +29,12 @@ object GestureSpec {
     /** Drift required for an overlay drag to commit a value on release. */
     val DRAG_COMMIT_DP: Dp = 24.dp
 
+    /** Dwell at a screen edge, panel in hand, before the home page flips under it. */
+    val PAGE_FLIP_DWELL_MS: Long = 550L
+
+    /** Cooldown before a continued edge-hold flips a further page. */
+    val PAGE_FLIP_REPEAT_MS: Long = 700L
+
     init {
         // §3 invariants — taps can never become drags, overlay always opens
         // before edit-mode, drag must activate before it can commit.

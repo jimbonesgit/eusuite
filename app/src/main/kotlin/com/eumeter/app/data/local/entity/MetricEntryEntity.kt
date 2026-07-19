@@ -29,4 +29,9 @@ data class MetricEntryEntity(
     val editLockedAt: Long? = null,
     val isSummary: Boolean = false,
     val isReset: Boolean = false,
+    val isBackfill: Boolean = false,
+    /** Free-form comma-separated tags — annotations attachable to any entry, any time. */
+    val tags: String? = null,
+    /** Soft-delete tombstone: set when the user deletes this record; deleted records stay in the DB and backup but are excluded from all UI/analysis queries. */
+    val deletedAt: Long? = null,
 )

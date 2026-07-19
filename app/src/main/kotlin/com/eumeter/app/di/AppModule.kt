@@ -3,6 +3,7 @@ package com.eumeter.app.di
 import android.content.Context
 import androidx.room.Room
 import com.eumeter.app.data.local.EumeterDatabase
+import com.eumeter.app.data.local.dao.AnnotationDao
 import com.eumeter.app.data.local.dao.AudioDao
 import com.eumeter.app.data.local.dao.GoalExprHistoryDao
 import com.eumeter.app.data.local.dao.HueDao
@@ -16,10 +17,12 @@ import com.eumeter.app.data.local.dao.TagDao
 import com.eumeter.app.data.repository.MetricRepositoryImpl
 import com.eumeter.app.data.repository.PanelRepositoryImpl
 import com.eumeter.app.data.repository.PulseRepositoryImpl
+import com.eumeter.app.data.repository.SurveyRepositoryImpl
 import com.eumeter.app.data.repository.TagRepositoryImpl
 import com.eumeter.app.domain.repository.MetricRepository
 import com.eumeter.app.domain.repository.PanelRepository
 import com.eumeter.app.domain.repository.PulseRepository
+import com.eumeter.app.domain.repository.SurveyRepository
 import com.eumeter.app.domain.repository.TagRepository
 import dagger.Binds
 import dagger.Module
@@ -54,6 +57,13 @@ object DatabaseModule {
                 com.eumeter.app.data.local.MIGRATION_14_15,
                 com.eumeter.app.data.local.MIGRATION_15_16,
                 com.eumeter.app.data.local.MIGRATION_16_17,
+                com.eumeter.app.data.local.MIGRATION_17_18,
+                com.eumeter.app.data.local.MIGRATION_18_19,
+                com.eumeter.app.data.local.MIGRATION_19_20,
+                com.eumeter.app.data.local.MIGRATION_20_21,
+                com.eumeter.app.data.local.MIGRATION_21_22,
+                com.eumeter.app.data.local.MIGRATION_22_23,
+                com.eumeter.app.data.local.MIGRATION_23_24,
             )
             .build()
 
@@ -85,6 +95,9 @@ object DatabaseModule {
 
     @Provides
     fun provideGoalExprHistoryDao(db: EumeterDatabase): GoalExprHistoryDao = db.goalExprHistoryDao()
+
+    @Provides
+    fun provideAnnotationDao(db: EumeterDatabase): AnnotationDao = db.annotationDao()
 }
 
 @Module
@@ -106,4 +119,8 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindTagRepository(impl: TagRepositoryImpl): TagRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindSurveyRepository(impl: SurveyRepositoryImpl): SurveyRepository
 }

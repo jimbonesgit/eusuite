@@ -38,6 +38,9 @@ class SettingsViewModel @Inject constructor(
     val backupSchedule: StateFlow<String> = settings.backupSchedule
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "manual")
 
+    val lastBackupReport: StateFlow<String?> = settings.lastBackupReport
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     fun setPulseGraceMinutes(minutes: Int) {
         viewModelScope.launch { settings.setPulseGraceMinutes(minutes) }
     }

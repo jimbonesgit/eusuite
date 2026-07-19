@@ -10,6 +10,7 @@ data class PanelEntity(
     val gridRow: Int,
     val gridColSpan: Int = 1,
     val gridRowSpan: Int = 1,
+    val gridPage: Int = 0,
     val displayConfig: String = "{}",
     val sortOrder: Int = 0,
     val parentPanelId: Long? = null,

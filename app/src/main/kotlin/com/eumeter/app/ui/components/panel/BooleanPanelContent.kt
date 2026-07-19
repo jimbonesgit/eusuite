@@ -198,7 +198,7 @@ fun BooleanPanelContent(
                     text     = metric.label(),
                     style    = MaterialTheme.typography.bodySmall,
                     color    = contentColor.copy(alpha = 0.9f),
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .align(Alignment.BottomStart)
@@ -225,7 +225,7 @@ fun BooleanPanelContent(
                     text     = metric.label(),
                     style    = MaterialTheme.typography.bodySmall,
                     color    = contentColor.copy(alpha = 0.9f),
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .align(Alignment.BottomStart)

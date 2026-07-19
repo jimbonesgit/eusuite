@@ -26,16 +26,29 @@ data class Metric(
     val lifecycleLog: String? = null,
 ) {
     enum class InputType {
-        BOOLEAN, NUMERIC, INTEGER, STRING, MULTIPLE_CHOICE, SURVEY, SPACER;
+        BOOLEAN, NUMERIC, INTEGER, STRING, MULTIPLE_CHOICE, SURVEY, SPACER, NOTE;
 
         val displayName: String get() = when (this) {
             BOOLEAN         -> "Yes / No"
             NUMERIC         -> "Number"
             INTEGER         -> "Number"   // treated as NUMERIC with accumulate; hidden from picker
-            STRING          -> "Text"
+            STRING          -> "Text Entry"
             MULTIPLE_CHOICE -> "Multiple Choice"
             SURVEY          -> "Survey"
             SPACER          -> "Spacer"
+            NOTE            -> "Standing Note"
+        }
+
+        /** One-line plain-language guidance shown under the type picker. */
+        val description: String get() = when (this) {
+            BOOLEAN         -> "A yes/no logged with a tap — habits, events, did-it-or-not checks."
+            NUMERIC,
+            INTEGER         -> "A number you enter, tap or slide — weight, minutes, reps, totals."
+            STRING          -> "Short free-text entries logged over time — one line per entry."
+            MULTIPLE_CHOICE -> "Pick one of your own predefined options each time you log."
+            SURVEY          -> "A multi-question form — each completion is one dated response."
+            SPACER          -> "A blank panel for visual spacing on the home grid — holds no data."
+            NOTE            -> "A living document you keep editing — pages, markdown, full history kept. An optional reset period logs and clears it each cycle (e.g. a daily diary)."
         }
     }
 

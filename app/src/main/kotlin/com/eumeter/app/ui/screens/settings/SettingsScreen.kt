@@ -43,8 +43,9 @@ import kotlin.math.roundToInt
 
 @Composable
 fun SettingsScreen(
-    onBack      : () -> Unit,
-    onManageTags: () -> Unit,
+    onBack         : () -> Unit,
+    onManageTags   : () -> Unit,
+    onManageSurveys: () -> Unit,
     viewModel      : SettingsViewModel = hiltViewModel(),
     backupViewModel: BackupViewModel   = hiltViewModel(),
 ) {
@@ -239,6 +240,27 @@ fun SettingsScreen(
             )
         }
 
+        // ── Surveys ───────────────────────────────────────────
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier          = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onManageSurveys)
+                .padding(vertical = 12.dp),
+        ) {
+            Text(
+                text     = "Manage surveys",
+                style    = MaterialTheme.typography.bodyMedium,
+                color    = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                imageVector        = Icons.AutoMirrored.Outlined.ArrowForwardIos,
+                contentDescription = null,
+                tint               = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
         Spacer(Modifier.height(24.dp))
         HorizontalDivider()
         Spacer(Modifier.height(16.dp))
@@ -328,7 +350,11 @@ fun SettingsScreen(
             val labelText = when (val s = backupState) {
                 is BackupState.Idle       -> "Back up now"
                 is BackupState.InProgress -> "Backing up\u2026"
-                is BackupState.Success    -> "Backup complete"
+                is BackupState.Success    -> {
+                    val changed = s.filesWritten + s.filesCopied
+                    if (changed == 0) "Backup complete \u2014 nothing changed"
+                    else "Backup complete \u2014 $changed file${if (changed == 1) "" else "s"} updated"
+                }
                 is BackupState.Error      -> "Error: ${s.message}"
             }
             val labelColor = when (backupState) {
@@ -348,6 +374,17 @@ fun SettingsScreen(
             if (isBackupRunning) {
                 CircularProgressIndicator(modifier = Modifier.padding(end = 4.dp))
             }
+        }
+
+        // What the most recent backup (manual OR nightly worker) actually
+        // touched — the answer to "why did my cloud sync upload files".
+        val lastBackupReport by viewModel.lastBackupReport.collectAsStateWithLifecycle()
+        lastBackupReport?.let { report ->
+            Text(
+                text  = "Last backup: $report",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
 
         Spacer(Modifier.height(24.dp))

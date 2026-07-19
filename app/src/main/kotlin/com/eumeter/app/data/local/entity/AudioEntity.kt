@@ -13,4 +13,6 @@ data class AudioEntity(
     /** Optional text note attached to this recording. Stored directly on the entity;
      *  never duplicated into the notes table. */
     val text: String? = null,
+    /** Soft-delete tombstone: set when the user deletes this record; deleted records stay in the DB and backup but are excluded from all UI/analysis queries. */
+    val deletedAt: Long? = null,
 )

@@ -8,7 +8,9 @@ import com.eumeter.app.domain.effectiveEntryBehavior
 import com.eumeter.app.domain.effectiveEntrySemantics
 import com.eumeter.app.domain.effectiveResetMode
 import com.eumeter.app.domain.model.Metric
+import com.eumeter.app.domain.model.Survey
 import com.eumeter.app.domain.repository.MetricRepository
+import com.eumeter.app.domain.repository.SurveyRepository
 import com.eumeter.app.domain.repository.TagRepository
 import com.eumeter.app.ui.util.TimerEditItem
 import com.eumeter.app.ui.util.parseTimerEditItems
@@ -29,6 +31,7 @@ class MetricDetailViewModel @Inject constructor(
     private val metricRepository: MetricRepository,
     private val tagRepository   : TagRepository,
     private val metricEntryDao  : MetricEntryDao,
+    surveyRepository            : SurveyRepository,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -38,6 +41,10 @@ class MetricDetailViewModel @Inject constructor(
     val uiState: StateFlow<CreateMetricUiState> = _uiState.asStateFlow()
 
     val availableTagNames: StateFlow<List<String>> = tagRepository.observeAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Surveys offered in the SURVEY-type picker. */
+    val availableSurveys: StateFlow<List<Survey>> = surveyRepository.observeActiveSurveys()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     fun addTag(name: String) {
@@ -84,6 +91,7 @@ class MetricDetailViewModel @Inject constructor(
                     id               = metricId,
                     name             = state.name.trim(),
                     inputType        = effectiveInputType,
+                    surveyId         = state.surveyId.takeIf { it > 0 && state.inputType == Metric.InputType.SURVEY },
                     config           = config,
                     unit             = state.unit.trimOrNull(),
                     icon             = state.icon.trimOrNull(),
@@ -92,7 +100,9 @@ class MetricDetailViewModel @Inject constructor(
                     description      = state.description.trimOrNull(),
                     groupTag         = state.groupTag.trimOrNull(),
                     tags             = state.tags.trimOrNull(),
-                    editLockMode     = state.editLockMode,
+                    editLockMode     = if (effectiveInputType == Metric.InputType.NOTE)
+                                           Metric.EditLockMode.ALWAYS_EDITABLE
+                                       else state.editLockMode,
                     editGraceMinutes = state.editGraceMinutes.toIntOrNull() ?: 5,
                 )
                 metricRepository.updateMetric(updated)
@@ -227,6 +237,7 @@ class MetricDetailViewModel @Inject constructor(
         return CreateMetricUiState(
             name                  = name,
             inputType             = effectiveInputType,
+            surveyId              = surveyId ?: -1L,
             unit                  = unit ?: "",
             icon                  = icon ?: "",
             completeColorHex      = completeColorHex ?: "",
@@ -274,6 +285,7 @@ class MetricDetailViewModel @Inject constructor(
             boolGoalFrequencyCount    = boolGoalFrequencyCount,
             boolGoalFrequencyTarget   = boolGoalFrequencyTarget,
             showValue             = cfg.optBoolean("showValue", true),
+            exportAsFile          = cfg.optBoolean("exportAsFile", false),
             displayName           = cfg.optString("displayName", ""),
             multipleChoiceOptions = options,
             allowFreeEntry        = cfg.optBoolean("allowFreeEntry", false),
@@ -371,6 +383,13 @@ class MetricDetailViewModel @Inject constructor(
                 if (state.allowFreeEntry) obj.put("allowFreeEntry", true)
             }
             Metric.InputType.SPACER -> {}
+            Metric.InputType.NOTE   -> {
+                // Standing-note reset: the note is editable up to the boundary,
+                // then its content is logged (it already lives in the entry
+                // history) and the editor clears. "none" (default) = never.
+                obj.put("resetMode", state.resetMode)
+                if (state.resetMode != "none") writePeriodDetails(obj, state)
+            }
         }
         if (state.goalPeriodMode != "same") {
             obj.put("goalPeriodMode", state.goalPeriodMode)
@@ -397,6 +416,7 @@ class MetricDetailViewModel @Inject constructor(
         }
         if (state.displayName.isNotBlank()) obj.put("displayName", state.displayName.trim())
         if (!state.showValue) obj.put("showValue", false)
+        if (state.exportAsFile) obj.put("exportAsFile", true)
         if (state.resetMode != "none" && state.resetValue.isNotBlank()) {
             obj.put("resetValue", state.resetValue)
         }

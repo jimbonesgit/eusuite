@@ -37,7 +37,11 @@ import javax.inject.Inject
  *   fixed period → reset entry written (value fields null).
  * - **STRING / MULTIPLE_CHOICE / SURVEY** (default stateMode = persist): no reset.
  *
- * All types: `periodMode: "rolling"` and `periodMode: "never"` → no reset entries.
+ * - **NOTE (standing notes)**: log-and-clear — fixed AND rolling both write reset
+ *   entries (valueText null), because the editor's current content IS the latest DB
+ *   entry; rolling clears once the note goes unedited for the window.
+ *
+ * All types except NOTE: `periodMode: "rolling"` and `periodMode: "never"` → no reset entries.
  * Rolling window boundaries are computed at read time, not stored as DB entries.
  *
  * Reset entries are excluded from period-total sums and goal evaluation queries.
@@ -111,8 +115,15 @@ class ResetMetricsUseCase @Inject constructor(
      * are computed at read time — no DB write is ever needed for rolling metrics.
      * See docs/METRIC_ENTRY_SEMANTICS.md §8.
      */
-    private fun needsResetEntries(metric: Metric, cfg: JSONObject): Boolean =
-        effectiveResetMode(cfg, metric.inputType) == "fixed"
+    private fun needsResetEntries(metric: Metric, cfg: JSONObject): Boolean {
+        val mode = effectiveResetMode(cfg, metric.inputType)
+        // Standing notes (NOTE) log-and-clear on BOTH fixed and rolling
+        // boundaries: the note's "current value" is the latest DB entry that
+        // the editor loads, so a rolling clear needs a real reset row too —
+        // there is no query-time window that could hide stale content.
+        if (metric.inputType == Metric.InputType.NOTE) return mode == "fixed" || mode == "rolling"
+        return mode == "fixed"
+    }
 
     // ── Reset timestamp computation ───────────────────────────────────────────
 
@@ -126,7 +137,14 @@ class ResetMetricsUseCase @Inject constructor(
         lastUserEntry: MetricEntry,
         now          : Long,
     ): Long? {
-        // Only "fixed" reaches here — rolling is excluded before this point.
+        // NOTE rolling: clear once the note has gone unedited for the window.
+        if (inputType == Metric.InputType.NOTE &&
+            effectiveResetMode(cfg, inputType) == "rolling"
+        ) {
+            val windowMs = (cfg.optDouble("periodHours", 24.0) * 3_600_000.0).toLong()
+            return lastUserEntry.timestamp + windowMs
+        }
+        // Otherwise only "fixed" reaches here — rolling is excluded before this point.
         val anchor       = cfg.optString("periodResetAnchor", "04:00")
         val latestAnchor = periodAnchorMs(anchor, now)
         // Only reset if the last user entry predates the current period start.

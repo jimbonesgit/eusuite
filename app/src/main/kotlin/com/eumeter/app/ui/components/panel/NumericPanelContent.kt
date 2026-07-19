@@ -569,7 +569,7 @@ private fun NumericOrIntegerContent(
                     text     = metric.label(),
                     style    = MaterialTheme.typography.bodySmall,
                     color    = contentColor.copy(alpha = 0.7f),
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(bottom = 12.dp),
                 )

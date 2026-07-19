@@ -63,6 +63,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
@@ -166,7 +168,7 @@ fun PulseOverlay(
     var annotatingEntry by remember { mutableStateOf<PendingEntry?>(null) }
     // Local field state — seeded from annotatingEntry when sheet opens
     var scoreText   by remember { mutableStateOf("") }
-    var noteText    by remember { mutableStateOf("") }
+    var noteText    by remember { mutableStateOf(TextFieldValue("")) }
     var pickedColor by remember { mutableStateOf(Color.Transparent) }
 
     // ── Hex-entry dialog state (alternative to picking colour via hue arc) ────────────────────
@@ -176,7 +178,7 @@ fun PulseOverlay(
 
     // ── Type-specific edit sheet state (AUDIO / FREE_NOTE chip taps) ─────────
     var showNoteEditSheet     by remember { mutableStateOf(false) }
-    var noteEditText          by remember { mutableStateOf("") }
+    var noteEditText          by remember { mutableStateOf(TextFieldValue("")) }
     // Non-null when the next AudioSheet save should append to an existing entry
     var audioReplaceTimestamp    by remember { mutableStateOf<Long?>(null) }
     // Pre-loaded duration/text when re-opening AudioSheet for an existing entry
@@ -359,12 +361,12 @@ fun PulseOverlay(
                 showAudioSheet              = true
             }
             EntryOrigin.FREE_NOTE -> {
-                noteEditText = latest.noteText ?: ""
+                noteEditText = editValue(latest.noteText ?: "")
                 showNoteEditSheet = true
             }
             else -> {
                 scoreText   = latest.pulseScore?.toString() ?: ""
-                noteText    = latest.noteText ?: ""
+                noteText    = editValue(latest.noteText ?: "")
                 pickedColor = latest.hueColorArgb?.let { Color(it) } ?: Color.Transparent
                 reopenWithKeyboard = true
                 showNoteSheet = true
@@ -420,8 +422,8 @@ fun PulseOverlay(
             // Note option — directly UP
             NoteMenuOption(
                 icon        = Icons.Outlined.Notes,
-                label       = "Note",
-                description = "Open free note",
+                label       = "Quick note",
+                description = "Open quick note",
                 highlighted = noteHoveredIndex == 0,
                 modifier    = Modifier.offset {
                     IntOffset((cx - halfPx).toInt(), (cy - gapPx - halfPx).toInt())
@@ -720,7 +722,7 @@ fun PulseOverlay(
                             EntryOrigin.PULSE     -> "Pulse ${entry.pulseScore}  ·  tap to annotate"
                             EntryOrigin.NOTE      -> "Word  ·  tap to annotate"
                             EntryOrigin.HUE       -> "Hue  ·  tap to annotate"
-                            EntryOrigin.FREE_NOTE -> "Note  ·  tap to edit"
+                            EntryOrigin.FREE_NOTE -> "Quick note  ·  tap to edit"
                             EntryOrigin.AUDIO     -> "Audio  ·  tap to edit"
                         }
                         PostPulseChip(
@@ -781,7 +783,14 @@ fun PulseOverlay(
                         val path = discardedAudioPath
                         if (path.isNotEmpty()) {
                             if (path.startsWith("content://")) {
-                                runCatching { context.contentResolver.delete(Uri.parse(path), null, null) }
+                                // SAF documents need DocumentsContract; plain
+                                // ContentResolver.delete() throws and orphaned
+                                // the file in the synced backup folder.
+                                runCatching {
+                                    android.provider.DocumentsContract.deleteDocument(
+                                        context.contentResolver, Uri.parse(path),
+                                    )
+                                }
                             } else {
                                 File(path).takeIf { it.exists() }?.delete()
                             }
@@ -1017,7 +1026,7 @@ fun PulseOverlay(
             val commitAndClose: () -> Unit = closer@ {
                 val entry     = annotatingEntry ?: return@closer
                 val score     = scoreText.trim().toIntOrNull()
-                val note      = noteText.trim().ifBlank { null }
+                val note      = noteText.text.trim().ifBlank { null }
                 val colorArgb = if (pickedColor.alpha > 0f) pickedColor.toArgb() else null
                 // If every field is blank the entry is fully empty — discard it
                 // entirely rather than showing "Saved". Audio entries never reach
@@ -1444,12 +1453,12 @@ fun PulseOverlay(
     // ── Free-note sheet (drag-up / Note) ─────────────────────────────────────
     if (showFreeNoteSheet) {
         // Initialise from discarded text when re-opening via undo; blank on fresh open.
-        var freeNoteText  by remember { mutableStateOf(freeNoteDiscardedText) }
+        var freeNoteText  by remember { mutableStateOf(editValue(freeNoteDiscardedText)) }
         var freeNoteTags  by remember { mutableStateOf<String?>(null) }
         val freeNoteFocus = remember { FocusRequester() }
         InlineBottomSheet(
             onDismiss = {
-                val trimmed = freeNoteText.trim()
+                val trimmed = freeNoteText.text.trim()
                 if (trimmed.isNotBlank()) viewModel.logFreeNote(trimmed, freeNoteTags)
                 freeNoteDiscardedText = ""
                 showFreeNoteSheet = false
@@ -1482,18 +1491,18 @@ fun PulseOverlay(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     TextButton(onClick = {
-                        val trimmed = freeNoteText.trim()
+                        val trimmed = freeNoteText.text.trim()
                         freeNoteDiscardedText = trimmed
                         if (trimmed.isNotBlank()) showFreeNoteDiscardChip = true
-                        freeNoteText = ""
+                        freeNoteText = TextFieldValue("")
                         freeNoteTags = null
                         showFreeNoteSheet = false
                     }) { Text("Discard") }
                     FilledTonalButton(onClick = {
-                        val trimmed = freeNoteText.trim()
+                        val trimmed = freeNoteText.text.trim()
                         if (trimmed.isNotBlank()) viewModel.logFreeNote(trimmed, freeNoteTags)
                         freeNoteDiscardedText = ""
-                        freeNoteText = ""
+                        freeNoteText = TextFieldValue("")
                         freeNoteTags = null
                         showFreeNoteSheet = false
                     }) { Text("Save") }
@@ -1564,7 +1573,7 @@ fun PulseOverlay(
         val noteEditFocus  = remember { FocusRequester() }
         InlineBottomSheet(
             onDismiss = {
-                val text = noteEditText.trim()
+                val text = noteEditText.text.trim()
                 if (noteEditEntry != null) {
                     if (text.isNotBlank()) {
                         viewModel.saveAnnotation(noteEditEntry.originTimestamp, null, text, null)
@@ -1599,7 +1608,7 @@ fun PulseOverlay(
                 ) {
                     TextButton(onClick = { showNoteEditSheet = false }) { Text("Discard") }
                     FilledTonalButton(onClick = {
-                        val text = noteEditText.trim()
+                        val text = noteEditText.text.trim()
                         if (noteEditEntry != null) {
                             if (text.isNotBlank()) {
                                 viewModel.saveAnnotation(noteEditEntry.originTimestamp, null, text, null)
@@ -1779,3 +1788,6 @@ private fun InlineBottomSheet(
         }
     }
 }
+
+/** Prefilled tap-to-edit fields open with the cursor at the END of the text. */
+private fun editValue(text: String) = TextFieldValue(text, TextRange(text.length))

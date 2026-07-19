@@ -4,6 +4,7 @@ import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.eumeter.app.data.local.dao.AnnotationDao
 import com.eumeter.app.data.local.dao.AudioDao
 import com.eumeter.app.data.local.dao.GoalExprHistoryDao
 import com.eumeter.app.data.local.dao.HueDao
@@ -14,6 +15,7 @@ import com.eumeter.app.data.local.dao.PanelDao
 import com.eumeter.app.data.local.dao.PulseDao
 import com.eumeter.app.data.local.dao.SurveyDao
 import com.eumeter.app.data.local.dao.TagDao
+import com.eumeter.app.data.local.entity.AnnotationEntity
 import com.eumeter.app.data.local.entity.AnswerEntity
 import com.eumeter.app.data.local.entity.AudioEntity
 import com.eumeter.app.data.local.entity.HueEntity
@@ -28,6 +30,7 @@ import com.eumeter.app.data.local.entity.PulseEntity
 import com.eumeter.app.data.local.entity.QuestionEntity
 import com.eumeter.app.data.local.entity.SurveyEntity
 import com.eumeter.app.data.local.entity.SurveyResponseEntity
+import com.eumeter.app.data.local.entity.SurveyVersionEntity
 import com.eumeter.app.data.local.entity.TagEntity
 
 @Database(
@@ -44,11 +47,13 @@ import com.eumeter.app.data.local.entity.TagEntity
         QuestionEntity::class,
         SurveyResponseEntity::class,
         AnswerEntity::class,
+        SurveyVersionEntity::class,
         TagEntity::class,
         MetricGoalExprHistoryEntity::class,
+        AnnotationEntity::class,
         PanelGoalExprHistoryEntity::class,
     ],
-    version = 17,
+    version = 24,
     exportSchema = true,
 )
 abstract class EumeterDatabase : RoomDatabase() {
@@ -62,6 +67,7 @@ abstract class EumeterDatabase : RoomDatabase() {
     abstract fun surveyDao(): SurveyDao
     abstract fun tagDao(): TagDao
     abstract fun goalExprHistoryDao(): GoalExprHistoryDao
+    abstract fun annotationDao(): AnnotationDao
 }
 
 val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -291,6 +297,102 @@ val MIGRATION_16_17 = object : Migration(16, 17) {
             """DELETE FROM `notes`
                WHERE `type` = 'FREE_NOTE'
                  AND `timestamp` IN (SELECT `timestamp` FROM `audio_recordings`)""".trimIndent()
+        )
+    }
+}
+
+val MIGRATION_23_24 = object : Migration(23, 24) {
+    // The annotation REGISTRY: open-ended notes attachable to any observation
+    // of any kind, any time — distinct from the in-the-moment annotator view
+    // (which links companion entities) and from quick/standing notes.
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS `annotations` (
+                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                `entryKind` TEXT NOT NULL,
+                `entryId` INTEGER NOT NULL,
+                `text` TEXT NOT NULL,
+                `tags` TEXT,
+                `createdAt` INTEGER NOT NULL,
+                `updatedAt` INTEGER NOT NULL,
+                `deletedAt` INTEGER
+            )"""
+        )
+        db.execSQL(
+            "CREATE UNIQUE INDEX IF NOT EXISTS `index_annotations_entryKind_entryId` " +
+                "ON `annotations` (`entryKind`, `entryId`)"
+        )
+    }
+}
+
+val MIGRATION_22_23 = object : Migration(22, 23) {
+    // Entry-level tags: annotations (tags) are attachable to every entry kind.
+    // Notes and audio already had tags columns; pulses, hues and metric
+    // entries gain them here.
+    override fun migrate(db: SupportSQLiteDatabase) {
+        for (table in listOf("pulses", "hues", "metric_entries")) {
+            db.execSQL("ALTER TABLE `$table` ADD COLUMN `tags` TEXT")
+        }
+    }
+}
+
+val MIGRATION_21_22 = object : Migration(21, 22) {
+    // Standing notes (NOTE metrics) are always editable — grace-window
+    // locking is meaningless for them and its UI is now hidden. Normalize
+    // rows created before that rule existed.
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("UPDATE metrics SET editLockMode = 'ALWAYS_EDITABLE' WHERE inputType = 'NOTE'")
+    }
+}
+
+val MIGRATION_20_21 = object : Migration(20, 21) {
+    // Soft-delete tombstones: user deletions set deletedAt instead of removing
+    // the row, so the record's trace survives in the database and the backup;
+    // every UI/analysis query filters `deletedAt IS NULL`.
+    override fun migrate(db: SupportSQLiteDatabase) {
+        for (table in listOf(
+            "pulses", "notes", "hues", "audio_recordings",
+            "metrics", "metric_entries", "surveys", "survey_responses",
+        )) {
+            db.execSQL("ALTER TABLE `$table` ADD COLUMN `deletedAt` INTEGER")
+        }
+    }
+}
+
+val MIGRATION_19_20 = object : Migration(19, 20) {
+    // Backfill provenance: entries added after the fact (Log -> add past entry)
+    // carry isBackfill = 1 so analysis can tell them from live logging.
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `metric_entries` ADD COLUMN `isBackfill` INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+val MIGRATION_18_19 = object : Migration(18, 19) {
+    // Multiple home pages: top-level panels carry a page index (0 = the default
+    // page). Pages exist implicitly as the set of distinct gridPage values, so
+    // no separate pages table is needed and emptied pages vanish on their own.
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `panels` ADD COLUMN `gridPage` INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+val MIGRATION_17_18 = object : Migration(17, 18) {
+    // Survey version history: audit trail for survey definition changes, mirroring
+    // the goalExpr history tables. One row per save that changes survey content;
+    // snapshotJson holds the full portable (SurveyCodec) form so analysis can tell
+    // which wording/scale a response was collected under.
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS `survey_versions` (
+                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                `surveyId` INTEGER NOT NULL,
+                `snapshotJson` TEXT NOT NULL,
+                `effectiveFrom` INTEGER NOT NULL,
+                FOREIGN KEY(`surveyId`) REFERENCES `surveys`(`id`) ON DELETE CASCADE
+            )"""
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_survey_versions_surveyId` ON `survey_versions` (`surveyId`)"
         )
     }
 }

@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -95,7 +96,10 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.OpenInFull
 import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -116,6 +120,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.material.icons.outlined.DragHandle
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForwardIos
@@ -133,6 +138,12 @@ fun HomeScreen(
     onNavigateToLog: () -> Unit,
     onNavigateToSettings: () -> Unit,
     onEditMetric: (Long) -> Unit,
+    /** Jump to the Log screen pre-filtered to this metric's entries. */
+    onViewMetricLog: (Long) -> Unit = {},
+    onOpenNote: (Long) -> Unit = {},
+    onTakeSurvey: (surveyId: Long) -> Unit = {},
+    onNavigateToSurveys: () -> Unit = {},
+    onNavigateToTags: () -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val uiState     by viewModel.uiState.collectAsStateWithLifecycle()
@@ -140,6 +151,7 @@ fun HomeScreen(
     val sliderState by viewModel.sliderState.collectAsStateWithLifecycle()
     val timerStates   by viewModel.timerStates.collectAsStateWithLifecycle()
     val editModeActive         by viewModel.editModeActive.collectAsStateWithLifecycle()
+    val currentPage            by viewModel.currentPage.collectAsStateWithLifecycle()
     // Close app when back is pressed on the home screen (root destination).
     val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
     val context  = androidx.compose.ui.platform.LocalContext.current
@@ -176,7 +188,10 @@ fun HomeScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    // Pages get at least the full viewport height so horizontal page swipes
+    // work anywhere on screen — including low, panel-free dead space.
+    val pagerMinHeight = maxHeight
     Column(
         modifier = Modifier
             .statusBarsPadding()
@@ -200,6 +215,8 @@ fun HomeScreen(
             onNavigate    = { dest ->
                 when (dest) {
                     "manage"   -> onNavigateToManage()
+                    "surveys"  -> onNavigateToSurveys()
+                    "tags"     -> onNavigateToTags()
                     "log"      -> onNavigateToLog()
                     "settings" -> onNavigateToSettings()
                 }
@@ -211,24 +228,91 @@ fun HomeScreen(
             is HomeUiState.Loading -> { /* Empty — grid appears as data loads */ }
 
             is HomeUiState.Success -> {
+                // ── Home pages: filter to the current page; keep currentPage valid
+                // when a page empties out (its last panel moved/deleted).
+                val pages = viewModel.pagesOf(state.panels)
+                LaunchedEffect(pages, currentPage) {
+                    if (currentPage !in pages) {
+                        viewModel.setCurrentPage(
+                            pages.minByOrNull { abs(it - currentPage) } ?: 0
+                        )
+                    }
+                }
+                // ── Real pager between home pages ─────────────────────────
+                // Finger-tracked, velocity-flung, launcher-feel — replaces the
+                // old release-threshold detector that snapped content with no
+                // motion during the gesture. Frozen in edit mode: there, pages
+                // change only via panel-drag edge dwells.
+                val pagesLatest by rememberUpdatedState(pages)
+                val pagerState = rememberPagerState(
+                    initialPage = pages.indexOf(currentPage).coerceAtLeast(0),
+                ) { pagesLatest.size }
+
+                // Programmatic page changes (dots, edge-dwell flips,
+                // emptied-page correction) animate the pager.
+                LaunchedEffect(currentPage, pages) {
+                    val idx = pages.indexOf(currentPage)
+                    if (idx >= 0 && idx != pagerState.currentPage) {
+                        // Programmatic flip (edge-dwell carry, dot tap, emptied
+                        // page): also reset the shared vertical scroll — the new
+                        // page may be shorter, and keeping the old offset showed
+                        // a dark empty void ("frozen" mid-drag feel).
+                        launch { scrollState.animateScrollTo(0) }
+                        pagerState.animateScrollToPage(idx)
+                    }
+                }
+                // User swipes settle → currentPage follows.
+                LaunchedEffect(pagerState) {
+                    snapshotFlow { pagerState.settledPage }.collect { idx ->
+                        pagesLatest.getOrNull(idx)?.let { viewModel.setCurrentPage(it) }
+                    }
+                }
+
+                if (pages.size > 1) {
+                    PageIndicatorDots(
+                        pages       = pages,
+                        // Driven by the pager, not settled state, so the dots
+                        // hand over mid-swipe like a launcher's.
+                        currentPage = pages.getOrNull(pagerState.currentPage) ?: currentPage,
+                        onSelect    = { viewModel.setCurrentPage(it) },
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
+
                 if (state.panels.isEmpty()) {
                     HomeEmptyState(onCreatePanel = onCreatePanel)
                 } else {
-                    HomePanelGrid(
-                        panels                  = state.panels,
-                        allMetrics              = allMetrics,
-                        timerStates             = timerStates,
-                        editModeActive          = editModeActive,
-                        recentlyLoggedMetricIds = recentlyLoggedMetricIds,
-                        viewModel               = viewModel,
-                        onCreatePanel           = onCreatePanel,
-                        onCompoundTap           = { panelId -> compoundManageId = panelId },
-                        onFolderOpen            = { panelId -> folderNavStack = listOf(panelId) },
-                        onEditMetric            = onEditMetric,
-                        onTimerStart            = { metricId, targetMs -> viewModel.startTimer(metricId, targetMs) },
-                        onOpenSettings          = { panelId -> settingsPanelId = panelId },
-                        onAddMetricToPanel      = { panelId -> onCreateMetricInPanel(panelId) },
-                    )
+                    HorizontalPager(
+                        state                   = pagerState,
+                        // Swiping between pages works in edit mode too: panel
+                        // manipulations consume their events, so only dead-space
+                        // horizontal drags reach the pager.
+                        userScrollEnabled       = true,
+                        beyondViewportPageCount = 1,
+                        verticalAlignment       = Alignment.Top,
+                        modifier                = Modifier.heightIn(min = pagerMinHeight),
+                    ) { pageIdx ->
+                        val pageValue  = pages.getOrNull(pageIdx) ?: return@HorizontalPager
+                        val pagePanels = state.panels.filter { it.panel.gridPage == pageValue }
+                        HomePanelGrid(
+                            panels                  = pagePanels,
+                            allMetrics              = allMetrics,
+                            timerStates             = timerStates,
+                            editModeActive          = editModeActive,
+                            recentlyLoggedMetricIds = recentlyLoggedMetricIds,
+                            viewModel               = viewModel,
+                            onCreatePanel           = onCreatePanel,
+                            onCompoundTap           = { panelId -> compoundManageId = panelId },
+                            onFolderOpen            = { panelId -> folderNavStack = listOf(panelId) },
+                            onEditMetric            = onEditMetric,
+                            onViewMetricLog         = onViewMetricLog,
+                            onTimerStart            = { metricId, targetMs -> viewModel.startTimer(metricId, targetMs) },
+                            onOpenSettings          = { panelId -> settingsPanelId = panelId },
+                            onAddMetricToPanel      = { panelId -> onCreateMetricInPanel(panelId) },
+                            onOpenNote              = onOpenNote,
+                            onTakeSurvey            = onTakeSurvey,
+                        )
+                    }
                 }
             }
 
@@ -242,6 +326,14 @@ fun HomeScreen(
         }
         Spacer(Modifier.height(96.dp))
     } // end Column
+
+    // ── Page-edge drop-zone bars: full screen height, rendered at screen
+    // level (the per-page grids only span their own content height).
+    val dragEdgeDir by viewModel.dragEdgeDir.collectAsStateWithLifecycle()
+    if (dragEdgeDir != null) {
+        PageEdgeBar(hovered = dragEdgeDir == -1, modifier = Modifier.align(Alignment.CenterStart).zIndex(14f))
+        PageEdgeBar(hovered = dragEdgeDir == +1, modifier = Modifier.align(Alignment.CenterEnd).zIndex(14f))
+    }
 
     // Gradient fade — visually separates the scrolling grid from the
     // floating pulse/hue/note strip rendered above by PulseOverlay.
@@ -331,6 +423,8 @@ fun HomeScreen(
                 onTimerStart  = { metricId, targetMs -> viewModel.startTimer(metricId, targetMs) },
                 onTimerStop   = { metricId -> viewModel.stopAndLogTimer(metricId) },
                 onTimerCancel = { metricId -> viewModel.resetTimer(metricId) },
+                onOpenNote    = onOpenNote,
+                onTakeSurvey  = onTakeSurvey,
             )
         } else {
             folderNavStack = emptyList()
@@ -348,6 +442,7 @@ fun HomeScreen(
                 onReorder     = { ids -> viewModel.updatePanelMetrics(compoundPanelId, ids); compoundManageId = null },
                 onPullOut     = { metricId -> viewModel.splitMetricFromPanel(compoundPanelId, metricId); compoundManageId = null },
                 onEditMetric  = { metricId -> compoundManageId = null; onEditMetric(metricId) },
+                onViewMetricLog = { metricId -> compoundManageId = null; onViewMetricLog(metricId) },
                 onAddMetric   = { compoundManageId = null; onCreateMetricInPanel(compoundPanelId) },
             )
         } else {
@@ -469,6 +564,14 @@ private fun HomeHeader(
                     onClick = { menuExpanded = false; onNavigate("manage") },
                 )
                 DropdownMenuItem(
+                    text    = { Text("Manage surveys") },
+                    onClick = { menuExpanded = false; onNavigate("surveys") },
+                )
+                DropdownMenuItem(
+                    text    = { Text("Manage tags") },
+                    onClick = { menuExpanded = false; onNavigate("tags") },
+                )
+                DropdownMenuItem(
                     text    = { Text("View log") },
                     onClick = { menuExpanded = false; onNavigate("log") },
                 )
@@ -511,6 +614,48 @@ private fun HomeEmptyState(onCreatePanel: () -> Unit) {
     }
 }
 
+/** One dot per home page; the current page's dot is larger and tinted. */
+@Composable
+private fun PageIndicatorDots(
+    pages: List<Int>,
+    currentPage: Int,
+    onSelect: (Int) -> Unit,
+) {
+    Row(
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment     = Alignment.CenterVertically,
+        modifier              = Modifier.fillMaxWidth(),
+    ) {
+        pages.forEach { page ->
+            val active = page == currentPage
+            Box(
+                modifier = Modifier
+                    .padding(horizontal = 5.dp)
+                    .size(if (active) 7.dp else 5.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (active) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
+                    )
+                    .clickable { onSelect(page) },
+            )
+        }
+    }
+}
+
+/** Vertical page-edge drop-zone bar shown while a panel drag is in flight. */
+@Composable
+private fun PageEdgeBar(hovered: Boolean, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .fillMaxHeight()
+            .width(20.dp)
+            .background(
+                MaterialTheme.colorScheme.primary.copy(alpha = if (hovered) 0.30f else 0.08f)
+            ),
+    )
+}
+
 @Composable
 private fun HomePanelGrid(
     panels                  : List<PanelWithMetrics>,
@@ -523,14 +668,19 @@ private fun HomePanelGrid(
     onCompoundTap           : (Long) -> Unit,
     onFolderOpen            : (Long) -> Unit,
     onEditMetric            : (Long) -> Unit,
+    onViewMetricLog         : (Long) -> Unit = {},
     onTimerStart            : (metricId: Long, targetMs: Long?) -> Unit,
     onOpenSettings          : (panelId: Long) -> Unit,
     onAddMetricToPanel      : (panelId: Long) -> Unit = {},
+    onOpenNote              : (metricId: Long) -> Unit = {},
+    onTakeSurvey            : (surveyId: Long) -> Unit = {},
 ) {
     val density       = androidx.compose.ui.platform.LocalDensity.current
     val haptics       = LocalHapticFeedback.current
     val gapPx         = with(density) { 8.dp.toPx() }
     val cellHeightPx  = with(density) { 36.dp.toPx() }
+    // Page-edge drop zone width (edit-mode drags).
+    val pageEdgePx    = with(density) { 28.dp.toPx() }
 
     // settingsId lifted to HomeScreen so PanelEditSheet renders at screen root and
     // its fillMaxSize() actually reaches the full screen (otherwise this composable
@@ -575,6 +725,7 @@ private fun HomePanelGrid(
             undoPanelId         = null
             editFolderNavStack  = emptyList()
             tDragId             = null
+            viewModel.setDragEdgeDir(null)
             viewModel.clearRemoveUndo()
         }
     }
@@ -674,6 +825,7 @@ private fun HomePanelGrid(
                                         val tileX = pcol * colStride
                                         val tileY = prow * rowStride
                                         tDragId      = pid
+                                        viewModel.setDragEdgeDir(0)
                                         tDragColSpan = pcs
                                         tDragRowSpan = prs
                                         tDragGrabX   = startPos.x
@@ -683,12 +835,48 @@ private fun HomePanelGrid(
                                         viewModel.enterEditMode()
 
                                         // Track moves until finger-up, then resolve the drop.
+                                        // Dwelling at a screen edge (launcher-style) carries the
+                                        // panel to the adjacent home page. Releasing at the edge
+                                        // does NOT move pages — only a sustained edge-hold does.
+                                        var edgeDir    = 0
+                                        var edgeFlipAt = Long.MAX_VALUE
                                         while (true) {
-                                            val ev = awaitPointerEvent(PointerEventPass.Initial)
+                                            val ev = if (edgeDir != 0) {
+                                                val remaining = edgeFlipAt - System.currentTimeMillis()
+                                                if (remaining <= 0L) {
+                                                    // The page flip recomposes the grid for the new
+                                                    // page, which can retire this tile's coroutine —
+                                                    // clear the drag state FIRST, then move. The user
+                                                    // re-grabs the panel (still in edit mode) to
+                                                    // fine-tune its spot on the new page.
+                                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    tDragId = null
+                                                    viewModel.movePanelToAdjacentPage(pid, edgeDir)
+                                                    break
+                                                }
+                                                try {
+                                                    withTimeout(remaining) { awaitPointerEvent(PointerEventPass.Initial) }
+                                                } catch (_: androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException) {
+                                                    null
+                                                }
+                                            } else awaitPointerEvent(PointerEventPass.Initial)
+                                            if (ev == null) continue
                                             val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
                                             ch.consume()
                                             tFingerX = tileX + ch.position.x
                                             tFingerY = tileY + ch.position.y
+                                            val dir = when {
+                                                tFingerX < pageEdgePx           -> -1
+                                                tFingerX > widthPx - pageEdgePx -> +1
+                                                else                            -> 0
+                                            }
+                                            if (dir != edgeDir) {
+                                                edgeDir    = dir
+                                                edgeFlipAt = if (dir != 0)
+                                                    System.currentTimeMillis() + com.eumeter.app.ui.gesture.GestureSpec.PAGE_FLIP_DWELL_MS
+                                                else Long.MAX_VALUE
+                                            }
+                                            viewModel.setDragEdgeDir(dir)
                                             if (!ch.pressed) {
                                                 val wx = tFingerX - tDragGrabX
                                                 val wy = tFingerY - tDragGrabY
@@ -732,6 +920,7 @@ private fun HomePanelGrid(
                                                 break
                                             }
                                         }
+                                        viewModel.setDragEdgeDir(null)
                                     }
                                 },
                         ) {
@@ -797,6 +986,8 @@ private fun HomePanelGrid(
                             onManualEntry = { metricId, isInteger, unit, current ->
                                 viewModel.activateManualEntry(metricId, isInteger, unit, current)
                             },
+                            onOpenNote    = onOpenNote,
+                            onTakeSurvey  = onTakeSurvey,
                         )
                         } // end wrapping drag Box
                     },
@@ -842,6 +1033,8 @@ private fun HomePanelGrid(
                         if (isTap) onCreatePanel()
                     }
                 },
+                // Dead-space horizontal swipes are the HorizontalPager's job now
+                // (HomeScreen) — finger-tracked instead of snap-on-release.
             )
         } // end normal-grid branch (mounted in normal mode OR during transition drag)
 
@@ -870,6 +1063,8 @@ private fun HomePanelGrid(
                 onResizeWithPush  = { panelId, pcol, prow, finCs, finRs, pushes ->
                     viewModel.resizePanelWithPush(panelId, pcol, prow, finCs, finRs, pushes)
                 },
+                onMoveToPage      = { id, dir -> viewModel.movePanelToAdjacentPage(id, dir) },
+                onEdgeHover       = { viewModel.setDragEdgeDir(it) },
                 onDeadSpaceTap    = { viewModel.exitEditMode() },
                 openFolderPanelId = editFolderNavStack.lastOrNull(),
                 openFolderNavDepth = editFolderNavStack.size,
@@ -883,6 +1078,7 @@ private fun HomePanelGrid(
                 onReorderMetrics  = { panelId, ids -> viewModel.updatePanelMetrics(panelId, ids) },
                 onReorderFolderItems = { panelId, mPos, cPos -> viewModel.updateFolderOrder(panelId, mPos, cPos) },
                 onEditMetric      = onEditMetric,
+                onViewMetricLog   = onViewMetricLog,
                 onEditChildPanel  = { childId -> onOpenSettings(childId) },
                 onDetachChildPanel = { childId -> viewModel.detachChildPanel(childId); editFolderNavStack = emptyList() },
                 onAddMetricToPanel = { panelId -> editFolderNavStack = emptyList(); onAddMetricToPanel(panelId) },
@@ -899,6 +1095,8 @@ private fun HomePanelGrid(
         Box(
             modifier         = Modifier
                 .fillMaxWidth()
+                // Pure dead space below the grid: keeps sparse pages tall enough
+                // that the pager has plenty of surface to grab horizontally.
                 .height(160.dp)
                 .let { if (!editModeActive && panels.size < 4) it.clickable { onCreatePanel() } else it },
             contentAlignment = Alignment.Center,
@@ -919,6 +1117,8 @@ private fun HomePanelGrid(
     // branch (normal grid / EditPanelGrid) is currently mounted.
     val tid = tDragId
     if (tid != null) {
+        // Page-edge drop zones are rendered at HomeScreen level (full height),
+        // driven by viewModel.dragEdgeDir.
         val pwm = panelsLatest.firstOrNull { it.panel.id == tid }
         if (pwm != null) {
             val wx = tFingerX - tDragGrabX
@@ -973,6 +1173,7 @@ private fun CompoundFolderOverlay(
     onReorder     : (List<Long>) -> Unit,
     onPullOut     : (metricId: Long) -> Unit,
     onEditMetric  : (metricId: Long) -> Unit,
+    onViewMetricLog: (metricId: Long) -> Unit = {},
     onAddMetric   : () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -1097,6 +1298,17 @@ private fun CompoundFolderOverlay(
                             }
                         }
                         IconButton(
+                            onClick  = { onViewMetricLog(metricId) },
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Icon(
+                                imageVector        = Icons.Outlined.History,
+                                contentDescription = "View entries in log",
+                                tint               = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier           = Modifier.size(20.dp),
+                            )
+                        }
+                        IconButton(
                             onClick  = { onEditMetric(metricId) },
                             modifier = Modifier.size(36.dp),
                         ) {
@@ -1197,6 +1409,8 @@ private fun CompoundFolderAccessOverlay(
     onTimerStart     : (metricId: Long, targetMs: Long?) -> Unit,
     onTimerStop      : (metricId: Long) -> Unit,
     onTimerCancel    : (metricId: Long) -> Unit,
+    onOpenNote       : (metricId: Long) -> Unit = {},
+    onTakeSurvey     : (surveyId: Long) -> Unit = {},
 ) {
     BackHandler { onClose() }
     // Full-screen scrim — tap outside to close
@@ -1315,6 +1529,8 @@ private fun CompoundFolderAccessOverlay(
                                 onTimerStart  = { targetMs -> onTimerStart(item.id, targetMs) },
                                 onTimerStop   = { onTimerStop(item.id) },
                                 onTimerCancel = { onTimerCancel(item.id) },
+                                onOpenNote    = onOpenNote,
+                                onTakeSurvey  = onTakeSurvey,
                                 modifier      = Modifier.fillMaxSize(),
                             )
                             is PanelWithMetrics -> CompoundFrontFace(
@@ -1355,6 +1571,8 @@ private fun EditPanelGrid(
     onRemove         : (id: Long) -> Unit,
     onOpenSettings   : (id: Long) -> Unit,
     onResizeWithPush  : (panelId: Long, pcol: Int, prow: Int, finCs: Int, finRs: Int, pushes: List<Triple<Long, Int, Int>>) -> Unit = { _, _, _, _, _, _ -> },
+    onMoveToPage      : (id: Long, direction: Int) -> Unit = { _, _ -> },
+    onEdgeHover       : (Int?) -> Unit = {},
     externalDragId    : Long? = null,
     onDeadSpaceTap    : () -> Unit = {},
     openFolderPanelId : Long? = null,
@@ -1366,6 +1584,7 @@ private fun EditPanelGrid(
     onReorderMetrics  : (panelId: Long, metricIds: List<Long>) -> Unit = { _, _ -> },
     onReorderFolderItems: (panelId: Long, metricPositions: List<Pair<Long, Int>>, childPositions: List<Pair<Long, Int>>) -> Unit = { _, _, _ -> },
     onEditMetric      : (metricId: Long) -> Unit = {},
+    onViewMetricLog   : (metricId: Long) -> Unit = {},
     onEditChildPanel  : (panelId: Long) -> Unit = {},
     onDetachChildPanel: (childId: Long) -> Unit = {},
     onAddMetricToPanel: (panelId: Long) -> Unit = {},
@@ -1380,6 +1599,8 @@ private fun EditPanelGrid(
     val haptics      = LocalHapticFeedback.current
     val gapPx        = with(density) { 8.dp.toPx() }
     val cellHeightPx = with(density) { 36.dp.toPx() }
+    // Page-edge drop zone width — drops here move the panel to the adjacent page.
+    val pageEdgePx   = with(density) { 28.dp.toPx() }
     // 28dp pill + 4dp padding from corner edge (with a little slack)
     val pillZonePx   = with(density) { 36.dp.toPx() }
     // Drift thresholds — pulled from GestureSpec so they scale with density
@@ -1535,6 +1756,9 @@ private fun EditPanelGrid(
                 }
             }
 
+            // Page-edge drop zones are rendered at HomeScreen level (full
+            // height), driven by onEdgeHover → viewModel.dragEdgeDir.
+
             // ── 4. Gesture surface (LAST sibling = topmost, gets pointer events first) ──
             Box(
                 modifier = Modifier
@@ -1661,47 +1885,89 @@ private fun EditPanelGrid(
                                     }
                                 }
                                 else -> {
-                                    // Compound panels: disambiguate quick tap (open folder) vs drag
+                                    // Tap vs drag — uniform for ALL panels. A drag begins only
+                                    // once the finger travels DRAG_ACTIVATE_DP (a sustained,
+                                    // deliberate drag); a quick tap opens the folder (compound)
+                                    // or does nothing (single). A tap must NEVER relocate a
+                                    // panel — starting the drag on touch-down meant a stray tap
+                                    // near the screen edge teleported the panel to a new page.
                                     val isCompoundPanel = hit.metrics.size > 1
-                                    var doCompoundTap = false
-                                    if (isCompoundPanel) {
-                                        var done = false
-                                        while (!done) {
-                                            val ev = awaitPointerEvent()
-                                            val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                                            ch.consume()
-                                            when {
-                                                !ch.pressed && (ch.position - down.position).getDistance() < dragSlopPx -> {
-                                                    doCompoundTap = true; done = true
-                                                }
-                                                (ch.position - down.position).getDistance() >= dragSlopPx -> done = true
+                                    var startDrag = false
+                                    var lastX = dx
+                                    var lastY = dy
+                                    while (true) {
+                                        val ev = awaitPointerEvent()
+                                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
+                                        ch.consume()
+                                        lastX = ch.position.x
+                                        lastY = ch.position.y
+                                        val drift = (ch.position - down.position).getDistance()
+                                        if (!ch.pressed) {
+                                            if (drift < dragSlopPx && isCompoundPanel) {
+                                                if (openFolderLatest == hit.panel.id) onCloseFolder()
+                                                else onOpenFolder(hit.panel.id)
                                             }
+                                            return@awaitEachGesture
                                         }
+                                        if (drift >= dragSlopPx) { startDrag = true; break }
                                     }
-                                    if (doCompoundTap) {
-                                        if (openFolderLatest == hit.panel.id) onCloseFolder()
-                                        else onOpenFolder(hit.panel.id)
-                                    } else {
-                                    // Drag-to-move
+                                    if (!startDrag) return@awaitEachGesture
+
+                                    // ── Drag-to-move (sustained drag confirmed) ──
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                     val pid  = hit.panel.id
-                                    val pcol = hit.panel.gridCol
-                                    val prow = hit.panel.gridRow
                                     val pcs  = hit.panel.gridColSpan
                                     val prs  = hit.panel.gridRowSpan
                                     dragId      = pid
+                                    onEdgeHover(0)
                                     dragColSpan = pcs
                                     dragRowSpan = prs
                                     dragGrabX   = localX
                                     dragGrabY   = localY
-                                    fingerX     = dx
-                                    fingerY     = dy
+                                    fingerX     = lastX
+                                    fingerY     = lastY
+                                    // Launcher-style page carry: dwelling at a screen edge moves
+                                    // the panel to the adjacent page (creating it if needed) and
+                                    // the pager slides there. This page's grid slides out with
+                                    // the gesture, so the drag ends on the flip — re-grab the
+                                    // panel on the new page to fine-tune. Releasing at the edge
+                                    // does NOT flip; only the sustained hold does.
+                                    var edgeDir    = 0
+                                    var edgeFlipAt = Long.MAX_VALUE
                                     while (true) {
-                                        val ev = awaitPointerEvent()
+                                        val ev = if (edgeDir != 0) {
+                                            val remaining = edgeFlipAt - System.currentTimeMillis()
+                                            if (remaining <= 0L) {
+                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                dragId = null
+                                                onMoveToPage(pid, edgeDir)
+                                                break
+                                            } else {
+                                                try {
+                                                    withTimeout(remaining) { awaitPointerEvent() }
+                                                } catch (_: androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException) {
+                                                    null
+                                                }
+                                            }
+                                        } else awaitPointerEvent()
+                                        if (ev == null) continue
                                         val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
                                         ch.consume()
                                         fingerX = ch.position.x
                                         fingerY = ch.position.y
+                                        val dir = when {
+                                            fingerX < pageEdgePx           -> -1
+                                            fingerX > widthPx - pageEdgePx -> +1
+                                            else                           -> 0
+                                        }
+                                        if (dir != edgeDir) {
+                                            edgeDir    = dir
+                                            edgeFlipAt = if (dir != 0)
+                                                System.currentTimeMillis() +
+                                                    com.eumeter.app.ui.gesture.GestureSpec.PAGE_FLIP_DWELL_MS
+                                            else Long.MAX_VALUE
+                                        }
+                                        onEdgeHover(dir)
                                         if (!ch.pressed) {
                                             val wx = fingerX - dragGrabX
                                             val wy = fingerY - dragGrabY
@@ -1711,9 +1977,13 @@ private fun EditPanelGrid(
                                                 .coerceAtLeast(0)
                                             val gs = panelGhostStateFor(pid, landCol, landRow, pcs, prs, panelsLatest, fingerX, fingerY, colStride, rowStride, cellWidthPx, cellHeightPx, gapPx)
                                             dragId = null
+                                            // The panel's coords may have changed mid-drag (edge
+                                            // flips re-home it on the new page) — compare against
+                                            // its CURRENT position, not the drag-start snapshot.
+                                            val cur = panelsLatest.firstOrNull { it.panel.id == pid }?.panel
                                             when (gs) {
                                                 PanelGhostState.VALID -> {
-                                                    if (landCol != pcol || landRow != prow) {
+                                                    if (cur == null || landCol != cur.gridCol || landRow != cur.gridRow) {
                                                         onMove(pid, landCol, landRow, pcs, prs)
                                                     }
                                                 }
@@ -1730,7 +2000,7 @@ private fun EditPanelGrid(
                                             break
                                         }
                                     }
-                                    } // end drag-to-move
+                                    onEdgeHover(null)
                                 }
                             }
                         }
@@ -1859,6 +2129,7 @@ private fun EditPanelGrid(
                     onClose          = onCloseFolder,
                     onExtract        = { metricId -> onExtractMetric(folderTargetPwm.panel.id, metricId) },
                     onEditMetric     = { metricId -> onEditMetric(metricId) },
+                    onViewMetricLog  = { metricId -> onViewMetricLog(metricId) },
                     onReorderFolderItems = { mPos, cPos -> onReorderFolderItems(folderTargetPwm.panel.id, mPos, cPos) },
                     onAddMetric      = { onAddMetricToPanel(folderTargetPwm.panel.id) },
                     onOpenChildPanel = { childId -> onOpenFolder(childId) },
@@ -2265,6 +2536,7 @@ private fun EditFolderPopup(
     onClose          : () -> Unit,
     onExtract        : (metricId: Long) -> Unit,
     onEditMetric     : (metricId: Long) -> Unit = {},
+    onViewMetricLog  : (metricId: Long) -> Unit = {},
     onReorderFolderItems: (metricPositions: List<Pair<Long, Int>>, childPositions: List<Pair<Long, Int>>) -> Unit = { _, _ -> },
     onAddMetric      : () -> Unit = {},
     showBack         : Boolean = false,
@@ -2399,6 +2671,20 @@ private fun EditFolderPopup(
                         color    = Color.White,
                         modifier = Modifier.weight(1f),
                     )
+                    // History icon — metrics only: jump to this metric's entries in the log
+                    if (!entry.isChild) {
+                        IconButton(
+                            onClick  = { onViewMetricLog(entry.id) },
+                            modifier = Modifier.size(32.dp),
+                        ) {
+                            Icon(
+                                imageVector        = Icons.Outlined.History,
+                                contentDescription = "View entries in log",
+                                tint               = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier           = Modifier.size(18.dp),
+                            )
+                        }
+                    }
                     // Gear icon — for metrics: opens metric editor; for child panels: opens panel settings
                     IconButton(
                         onClick  = { if (entry.isChild) onEditChildPanel(entry.id) else onEditMetric(entry.id) },

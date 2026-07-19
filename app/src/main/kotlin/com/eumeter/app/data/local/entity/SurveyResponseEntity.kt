@@ -22,4 +22,6 @@ data class SurveyResponseEntity(
     val surveyId: Long,
     val metricId: Long? = null,
     val completedAt: Long,
+    /** Soft-delete tombstone: set when the user deletes this record; deleted records stay in the DB and backup but are excluded from all UI/analysis queries. */
+    val deletedAt: Long? = null,
 )

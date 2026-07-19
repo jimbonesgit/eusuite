@@ -64,10 +64,11 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                     metric.id to total
                 }
 
-                // I4: count period entries for STRING/MC satisfaction
+                // I4: count period entries for STRING/MC/SURVEY satisfaction
                 val periodCounts = pwm.metrics.associate { metric ->
                     val count = if (metric.inputType == Metric.InputType.STRING ||
-                                    metric.inputType == Metric.InputType.MULTIPLE_CHOICE) {
+                                    metric.inputType == Metric.InputType.MULTIPLE_CHOICE ||
+                                    metric.inputType == Metric.InputType.SURVEY) {
                         val metricCfg = safeCfg(metric.config)
                         val cfg       = if (metricCfg.has("periodMode") || metricCfg.has("resetMode")) metricCfg
                                         else effectivePeriodCfg(panelCfg, metricCfg)
@@ -168,7 +169,9 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                             }
                             else -> false
                         }
-                        Metric.InputType.STRING, Metric.InputType.MULTIPLE_CHOICE -> {
+                        // SURVEY counts completions ("survey entered" companion entries).
+                        Metric.InputType.STRING, Metric.InputType.MULTIPLE_CHOICE,
+                        Metric.InputType.SURVEY -> {
                             // satisfactionCount is a minimum threshold: goal met when entry count ≥ required.
                             // required=0 (key absent) means no goal configured → always false.
                             val required = cfg.optInt("satisfactionCount", 0)
@@ -289,7 +292,8 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
                                 }
                                 else -> null
                             }
-                            Metric.InputType.STRING, Metric.InputType.MULTIPLE_CHOICE -> {
+                            Metric.InputType.STRING, Metric.InputType.MULTIPLE_CHOICE,
+                            Metric.InputType.SURVEY -> {
                                 val required = cfg.optInt("satisfactionCount", 0)
                                 if (required <= 0) null
                                 else {

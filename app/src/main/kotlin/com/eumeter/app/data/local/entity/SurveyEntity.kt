@@ -10,4 +10,6 @@ data class SurveyEntity(
     val description: String? = null,
     val createdAt: Long,
     val isArchived: Boolean = false,
+    /** Soft-delete tombstone: set when the user deletes this record; deleted records stay in the DB and backup but are excluded from all UI/analysis queries. */
+    val deletedAt: Long? = null,
 )

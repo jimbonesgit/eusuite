@@ -15,7 +15,8 @@ import javax.inject.Inject
 sealed class BackupState {
     object Idle       : BackupState()
     object InProgress : BackupState()
-    object Success    : BackupState()
+    /** Counts let the user see exactly how much a backup touched (0 = nothing changed). */
+    data class Success(val filesWritten: Int, val filesCopied: Int) : BackupState()
     data class Error(val message: String) : BackupState()
 }
 
@@ -32,7 +33,7 @@ class BackupViewModel @Inject constructor(
         _state.value = BackupState.InProgress
         viewModelScope.launch(Dispatchers.IO) {
             _state.value = when (val result = backupUseCase()) {
-                is BackupResult.Success      -> BackupState.Success
+                is BackupResult.Success      -> BackupState.Success(result.filesWritten, result.filesCopied)
                 is BackupResult.Error        -> BackupState.Error(result.message)
             }
         }

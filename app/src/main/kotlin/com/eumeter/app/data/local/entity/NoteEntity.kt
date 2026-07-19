@@ -13,4 +13,6 @@ data class NoteEntity(
     val timestamp: Long,
     val type: String = NoteType.WORD.name,
     val tags: String? = null,
+    /** Soft-delete tombstone: set when the user deletes this record; deleted records stay in the DB and backup but are excluded from all UI/analysis queries. */
+    val deletedAt: Long? = null,
 )

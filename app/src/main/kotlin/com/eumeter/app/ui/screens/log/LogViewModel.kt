@@ -8,14 +8,19 @@ import com.eumeter.app.domain.model.MetricEntry
 import com.eumeter.app.domain.model.Pulse
 import com.eumeter.app.data.local.dao.AudioDao
 import com.eumeter.app.data.local.dao.HueDao
+import com.eumeter.app.data.local.dao.AnnotationDao
 import com.eumeter.app.data.local.dao.NoteDao
 import com.eumeter.app.data.local.entity.AudioEntity
 import com.eumeter.app.data.local.entity.HueEntity
+import com.eumeter.app.data.local.entity.AnnotatedKind
+import com.eumeter.app.data.local.entity.AnnotationEntity
 import com.eumeter.app.data.local.entity.NoteEntity
 import com.eumeter.app.data.local.entity.NoteType
+import com.eumeter.app.domain.model.SurveyResponse
 import com.eumeter.app.domain.repository.MetricRepository
 import com.eumeter.app.domain.repository.PulseRepository
 import com.eumeter.app.domain.periodAnchorMs
+import com.eumeter.app.domain.repository.SurveyRepository
 import com.eumeter.app.domain.repository.TagRepository
 import com.eumeter.app.ui.util.label
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -24,6 +29,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -33,7 +39,7 @@ import javax.inject.Inject
 // ── Filters ───────────────────────────────────────────────────────────────────
 
 /** A single entry kind. Multi-select; the filter shows the union of selected kinds. */
-enum class LogEntryKind { METRIC, PULSE, WORD, HUE, AUDIO, FREE_NOTE, LIFECYCLE }
+enum class LogEntryKind { METRIC, SURVEY, PULSE, WORD, HUE, AUDIO, FREE_NOTE, LIFECYCLE }
 
 /**
  * Composable filter:
@@ -52,6 +58,13 @@ data class LogFilter(
      */
     val dateStartMs   : Long?             = null,
     val dateEndMs     : Long?             = null,
+    /**
+     * System bookkeeping rows — period-reset boundaries and period summaries
+     * written automatically for metrics with resets/illumination configured
+     * (compound panel members included). Hidden by default: the log shows what
+     * the user logged, not what the machinery wrote.
+     */
+    val showSystemEntries: Boolean        = false,
 )
 
 /** Controls which metrics appear in the per-metric filter chip row. */
@@ -87,6 +100,11 @@ sealed class LogEntry {
         val entry      : MetricEntry,
         val metricName : String,
         val metric     : Metric,        // needed for grace window + input type
+    ) : LogEntry()
+    /** A completed survey sitting. Tapping opens the read-only response viewer. */
+    data class SurveyLogEntry(
+        val response   : SurveyResponse,
+        val surveyTitle: String,
     ) : LogEntry()
 }
 
@@ -155,9 +173,11 @@ class LogViewModel @Inject constructor(
     private val pulseRepository : PulseRepository,
     private val metricRepository: MetricRepository,
     private val tagRepository   : TagRepository,
+    private val surveyRepository: SurveyRepository,
     private val noteDao         : NoteDao,
     private val hueDao          : HueDao,
     private val audioDao        : AudioDao,
+    private val annotationDao   : AnnotationDao,
     private val settings        : SettingsDataStore,
 ) : ViewModel() {
 
@@ -208,16 +228,21 @@ class LogViewModel @Inject constructor(
                 combine(
                     hueDao.observeAll(),
                     audioDao.observeAll(),
-                ) { hues, audio -> hues to audio },
+                    surveyRepository.observeAllResponses(),
+                    surveyRepository.observeAllSurveys(),
+                ) { hues, audio, responses, surveys ->
+                    Triple(hues, audio, responses to surveys.associate { it.id to it.title })
+                },
                 combine(
                     metricRepository.observeAllEntries(),
                     metricRepository.observeAll(),
                 ) { entries, metrics -> entries to metrics },
                 combine(_filter, dayChangeOffsetMs, _viewMode, _gridUnit) { filter, offset, vm, gu -> (filter to offset) to (vm to gu) },
                 _interaction,
-            ) { pulsesAndNotes, huesAndAudio, entriesAndMetrics, filterOffsetMode, interaction ->
+            ) { pulsesAndNotes, huesAudioSurveys, entriesAndMetrics, filterOffsetMode, interaction ->
                 val (pulses, notes)            = pulsesAndNotes
-                val (hues, audioList)          = huesAndAudio
+                val (hues, audioList, surveyData) = huesAudioSurveys
+                val (surveyResponses, surveyTitles) = surveyData
                 val (entries, metrics)         = entriesAndMetrics
                 val (filterAndOffset, modeAndUnit) = filterOffsetMode
                 val (filter, dayOffset)        = filterAndOffset
@@ -268,10 +293,22 @@ class LogViewModel @Inject constructor(
                     }
                     entries.forEach { e ->
                         val metric = metricMap[e.metricId] ?: return@forEach
+                        // SURVEY companion entries ("survey entered") are hidden: the
+                        // SurveyResponse row below represents the sitting in the timeline.
+                        if (metric.inputType == Metric.InputType.SURVEY) return@forEach
+                        // Reset boundaries / period summaries are machinery, not logging.
+                        if ((e.isReset || e.isSummary) && !filter.showSystemEntries) return@forEach
                         add(Triple(
                             e.timestamp,
                             LogEntryKind.METRIC,
                             LogEntry.MetricLogEntry(e, metric.label(), metric),
+                        ))
+                    }
+                    surveyResponses.forEach { r ->
+                        add(Triple(
+                            r.completedAt,
+                            LogEntryKind.SURVEY,
+                            LogEntry.SurveyLogEntry(r, surveyTitles[r.surveyId] ?: "Survey"),
                         ))
                     }
                 }
@@ -354,6 +391,14 @@ class LogViewModel @Inject constructor(
         }
     }
 
+    /** Jump-from-home: reset filters and show only this metric's entries. */
+    fun focusMetric(metricId: Long) {
+        _filter.value = LogFilter(
+            kinds          = setOf(LogEntryKind.METRIC),
+            metricIdNarrow = setOf(metricId),
+        )
+    }
+
     /** Toggle a specific metric in the per-metric narrow sub-filter (only meaningful when METRIC kind is on). */
     fun toggleMetricNarrow(metricId: Long) {
         _filter.value = _filter.value.let {
@@ -372,6 +417,62 @@ class LogViewModel @Inject constructor(
 
     fun setMetricScope(scope: MetricScope) {
         _filter.value = _filter.value.copy(metricScope = scope, metricIdNarrow = emptySet())
+    }
+
+    fun toggleSystemEntries() {
+        _filter.value = _filter.value.copy(showSystemEntries = !_filter.value.showSystemEntries)
+    }
+
+    /** Latest entry timestamp for a metric — lets the backfill sheet warn when
+     *  the chosen time would make the new entry the metric's CURRENT state. */
+    suspend fun latestEntryTimestamp(metricId: Long): Long? =
+        metricRepository.getLatestEntry(metricId)?.timestamp
+
+    /**
+     * Insert a past-dated entry from the "add past entry" flow. Flagged
+     * [MetricEntry.isBackfill] so analysis can tell backfilled data from
+     * live-at-the-time logging.
+     *
+     * Semantics decisions (deliberate — see the backfill sheet's warning):
+     *  - No hidden state-restoring entries are fabricated. For reset-mode
+     *    metrics the existing period-boundary reset rows already expire a
+     *    backfilled value; for until-changed metrics "latest entry = current
+     *    state" is the type's definition, and the sheet warns the user when
+     *    their backfill will become that latest entry.
+     *  - Period summaries are derived data and are invalidated: any summary
+     *    row for this metric covering the backfilled time or later is deleted
+     *    so LogPeriodSummariesUseCase regenerates it including the new entry —
+     *    otherwise already-summarized periods would keep stale totals forever.
+     */
+    fun addBackfillEntry(
+        metricId    : Long,
+        timestampMs : Long,
+        valueNumeric: Double? = null,
+        valueInt    : Long?   = null,
+        valueBool   : Boolean? = null,
+        valueText   : String?  = null,
+        note        : String?  = null,
+    ) {
+        viewModelScope.launch {
+            metricRepository.insertEntry(
+                MetricEntry(
+                    metricId     = metricId,
+                    timestamp    = timestampMs,
+                    valueNumeric = valueNumeric,
+                    valueInt     = valueInt,
+                    valueBool    = valueBool,
+                    valueText    = valueText,
+                    note         = note?.trim()?.ifBlank { null },
+                    isBackfill   = true,
+                )
+            )
+            // Invalidate summaries made stale by the new historical entry.
+            // (Summary rows are stamped at their period's END, so any summary
+            // whose period contains timestampMs has timestamp >= timestampMs.)
+            metricRepository.observeAllEntries().first()
+                .filter { it.metricId == metricId && it.isSummary && it.timestamp >= timestampMs }
+                .forEach { metricRepository.deleteEntry(it) }
+        }
     }
 
     /**
@@ -453,6 +554,63 @@ class LogViewModel @Inject constructor(
         }
     }
 
+    // ── The annotation REGISTRY ─────────────────────────────────────────────
+    // Open-ended annotations attachable to ANY observation, any kind, any time
+    // — never gated by edit locks or grace windows. Distinct from the
+    // in-the-moment annotator view (which links companion entities at capture
+    // time and writes the entities' own note fields): the registry lives in
+    // its own table so future analyses can use annotations however users want.
+    // Tags accompany the annotation but live on the ENTRY's own tags column
+    // where one exists (queryability); survey responses keep tags on the
+    // registry row since their table has none.
+
+    /** (entryKind, entryId) → live annotation, for row display and dialog prefill. */
+    val annotations: StateFlow<Map<Pair<String, Long>, AnnotationEntity>> =
+        annotationDao.observeAll()
+            .map { list -> list.associateBy { it.entryKind to it.entryId } }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    fun annotatePulse(pulse: Pulse, text: String, tags: String?) {
+        viewModelScope.launch {
+            annotationDao.setFor(AnnotatedKind.PULSE.name, pulse.id, text, null, System.currentTimeMillis())
+            if (tags != pulse.tags) pulseRepository.update(pulse.copy(tags = tags))
+        }
+    }
+
+    fun annotateMetricEntry(entry: MetricEntry, text: String, tags: String?) {
+        viewModelScope.launch {
+            annotationDao.setFor(AnnotatedKind.METRIC_ENTRY.name, entry.id, text, null, System.currentTimeMillis())
+            if (tags != entry.tags) metricRepository.updateEntry(entry.copy(tags = tags))
+        }
+    }
+
+    fun annotateHueEntry(hue: HueEntity, text: String, tags: String?) {
+        viewModelScope.launch {
+            annotationDao.setFor(AnnotatedKind.HUE.name, hue.id, text, null, System.currentTimeMillis())
+            if (tags != hue.tags) hueDao.update(hue.copy(tags = tags))
+        }
+    }
+
+    fun annotateNote(note: NoteEntity, text: String, tags: String?) {
+        viewModelScope.launch {
+            annotationDao.setFor(AnnotatedKind.NOTE.name, note.id, text, null, System.currentTimeMillis())
+            if (tags != note.tags) noteDao.update(note.copy(tags = tags))
+        }
+    }
+
+    fun annotateAudio(audio: AudioEntity, text: String, tags: String?) {
+        viewModelScope.launch {
+            annotationDao.setFor(AnnotatedKind.AUDIO.name, audio.id, text, null, System.currentTimeMillis())
+            if (tags != audio.tags) audioDao.update(audio.copy(tags = tags))
+        }
+    }
+
+    fun annotateSurveyResponse(responseId: Long, text: String, tags: String?) {
+        viewModelScope.launch {
+            annotationDao.setFor(AnnotatedKind.SURVEY_RESPONSE.name, responseId, text, tags, System.currentTimeMillis())
+        }
+    }
+
     fun saveNoteTags(noteId: Long, tags: String?) {
         viewModelScope.launch {
             val note = noteDao.getById(noteId) ?: return@launch
@@ -506,7 +664,9 @@ class LogViewModel @Inject constructor(
 
         val labelFmt = when (unit) {
             GridPeriodUnit.DAY, GridPeriodUnit.WEEK -> java.text.SimpleDateFormat("MMM d", java.util.Locale.getDefault())
-            GridPeriodUnit.MONTH                    -> java.text.SimpleDateFormat("MMM yy", java.util.Locale.getDefault())
+            // Month name only — "MMM yy" rendered e.g. "Jul 26", which reads as
+            // a day-of-month cutoff. 12 columns never repeat a month name.
+            GridPeriodUnit.MONTH                    -> java.text.SimpleDateFormat("MMMM", java.util.Locale.getDefault())
         }
         val windows  = unitWindowsBack(unit, now, dayOffsetMs)
         val byMetric = rawEntries.groupBy { it.metricId }
@@ -514,7 +674,7 @@ class LogViewModel @Inject constructor(
             val cfg     = safeGridCfg(metric.config)
             val entries = byMetric[metric.id].orEmpty()
             val cells = windows.map { (start, end) ->
-                val inPeriod = entries.filter { it.timestamp in start..end }
+                val inPeriod = entries.filter { it.timestamp in start..end && !it.isReset && !it.isSummary }
                 cellFor(metric, cfg, inPeriod, start, end, labelFmt)
             }
             LogGridRow(metric, cells)
@@ -577,7 +737,13 @@ class LogViewModel @Inject constructor(
                     (latest?.valueNumeric ?: latest?.valueInt?.toDouble() ?: 0.0)
                 goalMetNumeric(cfg, value, inPeriod.size) to formatGridNum(value, metric.inputType == Metric.InputType.INTEGER)
             }
-            else -> { // STRING, MULTIPLE_CHOICE, SURVEY
+            Metric.InputType.SURVEY -> {
+                // Binary "survey entered" companion entries; goal = completions ≥ satisfactionCount.
+                val required = cfg.optInt("satisfactionCount", 0)
+                val m = if (required > 0) inPeriod.size >= required else true
+                m to "✓"
+            }
+            else -> { // STRING, MULTIPLE_CHOICE
                 val m = if (cfg.has("goalCount")) inPeriod.size >= cfg.optInt("goalCount", 0) else true
                 m to (latest?.valueText ?: "").take(8)
             }

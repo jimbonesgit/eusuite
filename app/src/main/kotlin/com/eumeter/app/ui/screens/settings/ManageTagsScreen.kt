@@ -4,11 +4,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
@@ -21,6 +24,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -41,24 +45,9 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
+/** Standalone destination (Settings → Tags). The Manage hub embeds [TagsManageContent] directly. */
 @Composable
-fun ManageTagsScreen(
-    onBack: () -> Unit,
-    viewModel: ManageTagsViewModel = hiltViewModel(),
-) {
-    val tags by viewModel.tags.collectAsStateWithLifecycle()
-
-    var showAddRow    by remember { mutableStateOf(false) }
-    var newTagText    by remember { mutableStateOf("") }
-    var pendingDelete by remember { mutableStateOf<String?>(null) }
-
-    fun commitAdd() {
-        val trimmed = newTagText.trim()
-        if (trimmed.isNotEmpty()) viewModel.addTag(trimmed)
-        newTagText = ""
-        showAddRow = false
-    }
-
+fun ManageTagsScreen(onBack: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -77,14 +66,43 @@ fun ManageTagsScreen(
                 style    = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.weight(1f),
             )
-            IconButton(onClick = { showAddRow = true; newTagText = "" }) {
-                Icon(Icons.Outlined.Add, contentDescription = "Add tag")
-            }
         }
-
         HorizontalDivider()
+        TagsManageContent()
+    }
+}
 
-        if (showAddRow) {
+/**
+ * The tag manager itself — a prominent, labelled "New tag" button (never a
+ * bare header icon that can vanish against the background), the inline add
+ * row, and the rename/delete list. Shared between the standalone screen and
+ * the Manage hub's Tags tab.
+ */
+@Composable
+fun TagsManageContent(viewModel: ManageTagsViewModel = hiltViewModel()) {
+    val tags by viewModel.tags.collectAsStateWithLifecycle()
+
+    var showAddRow    by remember { mutableStateOf(false) }
+    var newTagText    by remember { mutableStateOf("") }
+    var pendingDelete by remember { mutableStateOf<String?>(null) }
+
+    fun commitAdd() {
+        val trimmed = newTagText.trim()
+        if (trimmed.isNotEmpty()) viewModel.addTag(trimmed)
+        newTagText = ""
+        showAddRow = false
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        if (!showAddRow) {
+            Row(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                FilledTonalButton(onClick = { showAddRow = true; newTagText = "" }) {
+                    Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("New tag")
+                }
+            }
+        } else {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier          = Modifier
@@ -107,8 +125,8 @@ fun ManageTagsScreen(
                     Icon(Icons.Outlined.Close, contentDescription = "Cancel")
                 }
             }
-            HorizontalDivider()
         }
+        HorizontalDivider()
 
         if (tags.isEmpty() && !showAddRow) {
             Box(
@@ -116,7 +134,7 @@ fun ManageTagsScreen(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text      = "No tags yet.\nTap + to create your first one.",
+                    text      = "No tags yet.\nCreate your first with the New tag button.",
                     style     = MaterialTheme.typography.bodyMedium,
                     color     = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,

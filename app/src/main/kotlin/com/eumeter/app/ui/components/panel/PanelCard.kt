@@ -83,6 +83,8 @@ fun PanelCard(
     onCompoundTap: () -> Unit = {},
     onLongPress: () -> Unit = {},
     onManualEntry: (metricId: Long, isInteger: Boolean, unit: String, current: String) -> Unit = { _, _, _, _ -> },
+    onOpenNote: (metricId: Long) -> Unit = {},
+    onTakeSurvey: (surveyId: Long) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val metrics = panelWithMetrics.metrics
@@ -128,6 +130,8 @@ fun PanelCard(
             onTimerStart  = { targetMs -> onTimerStart(metrics[0].id, targetMs) },
             onTimerStop   = { onTimerStop(metrics[0].id) },
             onTimerCancel = { onTimerCancel(metrics[0].id) },
+            onOpenNote    = onOpenNote,
+            onTakeSurvey  = onTakeSurvey,
             modifier      = modifier,
         )
     } else {
@@ -157,6 +161,8 @@ fun PanelCard(
                 onTimerStop   = onTimerStop,
                 onTimerCancel = onTimerCancel,
                 onCompoundTap = onCompoundTap,
+                onOpenNote    = onOpenNote,
+                onTakeSurvey  = onTakeSurvey,
                 modifier                = modifier,
             )
     }
@@ -192,6 +198,8 @@ private fun CompoundSlidingPanel(
     onTimerStop   : (metricId: Long) -> Unit,
     onTimerCancel : (metricId: Long) -> Unit,
     onCompoundTap : () -> Unit,
+    onOpenNote    : (metricId: Long) -> Unit = {},
+    onTakeSurvey  : (surveyId: Long) -> Unit = {},
     modifier      : Modifier = Modifier,
 ) {
     val satisfiedColor = remember(displayConfig) {
@@ -288,6 +296,8 @@ private fun CompoundSlidingPanel(
                             onTimerStart  = { targetMs -> onTimerStart(item.metric.id, targetMs) },
                             onTimerStop   = { onTimerStop(item.metric.id) },
                             onTimerCancel = { onTimerCancel(item.metric.id) },
+                            onOpenNote    = onOpenNote,
+                            onTakeSurvey  = onTakeSurvey,
                         )
                     }
                     is PanelPage.ChildPage -> {
@@ -423,7 +433,7 @@ internal fun CompoundFrontFace(
                         text = panelName,
                         style = MaterialTheme.typography.bodySmall,
                         color = contentColor,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(bottom = 2.dp)
                     )
@@ -460,6 +470,9 @@ internal fun CompoundFrontFace(
                             text     = metric.label(),
                             style    = MaterialTheme.typography.labelSmall,
                             color    = contentColor.copy(alpha = 0.7f),
+                            // Compound-panel rows must be equal height: exactly
+                            // one line per metric/child panel, always. (Wrapping
+                            // applies only to a metric's own full panel.)
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f).padding(end = 4.dp),
@@ -675,6 +688,8 @@ internal fun SingleMetricPanel(
     /** Rendered goal saturation [0,1] with DIM_FACTOR already applied. Non-null iff a goal is
      *  configured. Threaded down to each panel content composable for continuous colour lerp. */
     goalSaturation   : Float? = null,
+    onOpenNote: (metricId: Long) -> Unit = {},
+    onTakeSurvey: (surveyId: Long) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(modifier = modifier) {
@@ -812,9 +827,26 @@ internal fun SingleMetricPanel(
             )
 
         Metric.InputType.SURVEY ->
-            SurveyPanelPlaceholder(metric = metric, onLongPress = onLongPress, modifier = modifier)
+            SurveyPanelContent(
+                metric           = metric,
+                recentlyLogged   = recentlyLogged,
+                goalSaturation   = goalSaturation,
+                activeThisPeriod = activeThisPeriod,
+                onOpenSurvey     = { metric.surveyId?.let(onTakeSurvey) },
+                onLongPress      = onLongPress,
+                modifier         = modifier,
+            )
 
         Metric.InputType.SPACER -> {}
+
+        Metric.InputType.NOTE ->
+            NotePanelContent(
+                metric      = metric,
+                latestEntry = latestEntry,
+                onOpenNote  = { onOpenNote(metric.id) },
+                onLongPress = onLongPress,
+                modifier    = modifier,
+            )
     }
     }
 }

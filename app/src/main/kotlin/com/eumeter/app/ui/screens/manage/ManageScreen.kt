@@ -83,6 +83,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -95,22 +96,38 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.ui.components.TagPickerSection
 import com.eumeter.app.ui.screens.settings.SettingsViewModel
+import com.eumeter.app.ui.screens.settings.TagsManageContent
+import com.eumeter.app.ui.screens.survey.SurveysManageContent
 import com.eumeter.app.ui.util.TimerEditItem
 import com.eumeter.app.ui.util.label
 import com.eumeter.app.ui.util.timerSoundOptions
 import kotlinx.coroutines.launch
 
+/**
+ * The manage hub: one obvious place for everything you administer — Metrics,
+ * Surveys, and Tags as top-level sections. [initialSection] lets entry points
+ * (home gear menu items) land directly on the right section.
+ */
 @Composable
 fun ManageScreen(
     onBack: () -> Unit,
     onCreateMetric: () -> Unit,
     onEditMetric: (Long) -> Unit,
+    onCreateSurvey: () -> Unit = {},
+    onEditSurvey: (Long) -> Unit = {},
+    onTakeSurvey: (Long) -> Unit = {},
+    initialSection: String = "metrics",
     viewModel: ManageViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val metricIdsWithPanels by viewModel.metricIdsWithPanels.collectAsStateWithLifecycle()
     var selectedTab by remember { mutableStateOf(1) }
     var pendingDeleteMetric by remember { mutableStateOf<Metric?>(null) }
+
+    val sections = listOf("metrics" to "Metrics", "surveys" to "Surveys", "tags" to "Tags")
+    var section by rememberSaveable {
+        mutableStateOf(if (sections.any { it.first == initialSection }) initialSection else "metrics")
+    }
 
     Column(
         modifier = Modifier
@@ -124,17 +141,45 @@ fun ManageScreen(
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
             }
             Text(
-                text     = "Manage Metrics",
+                text     = "Manage",
                 style    = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.weight(1f),
             )
-            IconButton(onClick = onCreateMetric) {
-                Icon(Icons.Outlined.Add, contentDescription = "Add metric")
+            if (section == "metrics") {
+                IconButton(onClick = onCreateMetric) {
+                    Icon(Icons.Outlined.Add, contentDescription = "Add metric")
+                }
             }
         }
 
-        HorizontalDivider()
+        // ── Section tabs: Metrics / Surveys / Tags ────────────────────────
+        TabRow(selectedTabIndex = sections.indexOfFirst { it.first == section }.coerceAtLeast(0)) {
+            sections.forEach { (key, label) ->
+                Tab(
+                    selected = section == key,
+                    onClick  = { section = key },
+                    text     = { Text(label) },
+                )
+            }
+        }
 
+        when (section) {
+            "surveys" -> {
+                SurveysManageContent(
+                    onCreateSurvey = onCreateSurvey,
+                    onEditSurvey   = onEditSurvey,
+                    onTakeSurvey   = onTakeSurvey,
+                )
+                return@Column
+            }
+            "tags" -> {
+                TagsManageContent()
+                return@Column
+            }
+        }
+
+        // ── Metrics section ───────────────────────────────────────────────
+        Spacer(Modifier.height(4.dp))
         val tabLabels = listOf("All", "Active", "Archived")
         TabRow(selectedTabIndex = selectedTab) {
             tabLabels.forEachIndexed { index, label ->
@@ -269,10 +314,12 @@ private fun MetricListItem(
 fun MetricDetailScreen(
     metricId: Long,
     onBack: () -> Unit,
+    onViewLog: (Long) -> Unit = {},
     viewModel: MetricDetailViewModel = hiltViewModel(),
 ) {
     val state           by viewModel.uiState.collectAsStateWithLifecycle()
     val availableTagNames by viewModel.availableTagNames.collectAsStateWithLifecycle()
+    val availableSurveys  by viewModel.availableSurveys.collectAsStateWithLifecycle()
     val hasEntries        by viewModel.hasEntries.collectAsStateWithLifecycle()
 
     // ── Swipe-down-to-save ─────────────────────────────────────────────────────
@@ -395,6 +442,15 @@ fun MetricDetailScreen(
 
         Spacer(Modifier.height(12.dp))
 
+        // Jump straight to this metric's entries in the log — the quickest
+        // route from a home panel's edit view to its data.
+        if (hasEntries) {
+            TextButton(onClick = { onViewLog(metricId) }) {
+                Text("View entries in log →")
+            }
+            Spacer(Modifier.height(4.dp))
+        }
+
         // Type is read-only once data has been collected (changing type would corrupt entries).
         // If no entries exist yet, the full dropdown is shown so the user can correct a misclick.
         if (hasEntries) {
@@ -445,9 +501,10 @@ fun MetricDetailScreen(
         // Delegate type-specific fields to the same composable used by CreateMetricScreen
         // (unit lives inside that composable, scoped to numeric types only)
         MetricTypeFields(
-            state         = state,
-            onUpdate      = viewModel::update,
-            availableTags = availableTagNames,
+            state            = state,
+            onUpdate         = viewModel::update,
+            availableTags    = availableTagNames,
+            availableSurveys = availableSurveys,
         )
 
         state.error?.let { err ->
@@ -462,8 +519,11 @@ fun MetricDetailScreen(
             verticalAlignment    = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text("Show current value", style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface)
+            Text(
+                if (state.inputType == Metric.InputType.NOTE) "Show note preview" else "Show current value",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
             Switch(
                 checked         = state.showValue,
                 onCheckedChange = { viewModel.update { copy(showValue = it) } },
@@ -602,6 +662,8 @@ internal fun PeriodResetFields(
     onUpdate     : (CreateMetricUiState.() -> CreateMetricUiState) -> Unit,
     allowRolling : Boolean = true,
     isEvent      : Boolean = false,
+    /** Set false when the caller renders its own type-specific caption (standing notes). */
+    showHelper   : Boolean = true,
 ) {
     SegmentedSelector(
         label    = if (isEvent) "Period" else "Resets",
@@ -610,6 +672,18 @@ internal fun PeriodResetFields(
         selected = state.resetMode,
         onSelect = { onUpdate { copy(resetMode = it) } },
     )
+    if (showHelper) {
+        Text(
+            text  = when (state.resetMode) {
+                "rolling" -> "Rolling: starts fresh a set time after your last entry — a sliding window."
+                "fixed"   -> "Fixed: starts fresh on a schedule — daily, weekly or monthly at a time you pick."
+                else      -> if (isEvent) "All time: entries simply accumulate — nothing ever resets."
+                             else "Never: the value persists until you change it."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
     if (state.resetMode == "rolling") {
         OutlinedTextField(
             value         = state.periodValue,
@@ -1039,6 +1113,12 @@ internal fun GoalPeriodExpander(
                 }) { Text("Same as $periodWord") }
             }
             Spacer(Modifier.height(4.dp))
+            Text(
+                text  = "The goal can run on its own period, separate from the reset — e.g. reset daily but aim for a weekly total.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(4.dp))
             PeriodGoalFields(state = state, onUpdate = onUpdate)
         }
     }
@@ -1048,12 +1128,15 @@ internal fun GoalPeriodExpander(
  * Type-specific configuration fields shared between CreateMetricScreen and MetricDetailScreen.
  * Also includes the shared description / colour / editLockMode fields.
  */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 internal fun MetricTypeFields(
-    state         : CreateMetricUiState,
-    onUpdate      : (CreateMetricUiState.() -> CreateMetricUiState) -> Unit,
-    availableTags : List<String> = emptyList(),
+    state           : CreateMetricUiState,
+    onUpdate        : (CreateMetricUiState.() -> CreateMetricUiState) -> Unit,
+    availableTags   : List<String> = emptyList(),
+    availableSurveys: List<com.eumeter.app.domain.model.Survey> = emptyList(),
+    /** Non-null on the CREATE screen: enables the survey picker + "new survey" path. */
+    onCreateSurvey  : (() -> Unit)? = null,
 ) {
     when (state.inputType) {
         Metric.InputType.NUMERIC, Metric.InputType.INTEGER -> {
@@ -1329,14 +1412,8 @@ internal fun MetricTypeFields(
                             boolGoalType            = newType,
                             boolGoalValue           = if (newType == "target" && boolGoalValue.isBlank()) "true" else boolGoalValue,
                             boolGoalCount           = if (newType == "count" && boolGoalCount.isBlank()) "1" else boolGoalCount,
-                            boolGoalFrequencyCount  = if (newType == "frequency" && boolGoalFrequencyCount.isBlank()) "5" else boolGoalFrequencyCount,
+                            boolGoalFrequencyCount  = if (newType == "frequency" && boolGoalFrequencyCount.isBlank()) "1" else boolGoalFrequencyCount,
                             boolGoalFrequencyTarget = if (newType == "frequency" && boolGoalFrequencyTarget.isBlank()) "true" else boolGoalFrequencyTarget,
-                            // Auto-widen goal window to 7-day rolling when the user first picks
-                            // frequency, since a same-as-reset (1-day) window gives at most 1
-                            // qualifying period and the control would be useless.
-                            goalPeriodMode  = if (newType == "frequency" && goalPeriodMode == "same") "rolling" else goalPeriodMode,
-                            goalPeriodValue = if (newType == "frequency" && goalPeriodMode == "same") "7" else goalPeriodValue,
-                            goalPeriodUnit  = if (newType == "frequency" && goalPeriodMode == "same") "days" else goalPeriodUnit,
                         )
                     }
                 },
@@ -1365,7 +1442,7 @@ internal fun MetricTypeFields(
                 OutlinedTextField(
                     value         = state.boolGoalFrequencyCount,
                     onValueChange = { onUpdate { copy(boolGoalFrequencyCount = it) } },
-                    label         = { Text("Days required") },
+                    label         = { Text("Qualifying periods") },
                     singleLine    = true,
                     modifier      = Modifier.fillMaxWidth(),
                 )
@@ -1499,8 +1576,100 @@ internal fun MetricTypeFields(
                 )
             }
         }
+        Metric.InputType.SURVEY -> {
+            Spacer(Modifier.height(8.dp))
+            if (onCreateSurvey != null) {
+                // Create mode: pick an existing survey, or jump into the
+                // builder (saving there auto-creates the metric + panel).
+                var surveyMenuExpanded by remember { mutableStateOf(false) }
+                ExposedDropdownMenuBox(
+                    expanded         = surveyMenuExpanded,
+                    onExpandedChange = { surveyMenuExpanded = it },
+                ) {
+                    OutlinedTextField(
+                        value         = availableSurveys.firstOrNull { it.id == state.surveyId }?.title ?: "",
+                        onValueChange = {},
+                        readOnly      = true,
+                        label         = { Text("Survey") },
+                        placeholder   = { Text("Choose a survey") },
+                        trailingIcon  = { ExposedDropdownMenuDefaults.TrailingIcon(surveyMenuExpanded) },
+                        modifier      = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
+                    )
+                    ExposedDropdownMenu(
+                        expanded         = surveyMenuExpanded,
+                        onDismissRequest = { surveyMenuExpanded = false },
+                    ) {
+                        availableSurveys.forEach { survey ->
+                            DropdownMenuItem(
+                                text    = { Text(survey.title) },
+                                onClick = {
+                                    onUpdate { copy(surveyId = survey.id, name = name.ifBlank { survey.title }) }
+                                    surveyMenuExpanded = false
+                                },
+                            )
+                        }
+                    }
+                }
+                TextButton(onClick = onCreateSurvey) { Text("+ Create new survey") }
+            } else {
+                // Edit mode: the questionnaire link is fixed at creation and
+                // edited in the survey builder, not here.
+                OutlinedTextField(
+                    value         = availableSurveys.firstOrNull { it.id == state.surveyId }?.title
+                        ?: if (state.surveyId > 0) "(deleted survey)" else "",
+                    onValueChange = {},
+                    readOnly      = true,
+                    enabled       = false,
+                    label         = { Text("Survey") },
+                    modifier      = Modifier.fillMaxWidth(),
+                )
+            }
+            // Completion tracking: each submitted sitting logs a hidden binary
+            // "survey entered" entry, so the panel supports the same period
+            // expiry and count goals as other metrics.
+            Spacer(Modifier.height(8.dp))
+            PeriodResetFields(state = state, onUpdate = onUpdate, isEvent = false)
+            Spacer(Modifier.height(8.dp))
+            SegmentedSelector(
+                label    = "Goal",
+                options  = listOf("" to "None", "count" to "Completions"),
+                selected = if (state.satisfactionCount.isNotBlank()) "count" else "",
+                onSelect = { sel ->
+                    onUpdate { copy(satisfactionCount = if (sel == "count") (if (satisfactionCount.isBlank()) "1" else satisfactionCount) else "") }
+                },
+            )
+            if (state.satisfactionCount.isNotBlank()) {
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value         = state.satisfactionCount,
+                    onValueChange = { onUpdate { copy(satisfactionCount = it) } },
+                    label         = { Text("Goal: completions in period") },
+                    singleLine    = true,
+                    modifier      = Modifier.fillMaxWidth(),
+                )
+            }
+        }
         Metric.InputType.SPACER -> {
             // Spacer colour is handled in the shared colour section below.
+        }
+        Metric.InputType.NOTE -> {
+            // Standing-note reset period: log-and-clear. The note stays
+            // editable until the boundary; its final content is already in the
+            // entry history, and the editor starts blank for the new period —
+            // e.g. a daily diary that saves and clears each morning.
+            PeriodResetFields(state = state, onUpdate = onUpdate, allowRolling = true, showHelper = false)
+            if (state.resetMode != "none") {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text  = if (state.resetMode == "rolling")
+                        "If the note goes unedited for this long, its content is logged to history and the note clears."
+                    else
+                        "At each boundary the note's content is logged to history and the note clears.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.height(8.dp))
         }
         else -> {}
     }
@@ -1624,23 +1793,55 @@ internal fun MetricTypeFields(
         )
         Spacer(Modifier.height(8.dp))
     }
-    SegmentedSelector(
-        label    = "Edit lock",
-        options  = listOf(
-            Metric.EditLockMode.GRACE_WINDOW    to "Grace window",
-            Metric.EditLockMode.ALWAYS_EDITABLE to "Always editable",
-        ),
-        selected = state.editLockMode,
-        onSelect = { onUpdate { copy(editLockMode = it) } },
-    )
-    if (state.editLockMode == Metric.EditLockMode.GRACE_WINDOW) {
-        OutlinedTextField(
-            value         = state.editGraceMinutes,
-            onValueChange = { onUpdate { copy(editGraceMinutes = it) } },
-            label         = { Text("Grace window (minutes)") },
-            singleLine    = true,
-            modifier      = Modifier.fillMaxWidth(),
+    // Standing notes (NOTE) are always editable — that's the point of a
+    // standing note — so the edit-lock choice is meaningless for them and
+    // hidden. Saving a NOTE metric forces ALWAYS_EDITABLE.
+    if (state.inputType != Metric.InputType.NOTE) {
+        SegmentedSelector(
+            label    = "Edit lock",
+            options  = listOf(
+                Metric.EditLockMode.GRACE_WINDOW    to "Grace window",
+                Metric.EditLockMode.ALWAYS_EDITABLE to "Always editable",
+            ),
+            selected = state.editLockMode,
+            onSelect = { onUpdate { copy(editLockMode = it) } },
         )
+        if (state.editLockMode == Metric.EditLockMode.GRACE_WINDOW) {
+            OutlinedTextField(
+                value         = state.editGraceMinutes,
+                onValueChange = { onUpdate { copy(editGraceMinutes = it) } },
+                label         = { Text("Grace window (minutes)") },
+                singleLine    = true,
+                modifier      = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+
+    // ── Readable file in backup ──────────────────────────────────────────
+    // Opt-in per metric: backup writes this metric's history into exports/
+    // as a plain .md/.csv projection, regenerated on every backup. Hidden for
+    // NOTE (always exported to standing-notes/) and SPACER (no data to export).
+    if (state.inputType != Metric.InputType.SPACER && state.inputType != Metric.InputType.NOTE) {
+        Spacer(Modifier.height(12.dp))
+        Row(
+            modifier              = Modifier.fillMaxWidth(),
+            verticalAlignment     = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Readable file in backup", style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface)
+                Text(
+                    "Writes this metric's history as a plain text file alongside data.json.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked         = state.exportAsFile,
+                onCheckedChange = { onUpdate { copy(exportAsFile = it) } },
+            )
+        }
     }
 }
 

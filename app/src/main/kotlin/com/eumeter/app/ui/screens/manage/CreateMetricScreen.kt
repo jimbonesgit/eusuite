@@ -58,10 +58,12 @@ import com.eumeter.app.domain.model.Metric
 @Composable
 fun CreateMetricScreen(
     onBack: () -> Unit,
+    onCreateSurvey: () -> Unit = {},
     viewModel: CreateMetricViewModel = hiltViewModel(),
 ) {
     val state             by viewModel.uiState.collectAsStateWithLifecycle()
     val availableTagNames by viewModel.availableTagNames.collectAsStateWithLifecycle()
+    val availableSurveys  by viewModel.availableSurveys.collectAsStateWithLifecycle()
 
     LaunchedEffect(state.savedSuccessfully) {
         if (state.savedSuccessfully) onBack()
@@ -195,27 +197,53 @@ fun CreateMetricScreen(
                     expanded         = typeMenuExpanded,
                     onDismissRequest = { typeMenuExpanded = false },
                 ) {
-                    Metric.InputType.entries
-                        .filter { it != Metric.InputType.INTEGER }
-                        .forEach { type ->
-                            DropdownMenuItem(
-                                text    = { Text(type.displayName) },
-                                onClick = {
-                                    viewModel.update { copy(inputType = type).withTypeDefaults() }
-                                    typeMenuExpanded = false
-                                },
-                            )
-                        }
+                    listOf(
+                        Metric.InputType.BOOLEAN,
+                        Metric.InputType.NUMERIC,
+                        Metric.InputType.STRING,
+                        Metric.InputType.MULTIPLE_CHOICE,
+                        Metric.InputType.SURVEY,
+                        Metric.InputType.NOTE,
+                        Metric.InputType.SPACER,
+                    ).forEach { type ->
+                        DropdownMenuItem(
+                            text    = {
+                                Column {
+                                    Text(type.displayName)
+                                    Text(
+                                        text  = type.description,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            },
+                            onClick = {
+                                viewModel.update { copy(inputType = type).withTypeDefaults() }
+                                typeMenuExpanded = false
+                            },
+                        )
+                    }
                 }
             }
+            Spacer(Modifier.height(4.dp))
+            // Plain-language guidance for the chosen type — always visible so
+            // potentially confusing names ("Standing Note", "Spacer") explain
+            // themselves without a tap.
+            Text(
+                text  = state.inputType.description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
 
             Spacer(Modifier.height(12.dp))
 
             // Type-specific + shared config fields (goal, period, editLock, description, etc.)
             MetricTypeFields(
-                state         = state,
-                onUpdate      = viewModel::update,
-                availableTags = availableTagNames,
+                state            = state,
+                onUpdate         = viewModel::update,
+                availableTags    = availableTagNames,
+                availableSurveys = availableSurveys,
+                onCreateSurvey   = onCreateSurvey,
             )
 
             state.error?.let { err ->
@@ -230,8 +258,11 @@ fun CreateMetricScreen(
                     verticalAlignment    = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text("Show current value", style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface)
+                    Text(
+                        if (state.inputType == Metric.InputType.NOTE) "Show note preview" else "Show current value",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
                     Switch(
                         checked         = state.showValue,
                         onCheckedChange = { viewModel.update { copy(showValue = it) } },

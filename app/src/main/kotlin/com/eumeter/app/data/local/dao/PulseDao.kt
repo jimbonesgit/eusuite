@@ -1,7 +1,6 @@
 package com.eumeter.app.data.local.dao
 
 import androidx.room.Dao
-import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
@@ -18,11 +17,15 @@ interface PulseDao {
     @Update
     suspend fun update(pulse: PulseEntity)
 
-    @Delete
-    suspend fun delete(pulse: PulseEntity)
+    @Query("UPDATE pulses SET deletedAt = :now WHERE id = :id")
+    suspend fun softDelete(id: Long, now: Long)
 
-    @Query("SELECT * FROM pulses ORDER BY timestamp DESC")
+    @Query("SELECT * FROM pulses WHERE deletedAt IS NULL ORDER BY timestamp DESC")
     fun observeAll(): Flow<List<PulseEntity>>
+
+    /** Includes soft-deleted rows — backup export only. */
+    @Query("SELECT * FROM pulses ORDER BY timestamp DESC")
+    suspend fun getAllForBackup(): List<PulseEntity>
 
     @Query("SELECT * FROM pulses WHERE id = :id")
     suspend fun getById(id: Long): PulseEntity?
@@ -34,6 +37,7 @@ interface PulseDao {
         """
         SELECT * FROM pulses
         WHERE editLockedAt IS NULL
+          AND deletedAt IS NULL
           AND timestamp < :graceCutoff
         """
     )

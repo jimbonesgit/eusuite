@@ -53,6 +53,96 @@ class HomeViewModel @Inject constructor(
     val allMetrics: StateFlow<List<Metric>> = metricRepository.observeActive()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    // ── Home pages ──────────────────────────────────────────────────────────────
+    // Pages exist implicitly as the distinct Panel.gridPage values (see Panel).
+    // currentPage holds the page VALUE being viewed, not a list index.
+
+    // ── Page-edge drop-zone indicator ───────────────────────────────────────
+    // null = no panel drag in flight; -1 / +1 = drag hovering the left/right
+    // edge; 0 = drag in flight, no edge hovered. Hoisted here so HomeScreen can
+    // render the full-screen-height edge bars regardless of which per-page grid
+    // instance owns the drag gesture.
+    private val _dragEdgeDir = MutableStateFlow<Int?>(null)
+    val dragEdgeDir: StateFlow<Int?> = _dragEdgeDir.asStateFlow()
+    fun setDragEdgeDir(dir: Int?) { _dragEdgeDir.value = dir }
+
+    init {
+        // Empty child panels self-remove: when every metric of a nested panel
+        // has been archived/deleted and no nested children remain, the shell is
+        // dead weight inside its parent folder — delete it. Spacer panels are
+        // exempt (deliberately metric-less). Runs on every panels emission and
+        // converges: each deletion triggers a re-emission without that panel.
+        viewModelScope.launch {
+            panelRepository.observePanelsWithMetrics().collect { tops ->
+                fun emptyChildren(pwm: PanelWithMetrics): List<PanelWithMetrics> =
+                    pwm.childPanels.flatMap { emptyChildren(it) } +
+                        pwm.childPanels.filter { child ->
+                            child.metrics.isEmpty() && child.childPanels.isEmpty() &&
+                                !runCatching {
+                                    JSONObject(child.panel.displayConfig).optBoolean("spacer", false)
+                                }.getOrDefault(false)
+                        }
+                tops.flatMap { emptyChildren(it) }.forEach { empty ->
+                    panelRepository.deletePanel(empty.panel)
+                }
+            }
+        }
+    }
+
+    private val _currentPage = MutableStateFlow(0)
+    val currentPage: StateFlow<Int> = _currentPage.asStateFlow()
+
+    fun setCurrentPage(page: Int) { _currentPage.value = page }
+
+    /** Distinct sorted pages of the given top-level panel list (always contains 0). */
+    fun pagesOf(panels: List<PanelWithMetrics>): List<Int> =
+        (panels.map { it.panel.gridPage } + 0).distinct().sorted()
+
+    /** Swipe navigation: step to the adjacent existing page in [direction] (±1), if any. */
+    fun stepPage(direction: Int) {
+        val panels = (_uiState.value as? HomeUiState.Success)?.panels ?: return
+        val pages  = pagesOf(panels)
+        val cur    = _currentPage.value
+        val target = if (direction > 0) pages.firstOrNull { it > cur } else pages.lastOrNull { it < cur }
+        if (target != null) _currentPage.value = target
+    }
+
+    /**
+     * Edge-drop while dragging: moves [panelId] to the adjacent page in
+     * [direction] (±1) — the next existing page, or a brand-new page beyond the
+     * current extreme — placing it at the first free cell that fits its span.
+     * The view follows the panel to its new page.
+     */
+    fun movePanelToAdjacentPage(panelId: Long, direction: Int) {
+        viewModelScope.launch {
+            val panel     = panelRepository.getPanelById(panelId) ?: return@launch
+            val allPanels = panelRepository.observePanelsWithMetrics().first()
+            val pages     = pagesOf(allPanels)
+            val cur       = panel.gridPage
+            val target    = if (direction > 0) pages.firstOrNull { it > cur } ?: (pages.max() + 1)
+                            else                pages.lastOrNull  { it < cur } ?: (pages.min() - 1)
+            val occupied = buildSet<Pair<Int, Int>> {
+                allPanels.forEach { pwm ->
+                    if (pwm.panel.gridPage != target || pwm.panel.id == panelId) return@forEach
+                    for (r in 0 until pwm.panel.gridRowSpan)
+                        for (c in 0 until pwm.panel.gridColSpan)
+                            add((pwm.panel.gridCol + c) to (pwm.panel.gridRow + r))
+                }
+            }
+            val cs = panel.gridColSpan
+            val rs = panel.gridRowSpan
+            var freeCol = 0; var freeRow = 0
+            outer@ for (row in 0..999) {
+                for (col in 0..(com.eumeter.app.ui.components.grid.GRID_COLUMNS - cs)) {
+                    val fits = (0 until rs).all { dr -> (0 until cs).all { dc -> ((col + dc) to (row + dr)) !in occupied } }
+                    if (fits) { freeCol = col; freeRow = row; break@outer }
+                }
+            }
+            panelRepository.updatePanel(panel.copy(gridPage = target, gridCol = freeCol, gridRow = freeRow))
+            _currentPage.value = target
+        }
+    }
+
     init {
         viewModelScope.launch {
             observePanels()
@@ -226,9 +316,10 @@ class HomeViewModel @Inject constructor(
                 // Last metric: can't split — leave the panel as-is.
                 return@launch
             }
-            // Find the first free 2×2 block in the grid (same logic as addToHome).
+            // Find the first free 2×2 block on the source panel's home page.
             val occupied = buildSet<Pair<Int, Int>> {
                 allPanels.forEach { p ->
+                    if (p.panel.gridPage != pwm.panel.gridPage) return@forEach
                     for (r in 0 until p.panel.gridRowSpan)
                         for (c in 0 until p.panel.gridColSpan)
                             add((p.panel.gridCol + c) to (p.panel.gridRow + r))
@@ -248,6 +339,7 @@ class HomeViewModel @Inject constructor(
                     gridRow     = row,
                     gridColSpan = 2,
                     gridRowSpan = 2,
+                    gridPage    = pwm.panel.gridPage,
                 ),
                 listOf(metricId),
             )
@@ -279,7 +371,9 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             val dragging  = panelRepository.getPanelById(draggingId)  ?: return@launch
             val displaced = panelRepository.getPanelById(displacedId) ?: return@launch
+            // Occupancy is per home page: only panels sharing the dragging panel's page count.
             val allPanels = panelRepository.observePanelsWithMetrics().first()
+                .filter { it.panel.gridPage == dragging.gridPage }
             // Occupied cells after the move: all panels except both actors, plus dragging's new footprint.
             val occupied = buildSet<Pair<Int, Int>> {
                 allPanels.forEach { pwm ->

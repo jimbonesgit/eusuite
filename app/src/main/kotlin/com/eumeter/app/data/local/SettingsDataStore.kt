@@ -112,6 +112,38 @@ class SettingsDataStore @Inject constructor(
         context.dataStore.edit { it.remove(storageFolderUriKey) }
     }
 
+    // ── Backup-initialized marker ─────────────────────────────────────────
+    // The tree URI of the folder that most recently COMPLETED a backup.
+    // Keyed by URI (not a boolean) so choosing a different folder naturally
+    // starts fresh. BackupUseCase uses it to distinguish "genuinely empty
+    // folder, create the structure" from "provider returned a flaky empty
+    // listing for a folder that must contain data.json — abort, do not create
+    // duplicates".
+
+    private val backupInitializedUriKey = stringPreferencesKey("backup_initialized_uri")
+
+    val backupInitializedUri: Flow<String?> = context.dataStore.data
+        .map { prefs -> prefs[backupInitializedUriKey] }
+
+    suspend fun setBackupInitializedUri(uri: String) {
+        context.dataStore.edit { it[backupInitializedUriKey] = uri }
+    }
+
+    // ── Last backup report ────────────────────────────────────────────────
+    // Human-readable summary of what the most recent backup actually touched
+    // ("<time> — N files changed: …"). Written by BackupUseCase on every run
+    // (manual or scheduled), shown in Settings — the ground truth for "why did
+    // my cloud sync upload things tonight".
+
+    private val lastBackupReportKey = stringPreferencesKey("last_backup_report")
+
+    val lastBackupReport: Flow<String?> = context.dataStore.data
+        .map { prefs -> prefs[lastBackupReportKey] }
+
+    suspend fun setLastBackupReport(report: String) {
+        context.dataStore.edit { it[lastBackupReportKey] = report }
+    }
+
     // ── Backup schedule ───────────────────────────────────────────────────
     // Values: "manual" | "on_open" | "daily"
 

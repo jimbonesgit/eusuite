@@ -18,8 +18,13 @@ import com.eumeter.app.ui.screens.log.LogScreen
 import com.eumeter.app.ui.screens.manage.CreateMetricScreen
 import com.eumeter.app.ui.screens.manage.ManageScreen
 import com.eumeter.app.ui.screens.manage.MetricDetailScreen
+import com.eumeter.app.ui.screens.note.NoteEditorScreen
 import com.eumeter.app.ui.screens.settings.ManageTagsScreen
 import com.eumeter.app.ui.screens.settings.SettingsScreen
+import com.eumeter.app.ui.screens.survey.SurveyBuilderScreen
+import com.eumeter.app.ui.screens.survey.SurveyResponseScreen
+import com.eumeter.app.ui.screens.survey.SurveyTakeScreen
+import com.eumeter.app.ui.screens.survey.SurveysScreen
 
 @Composable
 fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifier) {
@@ -38,24 +43,49 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
     ) {
         composable(Screen.Home.route) {
             HomeScreen(
-                onNavigateToManage    = { navController.navigate(Screen.Manage.route) },
+                onNavigateToManage    = { navController.navigate(Screen.Manage.baseRoute) },
                 onCreatePanel         = { navController.navigate(Screen.CreateMetric.baseRoute) },
                 onCreateMetricInPanel = { panelId -> navController.navigate(Screen.CreateMetric.routeInPanel(panelId)) },
-                onNavigateToLog       = { navController.navigate(Screen.Log.route) },
+                onNavigateToLog       = { navController.navigate(Screen.Log.baseRoute) },
                 onNavigateToSettings  = { navController.navigate(Screen.Settings.route) },
                 onEditMetric          = { id -> navController.navigate(Screen.MetricDetail.route(id)) },
+                onViewMetricLog       = { id -> navController.navigate(Screen.Log.route(id)) },
+                onOpenNote            = { id -> navController.navigate(Screen.NoteEditor.route(id)) },
+                onTakeSurvey          = { surveyId -> navController.navigate(Screen.SurveyTake.route(surveyId)) },
+                onNavigateToSurveys   = { navController.navigate(Screen.Manage.route("surveys")) },
+                onNavigateToTags      = { navController.navigate(Screen.Manage.route("tags")) },
             )
         }
 
-        composable(Screen.Log.route) {
-            LogScreen(onBack = { navController.popBackStack() })
+        composable(
+            route     = Screen.Log.route,
+            arguments = listOf(navArgument("metricId") {
+                type         = NavType.LongType
+                defaultValue = -1L
+            }),
+        ) { backStack ->
+            LogScreen(
+                onBack               = { navController.popBackStack() },
+                onOpenSurveyResponse = { id -> navController.navigate(Screen.SurveyResponse.route(id)) },
+                initialMetricId      = backStack.arguments?.getLong("metricId")?.takeIf { it > 0L },
+            )
         }
 
-        composable(Screen.Manage.route) {
+        composable(
+            route     = Screen.Manage.route,
+            arguments = listOf(navArgument("tab") {
+                type         = NavType.StringType
+                defaultValue = "metrics"
+            }),
+        ) { backStack ->
             ManageScreen(
                 onBack              = { navController.popBackStack() },
                 onCreateMetric      = { navController.navigate(Screen.CreateMetric.route) },
                 onEditMetric        = { id -> navController.navigate(Screen.MetricDetail.route(id)) },
+                onCreateSurvey      = { navController.navigate(Screen.SurveyBuilder.baseRoute) },
+                onEditSurvey        = { id -> navController.navigate(Screen.SurveyBuilder.route(id)) },
+                onTakeSurvey        = { id -> navController.navigate(Screen.SurveyTake.route(id)) },
+                initialSection      = backStack.arguments?.getString("tab") ?: "metrics",
             )
         }
 
@@ -71,7 +101,15 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
             enterTransition   = { slideInVertically(tween(280)) { fullHeight -> fullHeight } },
             popExitTransition = { slideOutVertically(tween(240)) { fullHeight -> fullHeight } },
         ) {
-            CreateMetricScreen(onBack = { navController.popBackStack() })
+            CreateMetricScreen(
+                onBack         = { navController.popBackStack() },
+                // Saving a survey auto-creates its metric + panel, so this
+                // screen is done — hand the flow to the builder outright.
+                onCreateSurvey = {
+                    navController.popBackStack()
+                    navController.navigate(Screen.SurveyBuilder.baseRoute)
+                },
+            )
         }
 
         composable(
@@ -79,18 +117,78 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
             arguments = listOf(navArgument("metricId") { type = NavType.LongType }),
         ) { backStack ->
             val metricId = backStack.arguments?.getLong("metricId") ?: return@composable
-            MetricDetailScreen(metricId = metricId, onBack = { navController.popBackStack() })
+            MetricDetailScreen(
+                metricId  = metricId,
+                onBack    = { navController.popBackStack() },
+                onViewLog = { id -> navController.navigate(Screen.Log.route(id)) },
+            )
         }
 
         composable(Screen.Settings.route) {
             SettingsScreen(
-                onBack       = { navController.popBackStack() },
-                onManageTags = { navController.navigate(Screen.ManageTags.route) },
+                onBack          = { navController.popBackStack() },
+                // Same destinations as the home gear icon's manage hub — the
+                // settings entries are just alternate doors, never a second UI.
+                onManageTags    = { navController.navigate(Screen.Manage.route("tags")) },
+                onManageSurveys = { navController.navigate(Screen.Manage.route("surveys")) },
             )
         }
 
         composable(Screen.ManageTags.route) {
             ManageTagsScreen(onBack = { navController.popBackStack() })
+        }
+
+        composable(
+            route     = Screen.NoteEditor.route,
+            arguments = listOf(navArgument("metricId") { type = NavType.LongType }),
+            enterTransition   = { slideInVertically(tween(280)) { fullHeight -> fullHeight } },
+            popExitTransition = { slideOutVertically(tween(240)) { fullHeight -> fullHeight } },
+        ) { backStack ->
+            val metricId = backStack.arguments?.getLong("metricId") ?: return@composable
+            NoteEditorScreen(onBack = { navController.popBackStack() })
+        }
+
+        // ── Surveys ──────────────────────────────────────────────────────────
+        // Hub reached from Settings; survey panels on Home open SurveyTake;
+        // survey response rows in the Log open SurveyResponse.
+        composable(Screen.Surveys.route) {
+            SurveysScreen(
+                onBack         = { navController.popBackStack() },
+                onCreateSurvey = { navController.navigate(Screen.SurveyBuilder.baseRoute) },
+                onEditSurvey   = { id -> navController.navigate(Screen.SurveyBuilder.route(id)) },
+                onTakeSurvey   = { id -> navController.navigate(Screen.SurveyTake.route(id)) },
+            )
+        }
+
+        composable(
+            route     = Screen.SurveyBuilder.route,
+            arguments = listOf(navArgument("surveyId") {
+                type         = NavType.LongType
+                defaultValue = -1L
+            }),
+            enterTransition   = { slideInVertically(tween(280)) { fullHeight -> fullHeight } },
+            popExitTransition = { slideOutVertically(tween(240)) { fullHeight -> fullHeight } },
+        ) {
+            SurveyBuilderScreen(onBack = { navController.popBackStack() })
+        }
+
+        composable(
+            route     = Screen.SurveyTake.route,
+            arguments = listOf(navArgument("surveyId") { type = NavType.LongType }),
+            enterTransition   = { slideInVertically(tween(280)) { fullHeight -> fullHeight } },
+            popExitTransition = { slideOutVertically(tween(240)) { fullHeight -> fullHeight } },
+        ) {
+            SurveyTakeScreen(
+                onBack      = { navController.popBackStack() },
+                onSubmitted = { navController.popBackStack() },
+            )
+        }
+
+        composable(
+            route     = Screen.SurveyResponse.route,
+            arguments = listOf(navArgument("responseId") { type = NavType.LongType }),
+        ) {
+            SurveyResponseScreen(onBack = { navController.popBackStack() })
         }
     }
 }

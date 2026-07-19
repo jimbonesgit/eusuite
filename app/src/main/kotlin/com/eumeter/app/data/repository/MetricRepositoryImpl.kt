@@ -35,6 +35,9 @@ class MetricRepositoryImpl @Inject constructor(
     override suspend fun getMetricByName(name: String): Metric? =
         metricDao.getByName(name)?.toDomain()
 
+    override suspend fun getMetricBySurveyId(surveyId: Long): Metric? =
+        metricDao.getBySurveyId(surveyId)?.toDomain()
+
     override suspend fun insertMetric(metric: Metric): Long {
         val ts     = metric.createdAt.takeIf { it > 0L } ?: System.currentTimeMillis()
         val event  = """{"event":"CREATED","timestamp":$ts}"""
@@ -86,8 +89,9 @@ class MetricRepositoryImpl @Inject constructor(
     }
 
     override suspend fun deleteMetric(id: Long) {
-        entryDao.deleteAllForMetric(id)
-        metricDao.getById(id)?.let { metricDao.delete(it) }
+        val now = System.currentTimeMillis()
+        entryDao.deleteAllForMetric(id, now)
+        metricDao.softDelete(id, now)
     }
 
     override suspend fun insertEntry(entry: MetricEntry): Long =
@@ -97,7 +101,10 @@ class MetricRepositoryImpl @Inject constructor(
         entryDao.update(entry.toEntity())
 
     override suspend fun deleteEntry(entry: MetricEntry) =
-        entryDao.delete(entry.toEntity())
+        entryDao.softDelete(entry.id, System.currentTimeMillis())
+
+    override suspend fun restoreEntry(id: Long) =
+        entryDao.restore(id)
 
     override suspend fun getEntryById(id: Long): MetricEntry? =
         entryDao.getById(id)?.toDomain()
@@ -187,6 +194,8 @@ class MetricRepositoryImpl @Inject constructor(
         editLockedAt = editLockedAt,
         isSummary = isSummary,
         isReset = isReset,
+        isBackfill = isBackfill,
+        tags = tags,
     )
 
     private fun MetricEntry.toEntity() = MetricEntryEntity(
@@ -201,5 +210,7 @@ class MetricRepositoryImpl @Inject constructor(
         editLockedAt = editLockedAt,
         isSummary = isSummary,
         isReset = isReset,
+        isBackfill = isBackfill,
+        tags = tags,
     )
 }

@@ -1,5 +1,6 @@
 package com.eumeter.app
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -15,10 +16,14 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -38,8 +43,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import kotlinx.coroutines.Dispatchers
@@ -64,8 +72,28 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var settings: SettingsDataStore
     @Inject lateinit var backupUseCase: BackupUseCase
 
+    /**
+     * Survey deep link (home-screen widget → questionnaire). The extra arrives
+     * either with the launching intent or via onNewIntent (launchMode is
+     * singleTop); EumeterRoot observes this flow, navigates to the survey entry
+     * screen, and clears it so rotation doesn't re-navigate.
+     */
+    private val pendingSurveyId = MutableStateFlow<Long?>(null)
+
+    private fun readSurveyExtra(intent: Intent?) {
+        intent?.getLongExtra(EXTRA_OPEN_SURVEY_ID, -1L)?.takeIf { it > 0 }?.let {
+            pendingSurveyId.value = it
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        readSurveyExtra(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) readSurveyExtra(intent)
         // Let Compose own all window insets (incl. IME) so imePadding() works
         // correctly with adjustNothing in the manifest.
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -86,15 +114,35 @@ class MainActivity : ComponentActivity() {
         setContent {
             val isDark by settings.isDarkTheme.collectAsState(initial = true)
             EumeterTheme(darkTheme = isDark) {
-                EumeterRoot()
+                EumeterRoot(
+                    pendingSurveyId  = pendingSurveyId,
+                    onSurveyConsumed = { pendingSurveyId.value = null },
+                )
             }
         }
+    }
+
+    companion object {
+        const val EXTRA_OPEN_SURVEY_ID = "openSurveyId"
     }
 }
 
 @Composable
-private fun EumeterRoot() {
+private fun EumeterRoot(
+    pendingSurveyId: StateFlow<Long?>,
+    onSurveyConsumed: () -> Unit,
+) {
     val navController = rememberNavController()
+
+    // Widget survey deep link: jump straight into the questionnaire.
+    val pendingSurvey by pendingSurveyId.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingSurvey) {
+        pendingSurvey?.let { surveyId ->
+            navController.navigate(Screen.SurveyTake.route(surveyId))
+            onSurveyConsumed()
+        }
+    }
+
     val currentRoute by navController.currentBackStackEntryAsState()
     val isOnHome = currentRoute?.destination?.route.let { it == null || it == Screen.Home.route }
     var rawArcAlpha by remember { mutableFloatStateOf(0f) }
@@ -107,7 +155,13 @@ private fun EumeterRoot() {
     val chips by undoVm.chips.collectAsStateWithLifecycle()
 
     Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        EumeterNavHost(navController = navController)
+        // Surface (not a bare Box) so LocalContentColor is set app-wide.
+        // Without it, LocalContentColor defaults to black and every screen
+        // that doesn't set explicit text/icon colors renders invisibly in
+        // dark mode — the recurring "new screen is unreadable" bug.
+        Surface(color = MaterialTheme.colorScheme.background) {
+            EumeterNavHost(navController = navController)
+        }
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = scrimAlpha)))
         PulseOverlay(
             onNavigateToLog   = { navController.navigate(Screen.Log.route) },
@@ -151,24 +205,88 @@ private fun EumeterRoot() {
                                         onDragCancel = { swipeX = 0f },
                                     ) { _, amount -> swipeX += amount }
                                 }
-                                .clickable {
-                                    when (chip.phase) {
-                                        is UndoChip.Phase.Pending -> undoVm.undo(chip.id)
-                                        is UndoChip.Phase.Undone  -> undoVm.redo(chip.id)
-                                    }
-                                }
                                 .wrapContentWidth(),
                         ) {
-                            Text(
-                                text     = chipText(chip),
-                                style    = MaterialTheme.typography.labelLarge,
-                                color    = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                            )
+                            // Two one-tap segments: "＋ Annotate" (attach an
+                            // annotation to the entry) on the left, Undo on the
+                            // far right end.
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (chip.phase is UndoChip.Phase.Pending) {
+                                    Text(
+                                        text     = "${chip.metricLabel.ifBlank { "Entry" }}  ·  ＋ Annotate",
+                                        style    = MaterialTheme.typography.labelLarge,
+                                        color    = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier
+                                            .clickable { undoVm.requestAnnotate(chip.id) }
+                                            .padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+                                    )
+                                    Box(
+                                        Modifier
+                                            .width(1.dp)
+                                            .height(18.dp)
+                                            .background(MaterialTheme.colorScheme.outlineVariant),
+                                    )
+                                    Text(
+                                        text     = if (chip.isRedo) "Redone · Undo" else "Undo",
+                                        style    = MaterialTheme.typography.labelLarge,
+                                        color    = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier
+                                            .clickable { undoVm.undo(chip.id) }
+                                            .padding(start = 12.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+                                    )
+                                } else {
+                                    Text(
+                                        text     = chipText(chip),
+                                        style    = MaterialTheme.typography.labelLarge,
+                                        color    = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier
+                                            .clickable { undoVm.redo(chip.id) }
+                                            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
+        }
+
+        // ── Annotate dialog ("＋ Annotate" on an undo chip) ──────────────────
+        val annotateTarget by undoVm.annotateTarget.collectAsStateWithLifecycle()
+        annotateTarget?.let { target ->
+            // Cursor at the END when an annotation already exists (tap-to-edit).
+            var noteText by remember(target.entryId) {
+                mutableStateOf(
+                    androidx.compose.ui.text.input.TextFieldValue(
+                        target.existingNote,
+                        androidx.compose.ui.text.TextRange(target.existingNote.length),
+                    )
+                )
+            }
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { undoVm.dismissAnnotate() },
+                title            = { Text(target.metricLabel.ifBlank { "Entry" }) },
+                text             = {
+                    androidx.compose.material3.OutlinedTextField(
+                        value         = noteText,
+                        onValueChange = { noteText = it },
+                        placeholder   = { Text("Add an annotation…") },
+                        minLines      = 2,
+                        maxLines      = 5,
+                        modifier      = Modifier.fillMaxWidth(),
+                    )
+                },
+                confirmButton    = {
+                    androidx.compose.material3.FilledTonalButton(
+                        onClick = { undoVm.saveAnnotation(noteText.text) },
+                    ) { Text("Save") }
+                },
+                dismissButton    = {
+                    androidx.compose.material3.TextButton(onClick = { undoVm.dismissAnnotate() }) {
+                        Text("Cancel")
+                    }
+                },
+            )
         }
     }
 }
@@ -176,8 +294,7 @@ private fun EumeterRoot() {
 private fun chipText(chip: UndoChip): String {
     val name = chip.metricLabel.ifBlank { "Entry" }
     return when (chip.phase) {
-        is UndoChip.Phase.Pending ->
-            if (chip.isRedo) "$name  ·  Redone — tap to undo" else "$name  ·  Undo"
+        is UndoChip.Phase.Pending -> "$name  ·  Undo" // segments are built inline; kept for exhaustiveness
         is UndoChip.Phase.Undone  -> "$name  ·  Undone — tap to redo"
     }
 }

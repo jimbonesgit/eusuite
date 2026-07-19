@@ -26,4 +26,6 @@ data class MetricEntity(
     val isArchived: Boolean = false,
     val createdAt: Long = 0L,
     val lifecycleLog: String? = null,
+    /** Soft-delete tombstone: set when the user deletes this record; deleted records stay in the DB and backup but are excluded from all UI/analysis queries. */
+    val deletedAt: Long? = null,
 )

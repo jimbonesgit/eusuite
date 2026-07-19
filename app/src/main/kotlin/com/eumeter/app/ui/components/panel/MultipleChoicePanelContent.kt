@@ -234,7 +234,7 @@ fun MultipleChoicePanelContent(
                     text     = metric.label(),
                     style    = MaterialTheme.typography.bodySmall,
                     color    = contentColor.copy(alpha = 0.7f),
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(bottom = 12.dp),
                 )
@@ -250,7 +250,7 @@ fun MultipleChoicePanelContent(
                         text     = display,
                         style    = MaterialTheme.typography.bodyMedium,
                         color    = contentColor.copy(alpha = valueAlpha),
-                        maxLines = 2,
+                        maxLines = 4,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
                             .background(surfaceColor.copy(alpha = valueAlpha))

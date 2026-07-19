@@ -70,6 +70,9 @@ dependencies {
     // Navigation
     implementation(libs.navigation.compose)
 
+    // Glance — home-screen app widgets
+    implementation(libs.glance.appwidget)
+
     // Hilt
     implementation(libs.hilt.android)
     implementation(libs.hilt.navigation.compose)

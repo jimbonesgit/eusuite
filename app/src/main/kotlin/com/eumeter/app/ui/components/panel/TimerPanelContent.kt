@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.FilterChip
@@ -62,9 +64,8 @@ import org.json.JSONObject
  *  - Tap (preset row shown) → dismiss preset row
  *  - Long hold              → enter home edit mode
  *
- * Stop (✓) and discard (✕) icon buttons appear inline with the metric label
- * whenever a timer is active, keeping the panel face uncluttered.
- * A pencil icon in the top-right allows direct numeric entry.
+ * Layout: metric label always at the top; time display centred; discard/save
+ * buttons span the full bottom width when a timer is active.
  */
 @Composable
 fun TimerPanelContent(
@@ -178,101 +179,124 @@ fun TimerPanelContent(
                     .fillMaxSize()
                     .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
             ) {
-                // Time display — centred in the panel
+                // Metric label — always at the top so context is never lost
                 Text(
-                    text     = displayText,
-                    style    = MaterialTheme.typography.headlineMedium,
-                    color    = contentColor,
-                    modifier = Modifier.align(Alignment.Center),
+                    text     = metric.label(),
+                    style    = MaterialTheme.typography.bodySmall,
+                    color    = contentColor.copy(alpha = 0.7f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.align(Alignment.TopStart).fillMaxWidth(),
                 )
+
+                // Time display + state icon — centred in the panel.
+                // Icon alpha signals state without text: low = idle (tap hint),
+                // medium = paused (tap to resume), high = running (tap to pause).
+                Row(
+                    modifier            = Modifier.align(Alignment.Center),
+                    verticalAlignment   = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    val stateIcon  = if (isRunning) Icons.Filled.Pause else Icons.Filled.PlayArrow
+                    val iconAlpha  = when {
+                        isRunning -> 0.85f
+                        hasTimer  -> 0.70f
+                        else      -> 0.35f
+                    }
+                    Icon(
+                        imageVector        = stateIcon,
+                        contentDescription = null,
+                        tint               = contentColor.copy(alpha = iconAlpha),
+                        modifier           = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text  = displayText,
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = contentColor,
+                    )
+                }
 
                 // ── Bottom section ────────────────────────────────────────
                 Box(modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth()) {
-                    if (showPresets && !hasTimer) {
-                        // Preset picker — scrollable chip row
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
-                                .pointerInput(Unit) {
-                                    awaitEachGesture {
-                                        awaitFirstDown(requireUnconsumed = false).consume()
-                                    }
-                                },
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            timerOptions.forEach { option ->
-                                FilterChip(
-                                    selected = false,
-                                    onClick  = {
-                                        showPresets = false
-                                        onTimerStart(option.targetMs)
+                    when {
+                        showPresets && !hasTimer -> {
+                            // Preset picker — scrollable chip row
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                                    .pointerInput(Unit) {
+                                        awaitEachGesture {
+                                            awaitFirstDown(requireUnconsumed = false).consume()
+                                        }
                                     },
-                                    label   = {
-                                        Text(
-                                            option.label,
-                                            style = MaterialTheme.typography.labelSmall,
-                                        )
-                                    },
-                                    colors  = FilterChipDefaults.filterChipColors(
-                                        containerColor         = contentColor.copy(alpha = 0.15f),
-                                        labelColor             = contentColor,
-                                        selectedContainerColor = contentColor.copy(alpha = 0.30f),
-                                    ),
-                                    border  = FilterChipDefaults.filterChipBorder(
-                                        enabled             = true,
-                                        selected            = false,
-                                        borderColor         = contentColor.copy(alpha = 0.30f),
-                                        selectedBorderColor = contentColor.copy(alpha = 0.30f),
-                                    ),
-                                )
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                timerOptions.forEach { option ->
+                                    FilterChip(
+                                        selected = false,
+                                        onClick  = {
+                                            showPresets = false
+                                            onTimerStart(option.targetMs)
+                                        },
+                                        label   = {
+                                            Text(
+                                                option.label,
+                                                style = MaterialTheme.typography.labelSmall,
+                                            )
+                                        },
+                                        colors  = FilterChipDefaults.filterChipColors(
+                                            containerColor         = contentColor.copy(alpha = 0.15f),
+                                            labelColor             = contentColor,
+                                            selectedContainerColor = contentColor.copy(alpha = 0.30f),
+                                        ),
+                                        border  = FilterChipDefaults.filterChipBorder(
+                                            enabled             = true,
+                                            selected            = false,
+                                            borderColor         = contentColor.copy(alpha = 0.30f),
+                                            selectedBorderColor = contentColor.copy(alpha = 0.30f),
+                                        ),
+                                    )
+                                }
                             }
                         }
-                    } else if (hasTimer) {
-                        // Active: discard (✕) and save (✓) at bottom-end; no label
-                        Row(
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .pointerInput(Unit) {
-                                    awaitEachGesture {
-                                        awaitFirstDown(requireUnconsumed = false).consume()
-                                    }
-                                },
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            verticalAlignment     = Alignment.CenterVertically,
-                        ) {
-                            IconButton(
-                                onClick  = onTimerCancel,
-                                modifier = Modifier.size(36.dp),
+                        hasTimer -> {
+                            // Full-width discard / save row — large tap targets
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .pointerInput(Unit) {
+                                        awaitEachGesture {
+                                            awaitFirstDown(requireUnconsumed = false).consume()
+                                        }
+                                    },
+                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                verticalAlignment     = Alignment.CenterVertically,
                             ) {
-                                Icon(
-                                    imageVector        = Icons.Outlined.Close,
-                                    contentDescription = "Discard",
-                                    tint               = contentColor.copy(alpha = 0.60f),
-                                    modifier           = Modifier.size(18.dp),
-                                )
-                            }
-                            IconButton(
-                                onClick  = onTimerStop,
-                                modifier = Modifier.size(36.dp),
-                            ) {
-                                Icon(
-                                    imageVector        = Icons.Outlined.Check,
-                                    contentDescription = "Save",
-                                    tint               = contentColor,
-                                    modifier           = Modifier.size(18.dp),
-                                )
+                                IconButton(
+                                    onClick  = onTimerCancel,
+                                    modifier = Modifier.size(44.dp),
+                                ) {
+                                    Icon(
+                                        imageVector        = Icons.Outlined.Close,
+                                        contentDescription = "Discard",
+                                        tint               = contentColor.copy(alpha = 0.65f),
+                                        modifier           = Modifier.size(22.dp),
+                                    )
+                                }
+                                IconButton(
+                                    onClick  = onTimerStop,
+                                    modifier = Modifier.size(44.dp),
+                                ) {
+                                    Icon(
+                                        imageVector        = Icons.Outlined.Check,
+                                        contentDescription = "Save",
+                                        tint               = contentColor,
+                                        modifier           = Modifier.size(22.dp),
+                                    )
+                                }
                             }
                         }
-                    } else {
-                        // Idle: just the metric name
-                        Text(
-                            text     = metric.label(),
-                            style    = MaterialTheme.typography.bodySmall,
-                            color    = contentColor.copy(alpha = 0.7f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
                     }
                 }
             }
