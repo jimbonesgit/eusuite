@@ -10,6 +10,7 @@ import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.MetricEntry
 import com.eumeter.app.domain.repository.MetricRepository
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import org.json.JSONObject
 import javax.inject.Inject
@@ -28,6 +29,8 @@ class MetricRepositoryImpl @Inject constructor(
 
     override fun observeAllEntries(): Flow<List<MetricEntry>> =
         entryDao.observeAll().map { list -> list.map { it.toDomain() } }
+            // Full-table row mapping — never on the collector's (main) thread.
+            .flowOn(kotlinx.coroutines.Dispatchers.Default)
 
     override suspend fun getMetricById(id: Long): Metric? =
         metricDao.getById(id)?.toDomain()
@@ -71,9 +74,14 @@ class MetricRepositoryImpl @Inject constructor(
                 )
             )
         }
+        // Identity-field policy for EVERY update: prefer what the caller
+        // passed when it's meaningful (so e.g. an appended TYPE_CHANGED event
+        // actually persists), fall back to the stored row otherwise — and the
+        // tombstone can NEVER be cleared by an update (only restore() may).
         metricDao.update(metric.toEntity().copy(
-            createdAt    = existing?.createdAt ?: 0L,
-            lifecycleLog = existing?.lifecycleLog,
+            createdAt    = metric.createdAt.takeIf { it > 0L } ?: existing?.createdAt ?: 0L,
+            lifecycleLog = metric.lifecycleLog ?: existing?.lifecycleLog,
+            deletedAt    = existing?.deletedAt,
         ))
     }
 
@@ -97,8 +105,15 @@ class MetricRepositoryImpl @Inject constructor(
     override suspend fun insertEntry(entry: MetricEntry): Long =
         entryDao.insert(entry.toEntity())
 
-    override suspend fun updateEntry(entry: MetricEntry) =
-        entryDao.update(entry.toEntity())
+    override suspend fun insertEntries(entries: List<MetricEntry>) =
+        entryDao.insertAll(entries.map { it.toEntity() })
+
+    override suspend fun updateEntry(entry: MetricEntry) {
+        // The domain model carries no tombstone — an update must never
+        // resurrect a soft-deleted row by defaulting deletedAt to null.
+        val existing = entryDao.getById(entry.id)
+        entryDao.update(entry.toEntity().copy(deletedAt = existing?.deletedAt))
+    }
 
     override suspend fun deleteEntry(entry: MetricEntry) =
         entryDao.softDelete(entry.id, System.currentTimeMillis())
@@ -196,6 +211,9 @@ class MetricRepositoryImpl @Inject constructor(
         isReset = isReset,
         isBackfill = isBackfill,
         tags = tags,
+        sessionId = sessionId,
+        tzOffsetMin = tzOffsetMin,
+        tzId = tzId,
     )
 
     private fun MetricEntry.toEntity() = MetricEntryEntity(
@@ -212,5 +230,8 @@ class MetricRepositoryImpl @Inject constructor(
         isReset = isReset,
         isBackfill = isBackfill,
         tags = tags,
+        sessionId = sessionId,
+        tzOffsetMin = tzOffsetMin,
+        tzId = tzId,
     )
 }

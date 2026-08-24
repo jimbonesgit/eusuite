@@ -17,9 +17,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -54,6 +58,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import com.eumeter.app.data.local.SettingsDataStore
+import com.eumeter.app.data.time.AlarmEngine
 import com.eumeter.app.domain.usecase.BackupUseCase
 import com.eumeter.app.ui.EntryUndoViewModel
 import com.eumeter.app.ui.UndoChip
@@ -70,7 +75,8 @@ import kotlin.math.roundToInt
 class MainActivity : ComponentActivity() {
 
     @Inject lateinit var settings: SettingsDataStore
-    @Inject lateinit var backupUseCase: BackupUseCase
+    @Inject lateinit var backupRunner: com.eumeter.app.domain.usecase.BackupRunner
+    @Inject lateinit var alarmEngine: AlarmEngine
 
     /**
      * Survey deep link (home-screen widget → questionnaire). The extra arrives
@@ -83,6 +89,12 @@ class MainActivity : ComponentActivity() {
     private fun readSurveyExtra(intent: Intent?) {
         intent?.getLongExtra(EXTRA_OPEN_SURVEY_ID, -1L)?.takeIf { it > 0 }?.let {
             pendingSurveyId.value = it
+        }
+        // Alarm notification tap: the tap IS the response — log it immediately
+        // (latency = ring → this moment) and land on home as usual.
+        intent?.getLongExtra(EXTRA_RESPOND_ALARM_METRIC_ID, -1L)?.takeIf { it > 0 }?.let { metricId ->
+            intent.removeExtra(EXTRA_RESPOND_ALARM_METRIC_ID)
+            lifecycleScope.launch(Dispatchers.IO) { alarmEngine.respond(metricId) }
         }
     }
 
@@ -98,13 +110,32 @@ class MainActivity : ComponentActivity() {
         // correctly with adjustNothing in the manifest.
         WindowCompat.setDecorFitsSystemWindows(window, false)
 
+        // Full-screen alarm intent: surface the app over the lock screen so the
+        // ringing panel is right there. Responding stays an explicit act.
+        if (intent?.getBooleanExtra(EXTRA_ALARM_RINGING, false) == true) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        }
+
+        // Timers and alarms notify on completion — ask once on 13+.
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            registerForActivityResult(
+                androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+            ) { }.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+
         // Trigger backup on fresh app opens when schedule == "on_open".
         // savedInstanceState != null means the activity is being recreated
         // (e.g. rotation) — skip in that case.
         if (savedInstanceState == null) {
+            // The RUNNER owns execution (process scope): rotating or leaving
+            // the activity must never cancel a backup mid-run.
             lifecycleScope.launch {
                 if (settings.backupSchedule.first() == "on_open") {
-                    launch(Dispatchers.IO) { backupUseCase() }
+                    backupRunner.start("on-open")
                 }
             }
         }
@@ -113,10 +144,14 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val isDark by settings.isDarkTheme.collectAsState(initial = true)
+            // initial=true so an already-onboarded user never sees a flash of
+            // the tutorial while DataStore loads.
+            val tutorialSeen by settings.tutorialSeen.collectAsState(initial = true)
             EumeterTheme(darkTheme = isDark) {
                 EumeterRoot(
                     pendingSurveyId  = pendingSurveyId,
                     onSurveyConsumed = { pendingSurveyId.value = null },
+                    showTutorial     = !tutorialSeen,
                 )
             }
         }
@@ -124,6 +159,8 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_OPEN_SURVEY_ID = "openSurveyId"
+        const val EXTRA_RESPOND_ALARM_METRIC_ID = "respondAlarmMetricId"
+        const val EXTRA_ALARM_RINGING = "alarmRinging"
     }
 }
 
@@ -131,8 +168,15 @@ class MainActivity : ComponentActivity() {
 private fun EumeterRoot(
     pendingSurveyId: StateFlow<Long?>,
     onSurveyConsumed: () -> Unit,
+    showTutorial: Boolean = false,
 ) {
     val navController = rememberNavController()
+
+    // First launch: open the tour once. Finishing or skipping marks it seen,
+    // which flips showTutorial false — the effect can't re-fire.
+    LaunchedEffect(showTutorial) {
+        if (showTutorial) navController.navigate(Screen.Tutorial.route)
+    }
 
     // Widget survey deep link: jump straight into the questionnaire.
     val pendingSurvey by pendingSurveyId.collectAsStateWithLifecycle()
@@ -145,6 +189,9 @@ private fun EumeterRoot(
 
     val currentRoute by navController.currentBackStackEntryAsState()
     val isOnHome = currentRoute?.destination?.route.let { it == null || it == Screen.Home.route }
+    // The tutorial is the one screen that must own the whole window — the
+    // capture buttons render above the NavHost and would cover its controls.
+    val onTutorial = currentRoute?.destination?.route == Screen.Tutorial.route
     var rawArcAlpha by remember { mutableFloatStateOf(0f) }
     val scrimAlpha by animateFloatAsState(
         targetValue   = rawArcAlpha,
@@ -163,7 +210,7 @@ private fun EumeterRoot(
             EumeterNavHost(navController = navController)
         }
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = scrimAlpha)))
-        PulseOverlay(
+        if (!onTutorial) PulseOverlay(
             onNavigateToLog   = { navController.navigate(Screen.Log.route) },
             onNavigateToHome  = { navController.navigate(Screen.Home.route) },
             onArcAlphaChanged = { rawArcAlpha = it },
@@ -213,7 +260,7 @@ private fun EumeterRoot(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 if (chip.phase is UndoChip.Phase.Pending) {
                                     Text(
-                                        text     = "${chip.metricLabel.ifBlank { "Entry" }}  ·  ＋ Annotate",
+                                        text     = "${chip.metricLabel.ifBlank { "Entry" }}  ·  ✎ Edit",
                                         style    = MaterialTheme.typography.labelLarge,
                                         color    = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier
@@ -251,41 +298,25 @@ private fun EumeterRoot(
             }
         }
 
-        // ── Annotate dialog ("＋ Annotate" on an undo chip) ──────────────────
+        // ── Edit sheet ("✎ Edit" on an undo chip): the full log-editor power —
+        // value, recorded time, note, tags — plus the registry annotation and
+        // "Discard this observation". Edit is the general act; annotate is one
+        // of its parts.
         val annotateTarget by undoVm.annotateTarget.collectAsStateWithLifecycle()
         annotateTarget?.let { target ->
-            // Cursor at the END when an annotation already exists (tap-to-edit).
-            var noteText by remember(target.entryId) {
-                mutableStateOf(
-                    androidx.compose.ui.text.input.TextFieldValue(
-                        target.existingNote,
-                        androidx.compose.ui.text.TextRange(target.existingNote.length),
-                    )
-                )
-            }
-            androidx.compose.material3.AlertDialog(
-                onDismissRequest = { undoVm.dismissAnnotate() },
-                title            = { Text(target.metricLabel.ifBlank { "Entry" }) },
-                text             = {
-                    androidx.compose.material3.OutlinedTextField(
-                        value         = noteText,
-                        onValueChange = { noteText = it },
-                        placeholder   = { Text("Add an annotation…") },
-                        minLines      = 2,
-                        maxLines      = 5,
-                        modifier      = Modifier.fillMaxWidth(),
-                    )
+            val availableTags by undoVm.availableTagNames.collectAsStateWithLifecycle()
+            com.eumeter.app.ui.components.EntryEditSheet(
+                metric            = target.metric,
+                entry             = target.entry,
+                availableTags     = availableTags,
+                onCreateTag       = { undoVm.addTag(it) },
+                onSave            = { undoVm.saveEdited(it) },
+                onDismiss         = { undoVm.dismissAnnotate() },
+                initialAnnotation = target.existingNote,
+                onSaveAnnotation  = { text ->
+                    undoVm.saveAnnotationText(target.entry.id, text, target.existingNote.isNotBlank())
                 },
-                confirmButton    = {
-                    androidx.compose.material3.FilledTonalButton(
-                        onClick = { undoVm.saveAnnotation(noteText.text) },
-                    ) { Text("Save") }
-                },
-                dismissButton    = {
-                    androidx.compose.material3.TextButton(onClick = { undoVm.dismissAnnotate() }) {
-                        Text("Cancel")
-                    }
-                },
+                onDiscard         = { undoVm.discardObservation() },
             )
         }
     }

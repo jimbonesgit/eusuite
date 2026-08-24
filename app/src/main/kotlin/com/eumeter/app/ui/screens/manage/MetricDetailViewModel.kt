@@ -54,9 +54,13 @@ class MetricDetailViewModel @Inject constructor(
     private val _hasEntries = MutableStateFlow(true)
     val hasEntries: StateFlow<Boolean> = _hasEntries.asStateFlow()
 
+    /** The metric as loaded — save() preserves its identity fields and detects type changes. */
+    private var original: Metric? = null
+
     init {
         viewModelScope.launch {
             val metric = metricRepository.getMetricById(metricId)
+            original = metric
             if (metric != null) _uiState.value = metric.toUiState()
             _hasEntries.value = metricEntryDao.countAllForMetric(metricId) > 0
         }
@@ -87,6 +91,24 @@ class MetricDetailViewModel @Inject constructor(
                 val effectiveInputType = if (
                     state.inputType == Metric.InputType.NUMERIC && !state.allowDecimals
                 ) Metric.InputType.INTEGER else state.inputType
+                val orig = original
+                // Type changes within the text family are allowed and RECORDED:
+                // a TYPE_CHANGED event (with from → to) joins the metric's
+                // lifecycle log, visible in the timeline's "Metric events".
+                val typeChanged = orig != null && orig.inputType != effectiveInputType
+                val newLifecycleLog = if (typeChanged) {
+                    val event = org.json.JSONObject()
+                        .put("event", "TYPE_CHANGED")
+                        .put("timestamp", System.currentTimeMillis())
+                        .put("from", orig!!.inputType.displayName)
+                        .put("to", effectiveInputType.displayName)
+                        .toString()
+                    val existing = orig.lifecycleLog
+                    when {
+                        existing.isNullOrBlank() || existing == "[]" -> "[$event]"
+                        else -> "${existing.dropLast(1)},$event]"
+                    }
+                } else orig?.lifecycleLog
                 val updated = Metric(
                     id               = metricId,
                     name             = state.name.trim(),
@@ -100,12 +122,18 @@ class MetricDetailViewModel @Inject constructor(
                     description      = state.description.trimOrNull(),
                     groupTag         = state.groupTag.trimOrNull(),
                     tags             = state.tags.trimOrNull(),
-                    editLockMode     = if (effectiveInputType == Metric.InputType.NOTE)
+                    editLockMode     = if (effectiveInputType.isNoteLike)
                                            Metric.EditLockMode.ALWAYS_EDITABLE
                                        else state.editLockMode,
                     editGraceMinutes = state.editGraceMinutes.toIntOrNull() ?: 5,
+                    // Identity fields the old construction silently WIPED on
+                    // every edit — always carried over from the loaded metric.
+                    isArchived       = orig?.isArchived ?: false,
+                    createdAt        = orig?.createdAt ?: System.currentTimeMillis(),
+                    lifecycleLog     = newLifecycleLog,
                 )
                 metricRepository.updateMetric(updated)
+                original = updated
                 _uiState.value = _uiState.value.copy(isSaving = false, savedSuccessfully = true)
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(isSaving = false, error = e.message)
@@ -258,7 +286,10 @@ class MetricDetailViewModel @Inject constructor(
             sliderMin             = cfg.optDouble("min", 0.0).let { if (it == it.toLong().toDouble()) it.toLong().toString() else it.toString() },
             sliderMax             = cfg.optDouble("max", 100.0).let { if (it == it.toLong().toDouble()) it.toLong().toString() else it.toString() },
             sliderScale           = cfg.optString("sliderScale", "linear"),
-            goalValue             = goalValueStr,
+            goalValue             = if (effectiveInputType == Metric.InputType.DURATION && cfg.has("goalValue"))
+                                        cfg.optDouble("goalValue", Double.NaN).takeIf { !it.isNaN() }
+                                            ?.let { (it / 60.0).let { m -> if (m == Math.round(m).toDouble()) Math.round(m).toString() else "%.1f".format(m) } } ?: ""
+                                    else goalValueStr,
             goalDirection         = cfg.optString("goalDirection", "over"),
             goalCheckMode         = cfg.optString("goalCheckMode", "latest"),
             numericGoalType       = numericGoalType,
@@ -289,8 +320,18 @@ class MetricDetailViewModel @Inject constructor(
             displayName           = cfg.optString("displayName", ""),
             multipleChoiceOptions = options,
             allowFreeEntry        = cfg.optBoolean("allowFreeEntry", false),
-            timerPresets          = if (cfg.optString("entryMethod", "") == "timer") parseTimerEditItems(config) else emptyList(),
-            timerSound            = if (cfg.optString("entryMethod", "") == "timer") cfg.optString("timerSound", "none") else "none",
+            timerPresets          = if (effectiveInputType == Metric.InputType.DURATION) parseTimerEditItems(config) else emptyList(),
+            timerSound            = if (effectiveInputType == Metric.InputType.DURATION) cfg.optString("timerSound", "none") else "none",
+            alarmItems            = if (effectiveInputType == Metric.InputType.ALARM) com.eumeter.app.ui.util.parseAlarmEditItems(config) else emptyList(),
+            alarmsOn              = cfg.optBoolean("alarmsOn", true),
+            alarmMessage          = cfg.optString("alarmMessage", ""),
+            alarmSound            = cfg.optString("alarmSound", ""),
+            noteColourMode        = cfg.optString("noteColourMode", "auto"),
+            noteLengthFull        = cfg.optInt("noteLengthFull", 500).toString(),
+            todoCleanup           = cfg.optString("todoCleanup", "reset"),
+            alarmSnooze           = cfg.optJSONArray("snoozeMinutes")?.let { arr ->
+                (0 until arr.length()).mapNotNull { arr.optInt(it, -1).takeIf { v -> v > 0 } }.joinToString(",")
+            } ?: "",
             goalPeriodMode            = goalPeriodMode,
             goalPeriodValue           = gpVal,
             goalPeriodUnit            = gpUnit,
@@ -337,10 +378,31 @@ class MetricDetailViewModel @Inject constructor(
                         state.countdownMinutes.toIntOrNull()?.let { obj.put("countdownMinutes", it) }
                     }
                 }
-                if (state.entryMethod == "timer") {
-                    if (state.timerPresets.isNotEmpty()) obj.put("timers", timerOptionsToJson(state.timerPresets))
-                    if (state.timerSound != "none") obj.put("timerSound", state.timerSound)
+            }
+            Metric.InputType.DURATION -> {
+                obj.put("accumulate", state.accumulate)
+                obj.put("entryBehavior", "timestamped")
+                obj.put("resetMode", state.resetMode)
+                writePeriodDetails(obj, state)
+                obj.put("timers", timerOptionsToJson(state.timerPresets))
+                if (state.timerSound != "none") obj.put("timerSound", state.timerSound)
+                when (state.numericGoalType) {
+                    "count"     -> state.goalValue.toIntOrNull()?.let { obj.put("goalCount", it) }
+                    "threshold" -> {
+                        state.goalValue.toDoubleOrNull()?.let { obj.put("goalValue", it * 60.0) }
+                        obj.put("goalDirection", state.goalDirection)
+                        obj.put("goalCheckMode", state.numericGoalSubtype)
+                    }
+                    "record"    -> obj.put("goalType", "record-${state.numericGoalSubtype}")
                 }
+            }
+            Metric.InputType.ALARM -> {
+                if (state.alarmItems.isNotEmpty()) obj.put("alarms", com.eumeter.app.ui.util.alarmsToJson(state.alarmItems))
+                if (!state.alarmsOn) obj.put("alarmsOn", false)
+                state.alarmMessage.trim().ifBlank { null }?.let { obj.put("alarmMessage", it) }
+                state.alarmSound.trim().ifBlank { null }?.let { obj.put("alarmSound", it) }
+                val snoozes = state.alarmSnooze.split(',').mapNotNull { it.trim().toIntOrNull() }.filter { it > 0 }
+                if (snoozes.isNotEmpty()) obj.put("snoozeMinutes", org.json.JSONArray(snoozes))
             }
             Metric.InputType.BOOLEAN -> {
                 obj.put("tapMode",   state.tapMode)
@@ -383,12 +445,20 @@ class MetricDetailViewModel @Inject constructor(
                 if (state.allowFreeEntry) obj.put("allowFreeEntry", true)
             }
             Metric.InputType.SPACER -> {}
-            Metric.InputType.NOTE   -> {
+            Metric.InputType.ROOM   -> {}
+            Metric.InputType.NOTE, Metric.InputType.TODO -> {
                 // Standing-note reset: the note is editable up to the boundary,
                 // then its content is logged (it already lives in the entry
                 // history) and the editor clears. "none" (default) = never.
                 obj.put("resetMode", state.resetMode)
                 if (state.resetMode != "none") writePeriodDetails(obj, state)
+                if (state.noteColourMode != "auto") obj.put("noteColourMode", state.noteColourMode)
+                if (state.noteColourMode == "length") {
+                    obj.put("noteLengthFull", state.noteLengthFull.toIntOrNull() ?: 500)
+                }
+                if (state.inputType == Metric.InputType.TODO && state.todoCleanup != "reset") {
+                    obj.put("todoCleanup", state.todoCleanup)
+                }
             }
         }
         if (state.goalPeriodMode != "same") {

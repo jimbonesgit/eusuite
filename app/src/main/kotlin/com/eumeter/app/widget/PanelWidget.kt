@@ -292,9 +292,19 @@ internal fun widgetValueText(owner: PanelWithMetrics?, metric: Metric): String =
 
     Metric.InputType.SURVEY -> "survey ▸"
 
+    Metric.InputType.DURATION -> {
+        val secs = owner?.latestEntries?.get(metric.id)?.let { it.valueInt ?: it.valueNumeric?.toLong() }
+        if (secs == null) "—" else {
+            val h = secs / 3600; val m = (secs % 3600) / 60; val sec = secs % 60
+            if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%02d:%02d".format(m, sec)
+        }
+    }
+
+    Metric.InputType.ALARM -> "alarm ▸"
+
     // First real line of the note, markers stripped — a glanceable preview
     // instead of the old say-nothing "note ▸".
-    Metric.InputType.NOTE -> {
+    Metric.InputType.NOTE, Metric.InputType.TODO -> {
         owner?.latestEntries?.get(metric.id)?.valueText
             ?.lineSequence()
             ?.map { it.trim() }
@@ -309,6 +319,7 @@ internal fun widgetValueText(owner: PanelWithMetrics?, metric: Metric): String =
     }
 
     Metric.InputType.SPACER -> ""
+    Metric.InputType.ROOM   -> ""
 }
 
 internal fun Metric.widgetCellAction(): Action = when (inputType) {

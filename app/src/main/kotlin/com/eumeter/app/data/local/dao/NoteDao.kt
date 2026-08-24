@@ -35,4 +35,14 @@ interface NoteDao {
     // report must stay deleted, not be regenerated.
     @Query("SELECT COUNT(*) FROM notes WHERE type = :type AND timestamp = :timestamp")
     suspend fun countByTypeAndTimestamp(type: String, timestamp: Long): Int
+
+    /** BLACK-HOLE rescue: a room-only capture whose room is gone (or was
+     *  never recorded) can be displayed NOWHERE — releasing it to the
+     *  general streams is the only non-destructive resolution. Keeps roomId
+     *  as provenance. Returns rows released. */
+    @Query(
+        "UPDATE notes SET inRoomOnly = 0 WHERE inRoomOnly = 1 AND " +
+            "(roomId IS NULL OR roomId NOT IN (SELECT id FROM rooms WHERE deletedAt IS NULL))"
+    )
+    suspend fun releaseOrphanRoomCaptures(): Int
 }

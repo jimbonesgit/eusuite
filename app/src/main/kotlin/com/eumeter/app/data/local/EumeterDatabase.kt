@@ -13,6 +13,7 @@ import com.eumeter.app.data.local.dao.MetricEntryDao
 import com.eumeter.app.data.local.dao.NoteDao
 import com.eumeter.app.data.local.dao.PanelDao
 import com.eumeter.app.data.local.dao.PulseDao
+import com.eumeter.app.data.local.dao.RoomDao
 import com.eumeter.app.data.local.dao.SurveyDao
 import com.eumeter.app.data.local.dao.TagDao
 import com.eumeter.app.data.local.entity.AnnotationEntity
@@ -27,6 +28,8 @@ import com.eumeter.app.data.local.entity.PanelEntity
 import com.eumeter.app.data.local.entity.PanelGoalExprHistoryEntity
 import com.eumeter.app.data.local.entity.PanelMetricEntity
 import com.eumeter.app.data.local.entity.PulseEntity
+import com.eumeter.app.data.local.entity.RoomEntity
+import com.eumeter.app.data.local.entity.RoomSessionEntity
 import com.eumeter.app.data.local.entity.QuestionEntity
 import com.eumeter.app.data.local.entity.SurveyEntity
 import com.eumeter.app.data.local.entity.SurveyResponseEntity
@@ -51,9 +54,11 @@ import com.eumeter.app.data.local.entity.TagEntity
         TagEntity::class,
         MetricGoalExprHistoryEntity::class,
         AnnotationEntity::class,
+        RoomEntity::class,
+        RoomSessionEntity::class,
         PanelGoalExprHistoryEntity::class,
     ],
-    version = 24,
+    version = 31,
     exportSchema = true,
 )
 abstract class EumeterDatabase : RoomDatabase() {
@@ -68,6 +73,7 @@ abstract class EumeterDatabase : RoomDatabase() {
     abstract fun tagDao(): TagDao
     abstract fun goalExprHistoryDao(): GoalExprHistoryDao
     abstract fun annotationDao(): AnnotationDao
+    abstract fun roomDao(): RoomDao
 }
 
 val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -301,6 +307,38 @@ val MIGRATION_16_17 = object : Migration(16, 17) {
     }
 }
 
+val MIGRATION_24_25 = object : Migration(24, 25) {
+    // ROOMS: enter-able session homescreens. A door panel on the main grid
+    // opens the room's own panel pages; each timed use is a session (one
+    // compact data point). Panels gain roomId: null = main home grid.
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS `rooms` (
+                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                `name` TEXT NOT NULL,
+                `config` TEXT NOT NULL DEFAULT '{}',
+                `createdAt` INTEGER NOT NULL,
+                `isArchived` INTEGER NOT NULL DEFAULT 0,
+                `deletedAt` INTEGER
+            )"""
+        )
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS `room_sessions` (
+                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                `roomId` INTEGER NOT NULL,
+                `startedAt` INTEGER NOT NULL,
+                `endedAt` INTEGER,
+                `pausedAccumMs` INTEGER NOT NULL DEFAULT 0,
+                `pauseStartedAt` INTEGER,
+                `paramsJson` TEXT,
+                `deletedAt` INTEGER
+            )"""
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_room_sessions_roomId` ON `room_sessions` (`roomId`)")
+        db.execSQL("ALTER TABLE `panels` ADD COLUMN `roomId` INTEGER")
+    }
+}
+
 val MIGRATION_23_24 = object : Migration(23, 24) {
     // The annotation REGISTRY: open-ended notes attachable to any observation
     // of any kind, any time — distinct from the in-the-moment annotator view
@@ -427,5 +465,84 @@ val MIGRATION_15_16 = object : Migration(15, 16) {
             "CREATE INDEX IF NOT EXISTS `index_panel_goal_expr_history_panelId`" +
             " ON `panel_goal_expr_history` (`panelId`)"
         )
+    }
+}
+
+val MIGRATION_25_26 = object : Migration(25, 26) {
+    // Entries gain an EXPLICIT link to the room session they were recorded in.
+    // Sessions are separate, exportable data contexts — joining by time window
+    // was never acceptable; the link is stamped at log time from now on.
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `metric_entries` ADD COLUMN `sessionId` INTEGER")
+    }
+}
+
+val MIGRATION_26_27 = object : Migration(26, 27) {
+    // Timezone model: every capture row stores the UTC offset (minutes) of
+    // the place it was recorded. Timestamps stay absolute epoch; the offset
+    // preserves the user's local time forever — travel never rewrites history.
+    // Existing rows stay null (rendered in the current zone, as before).
+    override fun migrate(db: SupportSQLiteDatabase) {
+        for (table in listOf(
+            "pulses", "notes", "hues", "audio_recordings",
+            "metric_entries", "room_sessions", "survey_responses",
+        )) {
+            db.execSQL("ALTER TABLE `$table` ADD COLUMN `tzOffsetMin` INTEGER")
+        }
+    }
+}
+
+val MIGRATION_27_28 = object : Migration(27, 28) {
+    // Companion to tzOffsetMin: the IANA zone id at capture, so displays can
+    // name the zone ("JST") as recorded truth. Additive and nullable — old
+    // rows fall back to the numeric offset label.
+    override fun migrate(db: SupportSQLiteDatabase) {
+        for (table in listOf(
+            "pulses", "notes", "hues", "audio_recordings",
+            "metric_entries", "room_sessions", "survey_responses",
+        )) {
+            db.execSQL("ALTER TABLE `$table` ADD COLUMN `tzId` TEXT")
+        }
+    }
+}
+
+val MIGRATION_28_29 = object : Migration(28, 29) {
+    // Room capture scoping: pulses/notes/hues/audio recorded inside a room
+    // that opts in ("keep captures in this room") link to the active session —
+    // same explicit-linkage model metric entries already have.
+    override fun migrate(db: SupportSQLiteDatabase) {
+        for (table in listOf("pulses", "notes", "hues", "audio_recordings")) {
+            db.execSQL("ALTER TABLE `$table` ADD COLUMN `sessionId` INTEGER")
+        }
+    }
+}
+
+val MIGRATION_30_31 = object : Migration(30, 31) {
+    // Period reports learn their period SHAPE: the anchor string they were
+    // generated for. Old reports keep null (classified from their text at
+    // display time); new ones store it outright.
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `notes` ADD COLUMN `periodAnchor` TEXT")
+    }
+}
+
+val MIGRATION_29_30 = object : Migration(29, 30) {
+    // Captures link to their ROOM directly (roomId), independent of sessions —
+    // free-mode rooms keep captures too — plus per-capture visibility
+    // (inRoomOnly=false with roomId set = "both": in the room AND the general
+    // streams). BACKFILL: existing session-linked captures become what they
+    // would have been had the options existed from the start — room-linked
+    // via their session's room, room-only (the old toggle's meaning).
+    override fun migrate(db: SupportSQLiteDatabase) {
+        for (table in listOf("pulses", "notes", "hues", "audio_recordings")) {
+            db.execSQL("ALTER TABLE `$table` ADD COLUMN `roomId` INTEGER")
+            db.execSQL("ALTER TABLE `$table` ADD COLUMN `inRoomOnly` INTEGER NOT NULL DEFAULT 0")
+            db.execSQL(
+                "UPDATE `$table` SET " +
+                    "`roomId` = (SELECT `roomId` FROM `room_sessions` WHERE `room_sessions`.`id` = `$table`.`sessionId`), " +
+                    "`inRoomOnly` = 1 " +
+                    "WHERE `sessionId` IS NOT NULL",
+            )
+        }
     }
 }

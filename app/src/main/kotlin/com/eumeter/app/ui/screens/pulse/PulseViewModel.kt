@@ -38,6 +38,7 @@ data class PendingEntry(
     val pulseScore: Int? = null,
     val noteId: Long? = null,
     val noteText: String? = null,
+    val noteTags: String? = null,
     val hueId: Long? = null,
     val hueColorArgb: Int? = null,
     val audioId: Long? = null,
@@ -62,7 +63,17 @@ class PulseViewModel @Inject constructor(
     private val audioDao: AudioDao,
     private val settings: SettingsDataStore,
     private val tagRepository: TagRepository,
+    private val roomDao: com.eumeter.app.data.local.dao.RoomDao,
+    private val activeRoomStore: com.eumeter.app.ui.ActiveRoomStore,
+    /** Process-owned recording session — survives sheets, navigation, screen-off. */
+    val audioRecorder: com.eumeter.app.data.audio.AudioRecorderController,
 ) : ViewModel() {
+
+    /** Non-null while a room's homescreen is being viewed. */
+    val activeRoomId = activeRoomStore.activeRoomId
+
+    /** The pulse button doubles as the way OUT of a room, back to the real home. */
+    fun exitRoomToHome() { activeRoomStore.exitToHome() }
 
     private val _uiState = MutableStateFlow(PulseUiState())
     val uiState: StateFlow<PulseUiState> = _uiState.asStateFlow()
@@ -73,6 +84,78 @@ class PulseViewModel @Inject constructor(
     val storageFolderUri: StateFlow<String?> = settings.storageFolderUri
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    /** Chip-tap edit sheet: tags on an already-saved quick note/word. */
+    fun updateNoteTags(noteId: Long, tags: String?) {
+        viewModelScope.launch {
+            noteDao.getById(noteId)?.let { noteDao.update(it.copy(tags = tags)) }
+            _uiState.value = _uiState.value.copy(
+                pendingEntries = _uiState.value.pendingEntries.map { e ->
+                    if (e.noteId == noteId) e.copy(noteTags = tags) else e
+                },
+            )
+        }
+    }
+
+    /**
+     * Edit the observation's recorded time — the retroactive correction. The
+     * WHOLE companion group moves together (pulse/note/hue/audio share one
+     * origin moment; annotator links live on that timestamp), and the chip
+     * follows. Recorded tz offsets stay put: correcting when, not where.
+     */
+    fun updateEntryTime(originTimestamp: Long, newTimestamp: Long) {
+        viewModelScope.launch {
+            val entry = _uiState.value.pendingEntries.find { it.originTimestamp == originTimestamp }
+                ?: return@launch
+            entry.pulseId?.let { id ->
+                pulseRepository.getById(id)?.let { pulseRepository.update(it.copy(timestamp = newTimestamp)) }
+            }
+            entry.noteId?.let { id ->
+                noteDao.getById(id)?.let { noteDao.update(it.copy(timestamp = newTimestamp)) }
+            }
+            entry.hueId?.let { id ->
+                hueDao.getById(id)?.let { hueDao.update(it.copy(timestamp = newTimestamp)) }
+            }
+            entry.audioId?.let { id ->
+                audioDao.getById(id)?.let { audioDao.update(it.copy(timestamp = newTimestamp)) }
+            }
+            _uiState.value = _uiState.value.copy(
+                pendingEntries = _uiState.value.pendingEntries.map { e ->
+                    if (e.originTimestamp == originTimestamp) e.copy(originTimestamp = newTimestamp) else e
+                },
+            )
+        }
+    }
+
+    /** Session link for captures made INSIDE a room that opted in ("keep
+     *  captures in this room"): those pulses/notes/hues/audio belong to the
+     *  room's session, not the general stream. Rooms that didn't opt in — and
+     *  captures outside any room — return null: general, as always. */
+    /** Where a capture taken right now should live. Sessions are OPTIONAL:
+     *  a free-mode room keeps its captures via roomId alone; a running
+     *  session additionally links them to the sitting. */
+    data class CaptureStamp(
+        val roomId: Long? = null,
+        val sessionId: Long? = null,
+        val inRoomOnly: Boolean = false,
+    )
+
+    private suspend fun captureStamp(kind: String): CaptureStamp {
+        val roomId = activeRoomStore.activeRoomId.value ?: return CaptureStamp()
+        // The room's surface must ACTUALLY be on screen. activeRoomId is
+        // "last viewed" and survives navigating to the log/settings/editors —
+        // captures made there were silently room-stamped for weeks (Jim's
+        // "my home quick notes vanished from the general backup").
+        if (!activeRoomStore.homeVisible.value) return CaptureStamp()
+        val room = roomDao.getRoomById(roomId) ?: return CaptureStamp()
+        val scope = com.eumeter.app.domain.roomCaptureScope(room.config, kind)
+        if (scope == "general") return CaptureStamp()
+        return CaptureStamp(
+            roomId     = roomId,
+            sessionId  = roomDao.getActiveSession(roomId)?.id,
+            inRoomOnly = scope == "room",
+        )
+    }
+
     fun addTag(name: String) {
         viewModelScope.launch { tagRepository.insert(name) }
     }
@@ -81,7 +164,13 @@ class PulseViewModel @Inject constructor(
     fun logPulse(score: Int) {
         viewModelScope.launch {
             try {
-                val id = logPulseUseCase(score)
+                val stamp = captureStamp("pulses")
+                val id = logPulseUseCase(
+                    score,
+                    sessionId  = stamp.sessionId,
+                    roomId     = stamp.roomId,
+                    inRoomOnly = stamp.inRoomOnly,
+                )
                 val ts = pulseRepository.getById(id)?.timestamp ?: System.currentTimeMillis()
                 addEntry(PendingEntry(
                     originTimestamp = ts,
@@ -96,15 +185,17 @@ class PulseViewModel @Inject constructor(
     }
 
     /** Word button → new NoteEntity, new chip. */
-    fun logNote(text: String) {
+    fun logNote(text: String, tags: String? = null) {
         viewModelScope.launch {
             val ts = System.currentTimeMillis()
-            val id = noteDao.insert(NoteEntity(text = text, timestamp = ts))
+            val stamp = captureStamp("words")
+            val id = noteDao.insert(NoteEntity(text = text, timestamp = ts, tags = tags, sessionId = stamp.sessionId, roomId = stamp.roomId, inRoomOnly = stamp.inRoomOnly))
             addEntry(PendingEntry(
                 originTimestamp = ts,
                 originType      = EntryOrigin.NOTE,
                 noteId          = id,
                 noteText        = text,
+                noteTags        = tags,
             ))
         }
     }
@@ -113,12 +204,14 @@ class PulseViewModel @Inject constructor(
     fun logFreeNote(text: String, tags: String? = null) {
         viewModelScope.launch {
             val ts = System.currentTimeMillis()
-            val id = noteDao.insert(NoteEntity(text = text, timestamp = ts, type = NoteType.FREE_NOTE.name, tags = tags))
+            val stamp = captureStamp("notes")
+            val id = noteDao.insert(NoteEntity(text = text, timestamp = ts, type = NoteType.FREE_NOTE.name, tags = tags, sessionId = stamp.sessionId, roomId = stamp.roomId, inRoomOnly = stamp.inRoomOnly))
             addEntry(PendingEntry(
                 originTimestamp = ts,
                 originType      = EntryOrigin.FREE_NOTE,
                 noteId          = id,
                 noteText        = text,
+                noteTags        = tags,
             ))
         }
     }
@@ -128,7 +221,8 @@ class PulseViewModel @Inject constructor(
         viewModelScope.launch {
             val ts  = System.currentTimeMillis()
             val text = noteText?.trim()?.ifBlank { null }
-            val aid = audioDao.insert(AudioEntity(filePath = filePath, durationMs = durationMs, timestamp = ts, tags = tags, text = text))
+            val stamp = captureStamp("audio")
+            val aid = audioDao.insert(AudioEntity(filePath = filePath, durationMs = durationMs, timestamp = ts, tags = tags, text = text, sessionId = stamp.sessionId, roomId = stamp.roomId, inRoomOnly = stamp.inRoomOnly))
             val entry = PendingEntry(
                 originTimestamp = ts,
                 originType      = EntryOrigin.AUDIO,
@@ -147,7 +241,8 @@ class PulseViewModel @Inject constructor(
      */
     fun addAudioSegment(timestamp: Long, filePath: String, durationMs: Long) {
         viewModelScope.launch {
-            audioDao.insert(AudioEntity(filePath = filePath, durationMs = durationMs, timestamp = timestamp))
+            val stamp = captureStamp("audio")
+            audioDao.insert(AudioEntity(filePath = filePath, durationMs = durationMs, timestamp = timestamp, sessionId = stamp.sessionId, roomId = stamp.roomId, inRoomOnly = stamp.inRoomOnly))
             transformEntry(timestamp) { entry ->
                 entry.copy(audioDurationMs = (entry.audioDurationMs ?: 0L) + durationMs)
             }
@@ -158,7 +253,8 @@ class PulseViewModel @Inject constructor(
     fun logHue(colorArgb: Int) {
         viewModelScope.launch {
             val ts = System.currentTimeMillis()
-            val id = hueDao.insert(HueEntity(colorArgb = colorArgb, timestamp = ts))
+            val stamp = captureStamp("hues")
+            val id = hueDao.insert(HueEntity(colorArgb = colorArgb, timestamp = ts, sessionId = stamp.sessionId, roomId = stamp.roomId, inRoomOnly = stamp.inRoomOnly))
             addEntry(PendingEntry(
                 originTimestamp = ts,
                 originType      = EntryOrigin.HUE,
@@ -258,7 +354,8 @@ class PulseViewModel @Inject constructor(
                         entry = entry.copy(hueColorArgb = colorArgb)
                     }
                 } else {
-                    val id = hueDao.insert(HueEntity(colorArgb = colorArgb, timestamp = timestamp))
+                    val stamp = captureStamp("hues")
+                    val id = hueDao.insert(HueEntity(colorArgb = colorArgb, timestamp = timestamp, sessionId = stamp.sessionId, roomId = stamp.roomId, inRoomOnly = stamp.inRoomOnly))
                     entry = entry.copy(hueId = id, hueColorArgb = colorArgb)
                 }
             }

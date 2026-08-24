@@ -34,4 +34,14 @@ data class MetricEntryEntity(
     val tags: String? = null,
     /** Soft-delete tombstone: set when the user deletes this record; deleted records stay in the DB and backup but are excluded from all UI/analysis queries. */
     val deletedAt: Long? = null,
+    /** UTC offset (minutes) of the place this was recorded — stamped at
+     *  capture by the constructor default; preserved on every update. */
+    val tzOffsetMin: Int? = com.eumeter.app.domain.currentTzOffsetMin(),
+    /** IANA zone id at capture ("Asia/Tokyo") — lets displays name the zone
+     *  ("JST") exactly instead of showing offset arithmetic. */
+    val tzId: String? = com.eumeter.app.domain.currentTzId(),
+    /** The room session this entry was recorded during, or null outside any
+     *  session. A REAL link, never a time-window guess — sessions are separate,
+     *  exportable data contexts and their entries belong to them explicitly. */
+    val sessionId: Long? = null,
 )

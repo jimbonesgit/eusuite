@@ -3,8 +3,13 @@ package com.eumeter.app.ui.navigation
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import com.eumeter.app.ui.PanelOriginStore
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.navigation.NavHostController
@@ -32,14 +37,16 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
         navController      = navController,
         startDestination   = Screen.Home.route,
         modifier           = modifier,
-        // Default: no transition. Individual destinations opt in to a
-        // slide where it makes sense. Keeping siblings stationary means
-        // the underlying screen stays visible (no black flash) while
-        // the foreground screen slides in/out.
-        enterTransition    = { EnterTransition.None },
+        // Defaults: a quick fade-over. The incoming screen fades in ABOVE the
+        // outgoing one, which stays stationary (exit None → no black flash;
+        // a heavy first composition hides behind the alpha ramp instead of
+        // reading as a hang between two screens). Pops fade the leaving
+        // screen away. Destinations with their own character (slide-up
+        // forms, the note pop-out) override these.
+        enterTransition    = { fadeIn(tween(200)) },
         exitTransition     = { ExitTransition.None },
         popEnterTransition = { EnterTransition.None },
-        popExitTransition  = { ExitTransition.None },
+        popExitTransition  = { fadeOut(tween(150)) },
     ) {
         composable(Screen.Home.route) {
             HomeScreen(
@@ -49,7 +56,10 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
                 onNavigateToLog       = { navController.navigate(Screen.Log.baseRoute) },
                 onNavigateToSettings  = { navController.navigate(Screen.Settings.route) },
                 onEditMetric          = { id -> navController.navigate(Screen.MetricDetail.route(id)) },
-                onViewMetricLog       = { id -> navController.navigate(Screen.Log.route(id)) },
+                onCreateSurvey        = { navController.navigate(Screen.SurveyBuilder.baseRoute) },
+                onEditSurvey          = { id -> navController.navigate(Screen.SurveyBuilder.route(id)) },
+                onOpenRoomData        = { id -> navController.navigate(Screen.RoomDetail.route(id)) },
+                onViewMetricLog       = { id -> navController.navigate(Screen.MetricData.route(id)) },
                 onOpenNote            = { id -> navController.navigate(Screen.NoteEditor.route(id)) },
                 onTakeSurvey          = { surveyId -> navController.navigate(Screen.SurveyTake.route(surveyId)) },
                 onNavigateToSurveys   = { navController.navigate(Screen.Manage.route("surveys")) },
@@ -67,6 +77,11 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
             LogScreen(
                 onBack               = { navController.popBackStack() },
                 onOpenSurveyResponse = { id -> navController.navigate(Screen.SurveyResponse.route(id)) },
+                onOpenMetricData     = { id -> navController.navigate(Screen.MetricData.route(id)) },
+                onOpenSession        = { id -> navController.navigate(Screen.SessionDetail.route(id)) },
+                onOpenQuickNotes     = { navController.navigate(Screen.QuickNotes.route) },
+                onOpenPeriodReports  = { navController.navigate(Screen.PeriodReports.route) },
+                onOpenRoomDetail     = { id -> navController.navigate(Screen.RoomDetail.route(id)) },
                 initialMetricId      = backStack.arguments?.getLong("metricId")?.takeIf { it > 0L },
             )
         }
@@ -103,12 +118,28 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
         ) {
             CreateMetricScreen(
                 onBack         = { navController.popBackStack() },
-                // Saving a survey auto-creates its metric + panel, so this
-                // screen is done — hand the flow to the builder outright.
+                // Saving a survey from THIS flow auto-creates its metric +
+                // panel (the user asked for a survey metric), so this screen
+                // is done — hand the flow to the builder outright.
                 onCreateSurvey = {
                     navController.popBackStack()
+                    navController.navigate(Screen.SurveyBuilder.autoPanelRoute)
+                },
+                // A room's start survey is just a survey: no pop (the room
+                // draft stays alive underneath), no auto metric/panel.
+                onCreateSurveyForRoom = {
                     navController.navigate(Screen.SurveyBuilder.baseRoute)
                 },
+            )
+        }
+
+        composable(
+            route     = Screen.MetricData.route,
+            arguments = listOf(navArgument("metricId") { type = NavType.LongType }),
+        ) {
+            com.eumeter.app.ui.screens.data.MetricDataScreen(
+                onBack         = { navController.popBackStack() },
+                onOpenTimeline = { id -> navController.navigate(Screen.Log.route(id)) },
             )
         }
 
@@ -120,12 +151,14 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
             MetricDetailScreen(
                 metricId  = metricId,
                 onBack    = { navController.popBackStack() },
-                onViewLog = { id -> navController.navigate(Screen.Log.route(id)) },
+                onViewLog = { id -> navController.navigate(Screen.MetricData.route(id)) },
             )
         }
 
         composable(Screen.Settings.route) {
             SettingsScreen(
+                onTutorial = { navController.navigate(Screen.Tutorial.route) },
+                onHowRecorded = { navController.navigate(Screen.DataDocs.route) },
                 onBack          = { navController.popBackStack() },
                 // Same destinations as the home gear icon's manage hub — the
                 // settings entries are just alternate doors, never a second UI.
@@ -134,6 +167,16 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
             )
         }
 
+        composable(Screen.Tutorial.route) {
+            com.eumeter.app.ui.screens.docs.TutorialScreen(
+                onDone = { navController.popBackStack() },
+            )
+        }
+        composable(Screen.DataDocs.route) {
+            com.eumeter.app.ui.screens.docs.DataRecordingScreen(
+                onBack = { navController.popBackStack() },
+            )
+        }
         composable(Screen.ManageTags.route) {
             ManageTagsScreen(onBack = { navController.popBackStack() })
         }
@@ -141,11 +184,26 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
         composable(
             route     = Screen.NoteEditor.route,
             arguments = listOf(navArgument("metricId") { type = NavType.LongType }),
-            enterTransition   = { slideInVertically(tween(280)) { fullHeight -> fullHeight } },
-            popExitTransition = { slideOutVertically(tween(240)) { fullHeight -> fullHeight } },
+            // A standing note LIVES in its panel: the editor pops OUT of the
+            // tapped panel (grow from its on-screen spot) and settles back
+            // into it on close — never an external sheet from the bottom.
+            enterTransition   = {
+                fadeIn(tween(150)) + scaleIn(
+                    animationSpec   = tween(230),
+                    initialScale    = 0.45f,
+                    transformOrigin = PanelOriginStore.origin,
+                )
+            },
+            popExitTransition = {
+                fadeOut(tween(160)) + scaleOut(
+                    animationSpec   = tween(200),
+                    targetScale     = 0.6f,
+                    transformOrigin = PanelOriginStore.origin,
+                )
+            },
         ) { backStack ->
-            val metricId = backStack.arguments?.getLong("metricId") ?: return@composable
-            NoteEditorScreen(onBack = { navController.popBackStack() })
+            backStack.arguments?.getLong("metricId") ?: return@composable
+            com.eumeter.app.ui.screens.note.NoteOrTodoEditor(onBack = { navController.popBackStack() })
         }
 
         // ── Surveys ──────────────────────────────────────────────────────────
@@ -162,10 +220,16 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
 
         composable(
             route     = Screen.SurveyBuilder.route,
-            arguments = listOf(navArgument("surveyId") {
-                type         = NavType.LongType
-                defaultValue = -1L
-            }),
+            arguments = listOf(
+                navArgument("surveyId") {
+                    type         = NavType.LongType
+                    defaultValue = -1L
+                },
+                navArgument("autoPanel") {
+                    type         = NavType.BoolType
+                    defaultValue = false
+                },
+            ),
             enterTransition   = { slideInVertically(tween(280)) { fullHeight -> fullHeight } },
             popExitTransition = { slideOutVertically(tween(240)) { fullHeight -> fullHeight } },
         ) {
@@ -181,6 +245,39 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
             SurveyTakeScreen(
                 onBack      = { navController.popBackStack() },
                 onSubmitted = { navController.popBackStack() },
+            )
+        }
+
+        composable(
+            route     = Screen.RoomDetail.route,
+            arguments = listOf(navArgument("roomId") { type = NavType.LongType }),
+        ) {
+            com.eumeter.app.ui.screens.log.RoomDetailScreen(
+                onBack           = { navController.popBackStack() },
+                onOpenSession    = { id -> navController.navigate(Screen.SessionDetail.route(id)) },
+                onOpenMetricData = { id -> navController.navigate(Screen.MetricData.route(id)) },
+            )
+        }
+
+        composable(Screen.PeriodReports.route) {
+            com.eumeter.app.ui.screens.log.PeriodReportsScreen(
+                onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable(Screen.QuickNotes.route) {
+            com.eumeter.app.ui.screens.log.QuickNotesScreen(
+                onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable(
+            route     = Screen.SessionDetail.route,
+            arguments = listOf(navArgument("sessionId") { type = NavType.LongType }),
+        ) {
+            com.eumeter.app.ui.screens.log.SessionDetailScreen(
+                onBack           = { navController.popBackStack() },
+                onOpenMetricData = { id -> navController.navigate(Screen.MetricData.route(id)) },
             )
         }
 

@@ -37,10 +37,14 @@ import com.eumeter.app.ui.screens.note.NUMBERED_LINE
 import com.eumeter.app.ui.screens.note.QUOTE_LINE
 import com.eumeter.app.ui.screens.note.TASK_LINE
 import com.eumeter.app.ui.screens.note.BULLET_LINE
+import com.eumeter.app.ui.screens.note.TASK_LINE
 import com.eumeter.app.ui.screens.note.isTaskChecked
 import com.eumeter.app.ui.screens.note.renderInlineSpans
+import com.eumeter.app.ui.trackPanelOrigin
 import com.eumeter.app.ui.util.completeColor
 import com.eumeter.app.ui.util.contrastingContentColor
+import com.eumeter.app.ui.util.incompleteColor
+import androidx.compose.ui.graphics.lerp as colorLerp
 import com.eumeter.app.ui.util.label
 import org.json.JSONObject
 
@@ -48,11 +52,73 @@ import org.json.JSONObject
 fun NotePanelContent(
     metric: Metric,
     latestEntry: MetricEntry?,
+    goalSaturation: Float? = null,
     onOpenNote: () -> Unit,
     onLongPress: () -> Unit,
+    onViewData : () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    val surfaceColor = metric.completeColor()
+    // Default colouration: unlit while the note is empty (nothing this
+    // period), lit once it has content — a goal, when set, takes over with
+    // the same continuous lerp every other panel uses. Users with their own
+    // ideas can pin it always-lit or always-unlit in the metric's settings.
+    val colourMode = remember(metric.config, metric.inputType) {
+        runCatching { org.json.JSONObject(metric.config ?: "{}").optString("noteColourMode", "") }
+            .getOrDefault("")
+            .ifBlank {
+                // To-do lists default to progress illumination — that's their point.
+                if (metric.inputType == Metric.InputType.TODO) "checkProgress" else "auto"
+            }
+    }
+    val hasContent = latestEntry != null && !latestEntry.isReset &&
+        !latestEntry.valueText.isNullOrBlank()
+    // Checklist modes: markdown task lines ("- [ ]"/"- [x]") drive the
+    // colour — done/total pair, or null when the current content has no
+    // tasks (falls through to auto so an un-listed note isn't punished).
+    val checklist: Pair<Int, Int>? = remember(latestEntry?.valueText, latestEntry?.isReset, colourMode) {
+        if (colourMode != "checkDone" && colourMode != "checkProgress") null
+        else {
+            val tasks = (latestEntry?.takeIf { !it.isReset }?.valueText.orEmpty())
+                .lines().mapNotNull { TASK_LINE.matchEntire(it) }
+            if (tasks.isEmpty()) null
+            else tasks.count { it.isTaskChecked() } to tasks.size
+        }
+    }
+    // "length" mode: illumination follows how much is written this period —
+    // dim while empty, fully lit at the configured character target.
+    val lengthFrac: Float? = remember(latestEntry?.valueText, latestEntry?.isReset, colourMode, metric.config) {
+        if (colourMode != "length") null
+        else {
+            val target = runCatching {
+                JSONObject(metric.config ?: "{}").optInt("noteLengthFull", 500)
+            }.getOrDefault(500).coerceAtLeast(1)
+            val len = latestEntry?.takeIf { !it.isReset }?.valueText
+                ?.lineSequence()
+                // Page headings are structure (editor tabs), not writing.
+                ?.filterNot { it.startsWith("## ") }
+                ?.sumOf { it.trim().length } ?: 0
+            (len.toFloat() / target).coerceIn(0f, 1f)
+        }
+    }
+    val surfaceColor = when {
+        colourMode == "lit"    -> metric.completeColor()
+        colourMode == "unlit"  -> metric.incompleteColor()
+        lengthFrac != null     ->
+            colorLerp(metric.incompleteColor(), metric.completeColor(), lengthFrac)
+        checklist != null && colourMode == "checkDone" ->
+            // Bright the moment every box is ticked; unlit until then.
+            if (checklist.first == checklist.second) metric.completeColor()
+            else metric.incompleteColor()
+        checklist != null && colourMode == "checkProgress" ->
+            // Partial illumination by progress: 3 of 4 ticked = 75% lit.
+            colorLerp(
+                metric.incompleteColor(), metric.completeColor(),
+                checklist.first.toFloat() / checklist.second,
+            )
+        goalSaturation != null -> colorLerp(metric.incompleteColor(), metric.completeColor(), goalSaturation)
+        hasContent             -> metric.completeColor()
+        else                   -> metric.incompleteColor()
+    }
     val contentColor = contrastingContentColor(surfaceColor)
 
     // "Show note preview" — the NOTE analogue of showValue on other metrics.
@@ -64,15 +130,19 @@ fun NotePanelContent(
         if (showPreview) parsePreview(latestEntry?.valueText) else emptyList()
     }
 
+    // The editor GROWS out of this panel — record where it sits on screen.
+    val panelOrigin = remember { com.eumeter.app.ui.PanelOrigin() }
     Surface(
         shape    = MaterialTheme.shapes.medium,
         color    = surfaceColor,
         modifier = modifier
             .fillMaxSize()
+            .trackPanelOrigin(panelOrigin)
             .panelGestures(key = metric.id to "note") { event ->
                 when (event) {
-                    is PanelGestureEvent.Tap      -> onOpenNote()
+                    is PanelGestureEvent.Tap      -> { panelOrigin.capture(); onOpenNote() }
                     is PanelGestureEvent.EditMode -> onLongPress()
+                    is PanelGestureEvent.DoubleTap -> onViewData()
                     else                          -> Unit
                 }
             },

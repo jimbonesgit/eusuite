@@ -29,6 +29,23 @@ val COLOUR_PRESETS: List<String?> = listOf(
 )
 
 /**
+ * Default colours for NEW rooms, assigned in sequence (1st room gets the 1st,
+ * and so on, wrapping). Hues are deliberately DISTINCT from [COLOUR_PRESETS]
+ * so a room never accidentally twins a default metric colour — unpicky users
+ * get visual distinction for free; picky ones change it in room settings.
+ */
+val ROOM_COLOUR_SEQUENCE: List<String> = listOf(
+    "#3AA6A0",   // teal
+    "#6B7ED9",   // indigo
+    "#C97BAF",   // orchid
+    "#8FBF4D",   // olive-lime
+    "#D99A5B",   // clay
+    "#5BB8D4",   // sky
+    "#B85BD4",   // violet
+    "#7BC9A4",   // sea green
+)
+
+/**
  * Parse a `#RRGGBB` or `RRGGBB` hex string into a [Color], or return null if
  * it can't be parsed (or the input is null/blank).
  *

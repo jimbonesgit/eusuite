@@ -62,6 +62,7 @@ fun BooleanPanelContent(
     activeThisPeriod: Boolean = true,
     onTap: (Boolean?) -> Unit,
     onLongPress: () -> Unit,
+    onViewData: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     // tapMode and stateMode are stored in Metric.config (user-configured per metric).
@@ -138,6 +139,9 @@ fun BooleanPanelContent(
             // Goal saturation applies to all boolean types (timestamped or not).
             // DIM_FACTOR for "met but not refreshed this period" is pre-baked by the use case.
             goalSaturation != null          -> colorLerp(falseColor, accentColor, goalSaturation)
+            // No goal, timestamped, NEVER resets: perma-grey — moments
+            // happened, nothing stands (the log flash still fires above).
+            isTimestamped && rememberNeverEvent(metric) -> neutralColor
             // No goal, timestamped: partial when active this period (leaves room for flash feedback).
             isTimestamped                   -> if (activeThisPeriod) colorLerp(falseColor, accentColor, 0.5f) else neutralColor
             // No goal, until-changed: current value drives the colour.
@@ -165,6 +169,7 @@ fun BooleanPanelContent(
                             when (event) {
                                 is PanelGestureEvent.Tap      -> onTap(false)
                                 is PanelGestureEvent.EditMode -> onLongPress()
+                                is PanelGestureEvent.DoubleTap -> onViewData()
                                 else                          -> Unit
                             }
                         },
@@ -177,6 +182,7 @@ fun BooleanPanelContent(
                             when (event) {
                                 is PanelGestureEvent.Tap      -> onTap(true)
                                 is PanelGestureEvent.EditMode -> onLongPress()
+                                is PanelGestureEvent.DoubleTap -> onViewData()
                                 else                          -> Unit
                             }
                         },
@@ -215,6 +221,7 @@ fun BooleanPanelContent(
                             // null → view model toggles; non-null → log fixed value
                             is PanelGestureEvent.Tap      -> onTap(toggleTapValue)
                             is PanelGestureEvent.EditMode -> onLongPress()
+                            is PanelGestureEvent.DoubleTap -> onViewData()
                             else                          -> Unit
                         }
                     },
@@ -235,3 +242,11 @@ fun BooleanPanelContent(
         }
     }
 }
+
+/** See [com.eumeter.app.domain.eventNeverResets]: timestamped + never-reset
+ *  stays unlit — nothing is standing "active". */
+@androidx.compose.runtime.Composable
+private fun rememberNeverEvent(metric: com.eumeter.app.domain.model.Metric): Boolean =
+    androidx.compose.runtime.remember(metric.config) {
+        com.eumeter.app.domain.eventNeverResets(metric.config, metric.inputType)
+    }

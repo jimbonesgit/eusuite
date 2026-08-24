@@ -8,7 +8,7 @@ import androidx.room.PrimaryKey
  * The kinds of observation an annotation can attach to. Stored as the enum
  * name string; one registry serves every entry table.
  */
-enum class AnnotatedKind { PULSE, HUE, NOTE, AUDIO, METRIC_ENTRY, SURVEY_RESPONSE }
+enum class AnnotatedKind { PULSE, HUE, NOTE, AUDIO, METRIC_ENTRY, SURVEY_RESPONSE, ROOM_SESSION }
 
 /**
  * The ANNOTATION REGISTRY — open-ended notes attachable to ANY observation,

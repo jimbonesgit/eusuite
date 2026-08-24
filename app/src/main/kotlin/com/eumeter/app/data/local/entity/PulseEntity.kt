@@ -14,4 +14,19 @@ data class PulseEntity(
     val tags: String? = null,
     /** Soft-delete tombstone: set when the user deletes this record; deleted records stay in the DB and backup but are excluded from all UI/analysis queries. */
     val deletedAt: Long? = null,
+    /** UTC offset (minutes) of the place this was recorded — stamped at
+     *  capture by the constructor default; preserved on every update. */
+    val tzOffsetMin: Int? = com.eumeter.app.domain.currentTzOffsetMin(),
+    /** IANA zone id at capture ("Asia/Tokyo") — lets displays name the zone
+     *  ("JST") exactly instead of showing offset arithmetic. */
+    val tzId: String? = com.eumeter.app.domain.currentTzId(),
+    /** Room session this capture belongs to — stamped only when the room's
+     *  "keep captures in this room" toggle is on; null = the general stream. */
+    val sessionId: Long? = null,
+    /** Room this capture belongs to — INDEPENDENT of sessions, so free-mode
+     *  rooms keep captures too. Null = general stream only. */
+    val roomId: Long? = null,
+    /** True = lives ONLY in its room. False with roomId set = "both": kept
+     *  in the room AND visible in the general streams. */
+    val inRoomOnly: Boolean = false,
 )

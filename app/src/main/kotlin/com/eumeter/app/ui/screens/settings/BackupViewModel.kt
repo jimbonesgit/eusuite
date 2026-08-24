@@ -2,14 +2,12 @@ package com.eumeter.app.ui.screens.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.eumeter.app.domain.usecase.BackupResult
-import com.eumeter.app.domain.usecase.BackupUseCase
+import com.eumeter.app.domain.usecase.BackupRunner
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import javax.inject.Inject
 
 sealed class BackupState {
@@ -22,24 +20,23 @@ sealed class BackupState {
 
 @HiltViewModel
 class BackupViewModel @Inject constructor(
-    private val backupUseCase: BackupUseCase,
+    private val runner: BackupRunner,
 ) : ViewModel() {
 
-    private val _state = MutableStateFlow<BackupState>(BackupState.Idle)
-    val state: StateFlow<BackupState> = _state.asStateFlow()
-
-    fun startBackup() {
-        if (_state.value is BackupState.InProgress) return
-        _state.value = BackupState.InProgress
-        viewModelScope.launch(Dispatchers.IO) {
-            _state.value = when (val result = backupUseCase()) {
-                is BackupResult.Success      -> BackupState.Success(result.filesWritten, result.filesCopied)
-                is BackupResult.Error        -> BackupState.Error(result.message)
+    /** Mirrors the process-scoped runner: reopening Settings mid-run shows the
+     *  spinner again; a finished run's result waits here until acknowledged. */
+    val state: StateFlow<BackupState> = runner.state
+        .map { rs ->
+            when (rs) {
+                is BackupRunner.State.Idle    -> BackupState.Idle
+                is BackupRunner.State.Running -> BackupState.InProgress
+                is BackupRunner.State.Done    -> BackupState.Success(rs.filesWritten, rs.filesCopied)
+                is BackupRunner.State.Failed  -> BackupState.Error(rs.message)
             }
         }
-    }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, BackupState.Idle)
 
-    fun acknowledge() {
-        _state.value = BackupState.Idle
-    }
+    fun startBackup() = runner.start("manual")
+
+    fun acknowledge() = runner.acknowledge()
 }

@@ -10,6 +10,7 @@ import com.eumeter.app.domain.model.PanelWithMetrics
 import com.eumeter.app.domain.repository.PanelRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 
@@ -68,15 +69,20 @@ class PanelRepositoryImpl @Inject constructor(
                 val pwm = allPwmById[panelEntity.id] ?: return@mapNotNull null
                 val childPanels = buildChildPanelsRecursive(panelEntity.id, allPwmById, panels)
 
-                // A panel with no metrics, no children, and not a spacer is hidden.
-                val isSpacerPanel = runCatching {
-                    org.json.JSONObject(panelEntity.displayConfig).optBoolean("spacer", false)
-                }.getOrDefault(false)
-                if (pwm.metrics.isEmpty() && childPanels.isEmpty() && !isSpacerPanel) return@mapNotNull null
+                // A panel with no metrics, no children, and not a spacer or a
+                // room door is hidden.
+                val cfg = runCatching {
+                    org.json.JSONObject(panelEntity.displayConfig)
+                }.getOrDefault(org.json.JSONObject())
+                val isSpacerPanel = cfg.optBoolean("spacer", false)
+                val isRoomDoor    = cfg.optLong("roomDoorFor", -1L) > 0
+                if (pwm.metrics.isEmpty() && childPanels.isEmpty() && !isSpacerPanel && !isRoomDoor) return@mapNotNull null
 
                 pwm.copy(childPanels = childPanels)
             }
         }
+            // Tree building over every panel/metric — off the main thread.
+            .flowOn(kotlinx.coroutines.Dispatchers.Default)
 
     private fun buildChildPanelsRecursive(
         parentId      : Long,
@@ -145,6 +151,7 @@ class PanelRepositoryImpl @Inject constructor(
         sortOrder        = sortOrder,
         parentPanelId    = parentPanelId,
         positionInParent = positionInParent,
+        roomId           = roomId,
     )
 
     private fun Panel.toEntity() = com.eumeter.app.data.local.entity.PanelEntity(
@@ -158,5 +165,6 @@ class PanelRepositoryImpl @Inject constructor(
         sortOrder        = sortOrder,
         parentPanelId    = parentPanelId,
         positionInParent = positionInParent,
+        roomId           = roomId,
     )
 }

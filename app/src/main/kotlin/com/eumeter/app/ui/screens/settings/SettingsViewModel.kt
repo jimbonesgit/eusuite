@@ -78,4 +78,11 @@ class SettingsViewModel @Inject constructor(
     fun setDayChangeTime(time: String) {
         viewModelScope.launch { settings.setDayChangeTime(time) }
     }
+
+    val weekStartDay: StateFlow<String> = settings.weekStartDay
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "MON")
+
+    fun setWeekStartDay(day: String) {
+        viewModelScope.launch { settings.setWeekStartDay(day) }
+    }
 }

@@ -92,6 +92,7 @@ import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.MetricEntry
 import com.eumeter.app.ui.gesture.PanelGestureEvent
 import com.eumeter.app.ui.gesture.panelGestures
+import com.eumeter.app.ui.trackPanelOrigin
 import com.eumeter.app.ui.util.activeColor
 import com.eumeter.app.ui.util.completeColor
 import com.eumeter.app.ui.util.contrastingContentColor
@@ -135,6 +136,7 @@ fun NumericPanelContent(
     onSliderRelease : (Double) -> Unit,
     onSliderActivate: (value: Float, min: Float, max: Float) -> Unit,
     onLongPress     : () -> Unit,
+    onViewData      : () -> Unit = {},
     onManualEntry   : () -> Unit = {},
     onTimerTap    : () -> Unit = {},
     onTimerStop   : () -> Unit = {},
@@ -159,6 +161,7 @@ fun NumericPanelContent(
     onSliderReleaseInt = { _ -> },
     onSliderActivate   = onSliderActivate,
     onLongPress    = onLongPress,
+        onViewData     = onViewData,
     onManualEntry  = onManualEntry,
     onTimerTap     = onTimerTap,
     onTimerStop    = onTimerStop,
@@ -178,6 +181,7 @@ fun IntegerPanelContent(
     onSliderReleaseInt : (Long) -> Unit,
     onSliderActivate   : (value: Float, min: Float, max: Float) -> Unit,
     onLongPress        : () -> Unit,
+    onViewData         : () -> Unit = {},
     onManualEntry      : () -> Unit = {},
     onTimerTap    : () -> Unit = {},
     onTimerStop   : () -> Unit = {},
@@ -202,6 +206,7 @@ fun IntegerPanelContent(
     onSliderReleaseInt = onSliderReleaseInt,
     onSliderActivate   = onSliderActivate,
     onLongPress        = onLongPress,
+        onViewData         = onViewData,
     onManualEntry      = onManualEntry,
     onTimerTap         = onTimerTap,
     onTimerStop        = onTimerStop,
@@ -223,6 +228,7 @@ private fun NumericOrIntegerContent(
     onSliderReleaseInt : (Long) -> Unit,
     onSliderActivate   : (value: Float, min: Float, max: Float) -> Unit,
     onLongPress        : () -> Unit,
+    onViewData         : () -> Unit = {},
     onManualEntry      : () -> Unit,
     onTimerTap    : () -> Unit,
     onTimerStop   : () -> Unit,
@@ -441,6 +447,10 @@ private fun NumericOrIntegerContent(
             goalSaturation != null -> colorLerp(metric.incompleteColor(), metric.completeColor(), goalSaturation)
             // When show-value is off and no goal, only the log flash illuminates.
             !showValue             -> metric.incompleteColor()
+            // No goal, accumulating (event) entries, NEVER resets: stay
+            // unlit — "all time" is not an active-period. New-entry (state)
+            // metrics stay lit: the latest value stands until changed.
+            activeThisPeriod && rememberNeverEvent(metric) -> metric.incompleteColor()
             // No goal: full illumination if ≥1 entries in the period, else incomplete.
             // 0-value entries count — activeThisPeriod is the correct check.
             activeThisPeriod       -> metric.completeColor()
@@ -464,11 +474,14 @@ private fun NumericOrIntegerContent(
     )
     val contentColor = contrastingContentColor(illuminatedColor)
 
+    // Free-entry pop-out grows from this panel — track where it sits.
+    val panelOrigin = remember { com.eumeter.app.ui.PanelOrigin() }
     Surface(
         shape    = MaterialTheme.shapes.medium,
         color    = illuminatedColor,
         modifier = modifier
             .fillMaxSize()
+            .trackPanelOrigin(panelOrigin)
             .onGloballyPositioned {
                 panelSize = it.size
                 // Use SCREEN coords (not window coords) for the panel so
@@ -482,7 +495,7 @@ private fun NumericOrIntegerContent(
                         if (enableTimer) onTimerTap()
                         else when (entryMethod) {
                             "tap"  -> onTap()
-                            "free" -> onManualEntry()
+                            "free" -> { panelOrigin.capture(); onManualEntry() }
                             else   -> {
                                 // "slider": open the popup persistently so
                                 // the user can drag the thumb. Start at
@@ -543,6 +556,7 @@ private fun NumericOrIntegerContent(
                         showIcons = false
                         dragHover = 0
                     }
+                    is PanelGestureEvent.DoubleTap -> onViewData()
                     is PanelGestureEvent.EditMode -> {
                         // Do nothing: long-press should not close the popup when opened from compound panel
                     }
@@ -961,3 +975,10 @@ private fun parseIntRange(config: String?): Pair<Long, Long> =
         obj.optLong("min", 0L) to obj.optLong("max", 100L)
     } catch (_: Exception) { 0L to 100L }
 
+/** See [com.eumeter.app.domain.eventNeverResets]: timestamped + never-reset
+ *  stays unlit — nothing is standing "active". */
+@androidx.compose.runtime.Composable
+private fun rememberNeverEvent(metric: com.eumeter.app.domain.model.Metric): Boolean =
+    androidx.compose.runtime.remember(metric.config) {
+        com.eumeter.app.domain.eventNeverResets(metric.config, metric.inputType)
+    }

@@ -15,6 +15,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import org.json.JSONObject
 import javax.inject.Inject
 
@@ -511,6 +512,13 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
 
             panels.map { pwm -> enrichPanel(pwm) }
         }
+            // This transform is the heaviest computation in the app (full
+            // entries table grouped + per-metric config parses + goal math),
+            // and a combine body runs in its COLLECTOR's context — which was
+            // Dispatchers.Main. Every DB write (and the 60s ticker) then
+            // saturated the main thread; room exits, which recompose the
+            // whole grid at the same moment, froze. Off main, always.
+            .flowOn(kotlinx.coroutines.Dispatchers.Default)
 
     /**
      * Counts how many metric reset sub-periods (delimited by [MetricEntry.isReset] entries)

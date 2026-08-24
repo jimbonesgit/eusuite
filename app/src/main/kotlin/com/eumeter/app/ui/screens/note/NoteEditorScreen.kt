@@ -7,6 +7,7 @@ package com.eumeter.app.ui.screens.note
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
@@ -35,15 +37,23 @@ import androidx.compose.material.icons.automirrored.outlined.Redo
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CheckBox
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.SelectAll
+import androidx.compose.material.icons.outlined.Sell
 import androidx.compose.material.icons.outlined.DataObject
 import androidx.compose.material.icons.outlined.FormatBold
 import androidx.compose.material.icons.outlined.FormatItalic
 import androidx.compose.material.icons.outlined.Title
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -76,6 +86,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
@@ -84,6 +95,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.eumeter.app.domain.formatAtRecordedOffset
+import com.eumeter.app.domain.model.MetricEntry
 import com.eumeter.app.ui.util.label
 
 /**
@@ -109,6 +122,8 @@ fun NoteEditorScreen(
 
     var showAddPageDialog by remember { mutableStateOf(false) }
     var showSource        by remember { mutableStateOf(false) }
+    var showHistory       by remember { mutableStateOf(false) }
+    var showSubmitDialog  by remember { mutableStateOf(false) }
 
     // Autosave on app-switch and on leaving the screen by any route.
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -159,6 +174,15 @@ fun NoteEditorScreen(
                     maxLines   = 1,
                     overflow   = TextOverflow.Ellipsis,
                 )
+                // It's all logged anyway — let the user see it from here:
+                // edit versions AND submit history (resets = auto-submits).
+                IconButton(onClick = { viewModel.loadHistory(); showHistory = true }) {
+                    Icon(
+                        imageVector        = Icons.Outlined.History,
+                        contentDescription = "History",
+                        tint               = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 IconButton(onClick = { showSource = !showSource }) {
                     Icon(
                         imageVector        = Icons.Outlined.DataObject,
@@ -176,6 +200,44 @@ fun NoteEditorScreen(
             }
 
             HorizontalDivider()
+
+            // ── The entry's TITLE — part of the note itself, always visible
+            // and editable in place (it used to hide behind the tags button,
+            // where nobody could find it). Names THIS period's piece; logged
+            // with every version and fresh after a reset or submit.
+            val entryName by viewModel.entryName.collectAsStateWithLifecycle()
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier          = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
+            ) {
+                BasicTextField(
+                    value         = entryName ?: "",
+                    onValueChange = { viewModel.setEntryName(it) },
+                    singleLine    = true,
+                    textStyle     = MaterialTheme.typography.titleLarge.copy(
+                        color      = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    cursorBrush   = SolidColor(MaterialTheme.colorScheme.primary),
+                    // Deliberately NO placeholder: the metric name above already
+                    // serves visually as a title; this quiet space is there for
+                    // whoever wants a per-entry one, without shouting about it.
+                    modifier      = Modifier.weight(1f).padding(vertical = 2.dp),
+                )
+                // Submit lives HERE, on EVERY standing note — beside the title
+                // of the piece it ships. It logs the content to history and
+                // clears for the next entry; confirmed first, nothing lost.
+                // (It used to hide behind a per-note settings switch — an
+                // affordance nobody could find is no affordance.)
+                if (metric?.inputType == com.eumeter.app.domain.model.Metric.InputType.NOTE) {
+                    Spacer(Modifier.width(10.dp))
+                    OutlinedButton(onClick = { showSubmitDialog = true }) {
+                        Text("Submit")
+                    }
+                }
+            }
 
             // ── Page tabs (only shown when multiple pages exist) ─────────────
             if (pages.size > 1) {
@@ -201,6 +263,24 @@ fun NoteEditorScreen(
 
             // ── The document ─────────────────────────────────────────────────
             val currentPage = pages.getOrNull(selectedIndex) ?: NotePage("", "")
+            var showTagPicker by remember { mutableStateOf(false) }
+            val periodTags by viewModel.periodTags.collectAsStateWithLifecycle()
+            val tagNames   by viewModel.availableTagNames.collectAsStateWithLifecycle()
+            if (showTagPicker) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                    com.eumeter.app.ui.components.TagPickerSection(
+                        onCreateTag   = { viewModel.addTag(it) },
+                        currentTags   = periodTags,
+                        availableTags = tagNames,
+                        onTagsChanged = { viewModel.setPeriodTags(it) },
+                    )
+                    Text(
+                        text  = "Tags ride this period's note — they log with it at the next reset, then clear.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                    )
+                }
+            }
             NoteLiveEditor(
                 content         = currentPage.content,
                 pageKey         = selectedIndex,
@@ -210,7 +290,148 @@ fun NoteEditorScreen(
                 // focusing against the placeholder page skipped the
                 // scroll-to-end entirely (empty text at effect time).
                 contentLoaded   = contentLoaded,
+                onToggleTags    = { showTagPicker = !showTagPicker },
                 modifier        = Modifier.weight(1f),
+            )
+        }
+    }
+
+    // ── Submit dialog: logs & clears. With multiple pages the intent is
+    // ambiguous — ask which; with one page just confirm.
+    if (showSubmitDialog) {
+        val multi = pages.size > 1
+        AlertDialog(
+            onDismissRequest = { showSubmitDialog = false },
+            title            = { Text("Submit") },
+            text             = {
+                Text(
+                    if (multi)
+                        "Logs the note to history and clears it, ready for the next entry. Submit just this page, or all pages?"
+                    else
+                        "Logs the note to history and clears it, ready for the next entry.",
+                )
+            },
+            confirmButton    = {
+                if (multi) {
+                    TextButton(onClick = { viewModel.submit(selectedIndex); showSubmitDialog = false }) {
+                        Text("This page")
+                    }
+                    TextButton(onClick = { viewModel.submit(null); showSubmitDialog = false }) {
+                        Text("All pages")
+                    }
+                } else {
+                    FilledTonalButton(onClick = { viewModel.submit(null); showSubmitDialog = false }) {
+                        Text("Submit")
+                    }
+                }
+            },
+            dismissButton    = { TextButton(onClick = { showSubmitDialog = false }) { Text("Cancel") } },
+        )
+    }
+
+    // ── History: everything is logged — show it. The Submits view pairs each
+    // boundary row (manual submit or period reset, which is an automatic
+    // submit) with the content that stood at it; All edits is every version.
+    if (showHistory) {
+        val history by viewModel.history.collectAsStateWithLifecycle()
+        var showSubmits by remember { mutableStateOf(true) }
+        var openText by remember { mutableStateOf<Pair<String, String>?>(null) }
+        AlertDialog(
+            onDismissRequest = { showHistory = false },
+            title            = { Text("History") },
+            text             = {
+                Column {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(
+                            selected = showSubmits,
+                            onClick  = { showSubmits = true },
+                            label    = { Text("Submits") },
+                        )
+                        FilterChip(
+                            selected = !showSubmits,
+                            onClick  = { showSubmits = false },
+                            label    = { Text("All edits") },
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    val entries = history
+                    if (entries == null) {
+                        Text("Loading…", style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        val rows: List<Triple<MetricEntry, String, String>> = if (showSubmits) {
+                            entries.filter { it.isReset }.map { r ->
+                                val content = entries.firstOrNull {
+                                    !it.isReset && it.timestamp < r.timestamp && !it.valueText.isNullOrBlank()
+                                }?.valueText.orEmpty()
+                                Triple(
+                                    r,
+                                    if (r.note == "submit") "Submitted" else "Auto-submit · reset",
+                                    content,
+                                )
+                            }
+                        } else {
+                            entries.filter { !it.isReset }.map { e ->
+                                Triple(e, e.note?.takeIf { it.isNotBlank() } ?: "", e.valueText.orEmpty())
+                            }
+                        }
+                        if (rows.isEmpty()) {
+                            Text(
+                                text  = if (showSubmits)
+                                    "No submits yet — the Submit button and period resets land here."
+                                else "No saved versions yet.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
+                            items(rows, key = { it.first.id }) { (entry, rowLabel, content) ->
+                                val dateStr = formatAtRecordedOffset(entry.timestamp, entry.tzOffsetMin)
+                                Column(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            openText = (if (rowLabel.isBlank()) dateStr
+                                                        else "$rowLabel · $dateStr") to content
+                                        }
+                                        .padding(vertical = 6.dp),
+                                ) {
+                                    Text(
+                                        text  = if (rowLabel.isBlank()) dateStr else "$dateStr · $rowLabel",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text     = content.lineSequence().firstOrNull { it.isNotBlank() }
+                                            ?: "(empty)",
+                                        style    = MaterialTheme.typography.bodySmall,
+                                        color    = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                HorizontalDivider(
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton    = { TextButton(onClick = { showHistory = false }) { Text("Close") } },
+        )
+        openText?.let { (titleStr, content) ->
+            AlertDialog(
+                onDismissRequest = { openText = null },
+                title            = { Text(titleStr, style = MaterialTheme.typography.titleSmall) },
+                text             = {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        Text(
+                            text  = content.ifBlank { "(empty)" },
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                },
+                confirmButton    = { TextButton(onClick = { openText = null }) { Text("Close") } },
             )
         }
     }
@@ -259,6 +480,7 @@ private fun NoteLiveEditor(
     showSource: Boolean,
     onContentChange: (String) -> Unit,
     contentLoaded: Boolean,
+    onToggleTags: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var fieldValue by remember(pageKey) { mutableStateOf(TextFieldValue(content)) }
@@ -288,7 +510,12 @@ private fun NoteLiveEditor(
 
 
     // Obsidian-style reveal: the line(s) the cursor touches show raw syntax.
-    val revealRange: IntRange? = if (isFocused && !showSource) {
+    // ONLY while the selection is collapsed: revealing raw markdown mid-drag
+    // swaps the visual transformation and shifts glyph positions under the
+    // user's fingers, which broke selecting large chunks of text. With an
+    // active selection the rendered view stays frozen, so handles track
+    // reliably across any span — including select-all.
+    val revealRange: IntRange? = if (isFocused && !showSource && fieldValue.selection.collapsed) {
         val text = fieldValue.text
         val sel = fieldValue.selection
         val start = if (sel.min == 0) 0 else text.lastIndexOf('\n', sel.min - 1) + 1
@@ -310,6 +537,8 @@ private fun NoteLiveEditor(
 
     var layoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
     val scrollState = rememberScrollState()
+    val editorDensity = androidx.compose.ui.platform.LocalDensity.current
+    var editorViewportPx by remember { mutableStateOf(0) }
     // Opening a note (or switching pages) starts writing immediately: cursor
     // at the end of the existing text, keyboard up, and the end of the
     // document scrolled into view above the keyboard.
@@ -350,6 +579,28 @@ private fun NoteLiveEditor(
         }
     }
 
+    // Cursor follower: as typing pushes the cursor toward the keyboard, ease
+    // the scroll down line by line so the caret always stays comfortably above
+    // it. Only ever scrolls DOWN in small animated steps — never fights a
+    // manual scroll up to re-read, and stays out of the open-time pin's way.
+    LaunchedEffect(fieldValue.selection, fieldValue.text, layoutResult, imeNowVisible) {
+        if (openPinActive || !imeNowVisible || editorViewportPx <= 0) return@LaunchedEffect
+        val layout = layoutResult ?: return@LaunchedEffect
+        val offset = fieldValue.selection.end.coerceIn(0, layout.layoutInput.text.length)
+        val cursorBottom = runCatching { layout.getCursorRect(offset).bottom }.getOrNull() ?: return@LaunchedEffect
+        with(editorDensity) {
+            val fieldTopPad = 12.dp.toPx()               // the field's vertical padding
+            val cushion     = 48.dp.toPx()               // ~1½ lines of breathing room
+            val target = (cursorBottom + fieldTopPad + cushion - editorViewportPx).toInt()
+            if (target > scrollState.value) {
+                scrollState.animateScrollTo(
+                    target.coerceAtMost(scrollState.maxValue),
+                    androidx.compose.animation.core.tween(220),
+                )
+            }
+        }
+    }
+
     Column(modifier) {
         Column(
             Modifier
@@ -362,6 +613,18 @@ private fun NoteLiveEditor(
                         openPinActive = false
                     }
                 }
+                // A tap in the empty space AFTER the end of the note (the
+                // field consumes taps on the text itself, so only below-text
+                // taps reach here) means "continue writing": cursor to the
+                // end, keyboard up — never a dead tap.
+                .pointerInput(pageKey) {
+                    detectTapGestures {
+                        fieldValue = fieldValue.copy(selection = TextRange(fieldValue.text.length))
+                        focusRequester.requestFocus()
+                        keyboard?.show()
+                    }
+                }
+                .onGloballyPositioned { editorViewportPx = it.size.height }
                 .verticalScroll(scrollState),
         ) {
             Box(Modifier.fillMaxWidth()) {
@@ -459,6 +722,14 @@ private fun NoteLiveEditor(
             ToolbarButton(Icons.Outlined.FormatBold, "Bold") { edit { wrapSelection(it, "**") } }
             ToolbarButton(Icons.Outlined.FormatItalic, "Italic") { edit { wrapSelection(it, "*") } }
             ToolbarButton(Icons.Outlined.Code, "Code") { edit { wrapSelection(it, "`") } }
+            // One-tap select-all — highlighting big chunks shouldn't depend on
+            // fiddly handle-dragging.
+            ToolbarButton(Icons.Outlined.SelectAll, "Select all") {
+                focusRequester.requestFocus()
+                fieldValue = fieldValue.copy(selection = TextRange(0, fieldValue.text.length))
+            }
+            // Period tags: ride this period's note, gone after the next reset.
+            ToolbarButton(Icons.Outlined.Sell, "Tags") { onToggleTags() }
             Spacer(Modifier.weight(1f))
             // Standard undo/redo over the edit history (typing coalesces into
             // pause-sized steps; toolbar ops and checkbox taps are steps too).

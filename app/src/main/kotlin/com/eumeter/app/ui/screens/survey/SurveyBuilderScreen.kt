@@ -109,6 +109,21 @@ fun SurveyBuilderScreen(
         }
 
         HorizontalDivider()
+        if (viewModel.isEditing) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text     = "Saving updates this survey everywhere it's chosen. " +
+                        "Past responses keep the version they answered.",
+                    style    = MaterialTheme.typography.labelSmall,
+                    color    = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    onClick = { viewModel.saveAsCopy { onBack() } },
+                    enabled = viewModel.canSave,
+                ) { Text("Save as copy") }
+            }
+        }
         Spacer(Modifier.height(12.dp))
 
         LazyColumn(

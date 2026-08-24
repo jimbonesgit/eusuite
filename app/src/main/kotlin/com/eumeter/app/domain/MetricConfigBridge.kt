@@ -90,13 +90,39 @@ fun effectiveEntryBehavior(cfg: JSONObject, inputType: Metric.InputType): String
  *
  * New key (`entrySemantics`) is trusted when present. Otherwise inferred from legacy keys.
  */
+/**
+ * True when illumination must stay OFF despite entries existing: NO reset
+ * period AND timestamped (event) entries — moments happened, but nothing is
+ * standing "active". Until-changed metrics keep their lit state (an active
+ * entry stands until changed); any reset period lights on the period's first
+ * entry; a goal always overrides. The "all time" window is not a sensible
+ * active-indicator for timestamped entries.
+ *
+ * NOTE: checked via entryBehavior for STRING/MULTIPLE_CHOICE/BOOLEAN (their
+ * entrySemantics is hardcoded "state", which silently defeated this rule).
+ */
+fun eventNeverResets(config: String?, inputType: Metric.InputType): Boolean = runCatching {
+    val cfg = JSONObject(config ?: "{}")
+    effectiveResetMode(cfg, inputType) == "none" &&
+        effectiveEntrySemantics(cfg, inputType) == "event"
+}.getOrDefault(false)
+
 fun effectiveEntrySemantics(cfg: JSONObject, inputType: Metric.InputType): String {
     cfg.optString("entrySemantics", "").takeIf { it.isNotEmpty() }?.let { return it }
     return when (inputType) {
         Metric.InputType.BOOLEAN ->
             if (effectiveEntryBehavior(cfg, inputType) == "timestamped") "event" else "state"
-        Metric.InputType.NUMERIC, Metric.InputType.INTEGER ->
+        Metric.InputType.NUMERIC, Metric.InputType.INTEGER, Metric.InputType.DURATION ->
             if (cfg.optBoolean("accumulate", true)) "event" else "state"
-        else -> "state"  // STRING, MC, SURVEY are always states
+        // Every alarm ring is an event by nature.
+        Metric.InputType.ALARM -> "event"
+        // Text/choice follow their entry behaviour: timestamped entries are
+        // point EVENTS (no share-of-time, no staleness — a point never goes
+        // stale); until-changed entries are standing STATES. The old
+        // hardcoded "state" mislabeled timestamped text app-wide (stats,
+        // illumination, reset handling).
+        Metric.InputType.STRING, Metric.InputType.MULTIPLE_CHOICE ->
+            if (effectiveEntryBehavior(cfg, inputType) == "timestamped") "event" else "state"
+        else -> "state"  // SURVEY, NOTE — standing by nature
     }
 }

@@ -42,4 +42,14 @@ interface PulseDao {
         """
     )
     suspend fun getUnlockedBefore(graceCutoff: Long): List<PulseEntity>
+
+    /** BLACK-HOLE rescue: a room-only capture whose room is gone (or was
+     *  never recorded) can be displayed NOWHERE — releasing it to the
+     *  general streams is the only non-destructive resolution. Keeps roomId
+     *  as provenance. Returns rows released. */
+    @Query(
+        "UPDATE pulses SET inRoomOnly = 0 WHERE inRoomOnly = 1 AND " +
+            "(roomId IS NULL OR roomId NOT IN (SELECT id FROM rooms WHERE deletedAt IS NULL))"
+    )
+    suspend fun releaseOrphanRoomCaptures(): Int
 }

@@ -41,6 +41,17 @@ sealed class Screen(val route: String) {
     // ── Settings sub-routes ──────────────────────────────────────────────────
     data object ManageTags : Screen("settings/tags")
 
+    /** Power-user docs: exactly how each metric type records its rows. */
+    data object DataDocs : Screen("settings/how-data-is-recorded")
+
+    /** First-launch tour; replayable from Settings. */
+    data object Tutorial : Screen("tutorial")
+
+    // ── Per-metric data view ─────────────────────────────────────────────────
+    data object MetricData : Screen("data/metric/{metricId}") {
+        fun route(metricId: Long) = "data/metric/$metricId"
+    }
+
     // ── Note editor ──────────────────────────────────────────────────────────
     data object NoteEditor : Screen("note/{metricId}") {
         fun route(metricId: Long) = "note/$metricId"
@@ -51,11 +62,29 @@ sealed class Screen(val route: String) {
     // response rows in the Log open SurveyResponse.
     data object Surveys : Screen("surveys")
 
-    data object SurveyBuilder : Screen("surveys/builder?surveyId={surveyId}") {
-        /** Route for building a brand-new survey. */
+    data object SurveyBuilder : Screen("surveys/builder?surveyId={surveyId}&autoPanel={autoPanel}") {
+        /** Route for building a brand-new survey (no metric/panel attached). */
         val baseRoute = "surveys/builder"
         /** Route for editing an existing survey. */
         fun route(surveyId: Long) = "surveys/builder?surveyId=$surveyId"
+        /** Create-metric flow: the survey also creates its metric + panel. */
+        val autoPanelRoute = "surveys/builder?autoPanel=true"
+    }
+
+    /** One room session's own record: its entries and captures, editable. */
+    data object SessionDetail : Screen("log/session/{sessionId}") {
+        fun route(sessionId: Long) = "log/session/$sessionId"
+    }
+
+    /** The quick-notes navigator: every loose thought, searchable together. */
+    data object QuickNotes : Screen("log/quick-notes")
+
+    /** Period reports, navigable by the period shapes the user defined. */
+    data object PeriodReports : Screen("log/period-reports")
+
+    /** A room's own data space: sessions on top, its metrics a tier below. */
+    data object RoomDetail : Screen("log/room/{roomId}") {
+        fun route(roomId: Long) = "log/room/$roomId"
     }
 
     data object SurveyTake : Screen("surveys/{surveyId}/take") {

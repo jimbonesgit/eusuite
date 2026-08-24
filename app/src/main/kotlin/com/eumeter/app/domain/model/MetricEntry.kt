@@ -18,4 +18,10 @@ data class MetricEntry(
     val isBackfill: Boolean = false,
     /** Free-form comma-separated tags (annotation). */
     val tags: String? = null,
+    /** Room session this entry was recorded during (explicit link; null = none). */
+    val sessionId: Long? = null,
+    /** UTC offset (minutes) of the place this was recorded. */
+    val tzOffsetMin: Int? = com.eumeter.app.domain.currentTzOffsetMin(),
+    /** IANA zone id at capture ("Asia/Tokyo"). */
+    val tzId: String? = com.eumeter.app.domain.currentTzId(),
 )

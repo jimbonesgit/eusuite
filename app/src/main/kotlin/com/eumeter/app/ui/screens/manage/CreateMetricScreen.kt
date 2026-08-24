@@ -54,11 +54,14 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.eumeter.app.domain.model.Metric
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun CreateMetricScreen(
     onBack: () -> Unit,
     onCreateSurvey: () -> Unit = {},
+    /** Room start-survey path: builder opens WITHOUT popping this screen, so
+     *  the in-progress room draft survives the round trip. */
+    onCreateSurveyForRoom: () -> Unit = onCreateSurvey,
     viewModel: CreateMetricViewModel = hiltViewModel(),
 ) {
     val state             by viewModel.uiState.collectAsStateWithLifecycle()
@@ -181,48 +184,42 @@ fun CreateMetricScreen(
 
             // Input type picker
             var typeMenuExpanded by remember { mutableStateOf(false) }
-            ExposedDropdownMenuBox(
-                expanded         = typeMenuExpanded,
-                onExpandedChange = { typeMenuExpanded = it },
+            // Type picker as a compact GRID of chips — ten types outgrew a
+            // dropdown. Two-ish per row, selected chip highlighted; the
+            // caption below explains whichever is active.
+            Text(
+                text  = "Type",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            androidx.compose.foundation.layout.FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement   = Arrangement.spacedBy(2.dp),
+                modifier              = Modifier.fillMaxWidth(),
             ) {
-                OutlinedTextField(
-                    value         = state.inputType.displayName,
-                    onValueChange = {},
-                    readOnly      = true,
-                    label         = { Text("Type") },
-                    trailingIcon  = { ExposedDropdownMenuDefaults.TrailingIcon(typeMenuExpanded) },
-                    modifier      = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
-                )
-                ExposedDropdownMenu(
-                    expanded         = typeMenuExpanded,
-                    onDismissRequest = { typeMenuExpanded = false },
-                ) {
-                    listOf(
-                        Metric.InputType.BOOLEAN,
-                        Metric.InputType.NUMERIC,
-                        Metric.InputType.STRING,
-                        Metric.InputType.MULTIPLE_CHOICE,
-                        Metric.InputType.SURVEY,
-                        Metric.InputType.NOTE,
-                        Metric.InputType.SPACER,
-                    ).forEach { type ->
-                        DropdownMenuItem(
-                            text    = {
-                                Column {
-                                    Text(type.displayName)
-                                    Text(
-                                        text  = type.description,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            },
-                            onClick = {
-                                viewModel.update { copy(inputType = type).withTypeDefaults() }
-                                typeMenuExpanded = false
-                            },
-                        )
-                    }
+                listOf(
+                    Metric.InputType.BOOLEAN,
+                    Metric.InputType.NUMERIC,
+                    Metric.InputType.DURATION,
+                    Metric.InputType.STRING,
+                    Metric.InputType.MULTIPLE_CHOICE,
+                    Metric.InputType.SURVEY,
+                    Metric.InputType.NOTE,
+                    Metric.InputType.TODO,
+                    Metric.InputType.ALARM,
+                    Metric.InputType.ROOM,
+                    Metric.InputType.SPACER,
+                ).forEach { type ->
+                    androidx.compose.material3.FilterChip(
+                        selected = state.inputType == type,
+                        onClick  = {
+                            viewModel.update { copy(inputType = type).withTypeDefaults() }
+                            if (type == Metric.InputType.ROOM) viewModel.prefillRoomColour()
+                            if (type == Metric.InputType.ALARM) viewModel.prefillAlarmSound()
+                        },
+                        label    = { Text(type.displayName) },
+                    )
                 }
             }
             Spacer(Modifier.height(4.dp))
@@ -239,11 +236,13 @@ fun CreateMetricScreen(
 
             // Type-specific + shared config fields (goal, period, editLock, description, etc.)
             MetricTypeFields(
+                onCreateTag      = { viewModel.addTag(it) },
                 state            = state,
                 onUpdate         = viewModel::update,
                 availableTags    = availableTagNames,
                 availableSurveys = availableSurveys,
                 onCreateSurvey   = onCreateSurvey,
+                onCreateSurveyForRoom = onCreateSurveyForRoom,
             )
 
             state.error?.let { err ->
@@ -251,7 +250,9 @@ fun CreateMetricScreen(
                 Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
 
-            if (state.inputType != Metric.InputType.SPACER) {
+            if (state.inputType != Metric.InputType.SPACER && state.inputType != Metric.InputType.ALARM &&
+                state.inputType != Metric.InputType.ROOM
+            ) {
                 Spacer(Modifier.height(24.dp))
                 Row(
                     modifier             = Modifier.fillMaxWidth().padding(vertical = 4.dp),
@@ -259,7 +260,7 @@ fun CreateMetricScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        if (state.inputType == Metric.InputType.NOTE) "Show note preview" else "Show current value",
+                        if (state.inputType.isNoteLike) "Show note preview" else "Show current value",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                     )

@@ -14,6 +14,13 @@ object GestureSpec {
     /** Down→up window for a tap. */
     val TAP_MAX_MS: Long = 300L
 
+    /** After a qualifying tap-up, how long a second down may take to arrive to
+     *  form a double tap. Single taps are delayed by this window — the price
+     *  of double-tap-to-data-view, accepted deliberately.
+     *  180ms matches the pulse button's window (PulseButton.kt), the reference
+     *  feel for tap / double-tap / drag separation — keep the two in step. */
+    val DOUBLE_TAP_MS: Long = 180L
+
     /** Max drift inside a tap. Must be < DRAG_ACTIVATE_DP. */
     val TAP_MAX_DRIFT_DP: Dp = 8.dp
 
@@ -79,8 +86,12 @@ sealed class PanelGestureEvent {
 
     // ── Terminals ──────────────────────────────────────────────────────────
 
-    /** Up inside TAP_MAX_MS with drift ≤ TAP_MAX_DRIFT_DP. */
+    /** Up inside TAP_MAX_MS with drift ≤ TAP_MAX_DRIFT_DP, and no second tap
+     *  within DOUBLE_TAP_MS. */
     object Tap : PanelGestureEvent()
+
+    /** Two qualifying taps within DOUBLE_TAP_MS — opens the metric's data view. */
+    object DoubleTap : PanelGestureEvent()
 
     /** Stayed still through HOLD_EDIT_MS — fires immediately on threshold. */
     object EditMode : PanelGestureEvent()

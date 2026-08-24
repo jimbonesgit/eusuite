@@ -16,6 +16,8 @@ interface MetricRepository {
     suspend fun setArchived(id: Long, archived: Boolean)
     suspend fun deleteMetric(id: Long)
     suspend fun insertEntry(entry: MetricEntry): Long
+    /** Batch insert in one transaction — one observer invalidation total. */
+    suspend fun insertEntries(entries: List<MetricEntry>)
     suspend fun updateEntry(entry: MetricEntry)
     suspend fun deleteEntry(entry: MetricEntry)
     /** Clears a delete tombstone — the redo path of undo/delete. */

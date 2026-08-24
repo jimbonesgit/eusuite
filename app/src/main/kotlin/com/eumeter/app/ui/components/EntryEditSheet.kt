@@ -1,0 +1,182 @@
+package com.eumeter.app.ui.components
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.eumeter.app.domain.model.Metric
+import com.eumeter.app.domain.model.MetricEntry
+
+/**
+ * The entry editor used outside the Log (metric data views): value, note,
+ * tags, and the recorded time — the same editing power the log offers, with
+ * the same lock discipline: a locked entry first asks for explicit
+ * confirmation before the editor opens. Saves go through the repository's
+ * identity-preserving update path (tombstones, session links, recorded
+ * offsets all survive).
+ */
+@Composable
+fun EntryEditSheet(
+    metric       : Metric,
+    entry        : MetricEntry,
+    availableTags: List<String>,
+    onCreateTag  : (String) -> Unit,
+    onSave       : (MetricEntry) -> Unit,
+    onDismiss    : () -> Unit,
+    /** Registry annotation (the pencil note attachable to any observation)
+     *  - rendered when a handler is provided. Edit houses annotate. */
+    initialAnnotation: String? = null,
+    onSaveAnnotation : ((String) -> Unit)? = null,
+    /** Discard-this-observation - chip contexts wire this to Undo. */
+    onDiscard        : (() -> Unit)? = null,
+) {
+    var lockConfirmed by remember(entry.id) { mutableStateOf(entry.editLockedAt == null) }
+
+    if (!lockConfirmed) {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title            = { Text("Locked entry") },
+            text             = {
+                Text(
+                    "This entry is edit-locked. Edit it anyway? " +
+                    "The change is recorded like any other edit.",
+                )
+            },
+            confirmButton    = {
+                TextButton(onClick = { lockConfirmed = true }) { Text("Edit anyway") }
+            },
+            dismissButton    = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        )
+        return
+    }
+
+    var valueText by remember(entry.id) {
+        mutableStateOf(
+            entry.valueNumeric?.toString()
+                ?: entry.valueInt?.toString()
+                ?: entry.valueText
+                ?: "",
+        )
+    }
+    var noteText by remember(entry.id) { mutableStateOf(entry.note ?: "") }
+    var tags     by remember(entry.id) { mutableStateOf(entry.tags) }
+    var pendingTimestamp by remember(entry.id) { mutableStateOf(entry.timestamp) }
+    var annotationText by remember(entry.id) { mutableStateOf(initialAnnotation ?: "") }
+
+    val isNumeric = metric.inputType == Metric.InputType.NUMERIC
+    val isInt     = metric.inputType == Metric.InputType.INTEGER ||
+        metric.inputType == Metric.InputType.DURATION
+    val isBool    = metric.inputType == Metric.InputType.BOOLEAN
+    val hasValueField = !isBool && metric.inputType != Metric.InputType.SURVEY &&
+        metric.inputType != Metric.InputType.ROOM && metric.inputType != Metric.InputType.SPACER
+
+    fun buildSaved(): MetricEntry? {
+        var e = entry.copy(
+            note      = noteText.ifBlank { null },
+            tags      = tags,
+            timestamp = pendingTimestamp,
+        )
+        if (hasValueField) {
+            e = when {
+                isNumeric -> {
+                    val v = valueText.replace(',', '.').toDoubleOrNull() ?: return null
+                    e.copy(valueNumeric = v)
+                }
+                isInt -> {
+                    val v = valueText.toLongOrNull() ?: return null
+                    e.copy(valueInt = v)
+                }
+                else -> e.copy(valueText = valueText.ifBlank { null })
+            }
+        }
+        return e
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title            = { Text("Edit — ${metric.name}") },
+        text             = {
+            Column {
+                if (hasValueField) {
+                    OutlinedTextField(
+                        value         = valueText,
+                        onValueChange = { valueText = it },
+                        label         = { Text(if (isInt && metric.inputType == Metric.InputType.DURATION) "Value (seconds)" else "Value") },
+                        singleLine    = metric.inputType != Metric.InputType.STRING &&
+                            !metric.inputType.isNoteLike,
+                        modifier      = Modifier.fillMaxWidth(),
+                    )
+                }
+                if (isBool) {
+                    val current = entry.valueBool == true
+                    TextButton(onClick = { onSave(entry.copy(valueBool = !current)); onDismiss() }) {
+                        Text(if (current) "yes → set to no" else "no → set to yes")
+                    }
+                }
+                OutlinedTextField(
+                    value         = noteText,
+                    onValueChange = { noteText = it },
+                    label         = { Text("Note") },
+                    singleLine    = false,
+                    modifier      = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(6.dp))
+                TagPickerSection(
+                    currentTags   = tags,
+                    availableTags = availableTags,
+                    onTagsChanged = { tags = it },
+                    onCreateTag   = onCreateTag,
+                )
+                EntryTimeField(
+                    timestamp   = pendingTimestamp,
+                    tzOffsetMin = entry.tzOffsetMin,
+                    onApply     = { pendingTimestamp = it },
+                )
+                if (pendingTimestamp != entry.timestamp) {
+                    Text(
+                        text  = "Time will change when you save.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                if (onSaveAnnotation != null) {
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedTextField(
+                        value         = annotationText,
+                        onValueChange = { annotationText = it },
+                        label         = { Text("Annotation") },
+                        singleLine    = false,
+                        modifier      = Modifier.fillMaxWidth(),
+                    )
+                }
+                if (onDiscard != null) {
+                    TextButton(onClick = { onDiscard(); onDismiss() }) {
+                        Text("Discard this observation", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        },
+        confirmButton    = {
+            TextButton(onClick = {
+                buildSaved()?.let {
+                    onSave(it)
+                    onSaveAnnotation?.invoke(annotationText.trim())
+                    onDismiss()
+                }
+            }) { Text("Save") }
+        },
+        dismissButton    = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}

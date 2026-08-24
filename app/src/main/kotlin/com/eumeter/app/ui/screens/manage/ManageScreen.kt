@@ -38,6 +38,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -90,6 +91,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -124,7 +126,7 @@ fun ManageScreen(
     var selectedTab by remember { mutableStateOf(1) }
     var pendingDeleteMetric by remember { mutableStateOf<Metric?>(null) }
 
-    val sections = listOf("metrics" to "Metrics", "surveys" to "Surveys", "tags" to "Tags")
+    val sections = listOf("metrics" to "Metrics", "surveys" to "Surveys", "rooms" to "Rooms", "tags" to "Tags")
     var section by rememberSaveable {
         mutableStateOf(if (sections.any { it.first == initialSection }) initialSection else "metrics")
     }
@@ -170,6 +172,10 @@ fun ManageScreen(
                     onEditSurvey   = onEditSurvey,
                     onTakeSurvey   = onTakeSurvey,
                 )
+                return@Column
+            }
+            "rooms" -> {
+                RoomsManageContent()
                 return@Column
             }
             "tags" -> {
@@ -446,21 +452,60 @@ fun MetricDetailScreen(
         // route from a home panel's edit view to its data.
         if (hasEntries) {
             TextButton(onClick = { onViewLog(metricId) }) {
-                Text("View entries in log →")
+                Text("View data →")
             }
             Spacer(Modifier.height(4.dp))
         }
 
-        // Type is read-only once data has been collected (changing type would corrupt entries).
-        // If no entries exist yet, the full dropdown is shown so the user can correct a misclick.
-        if (hasEntries) {
+        // Text-family types (Text Entry / Multiple Choice / Standing Note) all
+        // store the same data underneath, so they stay switchable even after
+        // entries exist — the entries carry over untouched and the switch is
+        // recorded in the metric's history. Everything else locks once data
+        // is collected (the storage genuinely differs).
+        val textFamily = setOf(
+            Metric.InputType.STRING,
+            Metric.InputType.MULTIPLE_CHOICE,
+            Metric.InputType.NOTE,
+            Metric.InputType.TODO,
+        )
+        if (hasEntries && state.inputType in textFamily) {
+            var typeSwitchExpanded by remember { mutableStateOf(false) }
+            ExposedDropdownMenuBox(
+                expanded         = typeSwitchExpanded,
+                onExpandedChange = { typeSwitchExpanded = it },
+            ) {
+                OutlinedTextField(
+                    value          = state.inputType.displayName,
+                    onValueChange  = {},
+                    readOnly       = true,
+                    label          = { Text("Type") },
+                    supportingText = { Text("Text-based types are interchangeable — your entries carry over, and the switch is recorded in this metric's history.") },
+                    trailingIcon   = { ExposedDropdownMenuDefaults.TrailingIcon(typeSwitchExpanded) },
+                    modifier       = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
+                )
+                ExposedDropdownMenu(
+                    expanded         = typeSwitchExpanded,
+                    onDismissRequest = { typeSwitchExpanded = false },
+                ) {
+                    textFamily.forEach { type ->
+                        DropdownMenuItem(
+                            text    = { Text(type.displayName) },
+                            onClick = {
+                                viewModel.update { copy(inputType = type).withTypeDefaults() }
+                                typeSwitchExpanded = false
+                            },
+                        )
+                    }
+                }
+            }
+        } else if (hasEntries) {
             OutlinedTextField(
                 value          = state.inputType.displayName,
                 onValueChange  = {},
                 readOnly       = true,
                 enabled        = false,
                 label          = { Text("Type") },
-                supportingText = { Text("Type can't be changed after data is collected") },
+                supportingText = { Text("This type can't be changed after data is collected — its storage differs from other types") },
                 modifier       = Modifier.fillMaxWidth(),
             )
         } else {
@@ -501,6 +546,7 @@ fun MetricDetailScreen(
         // Delegate type-specific fields to the same composable used by CreateMetricScreen
         // (unit lives inside that composable, scoped to numeric types only)
         MetricTypeFields(
+            onCreateTag      = { viewModel.addTag(it) },
             state            = state,
             onUpdate         = viewModel::update,
             availableTags    = availableTagNames,
@@ -514,13 +560,15 @@ fun MetricDetailScreen(
 
         Spacer(Modifier.height(24.dp))
 
+        // Rooms have no "current value" — the door is an entrance, not a readout.
+        if (state.inputType != Metric.InputType.ROOM) {
         Row(
             modifier             = Modifier.fillMaxWidth().padding(vertical = 4.dp),
             verticalAlignment    = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                if (state.inputType == Metric.InputType.NOTE) "Show note preview" else "Show current value",
+                if (state.inputType.isNoteLike) "Show note preview" else "Show current value",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
@@ -528,6 +576,7 @@ fun MetricDetailScreen(
                 checked         = state.showValue,
                 onCheckedChange = { viewModel.update { copy(showValue = it) } },
             )
+        }
         }
 
         Spacer(Modifier.height(16.dp))
@@ -562,9 +611,149 @@ internal fun <T> SegmentedSelector(
                 selected = selected == value,
                 onClick  = { onSelect(value) },
                 shape    = SegmentedButtonDefaults.itemShape(index = i, count = options.size),
-                label    = { Text(text) },
+                // Never let a long label bulge the row into multiple lines.
+                label    = { Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             )
         }
+    }
+    Spacer(Modifier.height(8.dp))
+}
+
+/**
+ * Time-of-day field in the app's gesture language: tap the time to open a
+ * DRAG dial (Material's clock face — drag and release), with a toggle to
+ * type instead for those who prefer taps.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun TimePickerField(
+    label   : String?,
+    value   : String,          // "HH:mm"
+    onChange: (String) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    Row(
+        modifier          = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (label != null) {
+            Text(label, style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.weight(1f))
+        TextButton(onClick = { open = true }) {
+            Text(
+                text  = value.ifBlank { "--:--" },
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+    }
+    if (open) {
+        val parts = value.split(":")
+        val pickerState = androidx.compose.material3.rememberTimePickerState(
+            initialHour   = parts.getOrNull(0)?.toIntOrNull()?.coerceIn(0, 23) ?: 8,
+            initialMinute = parts.getOrNull(1)?.toIntOrNull()?.coerceIn(0, 59) ?: 0,
+            is24Hour      = true,
+        )
+        var typeMode by remember { mutableStateOf(false) }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { open = false },
+            text             = {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (typeMode) androidx.compose.material3.TimeInput(state = pickerState)
+                    else          androidx.compose.material3.TimePicker(state = pickerState)
+                    TextButton(onClick = { typeMode = !typeMode }) {
+                        Text(if (typeMode) "Use dial" else "Type instead")
+                    }
+                }
+            },
+            confirmButton    = {
+                TextButton(onClick = {
+                    onChange("%02d:%02d".format(pickerState.hour, pickerState.minute))
+                    open = false
+                }) { Text("OK") }
+            },
+            dismissButton    = { TextButton(onClick = { open = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+/**
+ * Quiet entry point for goal configuration: goals are always available but
+ * never demand attention — a small button until the user opts in.
+ */
+@Composable
+internal fun AddGoalButton(onClick: () -> Unit) {
+    TextButton(onClick = onClick, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) {
+        Text(
+            text  = "+ Add goal",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
+        )
+    }
+}
+
+/**
+ * The goal machinery shared by NUMERIC, INTEGER and DURATION metrics.
+ * [valueLabel] renames the threshold field for value domains that aren't bare
+ * numbers (durations enter minutes; storage converts).
+ */
+@Composable
+internal fun NumericGoalFields(
+    state     : CreateMetricUiState,
+    onUpdate  : (CreateMetricUiState.() -> CreateMetricUiState) -> Unit,
+    valueLabel: String = "Target value",
+) {
+    if (state.numericGoalType == "none") {
+        AddGoalButton { onUpdate { copy(numericGoalType = "threshold") } }
+        return
+    }
+    SegmentedSelector(
+        label    = "Goal",
+        options  = listOf(
+            "none"      to "None",
+            "count"     to "Count",
+            "threshold" to "Threshold",
+            "record"    to "Record",
+        ),
+        selected = state.numericGoalType,
+        onSelect = { onUpdate { copy(numericGoalType = it) } },
+    )
+    if (state.numericGoalType == "threshold") {
+        SegmentedSelector(
+            label    = "Measure",
+            options  = listOf("latest" to "Latest entry", "total" to "Period total"),
+            selected = state.numericGoalSubtype,
+            onSelect = { onUpdate { copy(numericGoalSubtype = it) } },
+        )
+    }
+    if (state.numericGoalType == "record") {
+        SegmentedSelector(
+            label    = "Record",
+            options  = listOf("high" to "Highest", "low" to "Lowest"),
+            selected = state.numericGoalSubtype,
+            onSelect = { onUpdate { copy(numericGoalSubtype = it) } },
+        )
+    }
+    if (state.numericGoalType in setOf("count", "threshold")) {
+        Spacer(Modifier.height(4.dp))
+        OutlinedTextField(
+            value         = state.goalValue,
+            onValueChange = { onUpdate { copy(goalValue = it) } },
+            label         = { Text(if (state.numericGoalType == "count") "Target entries" else valueLabel) },
+            singleLine    = true,
+            modifier      = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(8.dp))
+    }
+    if (state.numericGoalType == "threshold") {
+        SegmentedSelector(
+            label    = "Direction",
+            options  = listOf("over" to "Over", "under" to "Under"),
+            selected = state.goalDirection,
+            onSelect = { onUpdate { copy(goalDirection = it) } },
+        )
     }
     Spacer(Modifier.height(8.dp))
 }
@@ -580,29 +769,65 @@ internal fun TimerTypeFields(
     state   : CreateMetricUiState,
     onUpdate: (CreateMetricUiState.() -> CreateMetricUiState) -> Unit,
 ) {
-    Spacer(Modifier.height(4.dp))
+    val hasStopwatch = state.timerPresets.any { it.type == "stopwatch" }
+    val hasCountdown = state.timerPresets.any { it.type == "countdown" }
+    val countdownPresets = state.timerPresets.filter { it.type == "countdown" && it.minutes > 0 }
 
-    // ── Mode selector ────────────────────────────────────────────────────────
-    val isCountdown = state.timerPresets.any { it.type == "countdown" }
-    SegmentedSelector(
-        label    = "Mode",
-        options  = listOf("stopwatch" to "Stopwatch", "countdown" to "Countdown"),
-        selected = if (isCountdown) "countdown" else "stopwatch",
-        onSelect = { mode ->
-            onUpdate {
-                if (mode == "stopwatch") {
-                    copy(timerPresets = emptyList())
-                } else {
-                    val existing = timerPresets.filter { it.type == "countdown" }
-                    copy(timerPresets = existing.ifEmpty { listOf(TimerEditItem("countdown", 5)) })
+    // ── Capture options: independent toggles — one, both, or neither.
+    //    Typing a duration in is always available on the panel. ──
+    Text(
+        text  = "Capture options",
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Spacer(Modifier.height(4.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(
+            selected = hasStopwatch,
+            onClick  = {
+                onUpdate {
+                    copy(timerPresets = if (hasStopwatch)
+                        timerPresets.filter { it.type != "stopwatch" }
+                    else
+                        listOf(TimerEditItem("stopwatch", 0)) + timerPresets)
                 }
-            }
-        },
+            },
+            label = { Text("Stopwatch") },
+        )
+        FilterChip(
+            selected = hasCountdown,
+            onClick  = {
+                onUpdate {
+                    copy(timerPresets = if (hasCountdown)
+                        timerPresets.filter { it.type != "countdown" }
+                    else
+                        // Marker item (no length): countdown on, no presets —
+                        // the panel offers a custom length each time.
+                        timerPresets + TimerEditItem("countdown", 0))
+                }
+            },
+            label = { Text("Countdown") },
+        )
+    }
+    Text(
+        text  = "Typing a duration in is always available — clocks are optional.",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
     )
 
-    // ── Countdown duration list ──────────────────────────────────────────────
-    if (isCountdown) {
+    // ── Countdown presets — optional; none = custom length each time ──
+    if (hasCountdown) {
+        Spacer(Modifier.height(6.dp))
+        if (countdownPresets.isEmpty()) {
+            Text(
+                text  = "No presets — the panel asks for a length each time. Add presets for one-tap starts.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+            )
+            Spacer(Modifier.height(4.dp))
+        }
         state.timerPresets.forEachIndexed { index, item ->
+            if (item.type != "countdown" || item.minutes <= 0) return@forEachIndexed
             Row(
                 modifier          = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -617,14 +842,18 @@ internal fun TimerTypeFields(
                             })
                         }
                     },
-                    label      = { Text("Duration (minutes)") },
+                    label      = { Text("Preset (minutes)") },
                     singleLine = true,
                     modifier   = Modifier.weight(1f),
                 )
                 IconButton(onClick = {
                     onUpdate {
                         val newList = timerPresets.toMutableList().also { it.removeAt(index) }
-                        copy(timerPresets = newList.ifEmpty { listOf(TimerEditItem("countdown", 5)) })
+                        // Keep the countdown toggle on via a marker when the
+                        // last preset goes — removing a preset is not opting
+                        // out of countdowns.
+                        copy(timerPresets = if (newList.none { p -> p.type == "countdown" })
+                            newList + TimerEditItem("countdown", 0) else newList)
                     }
                 }) {
                     Icon(Icons.Outlined.Close, contentDescription = "Remove")
@@ -633,21 +862,316 @@ internal fun TimerTypeFields(
             Spacer(Modifier.height(4.dp))
         }
         FilledTonalButton(
-            onClick = { onUpdate { copy(timerPresets = timerPresets + TimerEditItem("countdown", 5)) } },
+            onClick = {
+                onUpdate {
+                    // Cheap next-length guess: multiples of the first preset
+                    // (5 → 10 → 15 …); 5 when starting fresh.
+                    val presets = timerPresets.filter { it.type == "countdown" && it.minutes > 0 }
+                    val next = if (presets.isEmpty()) 5 else presets.first().minutes * (presets.size + 1)
+                    copy(timerPresets = timerPresets + TimerEditItem("countdown", next))
+                }
+            },
         ) {
             Icon(Icons.Outlined.Add, contentDescription = null)
             Spacer(Modifier.width(4.dp))
-            Text("Add duration")
+            Text("Add preset")
+        }
+        Spacer(Modifier.height(8.dp))
+        SegmentedSelector(
+            label    = "Completion sound",
+            options  = timerSoundOptions,
+            selected = state.timerSound,
+            onSelect = { onUpdate { copy(timerSound = it) } },
+        )
+    }
+}
+
+/**
+ * Type-specific fields for alarm metrics. Deliberately mirrors
+ * [PeriodResetFields]: the same daily/weekly/monthly anchor vocabulary plus an
+ * interval mode (the rolling analogue) — one scheduling language everywhere.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+internal fun AlarmTypeFields(
+    state   : CreateMetricUiState,
+    onUpdate: (CreateMetricUiState.() -> CreateMetricUiState) -> Unit,
+) {
+    Spacer(Modifier.height(4.dp))
+    state.alarmItems.forEachIndexed { index, item ->
+        fun updateItem(block: com.eumeter.app.ui.util.AlarmEditItem.() -> com.eumeter.app.ui.util.AlarmEditItem) {
+            onUpdate {
+                copy(alarmItems = alarmItems.toMutableList().also { it[index] = it[index].block() })
+            }
+        }
+        Row(
+            modifier          = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text  = if (state.alarmItems.size > 1) "Alarm ${index + 1}" else "Rings",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.weight(1f))
+            IconButton(onClick = {
+                onUpdate { copy(alarmItems = alarmItems.toMutableList().also { it.removeAt(index) }) }
+            }) {
+                Icon(Icons.Outlined.Close, contentDescription = "Remove alarm")
+            }
+        }
+        SegmentedSelector(
+            label    = null,
+            options  = listOf("once" to "Once", "daily" to "Daily", "weekly" to "Weekly", "monthly" to "Monthly", "interval" to "Interval"),
+            selected = item.type,
+            onSelect = { t -> updateItem { copy(type = t) } },
+        )
+        if (item.type == "once") {
+            Text(
+                text  = "Rings at the next occurrence, then switches off — tap the panel to arm it again.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+            )
+        }
+        if (item.type == "interval") {
+            OutlinedTextField(
+                value         = item.everyValue,
+                onValueChange = { v -> updateItem { copy(everyValue = v) } },
+                label         = { Text("Every") },
+                singleLine    = true,
+                modifier      = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(6.dp))
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                listOf("minutes" to "Min", "hours" to "Hours", "days" to "Days", "weeks" to "Weeks")
+                    .forEachIndexed { i, (v, lbl) ->
+                        SegmentedButton(
+                            selected = item.everyUnit == v,
+                            onClick  = { updateItem { copy(everyUnit = v) } },
+                            shape    = SegmentedButtonDefaults.itemShape(index = i, count = 4),
+                            label    = { Text(lbl) },
+                        )
+                    }
+            }
+            if (item.everyUnit == "days" || item.everyUnit == "weeks") {
+                Spacer(Modifier.height(6.dp))
+                TimePickerField(
+                    label    = "At time",
+                    value    = item.time,
+                    onChange = { v -> updateItem { copy(time = v) } },
+                )
+            }
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text  = if (item.everyUnit == "days" || item.everyUnit == "weeks")
+                            "Every 2 days at 08:00, every 3 weeks — rings at the set time on the repeating day."
+                        else
+                            "Repeats through the day from midnight — every 2 hours rings at 02:00, 04:00, …",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            TimePickerField(
+                label    = "At time",
+                value    = item.time,
+                onChange = { v -> updateItem { copy(time = v) } },
+            )
+            if (item.type == "weekly") {
+                Spacer(Modifier.height(4.dp))
+                val weekDays = listOf(
+                    "MON" to "Mo", "TUE" to "Tu", "WED" to "We", "THU" to "Th",
+                    "FRI" to "Fr", "SAT" to "Sa", "SUN" to "Su"
+                )
+                MultiChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    weekDays.forEachIndexed { i, (value, lbl) ->
+                        SegmentedButton(
+                            checked         = value in item.weekdays,
+                            onCheckedChange = {
+                                updateItem {
+                                    val newDays = if (value in weekdays)
+                                        (weekdays - value).ifEmpty { listOf(value) }
+                                    else weekdays + value
+                                    copy(weekdays = newDays)
+                                }
+                            },
+                            shape = SegmentedButtonDefaults.itemShape(index = i, count = weekDays.size),
+                            icon  = {},
+                            label = { Text(lbl) },
+                        )
+                    }
+                }
+            }
+            if (item.type == "monthly") {
+                Spacer(Modifier.height(4.dp))
+                Text("Days", style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(4.dp))
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement   = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    (1..31).forEach { day ->
+                        FilterChip(
+                            selected = day in item.daysOfMonth,
+                            onClick  = {
+                                updateItem {
+                                    val newDays = if (day in daysOfMonth)
+                                        (daysOfMonth - day).ifEmpty { listOf(day) }
+                                    else daysOfMonth + day
+                                    copy(daysOfMonth = newDays)
+                                }
+                            },
+                            label    = { Text(day.toString()) },
+                        )
+                    }
+                }
+            }
         }
         Spacer(Modifier.height(8.dp))
     }
+    FilledTonalButton(
+        onClick = { onUpdate { copy(alarmItems = alarmItems + com.eumeter.app.ui.util.AlarmEditItem()) } },
+    ) {
+        Icon(Icons.Outlined.Add, contentDescription = null)
+        Spacer(Modifier.width(4.dp))
+        Text("Add alarm")
+    }
+    Spacer(Modifier.height(8.dp))
 
-    // ── Completion sound ─────────────────────────────────────────────────────
-    SegmentedSelector(
-        label    = "Completion sound",
-        options  = timerSoundOptions,
-        selected = state.timerSound,
-        onSelect = { onUpdate { copy(timerSound = it) } },
+    // ── Message on ring ──────────────────────────────────────────────────────
+    OutlinedTextField(
+        value         = state.alarmMessage,
+        onValueChange = { v -> onUpdate { copy(alarmMessage = v) } },
+        label         = { Text("Message on ring (optional)") },
+        singleLine    = true,
+        modifier      = Modifier.fillMaxWidth(),
+    )
+    Spacer(Modifier.height(8.dp))
+
+    // ── Ring sound: system alarm-sound library + custom file ────────────────
+    val soundContext = androidx.compose.ui.platform.LocalContext.current
+    val systemSounds = remember {
+        runCatching {
+            val mgr = android.media.RingtoneManager(soundContext).apply {
+                setType(android.media.RingtoneManager.TYPE_ALARM)
+            }
+            val cursor = mgr.cursor
+            buildList {
+                while (cursor.moveToNext()) {
+                    val title = cursor.getString(android.media.RingtoneManager.TITLE_COLUMN_INDEX)
+                    add(title to mgr.getRingtoneUri(cursor.position).toString())
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+    val customSoundPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                soundContext.contentResolver.takePersistableUriPermission(
+                    uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+            onUpdate { copy(alarmSound = uri.toString()) }
+        }
+    }
+    var soundMenuOpen by remember { mutableStateOf(false) }
+    val currentSoundName = remember(state.alarmSound) {
+        if (state.alarmSound.isBlank()) "Default alarm"
+        else systemSounds.firstOrNull { it.second == state.alarmSound }?.first
+            ?: runCatching {
+                android.media.RingtoneManager.getRingtone(soundContext, android.net.Uri.parse(state.alarmSound))
+                    ?.getTitle(soundContext)
+            }.getOrNull() ?: "Custom sound"
+    }
+    Row(
+        modifier          = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text  = "Ring sound",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.weight(1f))
+        Box {
+            TextButton(onClick = { soundMenuOpen = true }) { Text(currentSoundName) }
+            DropdownMenu(
+                expanded         = soundMenuOpen,
+                onDismissRequest = {
+                    soundMenuOpen = false
+                    com.eumeter.app.data.time.AlarmSoundPlayer.stop()
+                },
+            ) {
+                DropdownMenuItem(
+                    text    = { Text("Default alarm") },
+                    onClick = {
+                        onUpdate { copy(alarmSound = "") }
+                        // Preview exactly what the ring will do — alarm stream and all.
+                        com.eumeter.app.data.time.AlarmSoundPlayer.play(soundContext, null)
+                    },
+                )
+                systemSounds.forEach { (title, uri) ->
+                    DropdownMenuItem(
+                        text    = { Text(title) },
+                        onClick = {
+                            onUpdate { copy(alarmSound = uri) }
+                            com.eumeter.app.data.time.AlarmSoundPlayer.play(soundContext, uri)
+                        },
+                    )
+                }
+                DropdownMenuItem(
+                    text    = { Text("Custom file…") },
+                    onClick = {
+                        soundMenuOpen = false
+                        customSoundPicker.launch(arrayOf("audio/*"))
+                    },
+                )
+            }
+        }
+    }
+    Spacer(Modifier.height(4.dp))
+
+    // ── Snooze: explicit on/off, durations when on ───────────────────────────
+    val snoozeOn = state.alarmSnooze.isNotBlank()
+    Row(
+        modifier          = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text  = "Snooze",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.weight(1f))
+        Switch(
+            checked         = snoozeOn,
+            onCheckedChange = { on ->
+                onUpdate { copy(alarmSnooze = if (on) "10" else "") }
+            },
+        )
+    }
+    if (snoozeOn) {
+        OutlinedTextField(
+            value         = state.alarmSnooze,
+            onValueChange = { v -> onUpdate { copy(alarmSnooze = v) } },
+            label         = { Text("Minutes (comma for several)") },
+            singleLine    = true,
+            modifier      = Modifier.fillMaxWidth(),
+        )
+    }
+    Spacer(Modifier.height(4.dp))
+    Text(
+        text  = "Each ring and what you did with it — off, snoozed, missed — is recorded.",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+    )
+    Text(
+        text  = "A ring, its snoozes and the final off (or miss) save as ONE event — snoozes are steps inside it, never separate alarms. Rings sound at alarm volume through silent mode and the lock screen; snoozing never stops the response clock. Tap the panel on home to arm or disarm.",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
     )
 }
 
@@ -1137,6 +1661,10 @@ internal fun MetricTypeFields(
     availableSurveys: List<com.eumeter.app.domain.model.Survey> = emptyList(),
     /** Non-null on the CREATE screen: enables the survey picker + "new survey" path. */
     onCreateSurvey  : (() -> Unit)? = null,
+    /** ROOM start-survey creation: must keep this form's draft alive (no
+     *  pop, no auto metric/panel) — a survey made for a room is just a survey. */
+    onCreateSurveyForRoom: (() -> Unit)? = null,
+    onCreateTag     : (String) -> Unit = {},
 ) {
     when (state.inputType) {
         Metric.InputType.NUMERIC, Metric.InputType.INTEGER -> {
@@ -1169,7 +1697,7 @@ internal fun MetricTypeFields(
             )
             Spacer(Modifier.height(8.dp))
             // Entry method selector
-            val entryMethodOptions = if (state.accumulate) listOf("tap" to "Tap", "slider" to "Slider", "free" to "Free entry", "timer" to "Timer") else listOf("slider" to "Slider", "free" to "Free entry", "timer" to "Timer")
+            val entryMethodOptions = if (state.accumulate) listOf("tap" to "Tap", "slider" to "Slider", "free" to "Free entry") else listOf("slider" to "Slider", "free" to "Free entry")
             SegmentedSelector(
                 label    = "Entry method",
                 options  = entryMethodOptions,
@@ -1246,11 +1774,7 @@ internal fun MetricTypeFields(
                 }
             }
             // Reset interval comes before the goal
-            if (state.entryMethod == "timer") {
-                Spacer(Modifier.height(4.dp))
-                TimerTypeFields(state = state, onUpdate = onUpdate)
-                Spacer(Modifier.height(8.dp))
-            }
+
             PeriodResetFields(state = state, onUpdate = onUpdate, allowRolling = !state.accumulate, isEvent = state.accumulate)
             if (!state.accumulate) {
                 Spacer(Modifier.height(4.dp))
@@ -1262,54 +1786,32 @@ internal fun MetricTypeFields(
                 )
             }
             Spacer(Modifier.height(8.dp))
-            SegmentedSelector(
-                label    = "Goal",
-                options  = listOf(
-                    "none"      to "None",
-                    "count"     to "Count",
-                    "threshold" to "Threshold",
-                    "record"    to "Record",
-                ),
-                selected = state.numericGoalType,
-                onSelect = { onUpdate { copy(numericGoalType = it) } },
-            )
-            if (state.numericGoalType == "threshold") {
-                SegmentedSelector(
-                    label    = "Measure",
-                    options  = listOf("latest" to "Latest entry", "total" to "Period total"),
-                    selected = state.numericGoalSubtype,
-                    onSelect = { onUpdate { copy(numericGoalSubtype = it) } },
-                )
-            }
-            if (state.numericGoalType == "record") {
-                SegmentedSelector(
-                    label    = "Record",
-                    options  = listOf("high" to "Highest", "low" to "Lowest"),
-                    selected = state.numericGoalSubtype,
-                    onSelect = { onUpdate { copy(numericGoalSubtype = it) } },
-                )
-            }
-            if (state.numericGoalType in setOf("count", "threshold")) {
-                Spacer(Modifier.height(4.dp))
-                OutlinedTextField(
-                    value         = state.goalValue,
-                    onValueChange = { onUpdate { copy(goalValue = it) } },
-                    label         = { Text(if (state.numericGoalType == "count") "Target entries" else "Target value") },
-                    singleLine    = true,
-                    modifier      = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(8.dp))
-            }
-            if (state.numericGoalType == "threshold") {
-                SegmentedSelector(
-                    label    = "Direction",
-                    options  = listOf("over" to "Over", "under" to "Under"),
-                    selected = state.goalDirection,
-                    onSelect = { onUpdate { copy(goalDirection = it) } },
-                )
-            }
-            Spacer(Modifier.height(8.dp))
+            NumericGoalFields(state = state, onUpdate = onUpdate)
         }
+        Metric.InputType.DURATION -> {
+            SegmentedSelector(
+                label    = "Duration mode",
+                options  = listOf(false to "New entry", true to "Accumulate"),
+                selected = state.accumulate,
+                onSelect = { newAccumulate ->
+                    onUpdate { copy(
+                        accumulate = newAccumulate,
+                        resetMode  = if (newAccumulate && resetMode == "rolling") "none" else resetMode,
+                    ) }
+                },
+            )
+            Spacer(Modifier.height(8.dp))
+            PeriodResetFields(state = state, onUpdate = onUpdate, allowRolling = !state.accumulate, isEvent = state.accumulate)
+            Spacer(Modifier.height(8.dp))
+            TimerTypeFields(state = state, onUpdate = onUpdate)
+            Spacer(Modifier.height(8.dp))
+            NumericGoalFields(state = state, onUpdate = onUpdate, valueLabel = "Target minutes")
+        }
+
+        Metric.InputType.ALARM -> {
+            AlarmTypeFields(state = state, onUpdate = onUpdate)
+        }
+
         Metric.InputType.BOOLEAN -> {
             Spacer(Modifier.height(4.dp))
             val boolIsEvent = state.entryBehavior == "timestamped"
@@ -1396,6 +1898,18 @@ internal fun MetricTypeFields(
                 }
             }
             Spacer(Modifier.height(4.dp))
+            if (state.boolGoalType.isBlank()) {
+                AddGoalButton {
+                    onUpdate {
+                        val first = if (entryBehavior == "timestamped") "count" else "target"
+                        copy(
+                            boolGoalType  = first,
+                            boolGoalValue = if (first == "target" && boolGoalValue.isBlank()) "true" else boolGoalValue,
+                            boolGoalCount = if (first == "count" && boolGoalCount.isBlank()) "1" else boolGoalCount,
+                        )
+                    }
+                }
+            } else {
             SegmentedSelector(
                 label    = "Goal",
                 options  = buildList {
@@ -1418,6 +1932,7 @@ internal fun MetricTypeFields(
                     }
                 },
             )
+            }
             if (state.boolGoalType == "target") {
                 SegmentedSelector(
                     label    = "Target value",
@@ -1525,14 +2040,18 @@ internal fun MetricTypeFields(
                 onSelect = { onUpdate { copy(entryBehavior = it) } },
             )
             Spacer(Modifier.height(8.dp))
-            SegmentedSelector(
-                label    = "Goal",
-                options  = listOf("" to "None", "count" to "Count"),
-                selected = if (state.satisfactionCount.isNotBlank()) "count" else "",
-                onSelect = { sel ->
-                    onUpdate { copy(satisfactionCount = if (sel == "count") (if (satisfactionCount.isBlank()) "1" else satisfactionCount) else "") }
-                },
-            )
+            if (state.satisfactionCount.isBlank()) {
+                AddGoalButton { onUpdate { copy(satisfactionCount = "1") } }
+            } else {
+                SegmentedSelector(
+                    label    = "Goal",
+                    options  = listOf("" to "None", "count" to "Count"),
+                    selected = "count",
+                    onSelect = { sel ->
+                        onUpdate { copy(satisfactionCount = if (sel == "count") satisfactionCount else "") }
+                    },
+                )
+            }
             if (state.satisfactionCount.isNotBlank()) {
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
@@ -1557,14 +2076,18 @@ internal fun MetricTypeFields(
                 onSelect = { onUpdate { copy(entryBehavior = it) } },
             )
             Spacer(Modifier.height(8.dp))
-            SegmentedSelector(
-                label    = "Goal",
-                options  = listOf("" to "None", "count" to "Count"),
-                selected = if (state.satisfactionCount.isNotBlank()) "count" else "",
-                onSelect = { sel ->
-                    onUpdate { copy(satisfactionCount = if (sel == "count") (if (satisfactionCount.isBlank()) "1" else satisfactionCount) else "") }
-                },
-            )
+            if (state.satisfactionCount.isBlank()) {
+                AddGoalButton { onUpdate { copy(satisfactionCount = "1") } }
+            } else {
+                SegmentedSelector(
+                    label    = "Goal",
+                    options  = listOf("" to "None", "count" to "Count"),
+                    selected = "count",
+                    onSelect = { sel ->
+                        onUpdate { copy(satisfactionCount = if (sel == "count") satisfactionCount else "") }
+                    },
+                )
+            }
             if (state.satisfactionCount.isNotBlank()) {
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
@@ -1652,11 +2175,86 @@ internal fun MetricTypeFields(
         Metric.InputType.SPACER -> {
             // Spacer colour is handled in the shared colour section below.
         }
-        Metric.InputType.NOTE -> {
+        Metric.InputType.NOTE, Metric.InputType.TODO -> {
             // Standing-note reset period: log-and-clear. The note stays
             // editable until the boundary; its final content is already in the
             // entry history, and the editor starts blank for the new period —
             // e.g. a daily diary that saves and clears each morning.
+            Text("Panel colour", style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(4.dp))
+            // Chips that WRAP — five options never fit one segmented row
+            // without the text bulging the buttons.
+            androidx.compose.foundation.layout.FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                // A standing note makes NO assumptions about intent — no task
+                // options. A to-do list's whole point is task-driven colour.
+                val colourOptions =
+                    if (state.inputType == Metric.InputType.TODO) listOf(
+                        "checkProgress" to "Task progress", "checkDone" to "Lit when all done",
+                        "lit" to "Always lit", "unlit" to "Always unlit",
+                    ) else listOf(
+                        "auto" to "Auto", "length" to "By length",
+                        "lit" to "Always lit", "unlit" to "Always unlit",
+                    )
+                colourOptions.forEach { (key, chipLabel) ->
+                    FilterChip(
+                        selected = state.noteColourMode == key,
+                        onClick  = { onUpdate { copy(noteColourMode = key) } },
+                        label    = { Text(chipLabel) },
+                    )
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            when (state.noteColourMode) {
+                "auto" -> Text(
+                    text  = "Auto: unlit while empty, lit once it has content — a goal takes over when set.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                )
+                "length" -> Text(
+                    text  = "Illumination grows with how much is written this period — dim when empty, fully lit at the length you set below.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                )
+                "checkDone" -> Text(
+                    text  = "Task lists (\"- [ ]\") drive the colour: the panel goes bright the moment every box is ticked. No tasks in the note — behaves like Auto.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                )
+                "checkProgress" -> Text(
+                    text  = "Task lists (\"- [ ]\") drive the colour: illumination follows progress — 3 of 4 ticked is 75% lit. No tasks — behaves like Auto.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                )
+            }
+            if (state.noteColourMode == "length") {
+                // Sensitivity slider (log scale): right = more sensitive —
+                // the panel reaches full brightness with less text.
+                Spacer(Modifier.height(2.dp))
+                val chars = state.noteLengthFull.toIntOrNull() ?: 500
+                val minC = 50.0
+                val maxC = 5000.0
+                val pos = (kotlin.math.ln(chars.toDouble().coerceIn(minC, maxC) / minC) /
+                    kotlin.math.ln(maxC / minC)).toFloat()
+                Text(
+                    text  = "Sensitivity · fully lit at ~$chars characters (≈${(chars / 6).coerceAtLeast(1)} words)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                androidx.compose.material3.Slider(
+                    value         = 1f - pos,
+                    onValueChange = { v ->
+                        val c = (minC * Math.pow(maxC / minC, (1f - v).toDouble())).toInt()
+                        onUpdate { copy(noteLengthFull = c.toString()) }
+                    },
+                    modifier      = Modifier.fillMaxWidth(),
+                )
+            }
+            if (state.noteColourMode in listOf("auto", "checkDone", "checkProgress")) {
+                Spacer(Modifier.height(4.dp))
+            }
             PeriodResetFields(state = state, onUpdate = onUpdate, allowRolling = true, showHelper = false)
             if (state.resetMode != "none") {
                 Spacer(Modifier.height(2.dp))
@@ -1669,9 +2267,199 @@ internal fun MetricTypeFields(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            if (state.inputType == Metric.InputType.TODO) {
+                Spacer(Modifier.height(8.dp))
+                Text("Completed tasks clear", style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(4.dp))
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    listOf(
+                        "reset" to "With reset", "daily" to "Daily", "weekly" to "Weekly",
+                        "monthly" to "Monthly", "never" to "Never",
+                    ).forEach { (key, chipLabel) ->
+                        FilterChip(
+                            selected = state.todoCleanup == key,
+                            onClick  = { onUpdate { copy(todoCleanup = key) } },
+                            label    = { Text(chipLabel) },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text  = when (state.todoCleanup) {
+                        "never" -> "Finished tasks stay on the list until you remove them — nothing sweeps them out, resets included."
+                        "reset" -> "Finished tasks sweep out when the list's reset period passes (unchecked tasks always carry over)."
+                        else    -> "Beyond any reset: finished tasks sweep themselves out on this cadence. Unchecked tasks always stay, and everything remains in history."
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                )
+            }
             Spacer(Modifier.height(8.dp))
         }
         else -> {}
+    }
+
+    // Room type: banner colour and nothing else — prompts and the rest of a
+    // room's behaviour are configured from the room itself (door panel gear).
+    if (state.inputType == Metric.InputType.ROOM) {
+        Spacer(Modifier.height(12.dp))
+        Text("Room colour", style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        ColourPickerRow(
+            selectedHex = state.completeColorHex.ifBlank { null },
+            onSelectHex = { hex -> onUpdate { copy(completeColorHex = hex ?: "") } },
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text  = "The room's colour everywhere — its door, its banner, its session strip.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(12.dp))
+        Row(
+            modifier          = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Require a session to record",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface)
+                Text(
+                    text  = if (state.roomRequireSession)
+                                "Recording needs a running session; entries link to it — sessions export as units."
+                            else
+                                "Record freely — the room is an organisation space; entries link to a session only while one runs.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                )
+            }
+            Switch(
+                checked         = state.roomRequireSession,
+                onCheckedChange = { onUpdate { copy(roomRequireSession = it) } },
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier          = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("New session starts clean",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface)
+                Text(
+                    text  = "Starting a session clears every metric in the room — a blank slate. Past data stays.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                )
+            }
+            Switch(
+                checked         = state.roomCleanSlate,
+                onCheckedChange = { onUpdate { copy(roomCleanSlate = it) } },
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        com.eumeter.app.ui.components.CaptureScopeSelector(
+            scopes   = state.roomCaptureScopes,
+            onChange = { kind, scope ->
+                onUpdate { copy(roomCaptureScopes = roomCaptureScopes + (kind to scope)) }
+            },
+        )
+        Spacer(Modifier.height(12.dp))
+        // ── Start survey: asked when a session begins — preliminary data
+        // about that sitting. A real survey: each question's type decides
+        // forced choice vs free text (build them in Manage → Surveys).
+        Text(
+            text  = "Start survey (optional)",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+        ) {
+            FilterChip(
+                selected = state.surveyId <= 0L,
+                onClick  = { onUpdate { copy(surveyId = -1L) } },
+                label    = { Text("None") },
+            )
+            availableSurveys.forEach { sv ->
+                FilterChip(
+                    selected = state.surveyId == sv.id,
+                    onClick  = { onUpdate { copy(surveyId = sv.id) } },
+                    label    = { Text(sv.title) },
+                )
+            }
+            // Rooms shouldn't require a detour through the surveys hub —
+            // build the start survey right from here. This path keeps the
+            // room draft on the backstack and never mints a survey panel.
+            val roomSurveyPath = onCreateSurveyForRoom ?: onCreateSurvey
+            if (roomSurveyPath != null) {
+                FilterChip(
+                    selected = false,
+                    onClick  = roomSurveyPath,
+                    label    = { Text("+ New survey") },
+                )
+            }
+        }
+        Text(
+            text  = "Asked when a session starts; answers save as normal survey responses linked to the session. Build or import surveys in Manage → Surveys — or import a room file below that carries its own.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(12.dp))
+        // Tags go anywhere, on anything — rooms included.
+        TagPickerSection(
+            onCreateTag   = onCreateTag,
+            currentTags   = state.tags.ifBlank { null },
+            availableTags = availableTags,
+            onTagsChanged = { onUpdate { copy(tags = it ?: "") } },
+        )
+        Spacer(Modifier.height(12.dp))
+        // Import a shared room DEFINITION from a file — name, colour, prompts;
+        // never anyone's data. The file wins over the fields above.
+        val importedRoom = state.roomImportCode.takeIf { it.isNotBlank() }
+            ?.let { com.eumeter.app.domain.RoomCodec.decode(it) }
+        val roomFileContext = androidx.compose.ui.platform.LocalContext.current
+        val roomFilePicker = androidx.activity.compose.rememberLauncherForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+        ) { uri ->
+            if (uri != null) {
+                val text = runCatching {
+                    roomFileContext.contentResolver.openInputStream(uri)
+                        ?.bufferedReader()?.use { it.readText() }
+                }.getOrNull()
+                if (text != null) onUpdate { copy(roomImportCode = text) }
+            }
+        }
+        if (importedRoom == null) {
+            TextButton(onClick = { roomFilePicker.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }) {
+                Text("Import a shared room file…")
+            }
+            if (state.roomImportCode.isNotBlank()) {
+                Text(
+                    text  = "That file doesn't look like a room definition.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text     = "Importing \"${importedRoom.name}\"" +
+                        (if (importedRoom.startSurveyJson != null) " with its start survey" else "") +
+                        " — the file's definition will be used.",
+                    style    = MaterialTheme.typography.bodySmall,
+                    color    = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = { onUpdate { copy(roomImportCode = "") } }) { Text("Clear") }
+            }
+        }
+        return
     }
 
     // Spacer type: show only a colour picker and nothing else.
@@ -1690,7 +2478,7 @@ internal fun MetricTypeFields(
     // Shown when a goal is configured for any metric type. Lets users dissociate
     // the goal period from the reset period (e.g. reset daily, goal every 2 days).
     val hasGoal = when (state.inputType) {
-        Metric.InputType.NUMERIC, Metric.InputType.INTEGER ->
+        Metric.InputType.NUMERIC, Metric.InputType.INTEGER, Metric.InputType.DURATION ->
             state.numericGoalType in setOf("count", "threshold")
         Metric.InputType.BOOLEAN -> state.boolGoalType != ""
         Metric.InputType.STRING, Metric.InputType.MULTIPLE_CHOICE, Metric.InputType.SURVEY ->
@@ -1698,7 +2486,7 @@ internal fun MetricTypeFields(
         else -> false
     }
     val isEvent = when (state.inputType) {
-        Metric.InputType.NUMERIC, Metric.InputType.INTEGER -> state.accumulate
+        Metric.InputType.NUMERIC, Metric.InputType.INTEGER, Metric.InputType.DURATION -> state.accumulate
         else -> state.entryBehavior == "timestamped"
     }
     if (hasGoal) {
@@ -1707,7 +2495,23 @@ internal fun MetricTypeFields(
 
     Spacer(Modifier.height(12.dp))
 
-    // ── Shared fields for all types ─────────────────────────────────────────
+    // ── Shared fields for all types — collapsed behind one reveal so the
+    //    create form leads with what's essential. Anything already customised
+    //    opens expanded (editing must never hide existing configuration). ──
+    var showMoreOptions by remember {
+        mutableStateOf(
+            state.displayName.isNotBlank() || state.description.isNotBlank() ||
+            state.tags.isNotBlank() || state.incompleteColorHex.isNotBlank() ||
+            state.completeColorHex.isNotBlank() || state.exportAsFile,
+        )
+    }
+    Spacer(Modifier.height(4.dp))
+    if (!showMoreOptions) {
+        TextButton(onClick = { showMoreOptions = true }) {
+            Text("More options — label, colours, tags, edit locking…")
+        }
+    }
+    if (showMoreOptions) {
     // Display name (collapsed by default; shown when user taps the button)
     var showDisplayName by remember { mutableStateOf(state.displayName.isNotBlank()) }
     // If the ViewModel loaded asynchronously and displayName arrived after first
@@ -1750,6 +2554,7 @@ internal fun MetricTypeFields(
         TextButton(onClick = { showTags = true }) { Text("+ Tags") }
     } else {
         TagPickerSection(
+            onCreateTag   = onCreateTag,
             currentTags   = state.tags.ifBlank { null },
             availableTags = availableTags,
             onTagsChanged = { onUpdate { copy(tags = it ?: "") } },
@@ -1796,7 +2601,7 @@ internal fun MetricTypeFields(
     // Standing notes (NOTE) are always editable — that's the point of a
     // standing note — so the edit-lock choice is meaningless for them and
     // hidden. Saving a NOTE metric forces ALWAYS_EDITABLE.
-    if (state.inputType != Metric.InputType.NOTE) {
+    if (!state.inputType.isNoteLike) {
         SegmentedSelector(
             label    = "Edit lock",
             options  = listOf(
@@ -1821,7 +2626,7 @@ internal fun MetricTypeFields(
     // Opt-in per metric: backup writes this metric's history into exports/
     // as a plain .md/.csv projection, regenerated on every backup. Hidden for
     // NOTE (always exported to standing-notes/) and SPACER (no data to export).
-    if (state.inputType != Metric.InputType.SPACER && state.inputType != Metric.InputType.NOTE) {
+    if (state.inputType != Metric.InputType.SPACER && !state.inputType.isNoteLike) {
         Spacer(Modifier.height(12.dp))
         Row(
             modifier              = Modifier.fillMaxWidth(),
@@ -1843,6 +2648,7 @@ internal fun MetricTypeFields(
             )
         }
     }
+    } // end More options
 }
 
 // ── Colour picker helpers ─────────────────────────────────────────────────
@@ -1851,7 +2657,7 @@ private val METRIC_COLOUR_PRESETS: List<String?> = com.eumeter.app.ui.util.COLOU
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ColourPickerRow(
+internal fun ColourPickerRow(
     selectedHex: String?,
     onSelectHex: (String?) -> Unit,
 ) {

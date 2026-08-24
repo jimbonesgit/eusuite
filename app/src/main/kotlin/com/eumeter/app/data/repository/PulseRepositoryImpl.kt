@@ -21,8 +21,11 @@ class PulseRepositoryImpl @Inject constructor(
     override suspend fun insert(pulse: Pulse): Long =
         dao.insert(pulse.toEntity())
 
-    override suspend fun update(pulse: Pulse) =
-        dao.update(pulse.toEntity())
+    override suspend fun update(pulse: Pulse) {
+        // Domain Pulse carries no tombstone — never resurrect on update.
+        val existing = dao.getById(pulse.id)
+        dao.update(pulse.toEntity().copy(deletedAt = existing?.deletedAt, tzOffsetMin = existing?.tzOffsetMin, tzId = existing?.tzId))
+    }
 
     override suspend fun delete(pulse: Pulse) =
         dao.softDelete(pulse.id, System.currentTimeMillis())
@@ -41,7 +44,8 @@ class PulseRepositoryImpl @Inject constructor(
         timestamp = timestamp,
         editLockedAt = editLockedAt,
         note = note,
-        tags = tags,
+        tags = tags,    sessionId = sessionId,
+        roomId = roomId, inRoomOnly = inRoomOnly,
     )
 
     private fun Pulse.toEntity() = PulseEntity(
@@ -50,6 +54,7 @@ class PulseRepositoryImpl @Inject constructor(
         timestamp = timestamp,
         editLockedAt = editLockedAt,
         note = note,
-        tags = tags,
+        tags = tags,    sessionId = sessionId,
+        roomId = roomId, inRoomOnly = inRoomOnly,
     )
 }

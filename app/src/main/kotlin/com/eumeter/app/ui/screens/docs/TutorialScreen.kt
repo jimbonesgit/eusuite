@@ -1,0 +1,190 @@
+package com.eumeter.app.ui.screens.docs
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.eumeter.app.data.local.SettingsDataStore
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+@HiltViewModel
+class TutorialViewModel @Inject constructor(
+    private val settings: SettingsDataStore,
+) : ViewModel() {
+    fun markSeen() {
+        viewModelScope.launch { settings.setTutorialSeen(true) }
+    }
+}
+
+private data class TutorialPage(val title: String, val paragraphs: List<String>)
+
+private val PAGES = listOf(
+    TutorialPage(
+        "eumeter",
+        listOf(
+            "A place to measure what matters to you — and nothing you didn't choose.",
+            "The home screen holds panels. Each panel is a metric: something about your life you decided to track. What exists, what it's called, how it behaves — all yours.",
+            "This tour takes about two minutes. Skip it any time; it's always in Settings.",
+        ),
+    ),
+    TutorialPage(
+        "A few gestures",
+        listOf(
+            "Each panel records in its own way — most with a tap, some with sliders, choices, clocks or buttons. The panel shows you what it offers.",
+            "Double-tap any panel to open that metric's data.",
+            "Long-press for edit mode: move and resize panels, combine them, drag to an edge to reach other pages.",
+            "Swipe sideways to move between pages. Tap empty space to add something new.",
+        ),
+    ),
+    TutorialPage(
+        "Metric types",
+        listOf(
+            "When you create a metric you pick its shape. Broadly:",
+            "Yes / No, Number, and Duration for things you count, measure or time.",
+            "Text, Multiple choice, Standing note and To-do list for things you write.",
+            "Survey for multi-question check-ins; Alarm for scheduled rings that record how you respond; Room for a separate space you enter to record in session.",
+            "Each type opens its own options when you create one — the picker explains as you go.",
+        ),
+    ),
+    TutorialPage(
+        "Always within reach",
+        listOf(
+            "The glowing button at the bottom follows you everywhere.",
+            "Hold and release it to log a pulse — a quick reading of the moment. Tap it from any screen to jump back home.",
+            "The buttons beside it capture in other ways. Try them when you're curious — everything they take lands in your record, timestamped.",
+        ),
+    ),
+    TutorialPage(
+        "Your data stays yours",
+        listOf(
+            "Everything you record is visible in the log and in each metric's own data view — charts, groupings, periods, all under your control.",
+            "Tags and annotations can attach to anything. Deleting marks, never erases.",
+            "Point Settings at a backup folder and your record writes there as plain files — merged carefully, never overwritten. \"How data is recorded\" in Settings documents every field.",
+        ),
+    ),
+    TutorialPage(
+        "That's the tour",
+        listOf(
+            "Start small — one or two metrics you actually care about. The rest will suggest itself as you go.",
+            "Whenever you want this tour again, it's in Settings — right next to \"How data is recorded\".",
+        ),
+    ),
+)
+
+@Composable
+fun TutorialScreen(
+    onDone: () -> Unit,
+    viewModel: TutorialViewModel = hiltViewModel(),
+) {
+    val pagerState = rememberPagerState { PAGES.size }
+    val scope      = rememberCoroutineScope()
+    val finish = {
+        viewModel.markSeen()
+        onDone()
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .statusBarsPadding()
+            .navigationBarsPadding(),
+    ) {
+        HorizontalPager(
+            state    = pagerState,
+            modifier = Modifier.weight(1f),
+        ) { pageIdx ->
+            val page = PAGES[pageIdx]
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 28.dp),
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text(
+                    text  = page.title,
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(Modifier.height(16.dp))
+                page.paragraphs.forEach { p ->
+                    Text(
+                        text  = p,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                }
+            }
+        }
+
+        // Dots
+        Row(
+            modifier              = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        ) {
+            repeat(PAGES.size) { i ->
+                Box(
+                    Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (i == pagerState.currentPage) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f)
+                        ),
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+
+        Row(
+            modifier          = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton(onClick = finish) {
+                Text("Skip", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Spacer(Modifier.weight(1f))
+            val last = pagerState.currentPage == PAGES.size - 1
+            Button(onClick = {
+                if (last) finish()
+                else scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
+            }) {
+                Text(if (last) "Begin" else "Next")
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+    }
+}

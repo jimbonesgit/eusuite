@@ -17,6 +17,12 @@ interface GoalExprHistoryDao {
     @Query("SELECT * FROM metric_goal_expr_history WHERE metricId = :metricId ORDER BY effectiveFrom DESC")
     suspend fun getMetricHistory(metricId: Long): List<MetricGoalExprHistoryEntity>
 
+    @Query("SELECT * FROM metric_goal_expr_history ORDER BY id")
+    suspend fun getAllMetricHistoryForBackup(): List<MetricGoalExprHistoryEntity>
+
+    @Query("SELECT * FROM panel_goal_expr_history ORDER BY id")
+    suspend fun getAllPanelHistoryForBackup(): List<PanelGoalExprHistoryEntity>
+
     /** Returns the expr that was active at [atTime], or `null` if none existed yet. */
     @Query(
         """SELECT * FROM metric_goal_expr_history

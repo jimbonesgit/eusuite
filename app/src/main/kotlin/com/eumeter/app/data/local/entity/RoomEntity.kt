@@ -1,0 +1,55 @@
+package com.eumeter.app.data.local.entity
+
+import androidx.room.Entity
+import androidx.room.Index
+import androidx.room.PrimaryKey
+
+/**
+ * A ROOM: a separate homescreen you enter through a door panel on the main
+ * grid. Each timed use is a [RoomSessionEntity] — enter (optionally answering
+ * the room's start prompts), log anything inside on the room's own panel
+ * pages, pause/resume freely, then save & end: the session is one compact
+ * data point. Built for study/experiment data collection but deliberately
+ * open-ended — users decide what a room means.
+ *
+ * [config] JSON keys (all optional, user-configurable):
+ *  - "bannerColorHex": banner/indicator colour while inside or session active
+ *  - "prompts": array of start prompts shown when a session begins. A prompt
+ *    of the form "label: opt1|opt2|opt3" renders as a forced choice; anything
+ *    else is a free-text field.
+ */
+@Entity(tableName = "rooms")
+data class RoomEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val config: String = "{}",
+    val createdAt: Long,
+    val isArchived: Boolean = false,
+    val deletedAt: Long? = null,
+)
+
+/**
+ * One timed use of a room. Active while [endedAt] is null; paused while
+ * [pauseStartedAt] is non-null. Total paused time accumulates into
+ * [pausedAccumMs] on resume, so elapsed = (end|now) - startedAt - paused.
+ */
+@Entity(
+    tableName = "room_sessions",
+    indices   = [Index("roomId")],
+)
+data class RoomSessionEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val roomId: Long,
+    val startedAt: Long,
+    val endedAt: Long? = null,
+    val pausedAccumMs: Long = 0,
+    val pauseStartedAt: Long? = null,
+    /** Answers to the room's start prompts, as a JSON object {prompt: answer}. */
+    val paramsJson: String? = null,
+    val deletedAt: Long? = null,
+    /** UTC offset (minutes) where the session STARTED. */
+    val tzOffsetMin: Int? = com.eumeter.app.domain.currentTzOffsetMin(),
+    /** IANA zone id at capture ("Asia/Tokyo") — lets displays name the zone
+     *  ("JST") exactly instead of showing offset arithmetic. */
+    val tzId: String? = com.eumeter.app.domain.currentTzId(),
+)

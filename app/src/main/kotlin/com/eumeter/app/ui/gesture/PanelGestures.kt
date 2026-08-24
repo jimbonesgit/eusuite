@@ -41,14 +41,21 @@ fun Modifier.panelGestures(
         // Loop until terminal. Every iteration: compute the next timeout that
         // could drive a state transition, await one pointer event or timeout,
         // then advance the state machine.
+        // Busy-spin guard (see below): once an expired deadline produces no
+        // transition, its guard can never fire on time alone — park on real
+        // pointer events instead of recomputing a 0ms timeout forever.
+        var parkOnEvents = false
         while (true) {
             val elapsed = System.currentTimeMillis() - downTimeMs
 
             // What deadline could trigger a transition next?
-            val nextDeadlineMs: Long = when (state) {
-                MachineState.PRESSING       -> minOf(GestureSpec.HOLD_OVERLAY_MS, GestureSpec.TAP_MAX_MS + 1)
-                MachineState.OVERLAY_OPEN   -> GestureSpec.HOLD_EDIT_MS
-                else                        -> Long.MAX_VALUE
+            val nextDeadlineMs: Long = when {
+                parkOnEvents -> Long.MAX_VALUE
+                else -> when (state) {
+                    MachineState.PRESSING       -> minOf(GestureSpec.HOLD_OVERLAY_MS, GestureSpec.TAP_MAX_MS + 1)
+                    MachineState.OVERLAY_OPEN   -> GestureSpec.HOLD_EDIT_MS
+                    else                        -> Long.MAX_VALUE
+                }
             }
             val timeoutMs = (nextDeadlineMs - elapsed).coerceAtLeast(0L)
 
@@ -64,6 +71,7 @@ fun Modifier.panelGestures(
 
             if (event == null) {
                 // Timeout-driven transition.
+                val stateBeforeTimeout = state
                 when (state) {
                     MachineState.PRESSING -> {
                         if (nowMs >= GestureSpec.HOLD_OVERLAY_MS) {
@@ -83,8 +91,13 @@ fun Modifier.panelGestures(
                     }
                     else -> { /* no time-driven transitions */ }
                 }
+                // A timeout that moved nothing would loop with ZERO suspension
+                // points — a permanent main-thread spin (the only way this app
+                // can hard-freeze forever). Never allow it.
+                parkOnEvents = state == stateBeforeTimeout
                 continue
             }
+            parkOnEvents = false
 
             val change = event.changes.firstOrNull { it.id == down.id }
             if (change == null) {
@@ -118,7 +131,51 @@ fun Modifier.panelGestures(
                 when (state) {
                     MachineState.PRESSING -> {
                         if (nowMs <= GestureSpec.TAP_MAX_MS && maxDriftPx <= tapMaxDriftPx) {
-                            onEvent(PanelGestureEvent.Tap)
+                            // Candidate tap. Hold it for the double-tap window:
+                            // a second qualifying tap becomes DoubleTap; any
+                            // other second gesture lets the single Tap stand.
+                            val second = try {
+                                withTimeout(GestureSpec.DOUBLE_TAP_MS) { awaitFirstDownInternal() }
+                            } catch (_: PointerEventTimeoutCancellationException) { null }
+                            if (second == null) {
+                                onEvent(PanelGestureEvent.Tap)
+                                return@awaitEachGesture
+                            }
+                            val secondDownPos  = second.position
+                            val secondDownTime = System.currentTimeMillis()
+                            var secondDrift    = 0f
+                            while (true) {
+                                val remaining = GestureSpec.TAP_MAX_MS - (System.currentTimeMillis() - secondDownTime)
+                                val ev2 = if (remaining <= 0L) null else try {
+                                    withTimeout(remaining) { awaitPointerEvent() }
+                                } catch (_: PointerEventTimeoutCancellationException) { null }
+                                if (ev2 == null) {
+                                    // Second press held past the tap window
+                                    // (tap-then-hold): the first tap stands,
+                                    // the held press is dropped.
+                                    onEvent(PanelGestureEvent.Tap)
+                                    return@awaitEachGesture
+                                }
+                                val ch2 = ev2.changes.firstOrNull { it.id == second.id } ?: continue
+                                if (ch2.isConsumed) {
+                                    onEvent(PanelGestureEvent.Tap)
+                                    return@awaitEachGesture
+                                }
+                                val d2 = (ch2.position - secondDownPos).getDistance()
+                                if (d2 > secondDrift) secondDrift = d2
+                                if (!ch2.pressed) {
+                                    if (secondDrift <= tapMaxDriftPx) onEvent(PanelGestureEvent.DoubleTap)
+                                    else onEvent(PanelGestureEvent.Tap)
+                                    return@awaitEachGesture
+                                }
+                                if (d2 > tapMaxDriftPx) {
+                                    // Second press became a drag/scroll — the
+                                    // single tap stands; pager keeps the drag.
+                                    onEvent(PanelGestureEvent.Tap)
+                                    return@awaitEachGesture
+                                }
+                            }
+                            @Suppress("UNREACHABLE_CODE") Unit
                         } else {
                             // Held past tap window but no overlay yet (race
                             // where up arrived just as HOLD_OVERLAY_MS hit) —

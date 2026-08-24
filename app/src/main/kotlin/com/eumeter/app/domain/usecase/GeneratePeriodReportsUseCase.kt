@@ -82,9 +82,10 @@ class GeneratePeriodReportsUseCase @Inject constructor(
                 if (reportText != null) {
                     // Save in-app note
                     noteDao.insert(NoteEntity(
-                        text      = reportText,
-                        timestamp = periodEnd - 1,
-                        type      = NoteType.PERIOD_REPORT.name,
+                        text         = reportText,
+                        timestamp    = periodEnd - 1,
+                        type         = NoteType.PERIOD_REPORT.name,
+                        periodAnchor = anchor,
                     ))
 
                     // Write .md file (best-effort)

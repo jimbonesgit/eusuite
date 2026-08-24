@@ -49,6 +49,13 @@ class SurveysViewModel @Inject constructor(
 
     fun clearImportError() { _importError.value = null }
 
+    /** Full portable definition (questions included) for sharing as a file. */
+    fun exportSurveyText(id: Long, onText: (String?) -> Unit) {
+        viewModelScope.launch {
+            onText(surveyRepository.getSurvey(id)?.let { SurveyCodec.encode(it) })
+        }
+    }
+
     /** Deletes the survey together with its metric (a survey IS a metric). */
     fun deleteSurvey(id: Long) {
         viewModelScope.launch {

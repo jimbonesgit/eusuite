@@ -26,7 +26,7 @@ data class Metric(
     val lifecycleLog: String? = null,
 ) {
     enum class InputType {
-        BOOLEAN, NUMERIC, INTEGER, STRING, MULTIPLE_CHOICE, SURVEY, SPACER, NOTE;
+        BOOLEAN, NUMERIC, INTEGER, STRING, MULTIPLE_CHOICE, SURVEY, SPACER, NOTE, ROOM, DURATION, ALARM, TODO;
 
         val displayName: String get() = when (this) {
             BOOLEAN         -> "Yes / No"
@@ -37,7 +37,17 @@ data class Metric(
             SURVEY          -> "Survey"
             SPACER          -> "Spacer"
             NOTE            -> "Standing Note"
+            TODO            -> "To-do list"
+            ROOM            -> "Room"
+            DURATION        -> "Duration"
+            ALARM           -> "Alarm"
         }
+
+        /** NOTE-like: markdown documents whose entries are text versions.
+         *  Standing notes and to-do lists share storage, editor, resets,
+         *  projections and always-editability; TODO adds carry-over resets
+         *  (completed tasks clear, unchecked carry) and progress colour. */
+        val isNoteLike: Boolean get() = this == NOTE || this == TODO
 
         /** One-line plain-language guidance shown under the type picker. */
         val description: String get() = when (this) {
@@ -49,6 +59,10 @@ data class Metric(
             SURVEY          -> "A multi-question form — each completion is one dated response."
             SPACER          -> "A blank panel for visual spacing on the home grid — holds no data."
             NOTE            -> "A living document you keep editing — pages, markdown, full history kept. An optional reset period logs and clears it each cycle (e.g. a daily diary)."
+            TODO            -> "A task list with markdown checkboxes. Panel colour follows completion; an optional reset period clears finished tasks each cycle — unchecked ones carry over, completed ones stay in history."
+            ROOM            -> "A separate homescreen you enter through this panel. Each visit is a timed session — optionally answer start prompts, log anything inside, pause or end when done. One session = one data point (great for study/experiment data collection)."
+            DURATION        -> "How long something took. Capture it however suits the moment — run a stopwatch, set a countdown, or just type the time in. Every entry is a duration."
+            ALARM           -> "An alarm that rings on your schedule and records what happened: when it rang, when you turned it off, snoozes, and misses. Great for wake times and prompted check-ins."
         }
     }
 

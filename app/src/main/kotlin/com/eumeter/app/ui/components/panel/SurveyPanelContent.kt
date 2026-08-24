@@ -41,6 +41,7 @@ fun SurveyPanelContent(
     activeThisPeriod: Boolean = true,
     onOpenSurvey: () -> Unit,
     onLongPress: () -> Unit,
+    onViewData : () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     // Per docs/design-system/COLOUR.md, matching StringPanelContent: continuous
@@ -62,7 +63,7 @@ fun SurveyPanelContent(
         color    = surfaceColor,
         modifier = modifier
             .fillMaxSize()
-            .combinedClickable(onClick = onOpenSurvey, onLongClick = onLongPress),
+            .combinedClickable(onClick = onOpenSurvey, onDoubleClick = onViewData, onLongClick = onLongPress),
     ) {
         Column(
             modifier            = Modifier.fillMaxSize().padding(10.dp),

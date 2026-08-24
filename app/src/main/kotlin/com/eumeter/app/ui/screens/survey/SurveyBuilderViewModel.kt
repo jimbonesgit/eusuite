@@ -24,6 +24,9 @@ class SurveyBuilderViewModel @Inject constructor(
 
     /** -1 = building a new survey. */
     private val initialSurveyId: Long = savedStateHandle["surveyId"] ?: -1L
+    /** Only the create-metric flow pairs the survey with a metric + panel. */
+    private val autoPanel: Boolean = savedStateHandle["autoPanel"] ?: false
+    val isEditing: Boolean get() = initialSurveyId > 0
     private var surveyId: Long = if (initialSurveyId > 0) initialSurveyId else 0L
     private var createdAt: Long = 0L
     private var isArchived: Boolean = false
@@ -79,11 +82,24 @@ class SurveyBuilderViewModel @Inject constructor(
         if (!canSave) return
         viewModelScope.launch {
             surveyId = surveyRepository.saveSurvey(currentSurvey())
-            // A survey IS a metric: first save creates its metric + home panel
-            // (like every metric type); later saves keep the name in sync.
-            ensureSurveyMetric(surveyId, _title.value)
+            // The metric + home panel pairing happens ONLY when this builder
+            // was opened from "new metric → Survey" (autoPanel). A survey made
+            // from room settings or the surveys hub is just a survey — though
+            // an already-paired metric keeps following title renames.
+            ensureSurveyMetric(surveyId, _title.value, createIfMissing = autoPanel)
             onSaved(surveyId)
         }
+    }
+
+    /** Saves the current content as a brand-new survey; the original stays
+     *  untouched and every existing selection keeps pointing at it. */
+    fun saveAsCopy(onSaved: (Long) -> Unit) {
+        if (!canSave) return
+        surveyId     = 0L
+        createdAt    = 0L
+        isArchived   = false
+        _title.value = "${_title.value.trim()} (copy)"
+        save(onSaved)
     }
 
     /** Compact shareable survey code for the current (unsaved) state. */

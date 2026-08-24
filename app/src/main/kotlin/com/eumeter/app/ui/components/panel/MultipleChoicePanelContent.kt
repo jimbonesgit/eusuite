@@ -76,6 +76,7 @@ fun MultipleChoicePanelContent(
     activeThisPeriod: Boolean = true,
     onLogChoice: (String) -> Unit,
     onLongPress: () -> Unit,
+    onViewData: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val options = remember(metric.config) { parseOptions(metric.config) }
@@ -144,6 +145,12 @@ fun MultipleChoicePanelContent(
             // goalSaturation is the pre-baked render value: lerp it directly.
             // DIM_FACTOR (0.85) for "met but not fresh" is already applied by the use case.
             goalSaturation != null -> colorLerp(metric.incompleteColor(), metric.completeColor(), goalSaturation)
+            // No reset period, no goal (Jim, 2026-08-19): TIMESTAMPED
+            // entries stay unlit — each entry is a moment, nothing stands
+            // "active". UNTIL-CHANGED stays lit after the first entry — the
+            // value is standing until changed. With a reset period, both
+            // light on the period's first entry (at-least-one-since-reset).
+            activeThisPeriod && rememberEventNeverResets(metric) -> metric.incompleteColor()
             activeThisPeriod       -> metric.completeColor()
             else                   -> metric.incompleteColor()
         },
@@ -209,6 +216,7 @@ fun MultipleChoicePanelContent(
                         showOverlay  = false
                         hoveredIndex = -1
                     }
+                    is PanelGestureEvent.DoubleTap -> onViewData()
                     is PanelGestureEvent.EditMode -> {
                         showOverlay  = false
                         hoveredIndex = -1
@@ -380,3 +388,12 @@ private fun parseOptions(config: String?): List<String> {
         emptyList()
     }
 }
+
+/** True when illumination should stay OFF despite entries existing: no reset
+ *  period AND timestamped (event) semantics — a moment happened, but nothing
+ *  is standing. Until-changed metrics keep their lit state. */
+@androidx.compose.runtime.Composable
+private fun rememberEventNeverResets(metric: com.eumeter.app.domain.model.Metric): Boolean =
+    androidx.compose.runtime.remember(metric.config) {
+        com.eumeter.app.domain.eventNeverResets(metric.config, metric.inputType)
+    }

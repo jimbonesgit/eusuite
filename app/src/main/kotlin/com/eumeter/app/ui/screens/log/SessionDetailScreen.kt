@@ -1,0 +1,534 @@
+package com.eumeter.app.ui.screens.log
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.eumeter.app.data.local.dao.AudioDao
+import com.eumeter.app.data.local.dao.HueDao
+import com.eumeter.app.data.local.dao.NoteDao
+import com.eumeter.app.data.local.dao.RoomDao
+import com.eumeter.app.data.local.entity.AudioEntity
+import com.eumeter.app.data.local.entity.HueEntity
+import com.eumeter.app.data.local.entity.NoteEntity
+import com.eumeter.app.data.local.entity.RoomSessionEntity
+import com.eumeter.app.domain.formatAtRecordedOffset
+import com.eumeter.app.domain.model.Metric
+import com.eumeter.app.domain.model.MetricEntry
+import com.eumeter.app.domain.model.Pulse
+import com.eumeter.app.domain.repository.MetricRepository
+import com.eumeter.app.domain.repository.PulseRepository
+import com.eumeter.app.domain.repository.TagRepository
+import com.eumeter.app.ui.components.EntryEditSheet
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+/**
+ * One room session's own record. A session IS an entry — the room is the
+ * metric, and the metrics recorded inside are a tier below. This screen is
+ * that tier: everything linked to the session (metric entries, pulses, notes,
+ * hues, audio) in one place, with the same editing power as everywhere else.
+ */
+@HiltViewModel
+class SessionDetailViewModel @Inject constructor(
+    savedStateHandle: SavedStateHandle,
+    private val metricRepository: MetricRepository,
+    pulseRepository: PulseRepository,
+    roomDao: RoomDao,
+    noteDao: NoteDao,
+    hueDao: HueDao,
+    audioDao: AudioDao,
+    tagRepository: TagRepository,
+) : ViewModel() {
+
+    val sessionId: Long = checkNotNull(savedStateHandle["sessionId"])
+
+    data class SessionData(
+        val session     : RoomSessionEntity? = null,
+        val roomName    : String = "",
+        /** Metric → its session-linked entries, newest first. */
+        val metricGroups: List<Pair<Metric, List<MetricEntry>>> = emptyList(),
+        val pulses      : List<Pulse> = emptyList(),
+        val notes       : List<NoteEntity> = emptyList(),
+        val hues        : List<HueEntity> = emptyList(),
+        val audio       : List<AudioEntity> = emptyList(),
+    )
+
+    val data: StateFlow<SessionData> = combine(
+        combine(roomDao.observeSessions(), roomDao.observeRooms()) { s, r -> s to r },
+        combine(metricRepository.observeAllEntries(), metricRepository.observeAll()) { e, m -> e to m },
+        combine(pulseRepository.observeAll(), noteDao.observeAll()) { p, n -> p to n },
+        combine(hueDao.observeAll(), audioDao.observeAll()) { h, a -> h to a },
+    ) { sessionsRooms, entriesMetrics, pulsesNotes, huesAudio ->
+        val session = sessionsRooms.first.firstOrNull { it.id == sessionId }
+        val room    = session?.let { s -> sessionsRooms.second.firstOrNull { it.id == s.roomId } }
+        val (entries, metrics) = entriesMetrics
+        val byMetric = entries
+            .filter { it.sessionId == sessionId && !it.isReset && !it.isSummary }
+            .groupBy { it.metricId }
+        SessionData(
+            session      = session,
+            roomName     = room?.name ?: "Room",
+            metricGroups = metrics
+                .filter { it.id in byMetric.keys }
+                .map { m -> m to byMetric.getValue(m.id).sortedByDescending { it.timestamp } },
+            pulses = pulsesNotes.first.filter { it.sessionId == sessionId },
+            notes  = pulsesNotes.second.filter { it.sessionId == sessionId },
+            hues   = huesAudio.first.filter { it.sessionId == sessionId },
+            audio  = huesAudio.second.filter { it.sessionId == sessionId },
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SessionData())
+
+    val availableTagNames: StateFlow<List<String>> = tagRepository.observeAll()
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+
+    private val tagRepo = tagRepository
+    fun addTag(name: String) {
+        viewModelScope.launch { tagRepo.insert(name) }
+    }
+
+    fun saveEntry(entry: MetricEntry) {
+        viewModelScope.launch { metricRepository.updateEntry(entry) }
+    }
+
+    fun deleteEntry(entry: MetricEntry) {
+        viewModelScope.launch { metricRepository.deleteEntry(entry) }
+    }
+}
+
+@Composable
+fun SessionDetailScreen(
+    onBack: () -> Unit,
+    onOpenMetricData: (Long) -> Unit = {},
+    viewModel: SessionDetailViewModel = hiltViewModel(),
+) {
+    val data by viewModel.data.collectAsStateWithLifecycle()
+    val availableTags by viewModel.availableTagNames.collectAsStateWithLifecycle()
+    val sess = data.session
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp)
+            .padding(bottom = 112.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text  = data.roomName,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text  = "session",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+
+        if (sess == null) {
+            Text(
+                text  = "This session no longer exists.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            return@Column
+        }
+
+        // ── Header facts ─────────────────────────────────────────────────
+        val started = formatAtRecordedOffset(sess.startedAt, sess.tzOffsetMin, "yyyy-MM-dd HH:mm")
+            .substringBeforeLast(' ')
+        val ended = sess.endedAt?.let {
+            formatAtRecordedOffset(it, sess.tzOffsetMin, "HH:mm").substringBeforeLast(' ')
+        }
+        val durMs = sess.endedAt?.let { (it - sess.startedAt - sess.pausedAccumMs).coerceAtLeast(0L) }
+        val durText = durMs?.let {
+            val m = it / 60_000
+            if (m >= 60) "%dh %02dm".format(m / 60, m % 60) else "${m}m"
+        }
+        Text(
+            text  = buildString {
+                append(started)
+                ended?.let { append("  →  $it") }
+                durText?.let { append("   ·   $it") }
+                if (sess.endedAt == null) append("   ·   still running")
+                if (sess.pausedAccumMs > 0) append("   ·   paused ${sess.pausedAccumMs / 60_000}m")
+                if (sess.deletedAt != null) append("   ·   DISCARDED")
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(12.dp))
+        HorizontalDivider()
+
+        // ── Metric entries, grouped: the session's tier-below data ───────
+        if (data.metricGroups.isEmpty() && data.pulses.isEmpty() &&
+            data.notes.isEmpty() && data.hues.isEmpty() && data.audio.isEmpty()
+        ) {
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text  = "Nothing was recorded in this session.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        data.metricGroups.forEach { (metric, entries) ->
+            Spacer(Modifier.height(12.dp))
+            // Metric header is a DOOR: tap through to the metric's full data
+            // view — this session in the context of everything.
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier          = Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpenMetricData(metric.id) },
+            ) {
+                Text(
+                    text     = metric.name,
+                    style    = MaterialTheme.typography.titleSmall,
+                    color    = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text  = "full view ›",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (metric.inputType.isNoteLike) {
+                // Standing note IN a session: the session's END STATE is the
+                // record (the piece as it stood when the session closed) —
+                // the save-by-save trail is one tap away, never the default.
+                val finalState = entries.firstOrNull { !it.valueText.isNullOrBlank() }
+                var showAllEdits by remember(metric.id) { mutableStateOf(false) }
+                var expanded     by remember(metric.id) { mutableStateOf(false) }
+                var editFinal    by remember(metric.id) { mutableStateOf(false) }
+                if (editFinal && finalState != null) {
+                    EntryEditSheet(
+                        metric        = metric,
+                        entry         = finalState,
+                        availableTags = availableTags,
+                        onCreateTag   = { viewModel.addTag(it) },
+                        onSave        = { viewModel.saveEntry(it) },
+                        onDismiss     = { editFinal = false },
+                        onDiscard     = { viewModel.deleteEntry(finalState) },
+                    )
+                }
+                if (finalState != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text     = "end state  ·  ${captureTime(finalState.timestamp, finalState.tzOffsetMin)}" +
+                                (finalState.note?.takeIf { it.isNotBlank() }?.let { "  ·  $it" } ?: ""),
+                            style    = MaterialTheme.typography.labelSmall,
+                            color    = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(onClick = { editFinal = true }, modifier = Modifier.size(30.dp)) {
+                            Icon(
+                                imageVector        = Icons.Outlined.Edit,
+                                contentDescription = "Edit end state",
+                                tint               = MaterialTheme.colorScheme.primary,
+                                modifier           = Modifier.size(15.dp),
+                            )
+                        }
+                    }
+                    Text(
+                        text     = finalState.valueText.orEmpty(),
+                        style    = MaterialTheme.typography.bodyMedium,
+                        color    = MaterialTheme.colorScheme.onSurface,
+                        maxLines = if (expanded) Int.MAX_VALUE else 10,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { expanded = !expanded },
+                    )
+                } else {
+                    Text(
+                        text  = "No content saved this session.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (entries.size > 1 || (entries.size == 1 && finalState == null)) {
+                    TextButton(onClick = { showAllEdits = !showAllEdits }) {
+                        Text(
+                            text  = if (showAllEdits) "Hide edits"
+                                    else "${entries.size} save${if (entries.size == 1) "" else "s"} this session — show all edits",
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
+                }
+                if (showAllEdits) {
+                    entries.forEachIndexed { entryIdx, e ->
+                        if (entryIdx > 0) {
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                            )
+                        }
+                        SessionEntryRow(
+                            metric        = metric,
+                            entry         = e,
+                            availableTags = availableTags,
+                            onCreateTag   = { viewModel.addTag(it) },
+                            onSave        = { viewModel.saveEntry(it) },
+                            onDelete      = { viewModel.deleteEntry(it) },
+                        )
+                    }
+                }
+            } else {
+                entries.forEachIndexed { entryIdx, e ->
+                    if (entryIdx > 0) {
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                        )
+                    }
+                    SessionEntryRow(
+                        metric        = metric,
+                        entry         = e,
+                        availableTags = availableTags,
+                        onCreateTag   = { viewModel.addTag(it) },
+                        onSave        = { viewModel.saveEntry(it) },
+                        onDelete      = { viewModel.deleteEntry(it) },
+                    )
+                }
+            }
+        }
+
+        // ── Captures: the button-bar stream kept in this room ────────────
+        if (data.pulses.isNotEmpty() || data.notes.isNotEmpty() ||
+            data.hues.isNotEmpty() || data.audio.isNotEmpty()
+        ) {
+            Spacer(Modifier.height(14.dp))
+            HorizontalDivider()
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text  = "Captures",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            data.pulses.sortedByDescending { it.timestamp }.forEach { p ->
+                CaptureLine(
+                    time = captureTime(p.timestamp, null),
+                    body = "pulse ${p.score}" + (p.note?.takeIf { it.isNotBlank() }?.let { " · “$it”" } ?: ""),
+                )
+            }
+            data.notes.sortedByDescending { it.timestamp }.forEach { n ->
+                CaptureLine(time = captureTime(n.timestamp, n.tzOffsetMin), body = n.text)
+            }
+            data.hues.sortedByDescending { it.timestamp }.forEach { h ->
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 3.dp)) {
+                    Text(
+                        text     = captureTime(h.timestamp, h.tzOffsetMin),
+                        style    = MaterialTheme.typography.labelSmall,
+                        color    = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(end = 12.dp),
+                    )
+                    Box(
+                        Modifier
+                            .size(18.dp)
+                            .clip(CircleShape)
+                            .background(Color(h.colorArgb)),
+                    )
+                }
+            }
+            data.audio.sortedByDescending { it.timestamp }.forEach { a ->
+                SessionAudioRow(a)
+            }
+        }
+        Spacer(Modifier.height(48.dp))
+    }
+}
+
+internal fun captureTime(ts: Long, tzOffsetMin: Int?): String =
+    formatAtRecordedOffset(ts, tzOffsetMin, "HH:mm:ss").substringBeforeLast(' ')
+
+@Composable
+private fun SessionEntryRow(
+    metric        : Metric,
+    entry         : MetricEntry,
+    availableTags : List<String>,
+    onCreateTag   : (String) -> Unit,
+    onSave        : (MetricEntry) -> Unit,
+    onDelete      : (MetricEntry) -> Unit,
+) {
+    var showEdit by remember(entry.id) { mutableStateOf(false) }
+    if (showEdit) {
+        EntryEditSheet(
+            metric        = metric,
+            entry         = entry,
+            availableTags = availableTags,
+            onCreateTag   = onCreateTag,
+            onSave        = onSave,
+            onDismiss     = { showEdit = false },
+            onDiscard     = { onDelete(entry) },
+        )
+    }
+    val value = entry.valueNumeric?.toString()
+        ?: entry.valueInt?.toString()
+        ?: entry.valueBool?.let { if (it) "yes" else "no" }
+        ?: entry.valueText.orEmpty()
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text     = captureTime(entry.timestamp, entry.tzOffsetMin),
+            style    = MaterialTheme.typography.labelSmall,
+            color    = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(end = 12.dp),
+        )
+        Column(Modifier.weight(1f)) {
+            Text(
+                text  = value.ifBlank { "—" },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            entry.note?.takeIf { it.isNotBlank() }?.let {
+                Text(
+                    text  = "“$it”",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        IconButton(onClick = { showEdit = true }, modifier = Modifier.size(34.dp)) {
+            Icon(
+                imageVector = if (entry.editLockedAt != null) Icons.Outlined.Lock else Icons.Outlined.Edit,
+                contentDescription = "Edit entry",
+                tint = if (entry.editLockedAt != null) MaterialTheme.colorScheme.onSurfaceVariant
+                       else MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(17.dp),
+            )
+        }
+    }
+}
+
+@Composable
+internal fun CaptureLine(time: String, body: String) {
+    Row(verticalAlignment = Alignment.Top, modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+        Text(
+            text     = time,
+            style    = MaterialTheme.typography.labelSmall,
+            color    = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(end = 12.dp),
+        )
+        Text(
+            text  = body,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+/** Minimal audio playback row — the recording stays right where it belongs. */
+@Composable
+internal fun SessionAudioRow(audio: AudioEntity) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var playing by remember(audio.id) { mutableStateOf(false) }
+    val player = remember(audio.id) { android.media.MediaPlayer() }
+    var prepared by remember(audio.id) { mutableStateOf(false) }
+    DisposableEffect(audio.id) {
+        onDispose { runCatching { player.release() } }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+        Text(
+            text     = captureTime(audio.timestamp, audio.tzOffsetMin),
+            style    = MaterialTheme.typography.labelSmall,
+            color    = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(end = 12.dp),
+        )
+        IconButton(
+            onClick = {
+                if (playing) {
+                    runCatching { player.pause() }
+                    playing = false
+                } else {
+                    runCatching {
+                        if (!prepared) {
+                            if (audio.filePath.startsWith("content://")) {
+                                player.setDataSource(context, android.net.Uri.parse(audio.filePath))
+                            } else {
+                                player.setDataSource(audio.filePath)
+                            }
+                            player.prepare()
+                            player.setOnCompletionListener { playing = false }
+                            prepared = true
+                        }
+                        player.start()
+                        playing = true
+                    }
+                }
+            },
+            modifier = Modifier.size(34.dp),
+        ) {
+            Icon(
+                imageVector = if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                contentDescription = if (playing) "Pause" else "Play recording",
+                tint = MaterialTheme.colorScheme.primary,
+            )
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                text  = "audio · ${audio.durationMs / 60_000}:%02d".format((audio.durationMs / 1000) % 60),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            audio.text?.takeIf { it.isNotBlank() }?.let {
+                Text(
+                    text  = it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}

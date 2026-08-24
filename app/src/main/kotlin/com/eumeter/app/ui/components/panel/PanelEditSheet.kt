@@ -114,6 +114,7 @@ fun PanelEditSheet(
     onMetricsChange: (List<Long>) -> Unit,
     onDisplayConfigChange: (String) -> Unit,
     onDelete: () -> Unit,
+    onDuplicate: (() -> Unit)? = null,
     onEditMetric: (Long) -> Unit,
 ) {
     val panel = panelWithMetrics.panel
@@ -733,6 +734,11 @@ fun PanelEditSheet(
             } // end if (isSpacerPanel || showFrontPage) — Display / Colour section
 
             // ── Delete ────────────────────────────────────────────────────────
+            if (onDuplicate != null) {
+                TextButton(onClick = { onDuplicate(); onDismiss() }) {
+                    Text("Duplicate panel — same metric, another spot")
+                }
+            }
             TextButton(
                 onClick  = { onDelete(); onDismiss() },
                 modifier = Modifier.align(Alignment.End),

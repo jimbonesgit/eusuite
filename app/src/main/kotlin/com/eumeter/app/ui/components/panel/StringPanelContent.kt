@@ -55,6 +55,7 @@ fun StringPanelContent(
     activeThisPeriod: Boolean = true,
     onLogString: (String) -> Unit,
     onLongPress: () -> Unit,
+    onViewData : () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var showInput by remember { mutableStateOf(false) }
@@ -91,6 +92,12 @@ fun StringPanelContent(
             // goalSaturation is the pre-baked render value: lerp it directly.
             // DIM_FACTOR (0.85) for "met but not fresh" is already applied by the use case.
             goalSaturation != null -> colorLerp(metric.incompleteColor(), metric.completeColor(), goalSaturation)
+            // No reset period, no goal (Jim, 2026-08-19): TIMESTAMPED
+            // entries stay unlit — each entry is a moment, nothing stands
+            // "active". UNTIL-CHANGED stays lit after the first entry — the
+            // value is standing until changed. With a reset period, both
+            // light on the period's first entry (at-least-one-since-reset).
+            activeThisPeriod && rememberEventNeverResets(metric) -> metric.incompleteColor()
             activeThisPeriod       -> metric.completeColor()
             else                   -> metric.incompleteColor()
         },
@@ -104,7 +111,7 @@ fun StringPanelContent(
         color    = surfaceColor,
         modifier = modifier
             .fillMaxSize()
-            .combinedClickable(onClick = { showInput = true }, onLongClick = onLongPress),
+            .combinedClickable(onClick = { showInput = true }, onDoubleClick = onViewData, onLongClick = onLongPress),
     ) {
         // Name — always visible at 0.7f. If value overlaps on small panels,
         // the value's own background covers it naturally.
@@ -174,3 +181,12 @@ fun StringPanelContent(
         )
     }
 }
+
+/** True when illumination should stay OFF despite entries existing: no reset
+ *  period AND timestamped (event) semantics — a moment happened, but nothing
+ *  is standing. Until-changed metrics keep their lit state. */
+@androidx.compose.runtime.Composable
+private fun rememberEventNeverResets(metric: com.eumeter.app.domain.model.Metric): Boolean =
+    androidx.compose.runtime.remember(metric.config) {
+        com.eumeter.app.domain.eventNeverResets(metric.config, metric.inputType)
+    }

@@ -1,0 +1,228 @@
+package com.eumeter.app.ui.screens.log
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.eumeter.app.data.local.dao.NoteDao
+import com.eumeter.app.data.local.entity.NoteEntity
+import com.eumeter.app.data.local.entity.NoteType
+import com.eumeter.app.domain.formatAtRecordedOffset
+import com.eumeter.app.domain.periodShapeLabel
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import javax.inject.Inject
+
+/**
+ * Period reports, navigable by PERIOD SHAPE — the anchor the user defined.
+ * Users set periods entirely freely; this navigator reflects exactly that:
+ * one chip per distinct anchor ("daily · 04:00", "weekly · MON 06:00", …),
+ * reports newest-first inside. Reports are machine-written and read-only.
+ */
+@HiltViewModel
+class PeriodReportsViewModel @Inject constructor(
+    noteDao: NoteDao,
+) : ViewModel() {
+
+    data class Shape(val key: String, val label: String, val count: Int)
+
+    data class State(
+        val reports: List<NoteEntity> = emptyList(),
+        val shapes : List<Shape> = emptyList(),
+        val total  : Int = 0,
+    )
+
+    /** Selected shape key; null = all. "" = pre-v31 reports (no anchor stored). */
+    private val _selectedShape = MutableStateFlow<String?>(null)
+    val selectedShape: StateFlow<String?> = _selectedShape.asStateFlow()
+    fun selectShape(key: String?) { _selectedShape.value = key }
+
+    private val reports = noteDao.observeAll().map { list ->
+        list.filter { it.type == NoteType.PERIOD_REPORT.name }
+    }
+
+    val state: StateFlow<State> = combine(reports, _selectedShape) { all, selected ->
+        val shapes = all.groupBy { it.periodAnchor.orEmpty() }
+            .map { (key, group) ->
+                Shape(
+                    key   = key,
+                    label = periodShapeLabel(key.ifBlank { null }) ?: "earlier reports",
+                    count = group.size,
+                )
+            }
+            .sortedByDescending { it.count }
+        val filtered = all
+            .filter { selected == null || it.periodAnchor.orEmpty() == selected }
+            .sortedByDescending { it.timestamp }
+        State(reports = filtered, shapes = shapes, total = all.size)
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), State())
+}
+
+@Composable
+fun PeriodReportsScreen(
+    onBack: () -> Unit,
+    viewModel: PeriodReportsViewModel = hiltViewModel(),
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val selected by viewModel.selectedShape.collectAsStateWithLifecycle()
+    var openReport by remember { mutableStateOf<NoteEntity?>(null) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text  = "period reports",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text  = "${state.reports.size} of ${state.total} — grouped by the periods YOU defined",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        if (state.shapes.size > 1) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+            ) {
+                FilterChip(
+                    selected = selected == null,
+                    onClick  = { viewModel.selectShape(null) },
+                    label    = { Text("All") },
+                )
+                state.shapes.forEach { shape ->
+                    FilterChip(
+                        selected = selected == shape.key,
+                        onClick  = { viewModel.selectShape(shape.key) },
+                        label    = { Text("${shape.label} (${shape.count})") },
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+        }
+
+        if (state.total == 0) {
+            Text(
+                text  = "No period reports yet — they generate automatically at each fixed-period boundary of your metrics.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 24.dp),
+            )
+        }
+        LazyColumn(modifier = Modifier.weight(1f)) {
+            items(state.reports, key = { it.id }) { report ->
+                Surface(
+                    shape    = MaterialTheme.shapes.medium,
+                    color    = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 3.dp)
+                        .clickable { openReport = report },
+                ) {
+                    Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                        Text(
+                            text  = formatAtRecordedOffset(report.timestamp, report.tzOffsetMin, "EEE d MMM yyyy")
+                                .substringBeforeLast(' '),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text     = periodShapeLabel(report.periodAnchor)
+                                ?: report.text.lineSequence().drop(1).firstOrNull { it.isNotBlank() }
+                                    .orEmpty(),
+                            style    = MaterialTheme.typography.labelSmall,
+                            color    = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+            }
+        }
+    }
+
+    openReport?.let { report ->
+        AlertDialog(
+            onDismissRequest = { openReport = null },
+            title            = {
+                Text(
+                    formatAtRecordedOffset(report.timestamp, report.tzOffsetMin, "EEE d MMM yyyy")
+                        .substringBeforeLast(' '),
+                )
+            },
+            text             = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        text       = report.text,
+                        style      = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                        color      = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            },
+            confirmButton    = {
+                TextButton(onClick = { openReport = null }) { Text("Close") }
+            },
+        )
+    }
+}

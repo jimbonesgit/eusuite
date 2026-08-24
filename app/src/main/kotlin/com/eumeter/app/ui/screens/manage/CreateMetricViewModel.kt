@@ -4,6 +4,9 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.eumeter.app.data.local.SettingsDataStore
+import com.eumeter.app.data.local.dao.RoomDao
+import com.eumeter.app.data.local.entity.RoomEntity
+import com.eumeter.app.ui.ActiveRoomStore
 import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.Panel
 import com.eumeter.app.domain.model.Survey
@@ -63,11 +66,28 @@ data class CreateMetricUiState(
     val fixedPeriodWeekdays: List<String> = listOf("MON"), // for weekly, multi-select (MON/TUE/WED/THU/FRI/SAT/SUN)
     val fixedPeriodDaysOfMonth: List<Int> = listOf(1),  // for monthly (1–31), multi-select
     val editLockMode: Metric.EditLockMode = Metric.EditLockMode.GRACE_WINDOW,
+    /** ROOM type only: an imported definition (file) overrides the form on save. */
+    val roomImportCode: String = "",
+    /** ROOM type only: start prompts, one per line ("label: a|b|c" = forced choice). */
+    val roomPrompts: String = "",
+    val roomRequireSession: Boolean = true,    // ROOM: sessions required to record, or free organisation space
+    /** ROOM: per-kind capture scope ("general"|"room"|"both"); absent = super-room. */
+    val roomCaptureScopes: Map<String, String> = emptyMap(),
+    /** ROOM: new sessions start as a blank slate (reset rows for every metric). */
+    val roomCleanSlate: Boolean = true,
     val editGraceMinutes: String = "5",
     val timerMode: String = "none",        // NUMERIC: "none" | "stopwatch" | "countdown"
     val countdownMinutes: String = "5",
     val timerPresets: List<TimerEditItem> = emptyList(), // TIMER type: preset list
     val timerSound: String = "none",                   // TIMER type: completion sound
+    val alarmItems: List<com.eumeter.app.ui.util.AlarmEditItem> = emptyList(), // alarm entry method
+    val alarmsOn: Boolean = true,                      // alarm armed switch (home-panel tap toggles it)
+    val alarmMessage: String = "",                     // optional message shown on ring
+    val alarmSound: String = "",                       // ring sound URI ("" = system default alarm)
+    val alarmSnooze: String = "10",                    // snooze choices, comma-separated minutes ("" = none)
+    val noteColourMode: String = "auto",               // NOTE panel colour: "auto" | "lit" | "unlit" | "length" (lerp by content length) | "checkDone" (bright when all tasks ticked) | "checkProgress" (lerp by tasks done)
+    val noteLengthFull: String = "500",                // NOTE "length" mode: characters at which the panel is fully lit
+    val todoCleanup: String = "reset",                 // TODO: finished-task sweep cadence: "reset" (with the reset) | "daily" | "weekly" | "monthly" | "never"
     val tapMode: String = "toggle",        // BOOLEAN: "toggle" | "split"
     val entryBehavior: String = "until-changed", // "until-changed" | "timestamped"; only when resetMode == "none"
     val tapMeans: String = "true",         // BOOLEAN (entryBehavior=timestamped, tapMode=toggle): "true" | "false"
@@ -120,16 +140,31 @@ internal fun CreateMetricUiState.withTypeDefaults(): CreateMetricUiState = when 
     // Reset defaults to "none" (never) — log-and-clear periods are opt-in.
     Metric.InputType.NOTE ->
         copy(editLockMode = Metric.EditLockMode.ALWAYS_EDITABLE, resetMode = "none")
+    // To-do lists: same editability; progress colour is their point.
+    Metric.InputType.TODO ->
+        copy(editLockMode = Metric.EditLockMode.ALWAYS_EDITABLE, resetMode = "none",
+             noteColourMode = "checkProgress")
+    // Durations add up per period by default (time spent is naturally an event stream).
+    // Durations start with NO clocks — typed entry only; stopwatch and
+    // countdown are opt-in toggles.
+    Metric.InputType.DURATION ->
+        copy(accumulate = true, resetMode = if (resetMode == "none") "fixed" else resetMode)
+    // Alarms start with one daily ring so the form is never a blank wall.
+    Metric.InputType.ALARM ->
+        copy(alarmItems = alarmItems.ifEmpty { listOf(com.eumeter.app.ui.util.AlarmEditItem()) })
     else -> this
 }
 
 @HiltViewModel
 class CreateMetricViewModel @Inject constructor(
+    @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context,
     private val metricRepository: MetricRepository,
     private val panelRepository : PanelRepository,
     private val settings        : SettingsDataStore,
     private val tagRepository   : TagRepository,
-    surveyRepository            : SurveyRepository,
+    private val roomDao         : RoomDao,
+    private val activeRoomStore : ActiveRoomStore,
+    private val surveyRepository: SurveyRepository,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -137,6 +172,62 @@ class CreateMetricViewModel @Inject constructor(
 
     private val _uiState = MutableStateFlow(CreateMetricUiState())
     val uiState: StateFlow<CreateMetricUiState> = _uiState.asStateFlow()
+
+    init {
+        // Metrics born inside a room wear the room's colour by default —
+        // customizable like always, but the room feels coherent for free.
+        viewModelScope.launch {
+            val roomId = activeRoomStore.activeRoomId.value ?: return@launch
+            val room   = roomDao.getRoomById(roomId) ?: return@launch
+            val colour = runCatching {
+                org.json.JSONObject(room.config).optString("bannerColorHex").takeIf { it.isNotBlank() }
+            }.getOrNull() ?: return@launch
+            _uiState.value = _uiState.value.let {
+                if (it.completeColorHex.isBlank()) it.copy(completeColorHex = colour) else it
+            }
+        }
+    }
+
+    /**
+     * New rooms default to the next colour in a dedicated sequence (hues
+     * distinct from the standard metric presets) — visual distinction with
+     * zero fuss; fully changeable.
+     */
+    /** New alarm metrics default to the calmest-sounding system alarm tone we
+     *  can find by title — peaceful beats jarring; users can always change it. */
+    fun prefillAlarmSound() {
+        if (_uiState.value.alarmSound.isNotBlank()) return
+        // Dvořák first (Jim's pick), then anything calm-sounding by title.
+        val calm = listOf("dvorak", "dvořák", "sunrise", "dawn", "gentle", "calm", "peace", "soft",
+                          "morning", "breeze", "ocean", "stream", "flutter", "awaken", "serene", "chime")
+        val pick = runCatching {
+            val mgr = android.media.RingtoneManager(appContext).apply {
+                setType(android.media.RingtoneManager.TYPE_ALARM)
+            }
+            val cursor = mgr.cursor
+            val titles = buildList {
+                while (cursor.moveToNext()) {
+                    add(cursor.getString(android.media.RingtoneManager.TITLE_COLUMN_INDEX) to cursor.position)
+                }
+            }
+            // Keyword priority order, not device order — "dvorak" wins if present.
+            calm.firstNotNullOfOrNull { kw ->
+                titles.firstOrNull { it.first.lowercase().contains(kw) }
+            }?.let { mgr.getRingtoneUri(it.second).toString() }
+        }.getOrNull()
+        if (pick != null) update { copy(alarmSound = pick) }
+    }
+
+    fun prefillRoomColour() {
+        viewModelScope.launch {
+            if (_uiState.value.completeColorHex.isNotBlank()) return@launch
+            val count = roomDao.observeRooms().first().size
+            val next  = com.eumeter.app.ui.util.ROOM_COLOUR_SEQUENCE[count % com.eumeter.app.ui.util.ROOM_COLOUR_SEQUENCE.size]
+            _uiState.value = _uiState.value.let {
+                if (it.completeColorHex.isBlank()) it.copy(completeColorHex = next) else it
+            }
+        }
+    }
 
     val availableTagNames: StateFlow<List<String>> = tagRepository.observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -165,8 +256,17 @@ class CreateMetricViewModel @Inject constructor(
     }
 
     fun save() {
+        // Alarms don't need names — "just an alarm at that time". Auto-name
+        // from the first configured time when left blank, BEFORE snapshotting.
+        _uiState.value.let { s0 ->
+            if (s0.inputType == Metric.InputType.ALARM && s0.name.isBlank()) {
+                val t = s0.alarmItems.firstOrNull()?.time?.trim().orEmpty().ifBlank { "alarm" }
+                _uiState.value = s0.copy(name = "Alarm $t")
+            }
+        }
         val state = _uiState.value
-        if (state.inputType != Metric.InputType.SPACER && state.name.isBlank()) {
+        val importedRoomCode = state.inputType == Metric.InputType.ROOM && state.roomImportCode.isNotBlank()
+        if (state.inputType != Metric.InputType.SPACER && !importedRoomCode && state.name.isBlank()) {
             _uiState.value = state.copy(error = "Name is required")
             return
         }
@@ -182,7 +282,79 @@ class CreateMetricViewModel @Inject constructor(
                         .toString()
                     val (col, row) = nextFreeCell()
                     panelRepository.insertPanel(
-                        panel     = Panel(gridCol = col, gridRow = row, gridColSpan = 2, gridRowSpan = 2, displayConfig = displayConfig),
+                        panel     = Panel(gridCol = col, gridRow = row, gridColSpan = 2, gridRowSpan = 2, displayConfig = displayConfig,
+                                          gridPage = activeRoomStore.currentPage.value,
+                                          roomId = activeRoomStore.activeRoomId.value),
+                        metricIds = emptyList(),
+                    )
+                    _uiState.value = _uiState.value.copy(isSaving = false, savedSuccessfully = true)
+                    return@launch
+                }
+
+                // ROOM: no metric record — create the room itself plus its
+                // door panel on the current surface. The door's displayConfig
+                // carries the room id; the room's own panels come later,
+                // created from inside the room.
+                if (state.inputType == Metric.InputType.ROOM) {
+                    // A pasted room code (shared definition) wins over the form.
+                    val imported = state.roomImportCode.takeIf { it.isNotBlank() }
+                        ?.let { com.eumeter.app.domain.RoomCodec.decode(it) }
+                    if (state.roomImportCode.isNotBlank() && imported == null) {
+                        _uiState.value = _uiState.value.copy(isSaving = false, error = "That doesn't look like a room code")
+                        return@launch
+                    }
+                    // A room file can carry its own start survey — create it
+                    // locally first so the config can reference the new id.
+                    val importedSurveyId = imported?.startSurveyJson
+                        ?.let { com.eumeter.app.domain.SurveyCodec.decode(it) }
+                        ?.let { surveyRepository.saveSurvey(it) }
+                    val importedConfig = imported?.config?.let { raw ->
+                        org.json.JSONObject(raw).apply {
+                            importedSurveyId?.let { put("startSurveyId", it) }
+                        }.toString()
+                    }
+                    val defaultRoomColour = if (state.completeColorHex.isBlank()) {
+                        val count = roomDao.observeRooms().first().size
+                        com.eumeter.app.ui.util.ROOM_COLOUR_SEQUENCE[count % com.eumeter.app.ui.util.ROOM_COLOUR_SEQUENCE.size]
+                    } else null
+                    val roomId = roomDao.insertRoom(
+                        RoomEntity(
+                            name      = imported?.name ?: state.name.trim(),
+                            config    = importedConfig ?: org.json.JSONObject()
+                                .apply {
+                                    (state.completeColorHex.trimOrNull() ?: defaultRoomColour)
+                                        ?.let { put("bannerColorHex", it) }
+                                    val prompts = state.roomPrompts.lines()
+                                        .map { it.trim() }.filter { it.isNotEmpty() }
+                                    if (prompts.isNotEmpty()) {
+                                        put("prompts", org.json.JSONArray().apply { prompts.forEach { put(it) } })
+                                    }
+                                    state.tags.trimOrNull()?.let { put("tags", it) }
+                                    if (state.surveyId > 0L) put("startSurveyId", state.surveyId)
+                                    if (!state.roomRequireSession) put("requireSession", false)
+                                    if (!state.roomCleanSlate) put("sessionCleanSlate", false)
+                                    val scoped = state.roomCaptureScopes.filterValues { it != "general" }
+                                    if (scoped.isNotEmpty()) {
+                                        put("captureScope", org.json.JSONObject().apply {
+                                            scoped.forEach { (k, v) -> put(k, v) }
+                                        })
+                                    }
+                                }
+                                .toString(),
+                            createdAt = System.currentTimeMillis(),
+                        )
+                    )
+                    val (col, row) = nextFreeCell()
+                    panelRepository.insertPanel(
+                        panel     = Panel(
+                            gridCol = col, gridRow = row, gridColSpan = 2, gridRowSpan = 2,
+                            displayConfig = org.json.JSONObject()
+                                .put("roomDoorFor", roomId)
+                                .put("panelName", imported?.name ?: state.name.trim())
+                                .toString(),
+                            gridPage = activeRoomStore.currentPage.value,
+                            roomId  = activeRoomStore.activeRoomId.value,
+                        ),
                         metricIds = emptyList(),
                     )
                     _uiState.value = _uiState.value.copy(isSaving = false, savedSuccessfully = true)
@@ -201,7 +373,9 @@ class CreateMetricViewModel @Inject constructor(
                     if (surveyMetric != null) {
                         val (col, row) = nextFreeCell()
                         panelRepository.insertPanel(
-                            panel     = Panel(gridCol = col, gridRow = row, gridColSpan = 2, gridRowSpan = 2),
+                            panel     = Panel(gridCol = col, gridRow = row, gridColSpan = 2, gridRowSpan = 2,
+                                              gridPage = activeRoomStore.currentPage.value,
+                                              roomId = activeRoomStore.activeRoomId.value),
                             metricIds = listOf(surveyMetric.id),
                         )
                         _uiState.value = _uiState.value.copy(isSaving = false, savedSuccessfully = true)
@@ -235,7 +409,7 @@ class CreateMetricViewModel @Inject constructor(
                     description      = state.description.trimOrNull(),
                     groupTag         = state.groupTag.trimOrNull(),
                     tags             = state.tags.trimOrNull(),
-                    editLockMode     = if (state.inputType == Metric.InputType.NOTE)
+                    editLockMode     = if (state.inputType.isNoteLike)
                                            Metric.EditLockMode.ALWAYS_EDITABLE
                                        else state.editLockMode,
                     editGraceMinutes = state.editGraceMinutes.toIntOrNull() ?: 5,
@@ -253,7 +427,9 @@ class CreateMetricViewModel @Inject constructor(
                     // Create a default 1×1 panel alongside the metric
                     val (col, row) = nextFreeCell()
                     panelRepository.insertPanel(
-                        panel     = Panel(gridCol = col, gridRow = row, gridColSpan = 2, gridRowSpan = 2),
+                        panel     = Panel(gridCol = col, gridRow = row, gridColSpan = 2, gridRowSpan = 2,
+                                          gridPage = activeRoomStore.currentPage.value,
+                                          roomId = activeRoomStore.activeRoomId.value),
                         metricIds = listOf(metricId),
                     )
                 }
@@ -266,9 +442,13 @@ class CreateMetricViewModel @Inject constructor(
     }
 
     private suspend fun nextFreeCell(): Pair<Int, Int> {
-        // New panels are always created on the default home page (gridPage 0).
+        // New panels land on the PAGE the user is looking at, on the surface
+        // they're looking at (main home or a room) — tapping empty space on
+        // page 3 creates the panel on page 3, visibly, never on a page the
+        // user isn't watching.
+        val page = activeRoomStore.currentPage.value
         val existing = panelRepository.observePanelsWithMetrics().first()
-            .filter { it.panel.gridPage == 0 }
+            .filter { it.panel.gridPage == page && it.panel.roomId == activeRoomStore.activeRoomId.value }
         val occupied = buildSet<Pair<Int, Int>> {
             existing.forEach { pwm ->
                 for (r in 0 until pwm.panel.gridRowSpan)
@@ -321,10 +501,35 @@ class CreateMetricViewModel @Inject constructor(
                         state.countdownMinutes.toIntOrNull()?.let { obj.put("countdownMinutes", it) }
                     }
                 }
-                if (state.entryMethod == "timer") {
-                    if (state.timerPresets.isNotEmpty()) obj.put("timers", timerOptionsToJson(state.timerPresets))
-                    if (state.timerSound != "none") obj.put("timerSound", state.timerSound)
+            }
+            Metric.InputType.DURATION -> {
+                obj.put("accumulate", state.accumulate)
+                obj.put("entryBehavior", "timestamped")
+                obj.put("resetMode", state.resetMode)
+                writePeriodDetails(obj, state)
+                // Always explicit: [] means "typed entry only" — distinct from
+                // the missing-key default (stopwatch).
+                obj.put("timers", timerOptionsToJson(state.timerPresets))
+                if (state.timerSound != "none") obj.put("timerSound", state.timerSound)
+                // Same goal machinery as numerics; threshold values entered in
+                // minutes, stored in seconds (the value domain).
+                when (state.numericGoalType) {
+                    "count"     -> state.goalValue.toIntOrNull()?.let { obj.put("goalCount", it) }
+                    "threshold" -> {
+                        state.goalValue.toDoubleOrNull()?.let { obj.put("goalValue", it * 60.0) }
+                        obj.put("goalDirection", state.goalDirection)
+                        obj.put("goalCheckMode", state.numericGoalSubtype)
+                    }
+                    "record"    -> obj.put("goalType", "record-${state.numericGoalSubtype}")
                 }
+            }
+            Metric.InputType.ALARM -> {
+                if (state.alarmItems.isNotEmpty()) obj.put("alarms", com.eumeter.app.ui.util.alarmsToJson(state.alarmItems))
+                if (!state.alarmsOn) obj.put("alarmsOn", false)
+                state.alarmMessage.trim().ifBlank { null }?.let { obj.put("alarmMessage", it) }
+                state.alarmSound.trim().ifBlank { null }?.let { obj.put("alarmSound", it) }
+                val snoozes = state.alarmSnooze.split(',').mapNotNull { it.trim().toIntOrNull() }.filter { it > 0 }
+                if (snoozes.isNotEmpty()) obj.put("snoozeMinutes", org.json.JSONArray(snoozes))
             }
             Metric.InputType.BOOLEAN -> {
                 obj.put("tapMode",   state.tapMode)
@@ -362,12 +567,20 @@ class CreateMetricViewModel @Inject constructor(
                 if (state.allowFreeEntry) obj.put("allowFreeEntry", true)
             }
             Metric.InputType.SPACER -> {}
-            Metric.InputType.NOTE   -> {
+            Metric.InputType.ROOM   -> {}
+            Metric.InputType.NOTE, Metric.InputType.TODO -> {
                 // Standing-note reset: the note is editable up to the boundary,
                 // then its content is logged (it already lives in the entry
                 // history) and the editor clears. "none" (default) = never.
                 obj.put("resetMode", state.resetMode)
                 if (state.resetMode != "none") writePeriodDetails(obj, state)
+                if (state.noteColourMode != "auto") obj.put("noteColourMode", state.noteColourMode)
+                if (state.noteColourMode == "length") {
+                    obj.put("noteLengthFull", state.noteLengthFull.toIntOrNull() ?: 500)
+                }
+                if (state.inputType == Metric.InputType.TODO && state.todoCleanup != "reset") {
+                    obj.put("todoCleanup", state.todoCleanup)
+                }
             }
         }
         // Power-user reset value — written when the user has explicitly set one.

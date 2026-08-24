@@ -50,7 +50,15 @@ class SurveyRepositoryImpl @Inject constructor(
         val surveyId = if (survey.id == 0L) {
             surveyDao.insertSurvey(survey.toEntity().copy(createdAt = System.currentTimeMillis()))
         } else {
-            surveyDao.updateSurvey(survey.toEntity())
+            // Preserve identity fields the domain model doesn't manage: the
+            // builder edits CONTENT — it must never unarchive, resurrect, or
+            // reset the creation date of an existing survey.
+            val existing = surveyDao.getSurveyById(survey.id)
+            surveyDao.updateSurvey(survey.toEntity().copy(
+                createdAt  = survey.createdAt.takeIf { it > 0L } ?: existing?.createdAt ?: System.currentTimeMillis(),
+                isArchived = existing?.isArchived ?: survey.isArchived,
+                deletedAt  = existing?.deletedAt,
+            ))
             survey.id
         }
         surveyDao.reconcileQuestions(

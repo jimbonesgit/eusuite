@@ -10,11 +10,13 @@ import com.eumeter.app.data.local.dao.AudioDao
 import com.eumeter.app.data.local.dao.HueDao
 import com.eumeter.app.data.local.dao.AnnotationDao
 import com.eumeter.app.data.local.dao.NoteDao
+import com.eumeter.app.data.local.dao.RoomDao
 import com.eumeter.app.data.local.entity.AudioEntity
 import com.eumeter.app.data.local.entity.HueEntity
 import com.eumeter.app.data.local.entity.AnnotatedKind
 import com.eumeter.app.data.local.entity.AnnotationEntity
 import com.eumeter.app.data.local.entity.NoteEntity
+import com.eumeter.app.data.local.entity.RoomSessionEntity
 import com.eumeter.app.data.local.entity.NoteType
 import com.eumeter.app.domain.model.SurveyResponse
 import com.eumeter.app.domain.repository.MetricRepository
@@ -39,7 +41,7 @@ import javax.inject.Inject
 // ── Filters ───────────────────────────────────────────────────────────────────
 
 /** A single entry kind. Multi-select; the filter shows the union of selected kinds. */
-enum class LogEntryKind { METRIC, SURVEY, PULSE, WORD, HUE, AUDIO, FREE_NOTE, LIFECYCLE }
+enum class LogEntryKind { METRIC, SURVEY, SESSION, PULSE, WORD, HUE, AUDIO, FREE_NOTE, PERIOD_REPORT, LIFECYCLE }
 
 /**
  * Composable filter:
@@ -80,6 +82,8 @@ sealed class LogEntry {
     data class PulseLogEntry(val pulse: Pulse) : LogEntry()
     data class NoteLogEntry(val note: NoteEntity) : LogEntry()
     data class HueLogEntry(val hue: HueEntity) : LogEntry()
+    /** One room session — a data point from an enter→save-&-end visit. */
+    data class SessionLogEntry(val session: RoomSessionEntity, val roomName: String) : LogEntry()
     /**
      * A metric lifecycle event: CREATED, ARCHIVED, or UNARCHIVED.
      * Parsed from [Metric.lifecycleLog].
@@ -87,8 +91,10 @@ sealed class LogEntry {
     data class LifecycleLogEntry(
         val metricId  : Long,
         val metricName: String,
-        val event     : String,   // "CREATED" | "ARCHIVED" | "UNARCHIVED"
+        val event     : String,   // "CREATED" | "ARCHIVED" | "UNARCHIVED" | "TYPE_CHANGED"
         val timestamp : Long,
+        /** Extra context, e.g. "Text Entry → Standing Note" for TYPE_CHANGED. */
+        val detail    : String? = null,
     ) : LogEntry()
     data class AudioLogEntry(
         val audio: AudioEntity,
@@ -123,7 +129,37 @@ data class LogDay(
 // because absolute dates differ per row when intervals differ. Goal-met is
 // evaluated over each metric's actual period window.
 
-enum class LogViewMode { TIMELINE, GRID }
+enum class LogViewMode { BROWSE, TIMELINE, GRID }
+
+/**
+ * One card in the Browse index — the "what data do I have and where is it?"
+ * answer for a data type: plain-language name + description, how many, how
+ * recent, and (for metric entries) a per-metric breakdown.
+ */
+data class BrowseCategory(
+    val kind       : LogEntryKind?,          // null = informational card (annotations)
+    val title      : String,
+    val description: String,
+    val count      : Int,
+    val latestTs   : Long?,
+    val metrics    : List<BrowseMetric> = emptyList(),
+)
+
+/** A room as a browse FOLDER: the sub-app's front door in the log. */
+data class BrowseRoom(
+    val id          : Long,
+    val name        : String,
+    val sessionCount: Int,
+    val latestTs    : Long?,
+)
+
+data class BrowseMetric(
+    val id      : Long,
+    val label   : String,
+    val typeName: String,
+    val count   : Int,
+    val latestTs: Long?,
+)
 
 /** Bucket unit for the grid view. Applied uniformly to all metric rows. */
 enum class GridPeriodUnit { DAY, WEEK, MONTH }
@@ -153,6 +189,7 @@ data class LogGrid(
 sealed class LogUiState {
     data object Loading : LogUiState()
     data class Success(
+        val browseRooms: List<BrowseRoom> = emptyList(),
         val days          : List<LogDay>,
         val metrics       : List<Metric>,   // scoped metric list for per-metric filter chips
         val allMetrics    : List<Metric>,   // full list (active + archived), for scope totals
@@ -162,6 +199,8 @@ sealed class LogUiState {
         val viewMode      : LogViewMode,    // timeline vs grid
         val grid          : LogGrid,        // habit-matrix data view
         val gridUnit      : GridPeriodUnit, // bucket unit for grid columns
+        val browse        : List<BrowseCategory> = emptyList(),
+        val annotationCount: Int = 0,
     ) : LogUiState()
     data class Error(val message: String) : LogUiState()
 }
@@ -178,6 +217,8 @@ class LogViewModel @Inject constructor(
     private val hueDao          : HueDao,
     private val audioDao        : AudioDao,
     private val annotationDao   : AnnotationDao,
+    private val panelDao        : com.eumeter.app.data.local.dao.PanelDao,
+    private val roomDao         : RoomDao,
     private val settings        : SettingsDataStore,
 ) : ViewModel() {
 
@@ -197,6 +238,10 @@ class LogViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, 4 * 3_600_000L)
 
+    /** Global week-start ("MON".."SUN") — one consistent calendar everywhere. */
+    private val weekStartDay: StateFlow<String> = settings.weekStartDay
+        .stateIn(viewModelScope, SharingStarted.Eagerly, "MON")
+
     val availableTagNames: StateFlow<List<String>> = tagRepository.observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
@@ -208,7 +253,10 @@ class LogViewModel @Inject constructor(
     val uiState: StateFlow<LogUiState> = _uiState.asStateFlow()
 
     private val _filter = MutableStateFlow(LogFilter())
-    private val _viewMode = MutableStateFlow(LogViewMode.TIMELINE)
+    // The log LANDS on Browse: orientation first ("what do I have, where is
+    // it"), timeline one tap away — the answer to "users can't navigate their
+    // recordings".
+    private val _viewMode = MutableStateFlow(LogViewMode.BROWSE)
     private val _gridUnit = MutableStateFlow(GridPeriodUnit.DAY)
 
     /** Single state for expanded/pending-lock to eliminate the race between combine and a
@@ -224,7 +272,11 @@ class LogViewModel @Inject constructor(
                 combine(
                     pulseRepository.observeAll(),
                     noteDao.observeAll(),
-                ) { pulses, notes -> pulses to notes },
+                    roomDao.observeSessions(),
+                    roomDao.observeRooms(),
+                ) { pulses, notes, sessions, roomList ->
+                    (pulses to notes) to (sessions to roomList)
+                },
                 combine(
                     hueDao.observeAll(),
                     audioDao.observeAll(),
@@ -236,18 +288,76 @@ class LogViewModel @Inject constructor(
                 combine(
                     metricRepository.observeAllEntries(),
                     metricRepository.observeAll(),
-                ) { entries, metrics -> entries to metrics },
+                    panelDao.observeAll(),
+                    panelDao.observeAllPanelMetrics(),
+                ) { entries, metrics, panels, panelMetrics ->
+                    (entries to metrics) to (panels to panelMetrics)
+                },
                 combine(_filter, dayChangeOffsetMs, _viewMode, _gridUnit) { filter, offset, vm, gu -> (filter to offset) to (vm to gu) },
                 _interaction,
-            ) { pulsesAndNotes, huesAudioSurveys, entriesAndMetrics, filterOffsetMode, interaction ->
-                val (pulses, notes)            = pulsesAndNotes
-                val (hues, audioList, surveyData) = huesAudioSurveys
+            ) { pulsesNotesSessions, huesAudioSurveys, entriesAndMetrics, filterOffsetMode, interaction ->
+                val (pulsesAndNotes, sessionData) = pulsesNotesSessions
+                // Room-scoped captures (sessionId set by a room's "keep
+                // captures in this room" toggle) belong to their session, not
+                // the general timeline — they surface with the room's data.
+                val (pulsesAll, notesAll)      = pulsesAndNotes
+                // Room-ONLY captures stay out of the general streams; "both"
+                // captures (roomId set, inRoomOnly false) appear here too.
+                val pulses = pulsesAll.filter { !it.inRoomOnly }
+                val notes  = notesAll.filter { !it.inRoomOnly }
+                val (roomSessions, roomList)   = sessionData
+                val roomNames = roomList.associate { it.id to it.name }
+                // A survey serving as a room's START SURVEY is room data: its
+                // sittings belong to the room's sessions, and its (legacy
+                // auto-created) metric must never pose as a general one.
+                val roomStartSurveyIds: Set<Long> = roomList
+                    .filter { it.deletedAt == null }
+                    .mapNotNull { r ->
+                        runCatching { org.json.JSONObject(r.config).optLong("startSurveyId", -1L) }
+                            .getOrDefault(-1L).takeIf { it > 0 }
+                    }.toSet()
+                val (huesAll, audioAll, surveyData) = huesAudioSurveys
+                val hues      = huesAll.filter { !it.inRoomOnly }
+                val audioList = audioAll.filter { !it.inRoomOnly }
                 val (surveyResponses, surveyTitles) = surveyData
-                val (entries, metrics)         = entriesAndMetrics
+                val (entriesMetrics, panelData) = entriesAndMetrics
+                val (entries, metrics)          = entriesMetrics
+                val (panelList, panelMetricLinks) = panelData
                 val (filterAndOffset, modeAndUnit) = filterOffsetMode
                 val (filter, dayOffset)        = filterAndOffset
                 val (viewMode, gridUnit)       = modeAndUnit
                 val metricMap = metrics.associateBy { it.id }
+
+                // ROOMS ARE SECTIONED OFF. A metric is room-owned when every
+                // panel it sits on resolves (through compound parents) to the
+                // same room. Room-owned data never blends into the general
+                // timeline, browse lists or grid — the room is its own data
+                // context, reached through its door and its session rows.
+                val panelById = panelList.associateBy { it.id }
+                fun roomOfPanel(panelId: Long): Long? {
+                    var next = panelById[panelId]
+                    var hops = 0
+                    while (true) {
+                        val cur = next ?: return null
+                        if (hops++ >= 12) return null
+                        // Super-room panels are WINDOWS out of the room — the
+                        // panel renders inside, the metric stays general.
+                        val superWindow = runCatching {
+                            org.json.JSONObject(cur.displayConfig).optBoolean("superRoom")
+                        }.getOrDefault(false)
+                        if (superWindow) return null
+                        cur.roomId?.let { return it }
+                        next = cur.parentPanelId?.let { panelById[it] }
+                    }
+                }
+                // ALL metrics within a room are WITHIN the room: ANY panel
+                // placement inside a room claims the metric for that room.
+                val roomOwnedMetricIds: Set<Long> = panelMetricLinks
+                    .filter { roomOfPanel(it.panelId) != null }
+                    .map { it.metricId }
+                    .toSet() + metrics
+                    .filter { m -> m.surveyId?.let { it in roomStartSurveyIds } == true }
+                    .map { it.id }
 
                 // Tag every entry with its kind so filtering is a single set-membership test.
                 // Audio text is now stored directly on AudioEntity.text — no NoteEntity linking needed.
@@ -255,6 +365,7 @@ class LogViewModel @Inject constructor(
                 val tagged: List<Triple<Long, LogEntryKind, LogEntry>> = buildList {
                     // Metric lifecycle events (created / archived / unarchived)
                     metrics.forEach { metric ->
+                        if (metric.id in roomOwnedMetricIds) return@forEach
                         val raw = metric.lifecycleLog ?: return@forEach
                         try {
                             val arr = org.json.JSONArray(raw)
@@ -262,10 +373,13 @@ class LogViewModel @Inject constructor(
                                 val obj = arr.getJSONObject(i)
                                 val ev  = obj.optString("event").takeIf { it.isNotBlank() } ?: continue
                                 val ts  = obj.optLong("timestamp", 0L).takeIf { it > 0L } ?: continue
+                                val detail = obj.optString("from").takeIf { it.isNotBlank() }?.let { from ->
+                                    "$from → ${obj.optString("to")}"
+                                }
                                 add(Triple(
                                     ts,
                                     LogEntryKind.LIFECYCLE,
-                                    LogEntry.LifecycleLogEntry(metric.id, metric.label(), ev, ts),
+                                    LogEntry.LifecycleLogEntry(metric.id, metric.label(), ev, ts, detail),
                                 ))
                             }
                         } catch (_: Exception) {}
@@ -274,15 +388,25 @@ class LogViewModel @Inject constructor(
                         add(Triple(it.timestamp, LogEntryKind.PULSE, LogEntry.PulseLogEntry(it)))
                     }
                     notes.forEach {
+                        // Period reports are their OWN entity — machine-written
+                        // summaries of YOUR periods. They share a table with
+                        // notes (storage convenience) and nothing else.
                         val kind = when (it.type) {
-                            NoteType.FREE_NOTE.name,
-                            NoteType.PERIOD_REPORT.name -> LogEntryKind.FREE_NOTE
+                            NoteType.FREE_NOTE.name     -> LogEntryKind.FREE_NOTE
+                            NoteType.PERIOD_REPORT.name -> LogEntryKind.PERIOD_REPORT
                             else                        -> LogEntryKind.WORD
                         }
                         add(Triple(it.timestamp, kind, LogEntry.NoteLogEntry(it)))
                     }
                     hues.forEach {
                         add(Triple(it.timestamp, LogEntryKind.HUE, LogEntry.HueLogEntry(it)))
+                    }
+                    roomSessions.forEach { sess ->
+                        add(Triple(
+                            sess.startedAt,
+                            LogEntryKind.SESSION,
+                            LogEntry.SessionLogEntry(sess, roomNames[sess.roomId] ?: "Room"),
+                        ))
                     }
                     audioList.forEach {
                         add(Triple(
@@ -298,6 +422,15 @@ class LogViewModel @Inject constructor(
                         if (metric.inputType == Metric.InputType.SURVEY) return@forEach
                         // Reset boundaries / period summaries are machinery, not logging.
                         if ((e.isReset || e.isSummary) && !filter.showSystemEntries) return@forEach
+                        // A room's entries live INSIDE the room — session-
+                        // linked ones under their session row, and everything
+                        // recorded on a room-owned metric stays out of the
+                        // general timeline entirely. At this level the ROOM is
+                        // the entry, its metrics a tier below. A metric-
+                        // narrowed view still shows that metric's full history.
+                        if ((e.sessionId != null || e.metricId in roomOwnedMetricIds) &&
+                            filter.metricIdNarrow.isEmpty()
+                        ) return@forEach
                         add(Triple(
                             e.timestamp,
                             LogEntryKind.METRIC,
@@ -305,6 +438,9 @@ class LogViewModel @Inject constructor(
                         ))
                     }
                     surveyResponses.forEach { r ->
+                        // Start-survey sittings live with their room's
+                        // sessions, not in the general timeline.
+                        if (r.surveyId in roomStartSurveyIds) return@forEach
                         add(Triple(
                             r.completedAt,
                             LogEntryKind.SURVEY,
@@ -334,11 +470,82 @@ class LogViewModel @Inject constructor(
                     true
                 }
 
+                // ── Browse index: counts + latest per data type ──────────
+                val byKind = tagged.groupBy { it.second }
+                fun cat(kind: LogEntryKind, title: String, desc: String, metricRows: List<BrowseMetric> = emptyList()) =
+                    BrowseCategory(
+                        kind        = kind,
+                        title       = title,
+                        description = desc,
+                        count       = byKind[kind]?.size ?: 0,
+                        latestTs    = byKind[kind]?.maxOfOrNull { it.first },
+                        metrics     = metricRows,
+                    )
+                val metricEntryRows = (byKind[LogEntryKind.METRIC] ?: emptyList())
+                    .groupBy { (it.third as LogEntry.MetricLogEntry).entry.metricId }
+                val perMetricRows = metrics
+                    .filter {
+                        it.inputType != Metric.InputType.SPACER &&
+                            it.inputType != Metric.InputType.ROOM &&
+                            it.id !in roomOwnedMetricIds
+                    }
+                    .map { m ->
+                        val rows = metricEntryRows[m.id].orEmpty()
+                        BrowseMetric(
+                            id       = m.id,
+                            label    = m.label(),
+                            typeName = m.inputType.displayName,
+                            count    = rows.size,
+                            latestTs = rows.maxOfOrNull { it.first },
+                        )
+                    }
+                    .sortedWith(compareByDescending<BrowseMetric> { it.latestTs ?: Long.MIN_VALUE })
+                val browseRooms = roomList
+                    .filter { it.deletedAt == null && !it.isArchived }
+                    .map { r ->
+                        val sess = roomSessions.filter { it.roomId == r.id && it.deletedAt == null }
+                        BrowseRoom(r.id, r.name, sess.size, sess.maxOfOrNull { it.startedAt })
+                    }
+                    .sortedByDescending { it.latestTs ?: Long.MIN_VALUE }
+                // Captures (the button-bar streams) first; system streams
+                // (sessions, survey sittings, lifecycle) after.
+                val browse = listOf(
+                    cat(LogEntryKind.METRIC, "Metric entries",
+                        "Everything logged on your panels — numbers, yes/nos, text, choices, standing-note updates. Tap a metric for just its history.",
+                        perMetricRows),
+                    cat(LogEntryKind.PULSE, "Pulses",
+                        "Quick how-am-I scores logged from the pulse button."),
+                    cat(LogEntryKind.FREE_NOTE, "Quick notes",
+                        "Loose notes — the navigator: search, tags, all of them together."),
+                    cat(LogEntryKind.WORD, "Word notes",
+                        "Single words caught as they came."),
+                    cat(LogEntryKind.AUDIO, "Audio",
+                        "Voice recordings, with their notes and tags."),
+                    cat(LogEntryKind.HUE, "Hues",
+                        "Colours you've logged — feeling as colour."),
+                    cat(LogEntryKind.SESSION, "Sessions",
+                        "Room visits across all rooms, in time order."),
+                    cat(LogEntryKind.PERIOD_REPORT, "Period reports",
+                        "Automatic end-of-period summaries — your own periods, exactly as you set them; each report covers one boundary."),
+                    cat(LogEntryKind.SURVEY, "Survey responses",
+                        "Completed surveys, one row per sitting — tap a row to see the answers."),
+                    cat(LogEntryKind.LIFECYCLE, "Metric events",
+                        "When metrics were created, archived or unarchived."),
+                ).filter {
+                    // Core capture streams stay visible at count 0 — the
+                    // quick-notes navigator and friends must always have a
+                    // door, not appear only once data exists.
+                    it.count > 0 || it.kind in setOf(
+                        LogEntryKind.METRIC, LogEntryKind.PULSE, LogEntryKind.FREE_NOTE,
+                        LogEntryKind.WORD, LogEntryKind.AUDIO, LogEntryKind.HUE,
+                    )
+                }
+
                 val scopedMetrics = when (filter.metricScope) {
                     is MetricScope.Active   -> metrics.filter { !it.isArchived }
                     is MetricScope.Archived -> metrics.filter {  it.isArchived }
                     is MetricScope.All      -> metrics
-                }
+                }.filter { it.id !in roomOwnedMetricIds }
 
                 val days = filtered
                     .sortedByDescending { it.first }
@@ -348,6 +555,7 @@ class LogViewModel @Inject constructor(
                     }
 
                 LogUiState.Success(
+                    browseRooms    = browseRooms,
                     days           = days,
                     metrics        = scopedMetrics,
                     allMetrics     = metrics,
@@ -355,7 +563,12 @@ class LogViewModel @Inject constructor(
                     expandedKey    = interaction.expandedKey,
                     pendingLockKey = interaction.pendingLockKey,
                     viewMode       = viewMode,
-                    grid           = buildGrid(entries, scopedMetrics, filter, System.currentTimeMillis(), gridUnit, dayOffset),
+                    browse         = browse,
+                    annotationCount = annotations.value.size,
+                    grid           = buildGrid(
+                        entries.filter { it.metricId !in roomOwnedMetricIds },
+                        scopedMetrics, filter, System.currentTimeMillis(), gridUnit, dayOffset,
+                    ),
                     gridUnit       = gridUnit,
                 )
             }.collect { state -> _uiState.value = state }
@@ -397,6 +610,13 @@ class LogViewModel @Inject constructor(
             kinds          = setOf(LogEntryKind.METRIC),
             metricIdNarrow = setOf(metricId),
         )
+        _viewMode.value = LogViewMode.TIMELINE
+    }
+
+    /** Browse card tap: focus the timeline on one data type. */
+    fun browseTo(kind: LogEntryKind) {
+        _filter.value = LogFilter(kinds = setOf(kind))
+        _viewMode.value = LogViewMode.TIMELINE
     }
 
     /** Toggle a specific metric in the per-metric narrow sub-filter (only meaningful when METRIC kind is on). */
@@ -611,6 +831,12 @@ class LogViewModel @Inject constructor(
         }
     }
 
+    fun annotateSession(sessionId: Long, text: String, tags: String?) {
+        viewModelScope.launch {
+            annotationDao.setFor(AnnotatedKind.ROOM_SESSION.name, sessionId, text, tags, System.currentTimeMillis())
+        }
+    }
+
     fun saveNoteTags(noteId: Long, tags: String?) {
         viewModelScope.launch {
             val note = noteDao.getById(noteId) ?: return@launch
@@ -692,9 +918,9 @@ class LogViewModel @Inject constructor(
         val m = ((dayOffsetMs % 3_600_000L) / 60_000L).toInt()
         val timeStr = "%02d:%02d".format(h, m)
         val (anchor, count) = when (unit) {
-            GridPeriodUnit.DAY   -> timeStr          to 30
-            GridPeriodUnit.WEEK  -> "MON $timeStr"   to 12
-            GridPeriodUnit.MONTH -> "1 $timeStr"     to 12
+            GridPeriodUnit.DAY   -> timeStr                          to 30
+            GridPeriodUnit.WEEK  -> "${weekStartDay.value} $timeStr" to 12
+            GridPeriodUnit.MONTH -> "1 $timeStr"                     to 12
         }
         val out = ArrayList<Pair<Long, Long>>(count)
         var end = now

@@ -22,6 +22,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilledTonalButton
@@ -98,6 +99,7 @@ fun SurveysManageContent(
 
     var showImportDialog by remember { mutableStateOf(false) }
     var pendingDelete    by remember { mutableStateOf<Survey?>(null) }
+    val surveyFileContext = androidx.compose.ui.platform.LocalContext.current
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -110,11 +112,35 @@ fun SurveysManageContent(
                 Spacer(Modifier.width(6.dp))
                 Text("New survey")
             }
-            TextButton(onClick = { showImportDialog = true }) {
+            // Survey definitions travel as small files — questions only,
+            // never anyone's responses.
+            val surveyImportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+                androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+            ) { uri ->
+                if (uri != null) {
+                    val text = runCatching {
+                        surveyFileContext.contentResolver.openInputStream(uri)
+                            ?.bufferedReader()?.use { it.readText() }
+                    }.getOrNull()
+                    if (text != null) viewModel.importSurvey(text) { }
+                }
+            }
+            TextButton(onClick = {
+                surveyImportLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+            }) {
                 Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Import")
+                Text("Import file")
             }
+            TextButton(onClick = { showImportDialog = true }) { Text("Paste") }
+        }
+        importError?.let {
+            Text(
+                text     = it,
+                style    = MaterialTheme.typography.bodySmall,
+                color    = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
         }
 
         if (surveys.isEmpty()) {
@@ -130,6 +156,19 @@ fun SurveysManageContent(
                 )
             }
         } else {
+            var pendingShareText by remember { mutableStateOf<String?>(null) }
+            val shareLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+                androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")
+            ) { uri ->
+                val text = pendingShareText
+                pendingShareText = null
+                if (uri != null && text != null) {
+                    runCatching {
+                        surveyFileContext.contentResolver.openOutputStream(uri)
+                            ?.bufferedWriter()?.use { it.write(text) }
+                    }
+                }
+            }
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier            = Modifier.fillMaxSize().padding(vertical = 4.dp),
@@ -140,6 +179,14 @@ fun SurveysManageContent(
                         onClick  = { onEditSurvey(survey.id) },
                         onTake   = { onTakeSurvey(survey.id) },
                         onDelete = { pendingDelete = survey },
+                        onShare  = {
+                            viewModel.exportSurveyText(survey.id) { text ->
+                                if (text != null) {
+                                    pendingShareText = text
+                                    shareLauncher.launch("${survey.title.replace(Regex("[\\\\/:*?\"<>|]"), " ").trim()}.eumeter-survey.json")
+                                }
+                            }
+                        },
                     )
                 }
                 item { Spacer(Modifier.height(24.dp)) }
@@ -230,6 +277,7 @@ private fun SurveyRow(
     onClick: () -> Unit,
     onTake: () -> Unit,
     onDelete: () -> Unit,
+    onShare: () -> Unit = {},
 ) {
     Card(modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)) {
         Row(
@@ -252,6 +300,13 @@ private fun SurveyRow(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+            }
+            IconButton(onClick = onShare) {
+                Icon(
+                    imageVector        = Icons.Outlined.Share,
+                    contentDescription = "Share as file",
+                    tint               = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
             IconButton(onClick = onTake) {
                 Icon(Icons.Outlined.PlayArrow, contentDescription = "Take survey")

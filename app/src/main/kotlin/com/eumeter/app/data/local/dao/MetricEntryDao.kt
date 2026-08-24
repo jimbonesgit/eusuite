@@ -14,6 +14,10 @@ interface MetricEntryDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(entry: MetricEntryEntity): Long
 
+    /** Single-transaction batch — one Flow invalidation for the whole set. */
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertAll(entries: List<MetricEntryEntity>)
+
     @Update
     suspend fun update(entry: MetricEntryEntity)
 

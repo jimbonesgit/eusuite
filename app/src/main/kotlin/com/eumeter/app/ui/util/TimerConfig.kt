@@ -12,6 +12,23 @@ import org.json.JSONObject
 data class TimerOption(val label: String, val targetMs: Long?)
 
 /**
+ * Capture options for a DURATION metric. A missing "timers" key means the
+ * default (stopwatch); an explicit EMPTY array means "no clocks — typed entry
+ * only". Typing a duration in is always available regardless.
+ */
+fun parseCaptureOptions(config: String?): List<TimerOption> = parseTimerOptions(config)
+
+/** True when countdown capture is enabled at all — with presets or as a
+ *  bare marker ({"type":"countdown"} with no minutes = custom-length only). */
+fun countdownEnabled(config: String?): Boolean {
+    val cfg = try { JSONObject(config ?: "{}") } catch (_: Exception) { JSONObject() }
+    val arr = cfg.optJSONArray("timers") ?: return false
+    return (0 until arr.length()).any { i ->
+        arr.optJSONObject(i)?.optString("type") == "countdown"
+    }
+}
+
+/**
  * Parses the timer option list from a metric's config JSON string.
  *
  * Supports two formats:
@@ -28,7 +45,10 @@ fun parseTimerOptions(config: String?): List<TimerOption> {
         return (0 until arr.length()).mapNotNull { i ->
             val t = arr.optJSONObject(i) ?: return@mapNotNull null
             val type    = t.optString("type", "stopwatch")
-            val minutes = t.optInt("minutes", 5)
+            val minutes = t.optInt("minutes", 0)
+            // A countdown with no length is a MARKER (countdown on, custom
+            // length only) — it enables the custom chip, not a preset chip.
+            if (type == "countdown" && minutes <= 0) return@mapNotNull null
             val label   = timerLabel(type, minutes)
             val targetMs = if (type == "countdown") minutes * 60_000L else null
             TimerOption(label, targetMs)
@@ -56,7 +76,7 @@ fun timerOptionsToJson(items: List<TimerEditItem>): JSONArray {
     items.forEach { item ->
         val obj = JSONObject()
         obj.put("type", item.type)
-        if (item.type == "countdown") obj.put("minutes", item.minutes)
+        if (item.type == "countdown" && item.minutes > 0) obj.put("minutes", item.minutes)
         arr.put(obj)
     }
     return arr
@@ -87,11 +107,115 @@ fun parseTimerEditItems(config: String?): List<TimerEditItem> {
     if (arr != null && arr.length() > 0) {
         return (0 until arr.length()).mapNotNull { i ->
             val t = arr.optJSONObject(i) ?: return@mapNotNull null
-            TimerEditItem(t.optString("type", "stopwatch"), t.optInt("minutes", 5))
+            TimerEditItem(t.optString("type", "stopwatch"), t.optInt("minutes", 0))
         }
     }
     val items = mutableListOf<TimerEditItem>()
     if (cfg.optBoolean("enableStopwatch", false)) items.add(TimerEditItem("stopwatch", 0))
     if (cfg.optBoolean("enableCountdown", false)) items.add(TimerEditItem("countdown", cfg.optInt("countdownMinutes", 5)))
     return items
+}
+
+// ── Alarms ────────────────────────────────────────────────────────────────
+
+/**
+ * One alarm row in the edit sheet, mirroring the reset-period vocabulary:
+ * daily/weekly/monthly anchors (same grammar as periodResetAnchor) or an
+ * interval ("rolling" analogue — every N minutes/hours).
+ */
+data class AlarmEditItem(
+    val type       : String = "once",            // "once" | "daily" | "weekly" | "monthly" | "interval"
+    val time       : String = "08:00",           // HH:mm for anchored types
+    val weekdays   : List<String> = listOf("MON"),
+    val daysOfMonth: List<Int> = listOf(1),
+    val everyValue : String = "2",
+    val everyUnit  : String = "hours",           // "minutes" | "hours"
+)
+
+val ALARM_DAY_KEYS = listOf("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
+
+/** Parses the `alarms` config array ({"anchor": …} / {"every": minutes}, plus the legacy {"time","days"} shape). */
+fun parseAlarmEditItems(config: String?): List<AlarmEditItem> {
+    val cfg = try { JSONObject(config ?: "{}") } catch (_: Exception) { JSONObject() }
+    val arr = cfg.optJSONArray("alarms") ?: return emptyList()
+    return (0 until arr.length()).mapNotNull { i ->
+        val o = arr.optJSONObject(i) ?: return@mapNotNull null
+        val every = o.optInt("every", -1)
+        if (every > 0) {
+            val unit = o.optString("unit", "")
+            return@mapNotNull when {
+                unit == "days" || unit == "weeks" -> AlarmEditItem(
+                    type = "interval", everyValue = every.toString(), everyUnit = unit,
+                    time = o.optString("time", "08:00"),
+                )
+                every % 60 == 0 -> AlarmEditItem(type = "interval", everyValue = (every / 60).toString(), everyUnit = "hours")
+                else            -> AlarmEditItem(type = "interval", everyValue = every.toString(), everyUnit = "minutes")
+            }
+        }
+        if (o.optBoolean("once", false)) {
+            return@mapNotNull AlarmEditItem(type = "once", time = o.optString("anchor", "08:00"))
+        }
+        // Anchored (or legacy) — normalise to the anchor grammar first.
+        val anchor = o.optString("anchor", "").ifBlank {
+            val time = o.optString("time", "")
+            if (time.isBlank()) return@mapNotNull null
+            val days = o.optString("days", "").trim()
+            if (days.isBlank()) time else "$days $time"
+        }
+        val parts = anchor.trim().split(" ")
+        if (parts.size >= 2) {
+            val dayPart = parts[0]
+            if (dayPart.any { it.isLetter() }) {
+                AlarmEditItem(
+                    type     = "weekly",
+                    time     = parts[1],
+                    weekdays = dayPart.split(",").map { it.trim().uppercase() }
+                        .filter { it in ALARM_DAY_KEYS }.ifEmpty { listOf("MON") },
+                )
+            } else {
+                AlarmEditItem(
+                    type        = "monthly",
+                    time        = parts[1],
+                    daysOfMonth = dayPart.split(",").mapNotNull { it.trim().toIntOrNull() }
+                        .filter { it in 1..31 }.ifEmpty { listOf(1) },
+                )
+            }
+        } else {
+            AlarmEditItem(type = "daily", time = anchor)
+        }
+    }
+}
+
+/** Serialises alarm edit items for the `"alarms"` config key. */
+fun alarmsToJson(items: List<AlarmEditItem>): JSONArray {
+    val arr = JSONArray()
+    items.forEach { item ->
+        val obj = JSONObject()
+        when (item.type) {
+            "interval" -> {
+                val v = item.everyValue.toIntOrNull() ?: return@forEach
+                if (v <= 0) return@forEach
+                when (item.everyUnit) {
+                    "days", "weeks" -> {
+                        obj.put("every", v)
+                        obj.put("unit", item.everyUnit)
+                        obj.put("time", item.time.trim())
+                    }
+                    "hours" -> obj.put("every", v * 60)
+                    else    -> obj.put("every", v)
+                }
+            }
+            "once"    -> {
+                obj.put("anchor", item.time.trim())
+                obj.put("once", true)
+            }
+            "weekly"  -> obj.put("anchor",
+                ALARM_DAY_KEYS.filter { it in item.weekdays }.joinToString(",") + " " + item.time.trim())
+            "monthly" -> obj.put("anchor",
+                item.daysOfMonth.sorted().joinToString(",") + " " + item.time.trim())
+            else      -> obj.put("anchor", item.time.trim())
+        }
+        arr.put(obj)
+    }
+    return arr
 }

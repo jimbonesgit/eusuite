@@ -105,6 +105,74 @@ class ResetMetricsUseCase @Inject constructor(
                     isReset   = true,
                 )
             )
+            // TO-DO LISTS: the boundary clears COMPLETED tasks only. The full
+            // pre-reset list — ticks included — is already in history; the
+            // unchecked tasks (and any non-task lines) carry into the fresh
+            // period as a new entry. No manual work, nothing lost.
+            if (metric.inputType == Metric.InputType.TODO) {
+                val taskLine = Regex("^(\\s*)[-*] \\[( ?|x|X)]\\s?(.*)$")
+                // Cleanup "never": the boundary still resets, but finished
+                // tasks are the user's to remove — everything carries over.
+                val keepChecked = cfg.optString("todoCleanup", "reset") == "never"
+                val carried = (lastUserEntry.valueText ?: "").lines()
+                    .filter { line ->
+                        val m = taskLine.matchEntire(line)
+                        keepChecked || m == null || !m.groupValues[2].equals("x", ignoreCase = true)
+                    }
+                    .joinToString("\n").trim()
+                if (carried.isNotBlank()) {
+                    metricRepository.insertEntry(
+                        MetricEntry(metricId = metric.id, timestamp = resetTs + 1, valueText = carried)
+                    )
+                }
+            }
+        }
+
+        cleanupTodos(metrics, byMetric, now)
+    }
+
+    /**
+     * TO-DO CLEANUP CADENCE — independent of resets: finished tasks sweep
+     * themselves out on their own schedule (config todoCleanup daily/weekly/
+     * monthly). NO reset row is written — illumination and period semantics
+     * are untouched; the sweep is just a new version with checked lines
+     * removed, so history keeps the full ticked list. Fires at the first
+     * boundary after the last edit; the cleaned row lands AT the boundary,
+     * so it can never fire twice for one boundary.
+     */
+    private suspend fun cleanupTodos(
+        metrics : List<Metric>,
+        byMetric: Map<Long, List<MetricEntry>>,
+        now     : Long,
+    ) {
+        val taskLine = Regex("^(\\s*)[-*] \\[( ?|x|X)]\\s?(.*)$")
+        for (metric in metrics) {
+            if (metric.inputType != Metric.InputType.TODO) continue
+            val cfg = safeCfg(metric.config)
+            val anchor = when (cfg.optString("todoCleanup", "reset")) {
+                "daily"   -> "04:00"
+                "weekly"  -> "MON 04:00"
+                "monthly" -> "1 04:00"
+                else      -> continue
+            }
+            val boundary = periodAnchorMs(anchor, now)
+            if (boundary > now) continue
+            val latest = (byMetric[metric.id] ?: emptyList())
+                .filter { !it.isSummary && !it.isReset }
+                .maxByOrNull { it.timestamp } ?: continue
+            if (latest.timestamp >= boundary) continue
+            val lines = (latest.valueText ?: "").lines()
+            val hasChecked = lines.any { l ->
+                taskLine.matchEntire(l)?.groupValues?.get(2)?.equals("x", ignoreCase = true) == true
+            }
+            if (!hasChecked) continue
+            val cleaned = lines.filter { l ->
+                val m = taskLine.matchEntire(l)
+                m == null || !m.groupValues[2].equals("x", ignoreCase = true)
+            }.joinToString("\n").trim()
+            metricRepository.insertEntry(
+                MetricEntry(metricId = metric.id, timestamp = boundary, valueText = cleaned)
+            )
         }
     }
 
@@ -121,7 +189,7 @@ class ResetMetricsUseCase @Inject constructor(
         // boundaries: the note's "current value" is the latest DB entry that
         // the editor loads, so a rolling clear needs a real reset row too —
         // there is no query-time window that could hide stale content.
-        if (metric.inputType == Metric.InputType.NOTE) return mode == "fixed" || mode == "rolling"
+        if (metric.inputType.isNoteLike) return mode == "fixed" || mode == "rolling"
         return mode == "fixed"
     }
 
@@ -138,7 +206,7 @@ class ResetMetricsUseCase @Inject constructor(
         now          : Long,
     ): Long? {
         // NOTE rolling: clear once the note has gone unedited for the window.
-        if (inputType == Metric.InputType.NOTE &&
+        if (inputType.isNoteLike &&
             effectiveResetMode(cfg, inputType) == "rolling"
         ) {
             val windowMs = (cfg.optDouble("periodHours", 24.0) * 3_600_000.0).toLong()

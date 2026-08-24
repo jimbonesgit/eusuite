@@ -3,6 +3,7 @@ package com.eumeter.app.ui.screens.home
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -29,6 +31,8 @@ import androidx.compose.runtime.getValue
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -63,8 +67,13 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.graphics.TransformOrigin
+import com.eumeter.app.ui.PanelOriginStore
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.ui.Alignment
@@ -90,8 +99,16 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import com.eumeter.app.data.local.entity.RoomEntity
+import com.eumeter.app.data.local.entity.RoomSessionEntity
+import com.eumeter.app.ui.components.panel.RoomDoorInfo
+import com.eumeter.app.ui.components.panel.parseRoomColor
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.OpenInFull
@@ -138,6 +155,12 @@ fun HomeScreen(
     onNavigateToLog: () -> Unit,
     onNavigateToSettings: () -> Unit,
     onEditMetric: (Long) -> Unit,
+    /** Opens the survey builder — reachable from room settings' "+ New survey". */
+    onCreateSurvey: () -> Unit = {},
+    /** Opens the survey builder on an existing survey (room settings' edit). */
+    onEditSurvey: (Long) -> Unit = {},
+    /** Double-tap on a room door: the room's data space in the log. */
+    onOpenRoomData: (Long) -> Unit = {},
     /** Jump to the Log screen pre-filtered to this metric's entries. */
     onViewMetricLog: (Long) -> Unit = {},
     onOpenNote: (Long) -> Unit = {},
@@ -152,6 +175,11 @@ fun HomeScreen(
     val timerStates   by viewModel.timerStates.collectAsStateWithLifecycle()
     val editModeActive         by viewModel.editModeActive.collectAsStateWithLifecycle()
     val currentPage            by viewModel.currentPage.collectAsStateWithLifecycle()
+    val activeRoomId           by viewModel.activeRoomId.collectAsStateWithLifecycle()
+    val rooms                  by viewModel.rooms.collectAsStateWithLifecycle()
+    val activeSessions         by viewModel.activeSessions.collectAsStateWithLifecycle()
+    val roomParamsRequest      by viewModel.roomParamsRequest.collectAsStateWithLifecycle()
+    val alarmRings             by viewModel.alarmRings.collectAsStateWithLifecycle()
     // Close app when back is pressed on the home screen (root destination).
     val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
     val context  = androidx.compose.ui.platform.LocalContext.current
@@ -160,8 +188,8 @@ fun HomeScreen(
     LaunchedEffect(Unit) {
         viewModel.countdownFinished.collect { metricId ->
             val panels = (viewModel.uiState.value as? HomeUiState.Success)?.panels ?: return@collect
-            val panel  = panels.firstOrNull { it.metrics.any { m -> m.id == metricId } } ?: return@collect
-            val sound  = try { org.json.JSONObject(panel.panel.displayConfig).optString("timerSound", "none") }
+            val metric = panels.asSequence().flatMap { it.metrics }.firstOrNull { it.id == metricId } ?: return@collect
+            val sound  = try { org.json.JSONObject(metric.config ?: "{}").optString("timerSound", "none") }
                          catch (_: Exception) { "none" }
             com.eumeter.app.ui.util.playTimerSound(context, sound)
         }
@@ -175,15 +203,47 @@ fun HomeScreen(
     // sheet renders at the screen root (otherwise it nests inside HomePanelGrid
     // → verticalScroll Column and Box.fillMaxSize collapses to wrap-content).
     var settingsPanelId  by remember { mutableStateOf<Long?>(null) }
+    // Add chooser: dead-space taps and the + button offer "new metric" vs
+    // "new panel from an existing metric" (the duplicates path) — once at
+    // least one metric exists. In a room the panel path also chooses in-room
+    // vs SUPER-ROOM.
+    var addChooserOpen by remember { mutableStateOf(false) }
+    var addPickMetric  by remember { mutableStateOf(false) }
+    var addSuperRoom   by remember { mutableStateOf(false) }
+    val requestAddPanel: () -> Unit = {
+        if (allMetrics.isEmpty()) onCreatePanel()
+        else { addPickMetric = false; addSuperRoom = false; addChooserOpen = true }
+    }
+    // Surface switches close every panel-scoped overlay. These states are
+    // hoisted ABOVE key(activeRoomId): a folder, compound manager or edit
+    // sheet opened INSIDE a room would survive the exit and sit over the main
+    // home eating input — an invisible blocker that reads as a frozen screen.
+    LaunchedEffect(activeRoomId) {
+        folderNavStack   = emptyList()
+        compoundManageId = null
+        settingsPanelId  = null
+        addChooserOpen   = false
+    }
     val recentlyLoggedMetricIds by viewModel.recentlyLoggedMetricIds.collectAsStateWithLifecycle()
     val manualEntryState by viewModel.manualEntryState.collectAsStateWithLifecycle()
 
-    // Back: close folder-access overlay, then compound manage, then exit edit-mode, then exit app.
+    // The capture overlay scopes to a room ONLY while its surface is truly
+    // on screen — leaving this screen (log, settings, editors) must never
+    // leave captures silently room-stamped.
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        viewModel.setHomeVisible(true)
+        onDispose { viewModel.setHomeVisible(false) }
+    }
+
+    // Back: close folder-access overlay, then compound manage, then exit
+    // edit-mode, then leave the room the way it was ENTERED (the eumeter home
+    // button is the jump-straight-home path), then exit app.
     BackHandler(enabled = true) {
         when {
             folderNavStack.isNotEmpty() -> folderNavStack = folderNavStack.dropLast(1)
             compoundManageId != null -> compoundManageId = null
             editModeActive           -> viewModel.exitEditMode()
+            activeRoomId != null     -> viewModel.backRoomView()
             else                     -> activity?.finish()
         }
     }
@@ -192,9 +252,15 @@ fun HomeScreen(
     // Pages get at least the full viewport height so horizontal page swipes
     // work anywhere on screen — including low, panel-free dead space.
     val pagerMinHeight = maxHeight
+    val inRoomChrome = activeRoomId != null
+    // Scroll resets on surface change; the state cleanup itself lives in the
+    // ViewModel (transition-only) so screen re-entry never resets anything.
+    // Reset AFTER the outgoing surface has fully faded (80ms) — resetting at
+    // t=0 visibly yanked the still-showing old surface to the top.
+    LaunchedEffect(activeRoomId) { delay(80); scrollState.scrollTo(0) }
     Column(
         modifier = Modifier
-            .statusBarsPadding()
+            .let { if (inRoomChrome) it else it.statusBarsPadding() }
             .navigationBarsPadding()
             // Scroll is always enabled. In edit mode the gesture surface inside HomePanelGrid
             // consumes all events that land on panels, so there is no conflict with drag/resize.
@@ -208,10 +274,46 @@ fun HomeScreen(
                 // plus the dedicated "+ add a panel" zone below the grid.
                 else it.fillMaxSize().verticalScroll(scrollState)
             }
-            .padding(horizontal = 16.dp),
+            .let { if (inRoomChrome) it else it.padding(horizontal = 16.dp) },
     ) {
+        // ── Room mode: a room is its own sub-app. Full-bleed banner in the
+        // room's colour owns the very top of the screen; the gear here is the
+        // ROOM's gear; the normal home header disappears entirely.
+        val chromeRoom = activeRoomId?.let { rooms[it] }
+        var roomSettingsOpen by remember { mutableStateOf(false) }
+        if (chromeRoom != null) {
+            RoomModeHeader(
+                room      = chromeRoom,
+                session   = activeSessions[chromeRoom.id],
+                onExit    = { viewModel.exitRoomView() },
+                onGear    = { roomSettingsOpen = true },
+                onStart   = { viewModel.requestStartSession(chromeRoom.id) },
+                onPause   = { viewModel.pauseSession(chromeRoom.id) },
+                onResume  = { viewModel.resumeSession(chromeRoom.id) },
+                onEnd     = { viewModel.endSession(chromeRoom.id) },
+                onDiscard = { viewModel.discardSession(chromeRoom.id) },
+            )
+            if (roomSettingsOpen) {
+                RoomSettingsDialog(
+                    onCreateTag     = { viewModel.addTag(it) },
+                    room          = chromeRoom,
+                    onSave        = { updated -> viewModel.updateRoom(updated); roomSettingsOpen = false },
+                    onDismiss     = { roomSettingsOpen = false },
+                    onCreateSurvey = onCreateSurvey,
+                    onEditSurvey   = onEditSurvey,
+                    onRepaint      = { hex -> viewModel.repaintRoomContents(chromeRoom.id, hex) },
+                    buildShareText = { cb -> viewModel.exportRoomText(chromeRoom, cb) },
+                    availableTags = viewModel.availableTagNames.collectAsStateWithLifecycle().value,
+                    availableSurveys = viewModel.activeSurveys.collectAsStateWithLifecycle().value,
+                    onArchive     = { viewModel.archiveRoom(chromeRoom.id) },
+                    onDelete      = { viewModel.deleteRoom(chromeRoom.id) },
+                )
+            }
+        }
+        Column(Modifier.let { if (inRoomChrome) it.padding(horizontal = 16.dp) else it }) {
+        if (chromeRoom == null) {
         HomeHeader(
-            onCreateClick = onCreatePanel,
+            onCreateClick = requestAddPanel,
             onNavigate    = { dest ->
                 when (dest) {
                     "manage"   -> onNavigateToManage()
@@ -222,16 +324,72 @@ fun HomeScreen(
                 }
             },
         )
-        Spacer(Modifier.height(24.dp))
+        } // end !inRoom header gate
+        Spacer(Modifier.height(8.dp))
 
+        if (activeRoomId == null && activeSessions.isNotEmpty()) {
+            // Sessions keep running while you're back on the main home — a slim
+            // tinted strip per active session so none is ever forgotten.
+            activeSessions.values.forEach { session ->
+                val room = rooms[session.roomId] ?: return@forEach
+                val accent = parseRoomColor(HomeViewModel.roomBannerColor(room))
+                    ?: MaterialTheme.colorScheme.primary
+                Surface(
+                    shape    = MaterialTheme.shapes.small,
+                    color    = accent.copy(alpha = 0.15f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 2.dp)
+                        .clickable { viewModel.enterRoomView(session.roomId) },
+                ) {
+                    Text(
+                        text     = room.name +
+                            if (session.pauseStartedAt != null) "  ·  session paused — tap to return"
+                            else "  ·  session active — tap to return",
+                        style    = MaterialTheme.typography.labelMedium,
+                        color    = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+        }
+        Spacer(Modifier.height(16.dp))
+
+        // Surface switch = a clean SEQUENCED fade-through: the old surface
+        // fades fully out (80ms) FIRST, then the new one fades in with a
+        // slight grow — from the tapped door when entering a room. Never two
+        // live grids on screen at once: the old overlapped crossfade plus the
+        // shared scroll/pager state was exactly the artifact factory.
+        AnimatedContent(
+            targetState = activeRoomId,
+            transitionSpec = {
+                val enteringRoom = targetState != null
+                (fadeIn(tween(160, delayMillis = 80)) + scaleIn(
+                    animationSpec   = tween(160, delayMillis = 80),
+                    initialScale    = if (enteringRoom) 0.94f else 0.97f,
+                    transformOrigin = if (enteringRoom) PanelOriginStore.origin
+                                      else TransformOrigin.Center,
+                )).togetherWith(fadeOut(tween(80)))
+            },
+            label = "home-surface",
+        ) { surfaceRoomId ->
+        // A surface animating OUT must go DEAF to the shared page/scroll
+        // state — reacting mid-exit is what looked like "snapping back to
+        // home": the dying pager animated to the new surface's page.
+        val isActiveSurface by rememberUpdatedState(surfaceRoomId == activeRoomId)
         when (val state = uiState) {
             is HomeUiState.Loading -> { /* Empty — grid appears as data loads */ }
 
             is HomeUiState.Success -> {
+                // ── Surface filter: the main home and each room are separate
+                // panel spaces sharing this one screen.
+                val surfacePanels = state.panels.filter { it.panel.roomId == surfaceRoomId }
                 // ── Home pages: filter to the current page; keep currentPage valid
                 // when a page empties out (its last panel moved/deleted).
-                val pages = viewModel.pagesOf(state.panels)
+                val pages = viewModel.pagesOf(surfacePanels)
                 LaunchedEffect(pages, currentPage) {
+                    if (!isActiveSurface) return@LaunchedEffect
                     if (currentPage !in pages) {
                         viewModel.setCurrentPage(
                             pages.minByOrNull { abs(it - currentPage) } ?: 0
@@ -251,6 +409,7 @@ fun HomeScreen(
                 // Programmatic page changes (dots, edge-dwell flips,
                 // emptied-page correction) animate the pager.
                 LaunchedEffect(currentPage, pages) {
+                    if (!isActiveSurface) return@LaunchedEffect
                     val idx = pages.indexOf(currentPage)
                     if (idx >= 0 && idx != pagerState.currentPage) {
                         // Programmatic flip (edge-dwell carry, dot tap, emptied
@@ -264,7 +423,9 @@ fun HomeScreen(
                 // User swipes settle → currentPage follows.
                 LaunchedEffect(pagerState) {
                     snapshotFlow { pagerState.settledPage }.collect { idx ->
-                        pagesLatest.getOrNull(idx)?.let { viewModel.setCurrentPage(it) }
+                        if (isActiveSurface) {
+                            pagesLatest.getOrNull(idx)?.let { viewModel.setCurrentPage(it) }
+                        }
                     }
                 }
 
@@ -279,8 +440,8 @@ fun HomeScreen(
                     Spacer(Modifier.height(8.dp))
                 }
 
-                if (state.panels.isEmpty()) {
-                    HomeEmptyState(onCreatePanel = onCreatePanel)
+                if (surfaceRoomId == null && state.panels.isEmpty()) {
+                    HomeEmptyState(onCreatePanel = requestAddPanel)
                 } else {
                     HorizontalPager(
                         state                   = pagerState,
@@ -293,15 +454,17 @@ fun HomeScreen(
                         modifier                = Modifier.heightIn(min = pagerMinHeight),
                     ) { pageIdx ->
                         val pageValue  = pages.getOrNull(pageIdx) ?: return@HorizontalPager
-                        val pagePanels = state.panels.filter { it.panel.gridPage == pageValue }
+                        val pagePanels = surfacePanels.filter { it.panel.gridPage == pageValue }
                         HomePanelGrid(
                             panels                  = pagePanels,
+                            minSurfaceHeight        = pagerMinHeight,
                             allMetrics              = allMetrics,
                             timerStates             = timerStates,
+                            alarmRings              = alarmRings,
                             editModeActive          = editModeActive,
                             recentlyLoggedMetricIds = recentlyLoggedMetricIds,
                             viewModel               = viewModel,
-                            onCreatePanel           = onCreatePanel,
+                            onCreatePanel           = requestAddPanel,
                             onCompoundTap           = { panelId -> compoundManageId = panelId },
                             onFolderOpen            = { panelId -> folderNavStack = listOf(panelId) },
                             onEditMetric            = onEditMetric,
@@ -309,8 +472,22 @@ fun HomeScreen(
                             onTimerStart            = { metricId, targetMs -> viewModel.startTimer(metricId, targetMs) },
                             onOpenSettings          = { panelId -> settingsPanelId = panelId },
                             onAddMetricToPanel      = { panelId -> onCreateMetricInPanel(panelId) },
-                            onOpenNote              = onOpenNote,
-                            onTakeSurvey            = onTakeSurvey,
+                            // Standing-note edits and survey sittings are data
+                            // too — the session gate covers them like any tap.
+                            onOpenNote              = { id -> if (viewModel.sessionGateOk()) onOpenNote(id) },
+                            onTakeSurvey            = { id -> if (viewModel.sessionGateOk()) onTakeSurvey(id) },
+                            onOpenRoom              = { roomId -> viewModel.enterRoomView(roomId) },
+                            onViewRoomData          = onOpenRoomData,
+                            roomDoorInfo            = { roomId ->
+                                rooms[roomId]?.let { room ->
+                                    RoomDoorInfo(
+                                        name           = room.name,
+                                        bannerColorHex = HomeViewModel.roomBannerColor(room),
+                                        sessionActive  = activeSessions.containsKey(roomId),
+                                        sessionPaused  = activeSessions[roomId]?.pauseStartedAt != null,
+                                    )
+                                }
+                            },
                         )
                     }
                 }
@@ -324,8 +501,166 @@ fun HomeScreen(
                 )
             }
         }
+        } // end AnimatedContent(activeRoomId)
         Spacer(Modifier.height(96.dp))
+        } // end inner padded Column
     } // end Column
+
+    // ── Gentle nudge: tried to record in a room with no session running ──
+    val sessionNudgeRoomId by viewModel.sessionNudgeRoomId.collectAsStateWithLifecycle()
+    sessionNudgeRoomId?.let { nudgeRoomId ->
+        val nudgeRoom = rooms[nudgeRoomId]
+        LaunchedEffect(nudgeRoomId) {
+            delay(4_000L)
+            viewModel.dismissSessionNudge()
+        }
+        val accent = parseRoomColor(nudgeRoom?.let { HomeViewModel.roomBannerColor(it) })
+            ?: MaterialTheme.colorScheme.primary
+        Surface(
+            shape          = MaterialTheme.shapes.large,
+            color          = accent.copy(alpha = 0.92f),
+            tonalElevation = 4.dp,
+            modifier       = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 96.dp, start = 24.dp, end = 24.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier          = Modifier.padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+            ) {
+                Text(
+                    text  = "No session running — start one to record here",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color.White,
+                )
+                Spacer(Modifier.width(8.dp))
+                TextButton(onClick = {
+                    viewModel.dismissSessionNudge()
+                    viewModel.requestStartSession(nudgeRoomId)
+                }) { Text("Start", color = Color.White) }
+            }
+        }
+    }
+
+    // ── Add chooser dialog ───────────────────────────────────────────────
+    if (addChooserOpen) {
+        val inRoom = activeRoomId != null
+        AlertDialog(
+            onDismissRequest = { addChooserOpen = false },
+            title            = { Text(if (addPickMetric) "New panel — pick its metric" else "Add") },
+            text             = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (!addPickMetric) {
+                        TextButton(
+                            onClick  = { addChooserOpen = false; onCreatePanel() },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(Modifier.fillMaxWidth()) {
+                                Text("New metric", style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    text  = "Define something new to measure" +
+                                        (if (inRoom) " — it belongs to this room" else ""),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        TextButton(
+                            onClick  = { addPickMetric = true },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(Modifier.fillMaxWidth()) {
+                                Text("New panel for an existing metric", style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    text  = "Another door to a metric you already have — same metric, same data, one more place to use it.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    } else {
+                        if (inRoom) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                androidx.compose.material3.FilterChip(
+                                    selected = !addSuperRoom,
+                                    onClick  = { addSuperRoom = false },
+                                    label    = { Text("In this room") },
+                                )
+                                androidx.compose.material3.FilterChip(
+                                    selected = addSuperRoom,
+                                    onClick  = { addSuperRoom = true },
+                                    label    = { Text("Super-room") },
+                                )
+                            }
+                            Text(
+                                text  = if (addSuperRoom)
+                                    "SUPER-ROOM — NOT room data. The metric stays in your general space; " +
+                                        "this panel is only a window to it from inside the room. Everything " +
+                                        "recorded through it goes to your general log and backup, never into " +
+                                        "this room's record. Sessions ignore it: no gate, no clean-slate " +
+                                        "reset, no session link. It looks visibly different so it never " +
+                                        "passes for room data."
+                                else
+                                    "In this room: the metric becomes part of this room — its data belongs " +
+                                        "to the room's record, in the app and in the backup.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (addSuperRoom) MaterialTheme.colorScheme.error
+                                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Column(
+                            Modifier
+                                .heightIn(max = 320.dp)
+                                .verticalScroll(rememberScrollState()),
+                        ) {
+                            allMetrics
+                                .filter {
+                                    it.inputType != com.eumeter.app.domain.model.Metric.InputType.SPACER &&
+                                        it.inputType != com.eumeter.app.domain.model.Metric.InputType.ROOM
+                                }
+                                .forEach { m ->
+                                    TextButton(
+                                        onClick  = {
+                                            viewModel.createPanelForMetric(m.id, superRoom = inRoom && addSuperRoom)
+                                            addChooserOpen = false
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Text(
+                                            text     = m.label() + "   \u00b7   " + m.inputType.displayName,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    }
+                                }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { addChooserOpen = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    // ── Session start prompts (opening a room that defines them) ─────────
+    roomParamsRequest?.let { room ->
+        RoomParamsDialog(
+            room      = room,
+            onConfirm = { paramsJson -> viewModel.startSession(room.id, paramsJson) },
+            onDismiss = { viewModel.dismissRoomParams() },
+        )
+    }
+    val startSurveyRequest by viewModel.startSurveyRequest.collectAsStateWithLifecycle()
+    startSurveyRequest?.let { req ->
+        RoomStartSurveySheet(
+            room      = req.room,
+            survey    = req.survey,
+            onConfirm = { answers -> viewModel.startSessionWithSurvey(req.room.id, req.survey, answers) },
+            onDismiss = { viewModel.dismissStartSurvey() },
+        )
+    }
 
     // ── Page-edge drop-zone bars: full screen height, rendered at screen
     // level (the per-page grids only span their own content height).
@@ -391,6 +726,13 @@ fun HomeScreen(
             CompoundFolderAccessOverlay(
                 panelWithMetrics        = target,
                 timerStates             = timerStates,
+                alarmRings              = alarmRings,
+                onAlarmRespond          = { metricId -> viewModel.respondToAlarm(metricId) },
+                onAlarmDismiss          = { metricId -> viewModel.dismissAlarmAsMissed(metricId) },
+                onAlarmToggle           = { metricId -> viewModel.toggleAlarmArmed(metricId) },
+                onAlarmSnooze           = { metricId, mins -> viewModel.snoozeAlarm(metricId, mins) },
+                onLogDuration           = { metricId, secs -> viewModel.logIntValue(metricId, secs) },
+                onViewMetric            = { metricId -> folderNavStack = emptyList(); onViewMetricLog(metricId) },
                 recentlyLoggedMetricIds = recentlyLoggedMetricIds,
                 showBack                = folderNavStack.size > 1,
                 onBack                  = { folderNavStack = folderNavStack.dropLast(1) },
@@ -423,8 +765,8 @@ fun HomeScreen(
                 onTimerStart  = { metricId, targetMs -> viewModel.startTimer(metricId, targetMs) },
                 onTimerStop   = { metricId -> viewModel.stopAndLogTimer(metricId) },
                 onTimerCancel = { metricId -> viewModel.resetTimer(metricId) },
-                onOpenNote    = onOpenNote,
-                onTakeSurvey  = onTakeSurvey,
+                onOpenNote    = { id -> if (viewModel.sessionGateOk()) onOpenNote(id) },
+                onTakeSurvey  = { id -> if (viewModel.sessionGateOk()) onTakeSurvey(id) },
             )
         } else {
             folderNavStack = emptyList()
@@ -484,8 +826,33 @@ fun HomeScreen(
                 return null
             }
             val targetPwm = findSettingsTarget(settingsId, allPanels)
+            val doorRoomId = targetPwm?.takeIf { it.metrics.isEmpty() }?.let {
+                runCatching {
+                    org.json.JSONObject(it.panel.displayConfig).optLong("roomDoorFor", -1L).takeIf { id -> id > 0 }
+                }.getOrNull()
+            }
             if (targetPwm == null) {
                 settingsPanelId = null
+            } else if (doorRoomId != null) {
+                val room = rooms[doorRoomId]
+                if (room == null) {
+                    settingsPanelId = null
+                } else {
+                    RoomSettingsDialog(
+                    onCreateTag     = { viewModel.addTag(it) },
+                        room          = room,
+                        onSave        = { updated -> viewModel.updateRoom(updated); settingsPanelId = null },
+                        onDismiss     = { settingsPanelId = null },
+                        onCreateSurvey = onCreateSurvey,
+                        onEditSurvey   = onEditSurvey,
+                        onRepaint      = { hex -> viewModel.repaintRoomContents(room.id, hex) },
+                        buildShareText = { cb -> viewModel.exportRoomText(room, cb) },
+                        availableTags = viewModel.availableTagNames.collectAsStateWithLifecycle().value,
+                        availableSurveys = viewModel.activeSurveys.collectAsStateWithLifecycle().value,
+                        onArchive     = { viewModel.archiveRoom(room.id) },
+                        onDelete      = { viewModel.deleteRoom(room.id) },
+                    )
+                }
             } else if (targetPwm.metrics.size == 1) {
                 // Single-metric panel — editing IS metric editing. Route to the
                 // full metric editor; size is adjustable via drag, no extra sheet needed.
@@ -496,6 +863,7 @@ fun HomeScreen(
                 }
             } else {
                 PanelEditSheet(
+                    onDuplicate = { viewModel.duplicatePanel(targetPwm.panel.id) },
                     panelWithMetrics      = targetPwm,
                     allMetrics            = allMetrics,
                     onDismiss             = { settingsPanelId = null },
@@ -584,6 +952,11 @@ private fun HomeHeader(
     }
 }
 
+/** True when this panel is a SUPER-ROOM window: rendered inside a room but
+ *  deliberately NOT of the room — its metric and data stay general. */
+private fun isSuperRoomConfig(displayConfig: String): Boolean =
+    runCatching { org.json.JSONObject(displayConfig).optBoolean("superRoom") }.getOrDefault(false)
+
 @Composable
 private fun HomeEmptyState(onCreatePanel: () -> Unit) {
     Box(
@@ -597,6 +970,13 @@ private fun HomeEmptyState(onCreatePanel: () -> Unit) {
                 text      = "Welcome to eumeter",
                 style     = MaterialTheme.typography.headlineMedium,
                 color     = MaterialTheme.colorScheme.onBackground,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text      = "know thyself",
+                style     = MaterialTheme.typography.titleSmall,
+                color     = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(12.dp))
@@ -661,6 +1041,7 @@ private fun HomePanelGrid(
     panels                  : List<PanelWithMetrics>,
     allMetrics              : List<Metric>,
     timerStates             : Map<Long, HomeViewModel.TimerState>,
+    alarmRings              : Map<Long, com.eumeter.app.data.time.AlarmEngine.PendingFire>,
     editModeActive          : Boolean,
     recentlyLoggedMetricIds : Set<Long>,
     viewModel               : HomeViewModel,
@@ -674,6 +1055,10 @@ private fun HomePanelGrid(
     onAddMetricToPanel      : (panelId: Long) -> Unit = {},
     onOpenNote              : (metricId: Long) -> Unit = {},
     onTakeSurvey            : (surveyId: Long) -> Unit = {},
+    onOpenRoom              : (roomId: Long) -> Unit = {},
+    onViewRoomData          : (roomId: Long) -> Unit = {},
+    roomDoorInfo            : (Long) -> RoomDoorInfo? = { null },
+    minSurfaceHeight        : androidx.compose.ui.unit.Dp = 0.dp,
 ) {
     val density       = androidx.compose.ui.platform.LocalDensity.current
     val haptics       = LocalHapticFeedback.current
@@ -965,6 +1350,14 @@ private fun HomePanelGrid(
                                 }
                             },
                             onTimerStart  = { metricId, targetMs -> onTimerStart(metricId, targetMs) },
+                            alarmRings     = alarmRings,
+                            onAlarmRespond = { metricId -> viewModel.respondToAlarm(metricId) },
+                            onAlarmDismiss = { metricId -> viewModel.dismissAlarmAsMissed(metricId) },
+                            onAlarmToggle  = { metricId -> viewModel.toggleAlarmArmed(metricId) },
+                            onAlarmSnooze  = { metricId, mins -> viewModel.snoozeAlarm(metricId, mins) },
+                            onLogDuration  = { metricId, secs -> viewModel.logIntValue(metricId, secs) },
+                            onViewMetric   = onViewMetricLog,
+                            onViewedChildChanged = { label -> viewModel.setCompoundViewedChild(pwm.panel.id, label) },
                             onTimerStop   = { metricId -> viewModel.stopAndLogTimer(metricId) },
                             onTimerCancel = { metricId -> viewModel.resetTimer(metricId) },
                             onCompoundTap = {
@@ -987,8 +1380,26 @@ private fun HomePanelGrid(
                                 viewModel.activateManualEntry(metricId, isInteger, unit, current)
                             },
                             onOpenNote    = onOpenNote,
+                            onToggleTodo  = { metricId, line -> viewModel.toggleTodoTask(metricId, line) },
                             onTakeSurvey  = onTakeSurvey,
+                            onOpenRoom    = onOpenRoom,
+                            onViewRoomData = onViewRoomData,
+                            roomDoorInfo  = roomDoorInfo,
                         )
+                        if (isSuperRoomConfig(pwm.panel.displayConfig)) {
+                            // SUPER-ROOM window: visibly NOT of the room —
+                            // hard-cut corners against everything else's
+                            // rounded ones.
+                            Box(
+                                Modifier
+                                    .matchParentSize()
+                                    .border(
+                                        2.dp,
+                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                        androidx.compose.foundation.shape.CutCornerShape(14.dp),
+                                    ),
+                            )
+                        }
                         } // end wrapping drag Box
                     },
                 )
@@ -1046,6 +1457,7 @@ private fun HomePanelGrid(
         if (editModeActive) {
             EditPanelGrid(
                 panels            = panels,
+                compoundViewedChild = viewModel.compoundViewedChild.collectAsStateWithLifecycle().value,
                 externalDragId    = tDragId,
                 onMove            = { id, c, r, cs, rs ->
                     viewModel.updatePanelGrid(id, c, r, cs, rs)
@@ -1092,17 +1504,40 @@ private fun HomePanelGrid(
         }
         } // end shared Box (normal-grid + EditPanelGrid overlay)
 
+        // Everything below the grid, down to (at least) the bottom of the
+        // viewport, is the tap-to-add zone — a tap on a sparse page's lower
+        // half must never land on nothing. Height = whatever the page's min
+        // height leaves after the grid, floored at the old 160dp.
+        val deadZoneHeight = with(density) {
+            val rows = panels.maxOfOrNull { it.panel.gridRow + it.panel.gridRowSpan } ?: 0
+            val gridHeightPx = if (rows > 0) rows * rowStride - gapPx else 0f
+            maxOf(160.dp.toPx(), minSurfaceHeight.toPx() - gridHeightPx).toDp()
+        }
         Box(
             modifier         = Modifier
                 .fillMaxWidth()
-                // Pure dead space below the grid: keeps sparse pages tall enough
-                // that the pager has plenty of surface to grab horizontally.
-                .height(160.dp)
-                .let { if (!editModeActive && panels.size < 4) it.clickable { onCreatePanel() } else it },
-            contentAlignment = Alignment.Center,
+                .height(deadZoneHeight)
+                // Tap-to-add works, but stays lowkey: no ripple — the zone must
+                // never read as its own illuminated rectangle in the layout.
+                .let {
+                    if (!editModeActive) it.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication        = null,
+                    ) { onCreatePanel() }
+                    // In edit mode the same dead space is the exit: tapping
+                    // nothing means "done editing".
+                    else it.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication        = null,
+                    ) { viewModel.exitEditMode() }
+                },
+            // Top-anchored: the zone may now be viewport-tall, and the hint
+            // belongs just under the grid, not floating mid-screen.
+            contentAlignment = Alignment.TopCenter,
         ) {
             if (!editModeActive && panels.size < 4) {
                 Text(
+                    modifier = Modifier.padding(top = 72.dp),
                     text  = "+ add a panel",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
@@ -1218,6 +1653,10 @@ private fun CompoundFolderOverlay(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    // Tall folders must never trap content below the screen —
+                    // cap the card and let its inside scroll while open.
+                    .heightIn(max = 560.dp)
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp)
                     .padding(top = 20.dp, bottom = 16.dp),
             ) {
@@ -1393,6 +1832,13 @@ private fun CompoundFolderOverlay(
 private fun CompoundFolderAccessOverlay(
     panelWithMetrics        : PanelWithMetrics,
     timerStates             : Map<Long, HomeViewModel.TimerState>,
+    alarmRings              : Map<Long, com.eumeter.app.data.time.AlarmEngine.PendingFire> = emptyMap(),
+    onAlarmRespond          : (metricId: Long) -> Unit = {},
+    onAlarmDismiss          : (metricId: Long) -> Unit = {},
+    onAlarmToggle           : (metricId: Long) -> Unit = {},
+    onAlarmSnooze           : (metricId: Long, minutes: Int) -> Unit = { _, _ -> },
+    onLogDuration           : (metricId: Long, secs: Long) -> Unit = { _, _ -> },
+    onViewMetric            : (metricId: Long) -> Unit = {},
     recentlyLoggedMetricIds : Set<Long>,
     showBack         : Boolean = false,
     onBack           : () -> Unit = {},
@@ -1529,6 +1975,13 @@ private fun CompoundFolderAccessOverlay(
                                 onTimerStart  = { targetMs -> onTimerStart(item.id, targetMs) },
                                 onTimerStop   = { onTimerStop(item.id) },
                                 onTimerCancel = { onTimerCancel(item.id) },
+                                alarmRing      = alarmRings[item.id],
+                                onAlarmRespond = { onAlarmRespond(item.id) },
+                                onAlarmDismiss = { onAlarmDismiss(item.id) },
+                                onAlarmToggle  = { onAlarmToggle(item.id) },
+                                onAlarmSnooze  = { mins -> onAlarmSnooze(item.id, mins) },
+                                onLogDuration  = onLogDuration,
+                                onViewData     = { onViewMetric(item.id) },
                                 onOpenNote    = onOpenNote,
                                 onTakeSurvey  = onTakeSurvey,
                                 modifier      = Modifier.fillMaxSize(),
@@ -1565,6 +2018,7 @@ private fun CompoundFolderAccessOverlay(
 @Composable
 private fun EditPanelGrid(
     panels           : List<PanelWithMetrics>,
+    compoundViewedChild: Map<Long, String> = emptyMap(),
     onMove           : (id: Long, col: Int, row: Int, colSpan: Int, rowSpan: Int) -> Unit,
     onDisplace       : (movingId: Long, newCol: Int, newRow: Int, newColSpan: Int, newRowSpan: Int, displacedId: Long) -> Unit,
     onCompound       : (movingId: Long, targetId: Long) -> Unit,
@@ -1685,20 +2139,35 @@ private fun EditPanelGrid(
                 val tileW = effective.gridColSpan * cellWidthPx + (effective.gridColSpan - 1) * gapPx
                 val tileH = effective.gridRowSpan * cellHeightPx + (effective.gridRowSpan - 1) * gapPx
 
-                EditPanelTile(
-                    pwm                 = pwm,
-                    widthPx             = tileW,
-                    heightPx            = tileH,
-                    isOriginPlaceholder = isDragging,
-                    isCompoundTarget    = (!isDragging && compoundTargetId == pwm.panel.id),
-                    compoundGlowAlpha   = if (!isDragging && compoundTargetId == pwm.panel.id) compoundGlowAlpha else 0f,
-                    modifier            = Modifier.offset {
+                Box(
+                    modifier = Modifier.offset {
                         IntOffset(
                             (effective.gridCol * colStride).roundToInt(),
                             (effective.gridRow * rowStride).roundToInt(),
                         )
                     },
-                )
+                ) {
+                    EditPanelTile(
+                        pwm                 = pwm,
+                        widthPx             = tileW,
+                        heightPx            = tileH,
+                        isOriginPlaceholder = isDragging,
+                        viewedChild         = compoundViewedChild[pwm.panel.id],
+                        isCompoundTarget    = (!isDragging && compoundTargetId == pwm.panel.id),
+                        compoundGlowAlpha   = if (!isDragging && compoundTargetId == pwm.panel.id) compoundGlowAlpha else 0f,
+                    )
+                    if (isSuperRoomConfig(pwm.panel.displayConfig)) {
+                        Box(
+                            Modifier
+                                .matchParentSize()
+                                .border(
+                                    2.dp,
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                    androidx.compose.foundation.shape.CutCornerShape(14.dp),
+                                ),
+                        )
+                    }
+                }
             }
 
             // ── 2. Landing ghost outline (only during drag) ───────────────────
@@ -1742,6 +2211,7 @@ private fun EditPanelGrid(
                         widthPx             = floatW,
                         heightPx            = floatH,
                         isOriginPlaceholder = false,
+                        viewedChild         = compoundViewedChild[floatPwm.panel.id],
                         isFloating          = true,
                         modifier            = Modifier
                             .offset {
@@ -2157,6 +2627,7 @@ private fun EditPanelTile(
     isFloating          : Boolean = false,
     isCompoundTarget    : Boolean = false,
     compoundGlowAlpha   : Float   = 0f,
+    viewedChild         : String? = null,
     modifier            : Modifier = Modifier,
 ) {
     val density  = androidx.compose.ui.platform.LocalDensity.current
@@ -2217,8 +2688,12 @@ private fun EditPanelTile(
             val panelName = try {
                 org.json.JSONObject(pwm.panel.displayConfig).optString("panelName", "")
             } catch (_: Exception) { "" }
+            // Entering edit from a child page keeps that child identifiable —
+            // the tile leads with the child you were on.
             val label = when {
                 isSpacerPanel          -> "Spacer"
+                isCompound && viewedChild != null ->
+                    viewedChild + (if (panelName.isNotBlank()) "\u000A· " + panelName + " ·" else "")
                 panelName.isNotBlank() -> panelName
                 else -> pwm.metrics.joinToString(separator = " · ") { it.label() }
                             .ifBlank { "Panel" }
@@ -2322,7 +2797,7 @@ private fun EditPillVisual(
     }
 }
 
-// ── Manual numeric entry dialog ──────────────────────────────────────────────
+// ── Manual numeric entry pop-out ─────────────────────────────────────────────
 
 @Composable
 private fun ManualEntryDialog(
@@ -2333,10 +2808,48 @@ private fun ManualEntryDialog(
     var text by remember(state.metricId) { mutableStateOf("") }
     val focusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
     LaunchedEffect(state.metricId) { focusRequester.requestFocus() }
-    ModalBottomSheet(
-        onDismissRequest = onCancel,
-        sheetState       = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    // The value LIVES in its panel: the entry card pops OUT of the tapped
+    // panel (scale + travel from its on-screen spot) instead of arriving as
+    // an external sheet from the bottom of the screen.
+    val progress = remember(state.metricId) { Animatable(0f) }
+    LaunchedEffect(state.metricId) { progress.animateTo(1f, tween(200)) }
+    BackHandler { onCancel() }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.4f * progress.value))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication        = null,
+            ) { onCancel() }
+            .imePadding(),
+        contentAlignment = Alignment.Center,
     ) {
+        var cardCenter by remember { mutableStateOf<Offset?>(null) }
+        Surface(
+            shape          = MaterialTheme.shapes.large,
+            color          = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 6.dp,
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .onGloballyPositioned { cardCenter = it.boundsInRoot().center }
+                .graphicsLayer {
+                    val p    = progress.value
+                    val from = PanelOriginStore.originPx
+                    val to   = cardCenter
+                    if (from != null && to != null) {
+                        translationX = (from.x - to.x) * (1f - p)
+                        translationY = (from.y - to.y) * (1f - p)
+                    }
+                    scaleX = 0.3f + 0.7f * p
+                    scaleY = 0.3f + 0.7f * p
+                    alpha  = (p * 2.5f).coerceAtMost(1f)
+                }
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication        = null,
+                ) { /* consume — tapping the card must not dismiss */ },
+        ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -2376,6 +2889,7 @@ private fun ManualEntryDialog(
                 TextButton(onClick = onCancel) { Text("Cancel") }
                 TextButton(onClick = { onCommit(text) }) { Text("Save") }
             }
+        }
         }
     }
 }
@@ -2770,4 +3284,562 @@ private fun EditFolderPopup(
             }
         }
     }
+}
+
+// ── Rooms ─────────────────────────────────────────────────────────────────────
+
+/**
+ * Room mode chrome: a room is a sub-app, and this header makes that
+ * unmistakable — a full-bleed banner in the room's colour that owns the very
+ * top of the screen. Back arrow leaves the room (session untouched); the gear
+ * is the ROOM's settings. Sessions are explicit: nothing records until Start.
+ */
+@Composable
+private fun RoomModeHeader(
+    room     : RoomEntity,
+    session  : RoomSessionEntity?,
+    onExit   : () -> Unit,
+    onGear   : () -> Unit,
+    onStart  : () -> Unit,
+    onPause  : () -> Unit,
+    onResume : () -> Unit,
+    onEnd    : () -> Unit,
+    onDiscard: () -> Unit,
+) {
+    val accent = parseRoomColor(HomeViewModel.roomBannerColor(room))
+        ?: MaterialTheme.colorScheme.primary
+    val paused = session?.pauseStartedAt != null
+    var confirmDiscard by remember(session?.id) { mutableStateOf(false) }
+
+    var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(session?.id, paused) {
+        if (session == null) return@LaunchedEffect
+        while (true) { nowMs = System.currentTimeMillis(); delay(1_000L) }
+    }
+    val elapsedMs = session?.let { sess ->
+        val pausedTotal = sess.pausedAccumMs + (sess.pauseStartedAt?.let { nowMs - it } ?: 0L)
+        (nowMs - sess.startedAt - pausedTotal).coerceAtLeast(0L)
+    } ?: 0L
+    val h = elapsedMs / 3_600_000
+    val mm = (elapsedMs / 60_000) % 60
+    val sec = (elapsedMs / 1_000) % 60
+    val clock = if (h > 0) "%d:%02d:%02d".format(h, mm, sec) else "%02d:%02d".format(mm, sec)
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(accent.copy(alpha = 0.28f))
+            .statusBarsPadding()
+            // Breathing room: the banner owns the top edge but its content
+            // shouldn't press against the status bar.
+            .padding(horizontal = 8.dp)
+            .padding(top = 10.dp, bottom = 14.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onExit) {
+                Icon(
+                    Icons.AutoMirrored.Outlined.ArrowBack,
+                    contentDescription = "Leave room (session keeps its state)",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text     = room.name,
+                    style    = MaterialTheme.typography.titleLarge,
+                    color    = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text  = when {
+                        session == null -> "room · no session running"
+                        paused          -> "session paused · $clock"
+                        else            -> "session active · $clock"
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            IconButton(onClick = onGear) {
+                Icon(
+                    Icons.Outlined.Settings,
+                    contentDescription = "Room settings",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+        Row(
+            verticalAlignment     = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            modifier              = Modifier.fillMaxWidth().padding(start = 8.dp),
+        ) {
+            if (session == null) {
+                FilledTonalButton(onClick = onStart) { Text("Start session") }
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text  = "Nothing records until you start.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                TextButton(onClick = if (paused) onResume else onPause) {
+                    Text(if (paused) "Resume" else "Pause")
+                }
+                TextButton(onClick = onEnd) { Text("Save & end") }
+                TextButton(onClick = { confirmDiscard = !confirmDiscard }) {
+                    Text("Discard", color = MaterialTheme.colorScheme.error)
+                }
+            }
+        }
+        if (confirmDiscard && session != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier          = Modifier.padding(start = 16.dp),
+            ) {
+                Text(
+                    text     = "Throw this session away — not a data point?",
+                    style    = MaterialTheme.typography.labelSmall,
+                    color    = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = { onDiscard(); confirmDiscard = false }) {
+                    Text("Discard session", color = MaterialTheme.colorScheme.error)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The room's START SURVEY, asked inline when a session begins — preliminary
+ * data about the new sitting (condition, subject, context…). Each question's
+ * own type decides its input: Likert and multiple choice are forced choices,
+ * free response is text, numeric is a number. Answers save as a REAL survey
+ * response so they analyze with every other sitting of that survey.
+ */
+@Composable
+private fun RoomStartSurveySheet(
+    room     : RoomEntity,
+    survey   : com.eumeter.app.domain.model.Survey,
+    onConfirm: (List<com.eumeter.app.domain.model.SurveyAnswer>) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val numeric = remember(survey.id) { mutableStateMapOf<Long, Double>() }
+    val texts   = remember(survey.id) { mutableStateMapOf<Long, String>() }
+    val requiredMet = survey.questions.filter { it.isRequired }.all { q ->
+        numeric.containsKey(q.id) || !texts[q.id].isNullOrBlank()
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title            = { Text("${room.name} — ${survey.title}") },
+        text             = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier            = Modifier.verticalScroll(rememberScrollState()),
+            ) {
+                survey.questions.forEach { q ->
+                    Column {
+                        Text(
+                            text  = q.prompt + if (q.isRequired) " *" else "",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        when (q.type) {
+                            com.eumeter.app.domain.model.SurveyQuestion.Type.LIKERT -> {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                ) {
+                                    (q.scaleMin..q.scaleMax).forEach { v ->
+                                        FilterChip(
+                                            selected = numeric[q.id] == v.toDouble(),
+                                            onClick  = { numeric[q.id] = v.toDouble() },
+                                            label    = { Text(v.toString()) },
+                                        )
+                                    }
+                                }
+                                numeric[q.id]?.let { sel ->
+                                    q.pointLabels.getOrNull(sel.toInt() - q.scaleMin)?.let {
+                                        Text(it, style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            }
+                            com.eumeter.app.domain.model.SurveyQuestion.Type.MULTIPLE_CHOICE -> {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                ) {
+                                    q.options.forEach { opt ->
+                                        val selected = texts[q.id]?.split("|")?.contains(opt) == true
+                                        FilterChip(
+                                            selected = selected,
+                                            onClick  = {
+                                                texts[q.id] = if (q.allowMultiple) {
+                                                    val cur = texts[q.id]?.split("|")?.filter { it.isNotBlank() }.orEmpty()
+                                                    (if (selected) cur - opt else cur + opt).joinToString("|")
+                                                } else opt
+                                            },
+                                            label    = { Text(opt) },
+                                        )
+                                    }
+                                }
+                            }
+                            com.eumeter.app.domain.model.SurveyQuestion.Type.NUMERIC -> {
+                                OutlinedTextField(
+                                    value         = texts[q.id] ?: "",
+                                    onValueChange = { t ->
+                                        texts[q.id] = t
+                                        t.toDoubleOrNull()?.let { numeric[q.id] = it } ?: numeric.remove(q.id)
+                                    },
+                                    singleLine = true,
+                                    modifier   = Modifier.fillMaxWidth(),
+                                )
+                            }
+                            else -> { // FREE_RESPONSE, DATE, TIME — free text
+                                OutlinedTextField(
+                                    value         = texts[q.id] ?: "",
+                                    onValueChange = { texts[q.id] = it },
+                                    minLines      = 1,
+                                    maxLines      = 4,
+                                    modifier      = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            FilledTonalButton(
+                enabled = requiredMet,
+                onClick = {
+                    val answers = survey.questions.mapNotNull { q ->
+                        val num = if (q.type == com.eumeter.app.domain.model.SurveyQuestion.Type.LIKERT ||
+                                      q.type == com.eumeter.app.domain.model.SurveyQuestion.Type.NUMERIC)
+                            numeric[q.id] else null
+                        val txt = if (num == null) texts[q.id]?.takeIf { it.isNotBlank() } else null
+                        if (num == null && txt == null) null
+                        else com.eumeter.app.domain.model.SurveyAnswer(
+                            questionId = q.id, valueNumeric = num, valueText = txt,
+                        )
+                    }
+                    onConfirm(answers)
+                },
+            ) { Text("Start session") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+/**
+ * LEGACY start prompts ("label: a|b|c" lines) — superseded by start surveys;
+ * kept so rooms configured before the change keep working.
+ */
+@Composable
+private fun RoomParamsDialog(
+    room     : RoomEntity,
+    onConfirm: (paramsJson: String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val prompts = remember(room.config) { HomeViewModel.roomPrompts(room) }
+    val answers = remember(room.config) { mutableStateMapOf<String, String>() }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title            = { Text("${room.name} — new session") },
+        text             = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                prompts.forEach { prompt ->
+                    val label   = prompt.substringBefore(":").trim()
+                    val options = prompt.substringAfter(":", "").split("|")
+                        .map { it.trim() }.filter { it.isNotEmpty() }
+                    if (options.size >= 2) {
+                        Column {
+                            Text(label, style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                options.forEach { opt ->
+                                    FilterChip(
+                                        selected = answers[prompt] == opt,
+                                        onClick  = { answers[prompt] = opt },
+                                        label    = { Text(opt) },
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        OutlinedTextField(
+                            value         = answers[prompt] ?: "",
+                            onValueChange = { answers[prompt] = it },
+                            label         = { Text(prompt) },
+                            singleLine    = true,
+                            modifier      = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            FilledTonalButton(onClick = {
+                val json = org.json.JSONObject()
+                prompts.forEach { p -> answers[p]?.takeIf { it.isNotBlank() }?.let { json.put(p, it) } }
+                onConfirm(json.toString())
+            }) { Text("Start session") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** Room settings via the door panel's gear: name, banner colour, start prompts. */
+@Composable
+private fun RoomSettingsDialog(
+    room            : RoomEntity,
+    onSave          : (RoomEntity) -> Unit,
+    onDismiss       : () -> Unit,
+    onCreateSurvey  : (() -> Unit)? = null,
+    onEditSurvey    : ((Long) -> Unit)? = null,
+    onRepaint       : ((String) -> Unit)? = null,
+    buildShareText  : ((String) -> Unit) -> Unit = { it("") },
+    availableTags   : List<String> = emptyList(),
+    availableSurveys: List<com.eumeter.app.domain.model.Survey> = emptyList(),
+    onArchive       : (() -> Unit)? = null,
+    onDelete        : (() -> Unit)? = null,
+    onCreateTag     : (String) -> Unit = {},
+) {
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    var showDeleteConfirm by remember(room.id) { mutableStateOf(false) }
+    var name by remember(room.id) { mutableStateOf(room.name) }
+    var colorHex by remember(room.id) { mutableStateOf(HomeViewModel.roomBannerColor(room) ?: "") }
+    // (colour edited below with the app's ONE standard picker — the banner is
+    // simply the room's colour, not a separate decision)
+    var roomTags by remember(room.id) { mutableStateOf(HomeViewModel.roomTags(room)) }
+    var captureScopes by remember(room.id) {
+        mutableStateOf(
+            com.eumeter.app.ui.components.CAPTURE_KINDS.associate { (kind, _) ->
+                kind to com.eumeter.app.domain.roomCaptureScope(room.config, kind)
+            },
+        )
+    }
+    var requireSession by remember(room.id) {
+        mutableStateOf(
+            runCatching { org.json.JSONObject(room.config).optBoolean("requireSession", true) }
+                .getOrDefault(true),
+        )
+    }
+    var startSurveyId by remember(room.id) {
+        mutableStateOf(
+            runCatching {
+                org.json.JSONObject(room.config).optLong("startSurveyId", -1L).takeIf { it > 0 }
+            }.getOrNull()
+        )
+    }
+    var sessionCleanSlate by remember(room.id) {
+        mutableStateOf(
+            runCatching { org.json.JSONObject(room.config).optBoolean("sessionCleanSlate", true) }
+                .getOrDefault(true),
+        )
+    }
+    // One builder for the saved room so EVERY path out of this dialog (Save,
+    // "+ New survey", "Edit survey") carries the draft — navigating away must
+    // never silently discard what was being built.
+    fun builtRoom(): RoomEntity {
+        val cfg = runCatching { org.json.JSONObject(room.config) }.getOrDefault(org.json.JSONObject())
+        if (colorHex.isBlank()) cfg.remove("bannerColorHex") else cfg.put("bannerColorHex", colorHex.trim())
+        startSurveyId?.let { cfg.put("startSurveyId", it) } ?: cfg.remove("startSurveyId")
+        roomTags?.takeIf { it.isNotBlank() }?.let { cfg.put("tags", it) } ?: cfg.remove("tags")
+        if (requireSession) cfg.remove("requireSession") else cfg.put("requireSession", false)
+        cfg.remove("roomCaptures")   // legacy single switch — superseded per kind
+        if (captureScopes.values.all { it == "general" }) cfg.remove("captureScope")
+        else cfg.put("captureScope", org.json.JSONObject().apply {
+            captureScopes.forEach { (k, v) -> if (v != "general") put(k, v) }
+        })
+        if (sessionCleanSlate) cfg.remove("sessionCleanSlate") else cfg.put("sessionCleanSlate", false)
+        return room.copy(name = name.trim().ifBlank { room.name }, config = cfg.toString())
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title            = { Text("Room settings") },
+        text             = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value         = name,
+                    onValueChange = { name = it },
+                    label         = { Text("Name") },
+                    singleLine    = true,
+                    modifier      = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    text  = "Room colour",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                com.eumeter.app.ui.screens.manage.ColourPickerRow(
+                    selectedHex = colorHex.ifBlank { null },
+                    onSelectHex = { hex -> colorHex = hex ?: "" },
+                )
+                // Lowkey bulk action: recolour the room's existing metrics to
+                // match. Overwrites their custom colours, so confirm first.
+                if (onRepaint != null && colorHex.isNotBlank()) {
+                    var confirmRepaint by remember(room.id) { mutableStateOf(false) }
+                    TextButton(onClick = {
+                        if (confirmRepaint) {
+                            onRepaint(colorHex)
+                            confirmRepaint = false
+                        } else confirmRepaint = true
+                    }) {
+                        Text(
+                            if (confirmRepaint) "Tap again — repaints every metric in this room"
+                            else "Repaint room contents to match",
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                }
+                // ── Start survey: a real survey asked when a session starts —
+                // each question's own type decides forced choice vs free text.
+                Text(
+                    text  = "Start survey — asked when a session begins",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                ) {
+                    androidx.compose.material3.FilterChip(
+                        selected = startSurveyId == null,
+                        onClick  = { startSurveyId = null },
+                        label    = { Text("None") },
+                    )
+                    availableSurveys.forEach { sv ->
+                        androidx.compose.material3.FilterChip(
+                            selected = startSurveyId == sv.id,
+                            onClick  = { startSurveyId = sv.id },
+                            label    = { Text(sv.title) },
+                        )
+                    }
+                    if (onCreateSurvey != null) {
+                        androidx.compose.material3.FilterChip(
+                            selected = false,
+                            // Save the draft FIRST — building a survey must
+                            // never discard the room being configured.
+                            onClick  = { onSave(builtRoom()); onCreateSurvey() },
+                            label    = { Text("+ New survey") },
+                        )
+                    }
+                }
+                run {
+                    val sid = startSurveyId
+                    if (sid != null && onEditSurvey != null) {
+                        TextButton(onClick = { onSave(builtRoom()); onEditSurvey(sid) }) {
+                            Text("Edit selected survey", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+                Text(
+                    text  = "Build or import surveys in Manage → Surveys. Answers save as normal survey responses, linked to the session.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                val shareContext = androidx.compose.ui.platform.LocalContext.current
+                var pendingShareText by remember { mutableStateOf<String?>(null) }
+                val shareLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+                    androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")
+                ) { uri ->
+                    val text = pendingShareText
+                    pendingShareText = null
+                    if (uri != null && text != null) {
+                        runCatching {
+                            shareContext.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(text) }
+                        }
+                    }
+                }
+                com.eumeter.app.ui.components.CaptureScopeSelector(
+                    scopes   = captureScopes,
+                    onChange = { kind, scope -> captureScopes = captureScopes + (kind to scope) },
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier          = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Require a session to record",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface)
+                        Text(
+                            text  = if (requireSession)
+                                        "Recording needs a running session; entries link to it."
+                                    else
+                                        "Record freely — entries link to a session only while one runs.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                        )
+                    }
+                    androidx.compose.material3.Switch(
+                        checked         = requireSession,
+                        onCheckedChange = { checked -> requireSession = checked },
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier          = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("New session starts clean",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface)
+                        Text(
+                            text  = if (sessionCleanSlate)
+                                        "Starting a session clears every metric in the room — a blank slate, even for never-resetting metrics. Past data stays."
+                                    else
+                                        "Metrics carry their state from one session into the next.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                        )
+                    }
+                    androidx.compose.material3.Switch(
+                        checked         = sessionCleanSlate,
+                        onCheckedChange = { c -> sessionCleanSlate = c },
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                com.eumeter.app.ui.components.TagPickerSection(
+                    onCreateTag   = onCreateTag,
+                    currentTags   = roomTags,
+                    availableTags = availableTags,
+                    onTagsChanged = { roomTags = it },
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = {
+                        buildShareText { text ->
+                            pendingShareText = text
+                            shareLauncher.launch("${room.name.replace(Regex("[\\\\/:*?\"<>|]"), " ").trim()}.eumeter-room.json")
+                        }
+                    }) { Text("Share file") }
+                    Spacer(Modifier.weight(1f))
+                    if (onArchive != null) TextButton(onClick = { onArchive(); onDismiss() }) { Text("Archive") }
+                    if (onDelete != null) TextButton(onClick = { showDeleteConfirm = true }) {
+                        Text("Delete", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+                if (showDeleteConfirm) {
+                    Text(
+                        text  = "Delete this room? Its sessions stay in your data; the room, its door and its layout are removed. Tap Delete again to confirm.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    TextButton(onClick = { onDelete?.invoke(); onDismiss() }) {
+                        Text("Delete room permanently", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            FilledTonalButton(onClick = { onSave(builtRoom()) }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }

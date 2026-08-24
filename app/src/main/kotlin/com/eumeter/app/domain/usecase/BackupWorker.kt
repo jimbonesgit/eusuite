@@ -30,9 +30,14 @@ class BackupWorker(
             applicationContext,
             BackupWorkerEntryPoint::class.java,
         )
-        return when (entryPoint.backupUseCase()()) {
+        return when (val result = entryPoint.backupUseCase()(trigger = "daily worker")) {
             is BackupResult.Success -> Result.success()
-            is BackupResult.Error   -> Result.retry()
+            is BackupResult.Error   ->
+                // No folder chosen = nothing to back up to — retrying can't
+                // help and would just burn the backoff budget. Real failures
+                // (flaky provider listings, IO errors) retry with backoff.
+                if (result.message.contains("No storage folder", ignoreCase = true)) Result.success()
+                else Result.retry()
         }
     }
 

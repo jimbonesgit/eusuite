@@ -12,6 +12,7 @@ import com.eumeter.app.data.local.dao.MetricEntryDao
 import com.eumeter.app.data.local.dao.NoteDao
 import com.eumeter.app.data.local.dao.PanelDao
 import com.eumeter.app.data.local.dao.PulseDao
+import com.eumeter.app.data.local.dao.RoomDao
 import com.eumeter.app.data.local.dao.SurveyDao
 import com.eumeter.app.data.local.dao.TagDao
 import com.eumeter.app.data.repository.MetricRepositoryImpl
@@ -64,6 +65,13 @@ object DatabaseModule {
                 com.eumeter.app.data.local.MIGRATION_21_22,
                 com.eumeter.app.data.local.MIGRATION_22_23,
                 com.eumeter.app.data.local.MIGRATION_23_24,
+                com.eumeter.app.data.local.MIGRATION_24_25,
+                com.eumeter.app.data.local.MIGRATION_25_26,
+                com.eumeter.app.data.local.MIGRATION_26_27,
+                com.eumeter.app.data.local.MIGRATION_27_28,
+                com.eumeter.app.data.local.MIGRATION_28_29,
+                com.eumeter.app.data.local.MIGRATION_29_30,
+                com.eumeter.app.data.local.MIGRATION_30_31,
             )
             .build()
 
@@ -98,6 +106,9 @@ object DatabaseModule {
 
     @Provides
     fun provideAnnotationDao(db: EumeterDatabase): AnnotationDao = db.annotationDao()
+
+    @Provides
+    fun provideRoomDao(db: EumeterDatabase): RoomDao = db.roomDao()
 }
 
 @Module

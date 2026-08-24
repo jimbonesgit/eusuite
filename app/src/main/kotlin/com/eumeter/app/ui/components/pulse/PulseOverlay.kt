@@ -1,6 +1,5 @@
 package com.eumeter.app.ui.components.pulse
 
-import android.media.MediaRecorder
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -129,6 +128,7 @@ fun PulseOverlay(
     viewModel: PulseViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val activeRoomIdForPulse by viewModel.activeRoomId.collectAsStateWithLifecycle()
     val availableTagNames by viewModel.availableTagNames.collectAsStateWithLifecycle()
     val storageFolderUri by viewModel.storageFolderUri.collectAsStateWithLifecycle()
 
@@ -200,8 +200,17 @@ fun PulseOverlay(
     // Free-note discard/undo state.
     var freeNoteDiscardedText       by remember { mutableStateOf("") }
     var showFreeNoteDiscardChip     by remember { mutableStateOf(false) }
-    var discardedRecorder           by remember { mutableStateOf<MediaRecorder?>(null) }
-    var audioSheetResumeRecorder    by remember { mutableStateOf<MediaRecorder?>(null) }
+    // A live recording session survives in AudioRecorderController — if one
+    // exists when the overlay (re)appears (screen was locked, app reopened),
+    // bring its sheet back instead of leaving a headless recorder running.
+    LaunchedEffect(Unit) {
+        if (viewModel.audioRecorder.state.value.phase !=
+            com.eumeter.app.data.audio.AudioRecorderController.Phase.IDLE && !showDiscardChip
+        ) {
+            audioAutoStart = false
+            showAudioSheet = true
+        }
+    }
 
     // Track which annotation field was last focused so we can restore the IME
     // focus to the same field when the sheet re-opens (e.g. after hue picker).
@@ -719,9 +728,9 @@ fun PulseOverlay(
                 key(entry.originTimestamp) {
                     if (!entry.hasBeenAnnotated) {
                         val label = when (entry.originType) {
-                            EntryOrigin.PULSE     -> "Pulse ${entry.pulseScore}  ·  tap to annotate"
-                            EntryOrigin.NOTE      -> "Word  ·  tap to annotate"
-                            EntryOrigin.HUE       -> "Hue  ·  tap to annotate"
+                            EntryOrigin.PULSE     -> "Pulse ${entry.pulseScore}  ·  tap to edit"
+                            EntryOrigin.NOTE      -> "Word  ·  tap to edit"
+                            EntryOrigin.HUE       -> "Hue  ·  tap to edit"
                             EntryOrigin.FREE_NOTE -> "Quick note  ·  tap to edit"
                             EntryOrigin.AUDIO     -> "Audio  ·  tap to edit"
                         }
@@ -770,30 +779,17 @@ fun PulseOverlay(
                         audioAutoStart              = false
                         audioSheetRecoveredPath     = discardedAudioPath
                         audioSheetRecoveredMs       = discardedAudioMs
-                        audioSheetResumeRecorder    = discardedRecorder
-                        discardedRecorder           = null
                         showAudioSheet              = true
                     },
                     onExpire      = {
-                        discardedRecorder?.let { r ->
-                            try { r.stop() } catch (_: Exception) {}
-                            r.release()
-                        }
-                        discardedRecorder       = null
+                        // The parked session (recorder, mic service, file) is
+                        // discarded by the controller; a leftover recovered
+                        // file from a DEAD session is deleted separately.
+                        val sessionPath = viewModel.audioRecorder.state.value.path
+                        viewModel.audioRecorder.discardAndDelete()
                         val path = discardedAudioPath
-                        if (path.isNotEmpty()) {
-                            if (path.startsWith("content://")) {
-                                // SAF documents need DocumentsContract; plain
-                                // ContentResolver.delete() throws and orphaned
-                                // the file in the synced backup folder.
-                                runCatching {
-                                    android.provider.DocumentsContract.deleteDocument(
-                                        context.contentResolver, Uri.parse(path),
-                                    )
-                                }
-                            } else {
-                                File(path).takeIf { it.exists() }?.delete()
-                            }
+                        if (path.isNotEmpty() && path != sessionPath) {
+                            viewModel.audioRecorder.deleteAudioFile(path)
                         }
                         discardedAudioPath      = ""
                         audioSheetRecoveredPath = ""
@@ -920,6 +916,10 @@ fun PulseOverlay(
                     onSingleTap        = {
                         if (!isOnHome) {
                             onNavigateToHome()
+                        } else if (activeRoomIdForPulse != null) {
+                            // Inside a room the button is the door back to the
+                            // REAL home — never a pulse capture.
+                            viewModel.exitRoomToHome()
                         } else if (pulseTapModeActive) {
                             // Commit only if user actually selected a value
                             val hadSelection   = tapHasSelection
@@ -1260,6 +1260,17 @@ fun PulseOverlay(
                         }  // closes slider Box
                     }  // closes Row
                     // Word + hue swatch side by side.
+                    // Recorded time — the retroactive correction, right on the patch.
+                    annotatingEntry?.let { ae ->
+                        com.eumeter.app.ui.components.EntryTimeField(
+                            timestamp   = ae.originTimestamp,
+                            tzOffsetMin = null,
+                            onApply     = { newTs ->
+                                viewModel.updateEntryTime(ae.originTimestamp, newTs)
+                                annotatingEntry = ae.copy(originTimestamp = newTs)
+                            },
+                        )
+                    }
                     Row(
                         modifier              = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1411,11 +1422,12 @@ fun PulseOverlay(
     // ── Simple word sheet (drag-diagonal / Word) ──────────────────────────────
     if (showWordSheet) {
         var wordText       by remember { mutableStateOf("") }
+        var wordTags       by remember { mutableStateOf<String?>(null) }
         val wordFocus      = remember { FocusRequester() }
         InlineBottomSheet(
             onDismiss = {
                 val trimmed = wordText.trim()
-                if (trimmed.isNotBlank()) viewModel.logNote(trimmed)
+                if (trimmed.isNotBlank()) viewModel.logNote(trimmed, wordTags)
                 showWordSheet = false
             },
         ) {
@@ -1434,13 +1446,20 @@ fun PulseOverlay(
                     maxLines      = 4,
                     modifier      = Modifier.fillMaxWidth().focusRequester(wordFocus),
                 )
+                TagPickerSection(
+                    currentTags   = wordTags,
+                    availableTags = availableTagNames,
+                    onTagsChanged = { wordTags = it },
+                    onCreateTag   = { viewModel.addTag(it) },
+                    modifier      = Modifier.fillMaxWidth(),
+                )
                 Row(
                     horizontalArrangement = Arrangement.End,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     FilledTonalButton(onClick = {
                         val trimmed = wordText.trim()
-                        if (trimmed.isNotBlank()) viewModel.logNote(trimmed)
+                        if (trimmed.isNotBlank()) viewModel.logNote(trimmed, wordTags)
                         wordText = ""
                         showWordSheet = false
                     }) { Text("Save") }
@@ -1484,6 +1503,7 @@ fun PulseOverlay(
                     currentTags   = freeNoteTags,
                     availableTags = availableTagNames,
                     onTagsChanged = { freeNoteTags = it },
+                    onCreateTag   = { viewModel.addTag(it) },
                     modifier      = Modifier.fillMaxWidth(),
                 )
                 Row(
@@ -1516,22 +1536,22 @@ fun PulseOverlay(
     if (showAudioSheet) {
         val addToTs = audioReplaceTimestamp
         AudioSheet(
+            audio               = viewModel.audioRecorder,
             autoStart           = audioAutoStart,
             initialDurationMs   = audioSheetInitialDurationMs,
             initialNoteText     = audioSheetInitialNoteText,
             initialTags         = audioSheetInitialTags,
             availableTags       = availableTagNames,
+            onCreateTag         = { viewModel.addTag(it) },
             recoveredAudioPath  = audioSheetRecoveredPath,
             recoveredDurationMs = audioSheetRecoveredMs,
-            resumeRecorder      = audioSheetResumeRecorder,
             storageFolderUri    = storageFolderUri,
-            onDiscardPending    = { path, ms, note, recorder ->
+            onDiscardPending    = { path, ms, note ->
                 discardedAudioPath = path
                 discardedAudioMs   = ms
                 discardedNote      = note
                 discardedReplaceTs = audioReplaceTimestamp
                 discardedInitialMs = audioSheetInitialDurationMs
-                discardedRecorder  = recorder
                 showDiscardChip    = true
             },
             onSave            = { path, ms, text, tags ->
@@ -1554,7 +1574,6 @@ fun PulseOverlay(
                 audioSheetInitialDurationMs = 0L
                 audioSheetInitialNoteText   = ""
                 audioSheetInitialTags       = null
-                audioSheetResumeRecorder    = null
                 // Keep recoveredPath/Ms if a discard chip is pending — the chip
                 // needs them to reopen the sheet.
                 if (!showDiscardChip) {
@@ -1571,6 +1590,7 @@ fun PulseOverlay(
     if (showNoteEditSheet) {
         val noteEditEntry  = annotatingEntry
         val noteEditFocus  = remember { FocusRequester() }
+        var noteEditTags by remember(noteEditEntry?.noteId) { mutableStateOf(noteEditEntry?.noteTags) }
         InlineBottomSheet(
             onDismiss = {
                 val text = noteEditText.text.trim()
@@ -1594,6 +1614,16 @@ fun PulseOverlay(
                     .padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                TagPickerSection(
+                    currentTags   = noteEditTags,
+                    availableTags = availableTagNames,
+                    onTagsChanged = { t ->
+                        noteEditTags = t
+                        noteEditEntry?.noteId?.let { viewModel.updateNoteTags(it, t) }
+                    },
+                    onCreateTag   = { viewModel.addTag(it) },
+                    modifier      = Modifier.fillMaxWidth(),
+                )
                 OutlinedTextField(
                     value         = noteEditText,
                     onValueChange = { noteEditText = it },

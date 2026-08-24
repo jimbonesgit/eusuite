@@ -6,18 +6,31 @@ import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.Panel
 import com.eumeter.app.domain.model.PanelWithMetrics
 import com.eumeter.app.domain.model.allMetricIds
+import com.eumeter.app.data.local.dao.RoomDao
+import com.eumeter.app.data.local.entity.RoomEntity
+import com.eumeter.app.data.local.entity.RoomSessionEntity
 import com.eumeter.app.domain.repository.MetricRepository
 import com.eumeter.app.domain.repository.PanelRepository
+import com.eumeter.app.domain.model.Survey
+import com.eumeter.app.domain.model.SurveyAnswer
+import com.eumeter.app.domain.model.SurveyResponse
+import com.eumeter.app.domain.repository.SurveyRepository
+import com.eumeter.app.domain.repository.TagRepository
 import com.eumeter.app.domain.usecase.LogMetricEntryUseCase
 import com.eumeter.app.domain.usecase.ObservePanelsWithLatestEntriesUseCase
 import com.eumeter.app.domain.usecase.ResetMetricsUseCase
+import com.eumeter.app.ui.ActiveRoomStore
 import com.eumeter.app.ui.EntryUndoStore
 import com.eumeter.app.ui.util.label
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -27,6 +40,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import javax.inject.Inject
 
@@ -44,14 +59,40 @@ class HomeViewModel @Inject constructor(
     private val metricRepository: MetricRepository,
     private val entryUndoStore: EntryUndoStore,
     private val resetMetrics: ResetMetricsUseCase,
+    private val roomDao: RoomDao,
+    private val activeRoomStore: ActiveRoomStore,
+    private val surveyRepository: SurveyRepository,
+    private val timeKeeper: com.eumeter.app.data.time.TimeKeeper,
+    private val alarmEngine: com.eumeter.app.data.time.AlarmEngine,
+    private val tagRepository: TagRepository,
 ) : ViewModel() {
+
+    /** panelId → label of the child page the user last had visible on a
+     *  compound pager, so edit mode can show WHICH child you came from. */
+    private val _compoundViewedChild = MutableStateFlow<Map<Long, String>>(emptyMap())
+    val compoundViewedChild: StateFlow<Map<Long, String>> = _compoundViewedChild.asStateFlow()
+
+    fun setCompoundViewedChild(panelId: Long, label: String?) {
+        _compoundViewedChild.value =
+            if (label == null) _compoundViewedChild.value - panelId
+            else _compoundViewedChild.value + (panelId to label)
+    }
+
+    /** Inline tag creation from any picker on this screen joins the managed list. */
+    fun addTag(name: String) {
+        viewModelScope.launch { tagRepository.insert(name) }
+    }
+
+    /** Managed tag names — rooms (like everything else) are taggable. */
+    val availableTagNames: StateFlow<List<String>> = tagRepository.observeAll()
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     private val _uiState = MutableStateFlow<HomeUiState>(HomeUiState.Loading)
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
 
     /** All non-archived metrics, for the panel-edit compound picker. */
     val allMetrics: StateFlow<List<Metric>> = metricRepository.observeActive()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     // ── Home pages ──────────────────────────────────────────────────────────────
     // Pages exist implicitly as the distinct Panel.gridPage values (see Panel).
@@ -78,9 +119,11 @@ class HomeViewModel @Inject constructor(
                     pwm.childPanels.flatMap { emptyChildren(it) } +
                         pwm.childPanels.filter { child ->
                             child.metrics.isEmpty() && child.childPanels.isEmpty() &&
-                                !runCatching {
-                                    JSONObject(child.panel.displayConfig).optBoolean("spacer", false)
-                                }.getOrDefault(false)
+                                runCatching {
+                                    val cfg = JSONObject(child.panel.displayConfig)
+                                    // Spacers and room doors are deliberately metric-less.
+                                    !cfg.optBoolean("spacer", false) && cfg.optLong("roomDoorFor", -1L) <= 0
+                                }.getOrDefault(true)
                         }
                 tops.flatMap { emptyChildren(it) }.forEach { empty ->
                     panelRepository.deletePanel(empty.panel)
@@ -89,10 +132,417 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    private val _currentPage = MutableStateFlow(0)
-    val currentPage: StateFlow<Int> = _currentPage.asStateFlow()
+    val currentPage: StateFlow<Int> = activeRoomStore.currentPage
 
-    fun setCurrentPage(page: Int) { _currentPage.value = page }
+    init {
+        // Surface-change cleanup fires ONLY on real room enter/exit — drop(1)
+        // skips the initial value, so returning to the home SCREEN (from the
+        // log, manage, create flow…) never resets the viewed page/edit state.
+        viewModelScope.launch {
+            activeRoomStore.activeRoomId
+                .drop(1)
+                .collect {
+                    exitEditMode()
+                    activeRoomStore.setPage(0)
+                    _dragEdgeDir.value = null
+                }
+        }
+    }
+
+    // ── Rooms ───────────────────────────────────────────────────────────────
+    // A room is a separate homescreen entered through a door panel; its panels
+    // carry roomId. activeRoomId is the VIEW state (null = main home) — the
+    // session lifecycle is independent, so users can leave a room and come
+    // back with the session still running (or paused).
+
+    val activeRoomId: StateFlow<Long?> = activeRoomStore.activeRoomId
+
+    // Lazily, NOT WhileSubscribed: home must never cold-compose inside a room
+    // with rooms/sessions momentarily empty (see freeze note above).
+    val rooms: StateFlow<Map<Long, RoomEntity>> = roomDao.observeRooms()
+        .map { list -> list.associateBy { it.id } }
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyMap())
+
+    /** roomId → active session (running or paused). Drives door indicators + home strip. */
+    val activeSessions: StateFlow<Map<Long, RoomSessionEntity>> =
+        roomDao.observeActiveSessions()
+            .map { list -> list.associateBy { it.roomId } }
+            .stateIn(viewModelScope, SharingStarted.Lazily, emptyMap())
+
+    // ── Session gate ────────────────────────────────────────────────────────
+    // Inside a room, data only records DURING a session — otherwise the tap
+    // becomes a gentle nudge to start one. Outside rooms, never gates.
+    private val _sessionNudgeRoomId = MutableStateFlow<Long?>(null)
+    val sessionNudgeRoomId: StateFlow<Long?> = _sessionNudgeRoomId.asStateFlow()
+    fun dismissSessionNudge() { _sessionNudgeRoomId.value = null }
+
+    /** True when recording is allowed right now; raises the nudge otherwise.
+     *  Super-room panels are windows OUT of the room — recording through
+     *  them is general recording, so the room's gate has no say. */
+    fun sessionGateOk(metricId: Long? = null): Boolean {
+        val roomId = activeRoomStore.activeRoomId.value ?: return true
+        if (activeSessions.value.containsKey(roomId)) return true
+        if (metricId != null && !metricInRoom(metricId, roomId)) return true
+        // Rooms choose their own discipline: session-required rooms nudge and
+        // block; organisation-style rooms record freely (entries simply carry
+        // no session link until a session is running).
+        val requires = rooms.value[roomId]?.config?.let { cfg ->
+            runCatching { org.json.JSONObject(cfg).optBoolean("requireSession", true) }.getOrDefault(true)
+        } ?: true
+        if (!requires) return true
+        _sessionNudgeRoomId.value = roomId
+        return false
+    }
+
+    /** Whether [metricId] sits on any panel of [roomId] that is not a
+     *  super-room window (children resolve through their compound parent). */
+    private fun metricInRoom(metricId: Long, roomId: Long): Boolean {
+        val panels = (uiState.value as? HomeUiState.Success)?.panels ?: return true
+        fun ownedIn(p: PanelWithMetrics): Boolean {
+            val superWindow = runCatching {
+                JSONObject(p.panel.displayConfig).optBoolean("superRoom")
+            }.getOrDefault(false)
+            if (superWindow) return false
+            return p.metrics.any { it.id == metricId } || p.childPanels.any { ownedIn(it) }
+        }
+        return panels.filter { it.panel.roomId == roomId }.any { ownedIn(it) }
+    }
+
+    /** Set when opening a room that defines start prompts and has no active session. */
+    private val _roomParamsRequest = MutableStateFlow<RoomEntity?>(null)
+    val roomParamsRequest: StateFlow<RoomEntity?> = _roomParamsRequest.asStateFlow()
+
+    /** Start-survey flow: the room + its loaded survey, awaiting answers. */
+    data class StartSurveyRequest(val room: RoomEntity, val survey: Survey)
+    private val _startSurveyRequest = MutableStateFlow<StartSurveyRequest?>(null)
+    val startSurveyRequest: StateFlow<StartSurveyRequest?> = _startSurveyRequest.asStateFlow()
+    fun dismissStartSurvey() { _startSurveyRequest.value = null }
+
+    /** Active surveys, for the room-settings start-survey picker. */
+    val activeSurveys: StateFlow<List<Survey>> = surveyRepository.observeActiveSurveys()
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+
+    /**
+     * Entering a room is just WALKING IN — look around, configure, leave.
+     * Nothing is recorded until the user explicitly starts a session, so a
+     * room never feels like a trap with a clock already running.
+     */
+    fun setHomeVisible(visible: Boolean) { activeRoomStore.setHomeVisible(visible) }
+
+    fun enterRoomView(roomId: Long) {
+        activeRoomStore.enter(roomId)
+    }
+
+    /** System back inside a room: return to the frame it was entered from. */
+    fun backRoomView() {
+        activeRoomStore.back()
+    }
+
+    fun dismissRoomParams() { _roomParamsRequest.value = null }
+
+    /**
+     * Start button. Precedence: a configured START SURVEY (a real survey — its
+     * per-question types decide forced-choice vs free text) → legacy line
+     * prompts → immediate start.
+     */
+    fun requestStartSession(roomId: Long) {
+        viewModelScope.launch {
+            if (roomDao.getActiveSession(roomId) != null) return@launch
+            val room = roomDao.getRoomById(roomId) ?: return@launch
+            val startSurveyId = runCatching {
+                JSONObject(room.config).optLong("startSurveyId", -1L).takeIf { it > 0 }
+            }.getOrNull()
+            val survey = startSurveyId?.let { surveyRepository.getSurvey(it) }
+            when {
+                survey != null && survey.questions.isNotEmpty() ->
+                    _startSurveyRequest.value = StartSurveyRequest(room, survey)
+                roomPrompts(room).isNotEmpty() -> _roomParamsRequest.value = room
+                else -> startSession(roomId, null)
+            }
+        }
+    }
+
+    /**
+     * Completes the start survey: the answers are saved as a REAL survey
+     * response (analyzable with every other sitting of that survey), and the
+     * session records the linkage in its params.
+     */
+    fun startSessionWithSurvey(roomId: Long, survey: Survey, answers: List<SurveyAnswer>) {
+        _startSurveyRequest.value = null
+        viewModelScope.launch {
+            val responseId = surveyRepository.saveResponse(
+                SurveyResponse(
+                    surveyId    = survey.id,
+                    completedAt = System.currentTimeMillis(),
+                    answers     = answers,
+                )
+            )
+            startSession(
+                roomId,
+                JSONObject()
+                    .put("startSurveyId", survey.id)
+                    .put("startSurveyResponseId", responseId)
+                    .toString(),
+            )
+        }
+    }
+
+    /**
+     * A session is its OWN thing: a blank slate on both edges. One reset row
+     * per room metric — even never-resetting ones (a session boundary is not
+     * a period boundary) — clears panels, standing notes and projections;
+     * everything recorded stays intact underneath (session-linked rows keep
+     * their link). Runs at session START (fresh desk) and at save/discard
+     * (a closed session leaves nothing lying out). Super-room windows are
+     * NOT room data and are never touched.
+     */
+    private suspend fun writeCleanSlateResets(roomId: Long) {
+        val room = roomDao.getRoomById(roomId)
+        val cleanSlate = runCatching {
+            JSONObject(room?.config ?: "{}").optBoolean("sessionCleanSlate", true)
+        }.getOrDefault(true)
+        if (!cleanSlate) return
+        val now = System.currentTimeMillis()
+        fun metricsOf(p: com.eumeter.app.domain.model.PanelWithMetrics): List<Metric> =
+            if (runCatching { JSONObject(p.panel.displayConfig).optBoolean("superRoom") }
+                    .getOrDefault(false)
+            ) emptyList()
+            else p.metrics + p.childPanels.flatMap { metricsOf(it) }
+        val resets = panelRepository.observePanelsWithMetrics().first()
+            .filter { it.panel.roomId == roomId }
+            .flatMap { metricsOf(it) }
+            .distinctBy { it.id }
+            .filter {
+                it.inputType != Metric.InputType.SPACER &&
+                    it.inputType != Metric.InputType.ROOM
+            }
+            .map { m ->
+                com.eumeter.app.domain.model.MetricEntry(
+                    metricId  = m.id,
+                    timestamp = now,
+                    valueBool = if (m.inputType == Metric.InputType.BOOLEAN) false else null,
+                    isReset   = true,
+                )
+            }
+        // ONE insert, ONE invalidation — N separate inserts caused N full
+        // main-thread recomputes right as the room-exit recomposition ran.
+        if (resets.isNotEmpty()) metricRepository.insertEntries(resets)
+    }
+
+    // Start must be idempotent under rapid taps: the clean-slate resets take
+    // real time between "no active session" and the insert, and two launches
+    // racing through that window minted TWIN sessions (visible in-app and as
+    // duplicate session files in the backup).
+    private val sessionStartMutex = Mutex()
+
+    fun startSession(roomId: Long, paramsJson: String?) {
+        _roomParamsRequest.value = null
+        viewModelScope.launch {
+            sessionStartMutex.withLock {
+                if (roomDao.getActiveSession(roomId) != null) return@withLock
+                writeCleanSlateResets(roomId)
+                // Re-check after the resets — the second tap of a double-tap
+                // must find the first one's session, not slip past it.
+                if (roomDao.getActiveSession(roomId) != null) return@withLock
+                roomDao.insertSession(
+                    RoomSessionEntity(
+                        roomId     = roomId,
+                        startedAt  = System.currentTimeMillis(),
+                        paramsJson = paramsJson,
+                    )
+                )
+            }
+        }
+    }
+
+    /**
+     * Discard: the session ends AND is tombstoned — it is not a data point.
+     * (Soft-deleted, so the trace still exists in backup per the no-loss rule;
+     * it simply never appears in the log, CSVs, or counts.)
+     */
+    fun discardSession(roomId: Long) {
+        viewModelScope.launch {
+            val sess = roomDao.getActiveSession(roomId) ?: return@launch
+            val now = System.currentTimeMillis()
+            val extraPause = sess.pauseStartedAt?.let { now - it } ?: 0L
+            roomDao.updateSession(sess.copy(
+                endedAt        = now,
+                pauseStartedAt = null,
+                pausedAccumMs  = sess.pausedAccumMs + extraPause,
+                deletedAt      = now,
+            ))
+            // A discarded session still leaves the room clean.
+            writeCleanSlateResets(roomId)
+        }
+    }
+
+    /** Leave the room VIEW only — the session keeps running (or stays paused).
+     *  This is the HOME-button path: straight to the main home. */
+    fun exitRoomView() {
+        activeRoomStore.exitToHome()
+    }
+
+    fun pauseSession(roomId: Long) {
+        viewModelScope.launch {
+            val s = roomDao.getActiveSession(roomId) ?: return@launch
+            if (s.pauseStartedAt == null) {
+                roomDao.updateSession(s.copy(pauseStartedAt = System.currentTimeMillis()))
+            }
+        }
+    }
+
+    fun resumeSession(roomId: Long) {
+        viewModelScope.launch {
+            val s = roomDao.getActiveSession(roomId) ?: return@launch
+            val pausedAt = s.pauseStartedAt ?: return@launch
+            roomDao.updateSession(s.copy(
+                pauseStartedAt = null,
+                pausedAccumMs  = s.pausedAccumMs + (System.currentTimeMillis() - pausedAt),
+            ))
+        }
+    }
+
+    /** Save & end: closes the session (folding any open pause) and returns home. */
+    fun endSession(roomId: Long) {
+        viewModelScope.launch {
+            val s = roomDao.getActiveSession(roomId) ?: return@launch
+            val now = System.currentTimeMillis()
+            val extraPause = s.pauseStartedAt?.let { now - it } ?: 0L
+            roomDao.updateSession(s.copy(
+                endedAt        = now,
+                pauseStartedAt = null,
+                pausedAccumMs  = s.pausedAccumMs + extraPause,
+            ))
+            // Saving CLOSES the slate: the content lives in the session now,
+            // not on the room's desk — the standing note included.
+            writeCleanSlateResets(roomId)
+            activeRoomStore.set(null)
+        }
+    }
+
+    /**
+     * Archive: the room disappears from home (its door panels are removed —
+     * the archive ⇔ not-on-home invariant) but its definition, panels and
+     * sessions all survive. Unarchive from Manage → Rooms puts a door back.
+     */
+    fun archiveRoom(roomId: Long) {
+        viewModelScope.launch {
+            val room = roomDao.getRoomById(roomId) ?: return@launch
+            roomDao.getActiveSession(roomId)?.let { endSessionRow(it) }
+            roomDao.updateRoom(room.copy(isArchived = true))
+            doorPanelsFor(roomId).forEach { panelRepository.deletePanel(it) }
+            if (activeRoomStore.activeRoomId.value == roomId) exitRoomView()
+        }
+    }
+
+    /**
+     * Delete: soft-deletes the room and removes its door and interior panels.
+     * Sessions are DATA and always survive (soft-deletable individually some
+     * day, never here); metrics that lived only inside the room are archived,
+     * not touched, exactly like removing any panel.
+     */
+    fun deleteRoom(roomId: Long) {
+        viewModelScope.launch {
+            val room = roomDao.getRoomById(roomId) ?: return@launch
+            roomDao.getActiveSession(roomId)?.let { endSessionRow(it) }
+            val allPanels = panelRepository.observePanelsWithMetrics().first()
+            val interior  = allPanels.filter { it.panel.roomId == roomId }
+            val interiorMetricIds = interior.allMetricIds()
+            val elsewhere = allPanels.filter { it.panel.roomId != roomId }.allMetricIds()
+            (interiorMetricIds - elsewhere).forEach { metricRepository.setArchived(it, true) }
+            interior.forEach { panelRepository.deletePanel(it.panel) }
+            doorPanelsFor(roomId).forEach { panelRepository.deletePanel(it) }
+            roomDao.softDeleteRoom(roomId, System.currentTimeMillis())
+            if (activeRoomStore.activeRoomId.value == roomId) exitRoomView()
+        }
+    }
+
+    private suspend fun endSessionRow(s: RoomSessionEntity) {
+        val now = System.currentTimeMillis()
+        val extraPause = s.pauseStartedAt?.let { now - it } ?: 0L
+        roomDao.updateSession(s.copy(
+            endedAt        = now,
+            pauseStartedAt = null,
+            pausedAccumMs  = s.pausedAccumMs + extraPause,
+        ))
+    }
+
+    private suspend fun doorPanelsFor(roomId: Long) =
+        panelRepository.observePanelsWithMetrics().first()
+            .map { it.panel }
+            .filter { p ->
+                runCatching {
+                    JSONObject(p.displayConfig).optLong("roomDoorFor", -1L) == roomId
+                }.getOrDefault(false)
+            }
+
+    /** Share text with the start survey EMBEDDED — files are self-contained. */
+    fun exportRoomText(room: RoomEntity, onText: (String) -> Unit) {
+        viewModelScope.launch {
+            val surveyJson = runCatching {
+                JSONObject(room.config).optLong("startSurveyId", -1L).takeIf { it > 0 }
+            }.getOrNull()
+                ?.let { surveyRepository.getSurvey(it) }
+                ?.let { com.eumeter.app.domain.SurveyCodec.encode(it) }
+            onText(com.eumeter.app.domain.RoomCodec.encode(room.name, room.config, surveyJson))
+        }
+    }
+
+    /**
+     * Repaints every metric inside the room to [colourHex] — the explicit bulk
+     * version of the born-with-the-room's-colour default. Overwrites custom
+     * metric colours (the dialog confirms first).
+     */
+    fun repaintRoomContents(roomId: Long, colourHex: String) {
+        viewModelScope.launch {
+            val ids = panelRepository.observePanelsWithMetrics().first()
+                .filter { it.panel.roomId == roomId }
+                .allMetricIds()
+            ids.forEach { id ->
+                metricRepository.getMetricById(id)?.let { m ->
+                    metricRepository.updateMetric(m.copy(completeColorHex = colourHex))
+                }
+            }
+        }
+    }
+
+    fun updateRoom(room: RoomEntity) {
+        viewModelScope.launch {
+            roomDao.updateRoom(room)
+            // Keep door panels' displayed name in sync with the room's name.
+            panelRepository.observePanelsWithMetrics().first()
+                .map { it.panel }
+                .filter { p ->
+                    runCatching {
+                        JSONObject(p.displayConfig).optLong("roomDoorFor", -1L) == room.id
+                    }.getOrDefault(false)
+                }
+                .forEach { p ->
+                    val cfg = runCatching { JSONObject(p.displayConfig) }.getOrDefault(JSONObject())
+                    cfg.put("panelName", room.name)
+                    panelRepository.updatePanel(p.copy(displayConfig = cfg.toString()))
+                }
+        }
+    }
+
+    companion object {
+        /** Start prompts from a room's config. "label: a|b|c" = forced choice. */
+        fun roomPrompts(room: RoomEntity): List<String> = runCatching {
+            val arr = JSONObject(room.config).optJSONArray("prompts") ?: return emptyList()
+            (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { p -> p.isNotBlank() } }
+        }.getOrDefault(emptyList())
+
+        fun roomBannerColor(room: RoomEntity): String? = runCatching {
+            JSONObject(room.config).optString("bannerColorHex").takeIf { it.isNotBlank() }
+        }.getOrNull()
+
+        /** Tags go anywhere, on anything — rooms carry theirs in config. */
+        fun roomTags(room: RoomEntity): String? = runCatching {
+            JSONObject(room.config).optString("tags").takeIf { it.isNotBlank() }
+        }.getOrNull()
+    }
+
+    fun setCurrentPage(page: Int) { activeRoomStore.setPage(page) }
 
     /** Distinct sorted pages of the given top-level panel list (always contains 0). */
     fun pagesOf(panels: List<PanelWithMetrics>): List<Int> =
@@ -100,11 +550,12 @@ class HomeViewModel @Inject constructor(
 
     /** Swipe navigation: step to the adjacent existing page in [direction] (±1), if any. */
     fun stepPage(direction: Int) {
-        val panels = (_uiState.value as? HomeUiState.Success)?.panels ?: return
+        val panels = (_uiState.value as? HomeUiState.Success)?.panels
+            ?.filter { it.panel.roomId == activeRoomStore.activeRoomId.value } ?: return
         val pages  = pagesOf(panels)
-        val cur    = _currentPage.value
+        val cur    = activeRoomStore.currentPage.value
         val target = if (direction > 0) pages.firstOrNull { it > cur } else pages.lastOrNull { it < cur }
-        if (target != null) _currentPage.value = target
+        if (target != null) activeRoomStore.setPage(target)
     }
 
     /**
@@ -116,7 +567,10 @@ class HomeViewModel @Inject constructor(
     fun movePanelToAdjacentPage(panelId: Long, direction: Int) {
         viewModelScope.launch {
             val panel     = panelRepository.getPanelById(panelId) ?: return@launch
+            // Pages and occupancy are PER surface: main home and each room
+            // have independent page/grid spaces.
             val allPanels = panelRepository.observePanelsWithMetrics().first()
+                .filter { it.panel.roomId == panel.roomId }
             val pages     = pagesOf(allPanels)
             val cur       = panel.gridPage
             val target    = if (direction > 0) pages.firstOrNull { it > cur } ?: (pages.max() + 1)
@@ -139,19 +593,23 @@ class HomeViewModel @Inject constructor(
                 }
             }
             panelRepository.updatePanel(panel.copy(gridPage = target, gridCol = freeCol, gridRow = freeRow))
-            _currentPage.value = target
+            activeRoomStore.setPage(target)
         }
     }
 
     init {
         viewModelScope.launch {
             observePanels()
+                // Write bursts (session clean-slate, tap streaks) collapse to
+                // the latest snapshot instead of queueing N full recomputes.
+                .conflate()
                 .catch { e -> _uiState.value = HomeUiState.Error(e.message ?: "Unknown error") }
                 .collect { panels ->
                     _uiState.value = HomeUiState.Success(panels)
                 }
         }
-        viewModelScope.launch {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+            // Full-table read + per-metric compute — never on main.
             while (true) {
                 resetMetrics()
                 delay(60_000L)
@@ -172,6 +630,7 @@ class HomeViewModel @Inject constructor(
      * pattern as tapIncrement / tapIncrementNumeric.
      */
     fun tapBoolean(metricId: Long, currentValue: Boolean?, explicitValue: Boolean? = null) {
+        if (!sessionGateOk(metricId)) return
         viewModelScope.launch {
             val latest = metricRepository.getLatestEntry(metricId)?.valueBool ?: currentValue
             val next   = explicitValue ?: !(latest ?: false)
@@ -188,6 +647,7 @@ class HomeViewModel @Inject constructor(
     private val incrementNumJobs  = mutableMapOf<Long, Job>()
 
     fun tapIncrement(metricId: Long, currentInt: Long?, increment: Long = 1L) {
+        if (!sessionGateOk(metricId)) return
         incrementQueue[metricId] = (incrementQueue[metricId] ?: 0L) + increment
         incrementJobs[metricId]?.cancel()
         incrementJobs[metricId] = viewModelScope.launch {
@@ -208,6 +668,7 @@ class HomeViewModel @Inject constructor(
     }
 
     fun tapIncrementNumeric(metricId: Long, currentNumeric: Double?, increment: Double = 1.0) {
+        if (!sessionGateOk(metricId)) return
         incrementNumQueue[metricId] = (incrementNumQueue[metricId] ?: 0.0) + increment
         incrementNumJobs[metricId]?.cancel()
         incrementNumJobs[metricId] = viewModelScope.launch {
@@ -228,6 +689,7 @@ class HomeViewModel @Inject constructor(
     }
 
     fun logString(metricId: Long, text: String) {
+        if (!sessionGateOk(metricId)) return
         viewModelScope.launch {
             val entryId = logMetricEntry(metricId = metricId, valueText = text)
             markRecentlyLogged(metricId, entryId)
@@ -235,6 +697,7 @@ class HomeViewModel @Inject constructor(
     }
 
     fun logMultipleChoice(metricId: Long, selected: String) {
+        if (!sessionGateOk(metricId)) return
         viewModelScope.launch {
             val entryId = logMetricEntry(metricId = metricId, valueText = selected)
             markRecentlyLogged(metricId, entryId)
@@ -242,6 +705,7 @@ class HomeViewModel @Inject constructor(
     }
 
     fun logNumericValue(metricId: Long, value: Double) {
+        if (!sessionGateOk(metricId)) return
         viewModelScope.launch {
             val entryId = logMetricEntry(metricId = metricId, valueNumeric = value)
             markRecentlyLogged(metricId, entryId)
@@ -249,6 +713,7 @@ class HomeViewModel @Inject constructor(
     }
 
     fun logIntValue(metricId: Long, value: Long) {
+        if (!sessionGateOk(metricId)) return
         viewModelScope.launch {
             val entryId = logMetricEntry(metricId = metricId, valueInt = value)
             markRecentlyLogged(metricId, entryId)
@@ -319,7 +784,8 @@ class HomeViewModel @Inject constructor(
             // Find the first free 2×2 block on the source panel's home page.
             val occupied = buildSet<Pair<Int, Int>> {
                 allPanels.forEach { p ->
-                    if (p.panel.gridPage != pwm.panel.gridPage) return@forEach
+                    if (p.panel.gridPage != pwm.panel.gridPage ||
+                        p.panel.roomId != pwm.panel.roomId) return@forEach
                     for (r in 0 until p.panel.gridRowSpan)
                         for (c in 0 until p.panel.gridColSpan)
                             add((p.panel.gridCol + c) to (p.panel.gridRow + r))
@@ -340,6 +806,7 @@ class HomeViewModel @Inject constructor(
                     gridColSpan = 2,
                     gridRowSpan = 2,
                     gridPage    = pwm.panel.gridPage,
+                    roomId      = pwm.panel.roomId,
                 ),
                 listOf(metricId),
             )
@@ -530,6 +997,7 @@ class HomeViewModel @Inject constructor(
     val sliderState: StateFlow<SliderState?> = _sliderState.asStateFlow()
 
     fun activateSlider(metricId: Long, value: Float, min: Float, max: Float, isInteger: Boolean, unit: String) {
+        if (!sessionGateOk(metricId)) return
         _sliderState.value = SliderState(metricId, value, min, max, isInteger, unit)
     }
 
@@ -557,7 +1025,11 @@ class HomeViewModel @Inject constructor(
         _sliderState.value = null
     }
 
-    // ── Timer/stopwatch state (one per metricId) ────────────────────────────
+    // ── Timers / stopwatches — delegated to TimeKeeper ─────────────────────
+    // TimeKeeper owns the truth (wall-clock anchored, persisted, survives
+    // process death); this ViewModel only projects it for panels and adds the
+    // 1-second cosmetic ticker. The same TimerState shape is kept so every
+    // panel keeps working unchanged.
 
     data class TimerState(
         val isRunning  : Boolean = false,
@@ -565,72 +1037,177 @@ class HomeViewModel @Inject constructor(
         val targetMs   : Long?   = null,   // non-null = countdown mode
     )
 
-    private val _timerStates = MutableStateFlow<Map<Long, TimerState>>(emptyMap())
-    val timerStates: StateFlow<Map<Long, TimerState>> = _timerStates.asStateFlow()
+    private val uiTicker = kotlinx.coroutines.flow.flow {
+        while (true) {
+            emit(System.currentTimeMillis())
+            delay(1000L)
+        }
+    }
 
-    private val _countdownFinished = MutableSharedFlow<Long>(extraBufferCapacity = 1)
+    val timerStates: StateFlow<Map<Long, TimerState>> =
+        combine(timeKeeper.runs, uiTicker) { runs, now ->
+            runs.mapValues { (_, run) ->
+                TimerState(
+                    isRunning = run.isRunning,
+                    elapsedMs = run.elapsedMs(now),
+                    targetMs  = run.targetMs,
+                )
+            }
+        }.stateIn(viewModelScope, SharingStarted.Lazily, emptyMap())
+
     /** Emits the metricId each time a countdown reaches zero and auto-logs. */
-    val countdownFinished: SharedFlow<Long> = _countdownFinished.asSharedFlow()
+    val countdownFinished: SharedFlow<Long> get() = _countdownFinishedIds
+    private val _countdownFinishedIds = MutableSharedFlow<Long>(extraBufferCapacity = 4)
 
-    private val timerJobs = mutableMapOf<Long, Job>()
-
-    fun startTimer(metricId: Long, targetMs: Long? = null) {
-        val current = _timerStates.value[metricId] ?: TimerState(targetMs = targetMs)
-        _timerStates.value = _timerStates.value + (metricId to current.copy(isRunning = true, targetMs = targetMs ?: current.targetMs))
-        timerJobs[metricId]?.cancel()
-        timerJobs[metricId] = viewModelScope.launch {
-            while (true) {
-                delay(1000L)
-                val s = _timerStates.value[metricId] ?: break
-                if (!s.isRunning) break
-                val newElapsed = s.elapsedMs + 1000L
-                val target     = s.targetMs
-                if (target != null && newElapsed >= target) {
-                    // Countdown complete — auto-log and stop
-                    _timerStates.value = _timerStates.value + (metricId to s.copy(isRunning = false, elapsedMs = target))
-                    val metric = metricRepository.getMetricById(metricId)
-                    val secs   = target / 1000L
-                    val entryId = if (metric?.inputType == Metric.InputType.NUMERIC)
-                        logMetricEntry(metricId = metricId, valueNumeric = secs.toDouble())
-                    else
-                        logMetricEntry(metricId = metricId, valueInt = secs)
-                    markRecentlyLogged(metricId, entryId)
-                    _countdownFinished.tryEmit(metricId)
-                    timerJobs.remove(metricId)
-                    break
+    init {
+        viewModelScope.launch {
+            timeKeeper.countdownFinished.collect { (metricId, entryId) ->
+                markRecentlyLogged(metricId, entryId)
+                _countdownFinishedIds.tryEmit(metricId)
+            }
+        }
+        // Belt and braces alongside the exact alarm: while the UI is alive the
+        // ticker also settles due countdowns (covers revoked alarm permission).
+        viewModelScope.launch {
+            timerStates.collect {
+                if (it.values.any { s -> s.targetMs != null && s.isRunning && s.elapsedMs >= s.targetMs!! }) {
+                    timeKeeper.completeDueCountdowns()
                 }
-                _timerStates.value = _timerStates.value + (metricId to s.copy(elapsedMs = newElapsed))
             }
         }
     }
 
+    fun startTimer(metricId: Long, targetMs: Long? = null) {
+        if (!sessionGateOk(metricId)) return
+        viewModelScope.launch {
+            val existing = timeKeeper.runs.value[metricId]
+            if (existing != null && !existing.isRunning) timeKeeper.resume(metricId)
+            else if (existing == null) timeKeeper.start(metricId, targetMs)
+        }
+    }
+
     fun pauseTimer(metricId: Long) {
-        timerJobs[metricId]?.cancel()
-        timerJobs.remove(metricId)
-        val s = _timerStates.value[metricId] ?: return
-        _timerStates.value = _timerStates.value + (metricId to s.copy(isRunning = false))
+        viewModelScope.launch { timeKeeper.pause(metricId) }
     }
 
     fun stopAndLogTimer(metricId: Long) {
-        timerJobs[metricId]?.cancel()
-        timerJobs.remove(metricId)
-        val s = _timerStates.value[metricId] ?: return
-        val seconds = s.elapsedMs / 1000L
-        _timerStates.value = _timerStates.value - metricId
+        if (!sessionGateOk(metricId)) return
         viewModelScope.launch {
-            val metric = metricRepository.getMetricById(metricId)
-            val entryId = if (metric?.inputType == Metric.InputType.NUMERIC)
-                logMetricEntry(metricId = metricId, valueNumeric = seconds.toDouble())
-            else
-                logMetricEntry(metricId = metricId, valueInt = seconds)
-            markRecentlyLogged(metricId, entryId)
+            val entryId = timeKeeper.stopAndLog(metricId)
+            if (entryId != null) markRecentlyLogged(metricId, entryId)
         }
     }
 
     fun resetTimer(metricId: Long) {
-        timerJobs[metricId]?.cancel()
-        timerJobs.remove(metricId)
-        _timerStates.value = _timerStates.value - metricId
+        viewModelScope.launch { timeKeeper.discard(metricId) }
+    }
+
+    // ── Metric alarms ───────────────────────────────────────────────────────
+    // Rings waiting for a response, straight from the engine. Alarm responses
+    // are exempt from the session gate: the alarm initiated the recording.
+
+    val alarmRings: StateFlow<Map<Long, com.eumeter.app.data.time.AlarmEngine.PendingFire>> =
+        alarmEngine.pendingFires
+
+    fun respondToAlarm(metricId: Long) {
+        viewModelScope.launch {
+            val entryId = alarmEngine.respond(metricId)
+            if (entryId != null) markRecentlyLogged(metricId, entryId)
+        }
+    }
+
+    fun dismissAlarmAsMissed(metricId: Long) {
+        viewModelScope.launch { alarmEngine.dismissAsMissed(metricId) }
+    }
+
+    /** Same metric, visible in two places: a plain copy of a panel — its
+     *  metrics, size and display config — dropped at the bottom of the
+     *  current page. The metric (and its data) stays ONE metric; only the
+     *  panel is duplicated. */
+    fun duplicatePanel(panelId: Long) {
+        viewModelScope.launch {
+            val panels = (uiState.value as? HomeUiState.Success)?.panels ?: return@launch
+            fun find(list: List<PanelWithMetrics>): PanelWithMetrics? =
+                list.firstOrNull { it.panel.id == panelId }
+                    ?: list.firstNotNullOfOrNull { find(it.childPanels) }
+            val src = find(panels) ?: return@launch
+            val page = currentPage.value
+            val surface = activeRoomStore.activeRoomId.value
+            val maxRow = panels
+                .filter { it.panel.gridPage == page && it.panel.roomId == surface && it.panel.parentPanelId == null }
+                .maxOfOrNull { it.panel.gridRow + it.panel.gridRowSpan } ?: 0
+            panelRepository.insertPanel(
+                src.panel.copy(
+                    id               = 0,
+                    gridCol          = 0,
+                    gridRow          = maxRow,
+                    gridPage         = page,
+                    roomId           = surface,
+                    parentPanelId    = null,
+                    positionInParent = 0,
+                ),
+                src.metrics.map { it.id },
+            )
+        }
+    }
+
+    /** The "new panel" path: another door to an EXISTING metric — this is
+     *  how duplicates are made. [superRoom] (rooms only) makes a WINDOW
+     *  panel: it renders inside the room but the metric stays general —
+     *  deliberately NOT room data. */
+    fun createPanelForMetric(metricId: Long, superRoom: Boolean = false) {
+        viewModelScope.launch {
+            val page    = currentPage.value
+            val surface = activeRoomStore.activeRoomId.value
+            val panels  = (uiState.value as? HomeUiState.Success)?.panels ?: emptyList()
+            val maxRow  = panels
+                .filter { it.panel.gridPage == page && it.panel.roomId == surface && it.panel.parentPanelId == null }
+                .maxOfOrNull { it.panel.gridRow + it.panel.gridRowSpan } ?: 0
+            panelRepository.insertPanel(
+                Panel(
+                    gridCol       = 0,
+                    gridRow       = maxRow,
+                    gridColSpan   = 2,
+                    gridRowSpan   = 2,
+                    gridPage      = page,
+                    roomId        = surface,
+                    displayConfig = if (superRoom) JSONObject().put("superRoom", true).toString() else "{}",
+                ),
+                listOf(metricId),
+            )
+        }
+    }
+
+    /** Tick a task straight from the panel — each tick is a full version
+     *  row, exactly like a save in the editor. */
+    fun toggleTodoTask(metricId: Long, lineIndex: Int) {
+        if (!sessionGateOk(metricId)) return
+        viewModelScope.launch {
+            val latest = metricRepository.getLatestEntry(metricId)
+                ?.takeIf { !it.isReset } ?: return@launch
+            val lines = latest.valueText.orEmpty().lines().toMutableList()
+            val flipped = lines.getOrNull(lineIndex)
+                ?.let { com.eumeter.app.ui.screens.note.toggleTaskLine(it) } ?: return@launch
+            lines[lineIndex] = flipped
+            val entryId = logMetricEntry(metricId = metricId, valueText = lines.joinToString("\n"))
+            markRecentlyLogged(metricId, entryId)
+        }
+    }
+
+    fun snoozeAlarm(metricId: Long, minutes: Int) {
+        viewModelScope.launch { alarmEngine.snooze(metricId, minutes) }
+    }
+
+    /** Home-panel tap on an idle alarm metric: flip its armed switch in config.
+     *  Rescheduling follows automatically from the app-level metric observer. */
+    fun toggleAlarmArmed(metricId: Long) {
+        viewModelScope.launch {
+            val metric = metricRepository.getMetricById(metricId) ?: return@launch
+            val cfg = runCatching { org.json.JSONObject(metric.config ?: "{}") }
+                .getOrElse { org.json.JSONObject() }
+            cfg.put("alarmsOn", !cfg.optBoolean("alarmsOn", true))
+            metricRepository.updateMetric(metric.copy(config = cfg.toString()))
+        }
     }
 
     // ── Manual numeric entry ────────────────────────────────────────────────
@@ -648,6 +1225,7 @@ class HomeViewModel @Inject constructor(
     val manualEntryState: StateFlow<ManualEntryState?> = _manualEntryState.asStateFlow()
 
     fun activateManualEntry(metricId: Long, isInteger: Boolean, unit: String, currentValue: String) {
+        if (!sessionGateOk(metricId)) return
         val label = (_uiState.value as? HomeUiState.Success)
             ?.panels?.flatMap { it.metrics }?.firstOrNull { it.id == metricId }?.label() ?: ""
         _manualEntryState.value = ManualEntryState(metricId, isInteger, unit, currentValue, metricLabel = label)

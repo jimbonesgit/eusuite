@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -154,6 +155,78 @@ class SettingsDataStore @Inject constructor(
 
     suspend fun setBackupSchedule(schedule: String) {
         context.dataStore.edit { it[backupScheduleKey] = schedule }
+    }
+
+    // ── Week start day ────────────────────────────────────────────────────
+    // "MON".."SUN": where the GLOBAL calendar week begins. Together with the
+    // day-change time this defines the consistent calendar every cross-metric
+    // view (habit grid, By-day/week/month data views) shares; individual
+    // metrics' custom anchors live in their own "By period" view.
+
+    private val weekStartDayKey = stringPreferencesKey("week_start_day")
+
+    val weekStartDay: Flow<String> = context.dataStore.data
+        .map { prefs -> prefs[weekStartDayKey] ?: "MON" }
+
+    suspend fun setWeekStartDay(day: String) {
+        context.dataStore.edit { it[weekStartDayKey] = day }
+    }
+
+    // ── Active time runs (timers/stopwatches) ─────────────────────────────
+    // JSON snapshot of every in-flight timer/stopwatch, written by TimeKeeper
+    // on each mutation. Wall-clock anchored, so a run survives process death,
+    // reboot and backgrounding — a stopwatch you started IS data in progress
+    // and must never silently vanish.
+
+    private val activeTimeRunsKey = stringPreferencesKey("active_time_runs")
+
+    val activeTimeRuns: Flow<String?> = context.dataStore.data
+        .map { prefs -> prefs[activeTimeRunsKey] }
+
+    suspend fun setActiveTimeRuns(json: String) {
+        context.dataStore.edit { it[activeTimeRunsKey] = json }
+    }
+
+    // ── Pending alarm fires ───────────────────────────────────────────────
+    // JSON snapshot of alarms that have rung but not yet been responded to,
+    // written by AlarmEngine. Persisted so response latency stays honest
+    // across process death: the ring time is the ring time.
+
+    private val pendingAlarmFiresKey = stringPreferencesKey("pending_alarm_fires")
+
+    val pendingAlarmFires: Flow<String?> = context.dataStore.data
+        .map { prefs -> prefs[pendingAlarmFiresKey] }
+
+    suspend fun setPendingAlarmFires(json: String) {
+        context.dataStore.edit { it[pendingAlarmFiresKey] = json }
+    }
+
+    // ── Install id ────────────────────────────────────────────────────────
+    // Stable per-install UUID, written into the backup folder's writer marker
+    // so two installs sharing one folder (a duplicate-minting configuration)
+    // can be detected and reported.
+
+    private val installIdKey = stringPreferencesKey("install_id")
+
+    suspend fun getOrCreateInstallId(): String {
+        val existing = context.dataStore.data.map { it[installIdKey] }.first()
+        if (existing != null) return existing
+        val fresh = java.util.UUID.randomUUID().toString()
+        context.dataStore.edit { it[installIdKey] = fresh }
+        return fresh
+    }
+
+    // ── Tutorial seen ─────────────────────────────────────────────────────
+    // False until the first-launch tour is finished or skipped; replayable
+    // from Settings regardless.
+
+    private val tutorialSeenKey = booleanPreferencesKey("tutorial_seen")
+
+    val tutorialSeen: Flow<Boolean> = context.dataStore.data
+        .map { prefs -> prefs[tutorialSeenKey] ?: false }
+
+    suspend fun setTutorialSeen(seen: Boolean) {
+        context.dataStore.edit { it[tutorialSeenKey] = seen }
     }
 
     // ── Day change time ───────────────────────────────────────────────────

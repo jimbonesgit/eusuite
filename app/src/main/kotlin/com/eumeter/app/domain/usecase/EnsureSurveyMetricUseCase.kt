@@ -25,7 +25,7 @@ class EnsureSurveyMetricUseCase @Inject constructor(
     private val panelRepository : PanelRepository,
 ) {
 
-    suspend operator fun invoke(surveyId: Long, title: String) {
+    suspend operator fun invoke(surveyId: Long, title: String, createIfMissing: Boolean = true) {
         val existing = metricRepository.getMetricBySurveyId(surveyId)
         if (existing != null) {
             // Title rename: follow it unless another metric already owns the name.
@@ -34,6 +34,11 @@ class EnsureSurveyMetricUseCase @Inject constructor(
             }
             return
         }
+        // Surveys are NOT automatically metrics/panels. The pairing is created
+        // only when the user explicitly came through "new metric → Survey";
+        // building a survey from room settings or the surveys hub makes just
+        // the survey.
+        if (!createIfMissing) return
 
         val metricId = metricRepository.insertMetric(
             Metric(

@@ -1,13 +1,8 @@
 package com.eumeter.app.ui.components.pulse.internal
 
 import android.Manifest
-import android.media.MediaRecorder
-import android.net.Uri
-import android.os.Build
-import android.os.ParcelFileDescriptor
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.documentfile.provider.DocumentFile
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -42,8 +37,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -59,15 +54,18 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.eumeter.app.data.audio.AudioRecorderController
 import com.eumeter.app.ui.components.TagPickerSection
-import java.io.File
-import java.io.IOException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * Audio recording bottom sheet.
+ * Audio recording bottom sheet — a VIEW over [AudioRecorderController]'s
+ * process-owned session. The recorder does not live here: it survives the
+ * sheet being dismissed, the app being backgrounded, and the screen locking
+ * (a microphone foreground service keeps capture alive). Dismissing the sheet
+ * saves; "Discard" parks the session behind an undo chip.
  *
  * [autoStart] = true  (drag path): recording begins immediately when permission is available.
  * [autoStart] = false (tap path):  mic button shown idle; user taps to start.
@@ -75,18 +73,11 @@ import kotlinx.coroutines.launch
  * The big mic/pause button supports two modes of interaction:
  *   - **Tap**: toggles record ↔ pause, like a normal button.
  *   - **Hold**: records while finger is down, pauses automatically on release.
- *
- * A tap shorter than [HOLD_THRESHOLD_MS] is treated as a tap; longer = hold mode.
- *
- * The bottom always shows a fixed-position label:
- *   - "Cancel" before any recording has started (closes without saving).
- *   - "Discard" once recording has begun (deletes file, no save).
- *
- * Swiping/scrimming the sheet away **auto-saves** if anything was recorded (> 500 ms).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AudioSheet(
+    audio: AudioRecorderController,
     autoStart: Boolean = false,
     initialDurationMs: Long = 0L,
     initialNoteText: String = "",
@@ -94,10 +85,10 @@ fun AudioSheet(
     availableTags: List<String> = emptyList(),
     recoveredAudioPath: String = "",
     recoveredDurationMs: Long = 0L,
-    resumeRecorder: MediaRecorder? = null,
     storageFolderUri: String? = null,
-    onDiscardPending: ((path: String, durationMs: Long, noteText: String, recorder: MediaRecorder?) -> Unit)? = null,
+    onDiscardPending: ((path: String, durationMs: Long, noteText: String) -> Unit)? = null,
     onSave: (filePath: String, durationMs: Long, noteText: String?, tags: String?) -> Unit,
+    onCreateTag: (String) -> Unit = {},
     onDismiss: () -> Unit,
     onDelete: (() -> Unit)? = null,
 ) {
@@ -120,163 +111,73 @@ fun AudioSheet(
         if (!permissionGranted) permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
 
-    // ── Recording state ───────────────────────────────────────────────────────
-    var isRecording    by remember { mutableStateOf(false) }
-    var isPaused       by remember { mutableStateOf(resumeRecorder != null || recoveredAudioPath.isNotEmpty()) }
-    var audioPath      by remember { mutableStateOf(recoveredAudioPath) }
-    var recorder       by remember { mutableStateOf<MediaRecorder?>(resumeRecorder) }
-    var activePfd      by remember { mutableStateOf<ParcelFileDescriptor?>(null) }
-    var accumulatedMs  by remember { mutableLongStateOf(recoveredDurationMs) }
-    var segmentStartMs by remember { mutableLongStateOf(0L) }
-    // Seeded with initialDurationMs + recoveredDurationMs so the timer shows the correct total
-    // (prior segments + any recovered audio + new recording) from the moment the sheet opens.
-    var displayedMs    by remember { mutableLongStateOf(initialDurationMs + recoveredDurationMs) }
+    // ── Recording state — the controller's session is the truth ───────────────
+    val recState by audio.state.collectAsState()
+    // When the chip reopens the sheet over a LIVE parked session, the
+    // controller's accumulated time already includes the "recovered" span —
+    // count it only when the session is gone (interrupted / old file).
+    val recoveredBaseMs = remember {
+        if (audio.state.value.phase != AudioRecorderController.Phase.IDLE) 0L else recoveredDurationMs
+    }
+    val isRecording = recState.phase == AudioRecorderController.Phase.RECORDING
+    val isPaused    = recState.phase == AudioRecorderController.Phase.PAUSED ||
+        (recState.phase == AudioRecorderController.Phase.IDLE && recoveredAudioPath.isNotEmpty())
+    val audioPath   = recState.path.ifEmpty { recoveredAudioPath }
+
+    var displayedMs by remember {
+        mutableLongStateOf(initialDurationMs + recoveredBaseMs + audio.currentTotalMs())
+    }
 
     // ── Note text (optional, shown once recording has started) ────────────────
-    // Cursor at the END when reopening with existing text (tap-to-edit).
     var noteText      by remember { mutableStateOf(TextFieldValue(initialNoteText, TextRange(initialNoteText.length))) }
     var showNoteField by remember { mutableStateOf(initialNoteText.isNotEmpty()) }
     var tags          by remember { mutableStateOf(initialTags) }
 
-    // Timer — ticks while isRecording; always shows prior duration + new recording
+    // Timer — ticks while recording; always shows prior duration + session total
     LaunchedEffect(isRecording) {
-        if (isRecording) {
-            while (isActive) {
-                displayedMs = initialDurationMs + accumulatedMs + (System.currentTimeMillis() - segmentStartMs)
-                delay(100L)
-            }
-        }
-    }
-
-    fun currentTotalMs(): Long =
-        accumulatedMs + if (isRecording) System.currentTimeMillis() - segmentStartMs else 0L
-
-    fun deleteAudioFile(path: String) {
-        if (path.startsWith("content://")) {
-            // SAF documents must go through DocumentsContract — plain
-            // ContentResolver.delete() throws for document providers, so the
-            // old runCatching silently left orphan files in the (cloud-synced)
-            // backup folder every time a recording was discarded.
-            runCatching {
-                android.provider.DocumentsContract.deleteDocument(
-                    context.contentResolver, Uri.parse(path),
-                )
-            }
-        } else {
-            File(path).takeIf { it.exists() }?.delete()
+        while (isActive) {
+            displayedMs = initialDurationMs + recoveredBaseMs + audio.currentTotalMs()
+            if (!isRecording) break
+            delay(100L)
         }
     }
 
     fun finalizeAndClose(save: Boolean) {
-        val newMs = currentTotalMs()  // duration of ONLY the new recording this session
-        isRecording = false
-        isPaused    = false
-        recorder?.let {
-            try { it.stop() } catch (_: Exception) {}
-            it.release()
-        }
-        activePfd?.close()
-        recorder  = null
-        activePfd = null
-        val hasNewAudio = audioPath.isNotEmpty() && newMs > 500L
-        val text        = noteText.text.trim().ifBlank { null }
         if (save) {
-            // Fire onSave when there is new audio OR a text note to persist.
-            if (hasNewAudio || text != null) {
-                onSave(audioPath, newMs, text, tags)
+            val session = audio.stopAndRelease()
+            val path    = session?.first ?: recoveredAudioPath
+            val newMs   = (session?.second ?: 0L) + recoveredBaseMs
+            val text    = noteText.text.trim().ifBlank { null }
+            if ((path.isNotEmpty() && newMs > 500L) || text != null) {
+                onSave(path, newMs, text, tags)
             }
         } else {
-            if (hasNewAudio) deleteAudioFile(audioPath)
+            audio.discardAndDelete()
+            if (recoveredBaseMs > 0 && recoveredAudioPath.isNotEmpty()) {
+                audio.deleteAudioFile(recoveredAudioPath)
+            }
         }
         onDismiss()
     }
 
-    fun startRecording() {
+    fun startOrResume() {
         if (!permissionGranted) return
-        val ts = System.currentTimeMillis()
-        accumulatedMs  = 0L
-        segmentStartMs = ts
-        val mr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            MediaRecorder(context)
-        } else {
-            @Suppress("DEPRECATION")
-            MediaRecorder()
+        when {
+            recState.phase == AudioRecorderController.Phase.IDLE -> audio.start(storageFolderUri)
+            recState.phase == AudioRecorderController.Phase.PAUSED ->
+                // A live paused session resumes; an interrupted one (recorder
+                // dead, file already finalized) starts a fresh file.
+                if (!audio.resume()) audio.start(storageFolderUri)
+            else -> Unit
         }
-        mr.setAudioSource(MediaRecorder.AudioSource.MIC)
-        mr.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-        mr.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-
-        val folderUri = storageFolderUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
-        val pfd: ParcelFileDescriptor?
-        if (folderUri != null) {
-            // SAF path: write directly into the user-chosen storage folder
-            val root     = DocumentFile.fromTreeUri(context, folderUri)
-            val audioDir = root?.findFile("audio") ?: root?.createDirectory("audio")
-            val docFile  = audioDir?.createFile("audio/mp4", "$ts")
-            val docUri   = docFile?.uri
-            pfd = docUri?.let {
-                runCatching { context.contentResolver.openFileDescriptor(it, "w") }.getOrNull()
-            }
-            if (pfd != null && docUri != null) {
-                audioPath = docUri.toString()
-                mr.setOutputFile(pfd.fileDescriptor)
-            } else {
-                // SAF failed — fall back to internal storage
-                mr.release()
-                return
-            }
-        } else {
-            // No folder configured: fall back to app-internal external storage
-            pfd = null
-            val file = File(context.getExternalFilesDir(null), "audio_$ts.m4a")
-            audioPath = file.absolutePath
-            mr.setOutputFile(file.absolutePath)
-        }
-
-        try {
-            mr.prepare()
-            mr.start()
-            recorder    = mr
-            activePfd   = pfd
-            isRecording = true
-            isPaused    = false
-        } catch (_: Exception) {
-            pfd?.close()
-            mr.release()
-        }
-    }
-
-    fun pauseRecording() {
-        recorder?.pause()
-        accumulatedMs += System.currentTimeMillis() - segmentStartMs
-        displayedMs    = initialDurationMs + accumulatedMs
-        isRecording    = false
-        isPaused       = true
-    }
-
-    fun resumeRecording() {
-        segmentStartMs = System.currentTimeMillis()
-        recorder?.resume()
-        isRecording = true
-        isPaused    = false
     }
 
     // Auto-start on drag path
     LaunchedEffect(permissionGranted) {
-        if (autoStart && permissionGranted && !isRecording && !isPaused) {
-            startRecording()
-        }
-    }
-
-    DisposableEffect(Unit) {
-        onDispose {
-            recorder?.let {
-                try { it.stop() } catch (_: Exception) {}
-                it.release()
-            }
-            activePfd?.close()
-            recorder  = null
-            activePfd = null
+        if (autoStart && permissionGranted &&
+            recState.phase == AudioRecorderController.Phase.IDLE && recoveredAudioPath.isEmpty()
+        ) {
+            audio.start(storageFolderUri)
         }
     }
 
@@ -305,17 +206,6 @@ fun AudioSheet(
     // ── Tap vs hold gesture on the main button ────────────────────────────────
     // Recording begins the MOMENT the thumb touches down, before we know whether
     // it will be a tap or a hold. That way no audio from the initial contact is lost.
-    //
-    // Tap  (<300 ms down+up):
-    //   - If already recording before touch → pause (toggle).
-    //   - If we just started recording on DOWN → keep it running.
-    // Hold (≥300 ms held):
-    //   - Recording already started on DOWN; release pauses (walkie-talkie style).
-    //
-    // Key is permissionGranted only — NOT isRecording/isPaused — so the gesture
-    // block is never restarted mid-gesture by state changes inside startRecording().
-    // requireUnconsumed = false so the DOWN reaches us even if the sheet's
-    // AnchoredDraggable layer consumed it first.
     val HOLD_THRESHOLD_MS = 300L
     var isHolding by remember { mutableStateOf(false) }
     val buttonGestureModifier = Modifier.pointerInput(permissionGranted) {
@@ -325,19 +215,10 @@ fun AudioSheet(
             var holdFired = false
 
             // Snapshot whether we were already recording before this touch.
-            val wasAlreadyRecording = isRecording
+            val wasAlreadyRecording =
+                audio.state.value.phase == AudioRecorderController.Phase.RECORDING
 
-            // Start (or resume) recording immediately on first contact.
-            // Note: when recovering from a discard, isPaused=true but recorder=null
-            // (the old MediaRecorder was already stopped and released). Calling
-            // resumeRecording() on a null recorder is a no-op that fakes state.
-            // Instead, start a fresh recording — the recovered file can still be
-            // saved via Done without tapping the mic at all.
-            if (!isRecording && !isPaused) {
-                startRecording()
-            } else if (isPaused) {
-                if (recorder != null) resumeRecording() else startRecording()
-            }
+            if (!wasAlreadyRecording) startOrResume()
 
             // Arm hold-detection timer; only used to decide tap vs. hold on release.
             val holdJob = coroutineScope.launch {
@@ -356,10 +237,10 @@ fun AudioSheet(
                     if (!holdFired) {
                         // Short tap: if already recording before this touch, pause.
                         // If we just started on DOWN, keep it running.
-                        if (wasAlreadyRecording) pauseRecording()
+                        if (wasAlreadyRecording) audio.pause()
                     } else {
                         // Hold released: pause (walkie-talkie style).
-                        if (isRecording) pauseRecording()
+                        audio.pause()
                     }
                     break
                 }
@@ -397,7 +278,7 @@ fun AudioSheet(
 
                 !permissionGranted -> {
                     Text(
-                        text  = "Requesting microphone\u2026",
+                        text  = "Requesting microphone…",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -448,16 +329,20 @@ fun AudioSheet(
                         }
                     }
 
-                    // Status label
+                    // Status label — honest about interruptions: captured audio
+                    // is safe, and the user knows a resume starts a new take.
                     Text(
                         text  = when {
+                            recState.interrupted && isPaused ->
+                                "Recording was interrupted — ${formatDuration(recState.accumulatedMs)} is saved. Tap to record more."
                             isRecording && isHolding  -> "Release to pause"
                             isRecording               -> "Tap to pause"
                             isPaused    -> "Tap or hold to resume"
                             else        -> "Tap or hold to record"
                         },
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (recState.interrupted && isPaused) MaterialTheme.colorScheme.error
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
 
                     // Note attachment — always visible so the record button stays in place
@@ -488,6 +373,7 @@ fun AudioSheet(
                         currentTags   = tags,
                         availableTags = availableTags,
                         onTagsChanged = { tags = it },
+                        onCreateTag   = onCreateTag,
                         modifier      = Modifier.fillMaxWidth(),
                     )
 
@@ -496,60 +382,53 @@ fun AudioSheet(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                                TextButton(
-                                    onClick = {
-                                        if (!hasRecordedContent && !isEditMode) {
-                                            finalizeAndClose(save = false)
-                                        } else {
-                                            val path = audioPath
-                                            val note = noteText.text
-                                            // Pause (don't stop) so the file stays intact for recovery.
-                                            if (isRecording) {
-                                                recorder?.pause()
-                                                accumulatedMs += System.currentTimeMillis() - segmentStartMs
-                                                isRecording = false
-                                            }
-                                            val savedMs  = accumulatedMs
-                                            val live     = recorder
-                                            recorder     = null  // detach so DisposableEffect won't stop it
-                                            isPaused     = false
-                                            onDiscardPending?.invoke(path, savedMs, note, live)
-                                            onDismiss()
-                                        }
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Text(
-                                        text  = "Discard",
-                                        color = if (hasRecordedContent || isEditMode)
-                                            MaterialTheme.colorScheme.error
-                                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        TextButton(
+                            onClick = {
+                                if (!hasRecordedContent && !isEditMode) {
+                                    finalizeAndClose(save = false)
+                                } else {
+                                    // Park the session behind the undo chip:
+                                    // pause (recorder stays LIVE in the
+                                    // controller, mic service keeps it warm)
+                                    // so tapping the chip resumes seamlessly.
+                                    audio.pause()
+                                    val st = audio.state.value
+                                    onDiscardPending?.invoke(
+                                        st.path.ifEmpty { recoveredAudioPath },
+                                        st.accumulatedMs + recoveredBaseMs,
+                                        noteText.text,
                                     )
+                                    onDismiss()
                                 }
-                                TextButton(
-                                    onClick = { finalizeAndClose(save = true) },
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Text(
-                                        text  = "Done",
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
-                                }
-                            }
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(
+                                text  = "Discard",
+                                color = if (hasRecordedContent || isEditMode)
+                                    MaterialTheme.colorScheme.error
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        TextButton(
+                            onClick = { finalizeAndClose(save = true) },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(
+                                text  = "Done",
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
                     // Delete existing note
                     if (onDelete != null) {
                         TextButton(
                             onClick = {
-                                isRecording = false
-                                isPaused    = false
-                                recorder?.let { r ->
-                                    try { r.stop() } catch (_: Exception) {}
-                                    r.release()
+                                val sessionPath = audio.state.value.path
+                                audio.discardAndDelete()
+                                if (audioPath.isNotEmpty() && audioPath != sessionPath) {
+                                    audio.deleteAudioFile(audioPath)
                                 }
-                                activePfd?.close()
-                                recorder  = null
-                                activePfd = null
-                                if (audioPath.isNotEmpty()) deleteAudioFile(audioPath)
                                 onDelete()
                                 onDismiss()
                             },

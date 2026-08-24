@@ -15,4 +15,6 @@ data class PanelEntity(
     val sortOrder: Int = 0,
     val parentPanelId: Long? = null,
     val positionInParent: Int = 0,
+    /** Room this panel belongs to; null = the main home grid. */
+    val roomId: Long? = null,
 )

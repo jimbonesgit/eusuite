@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -46,6 +48,8 @@ fun SettingsScreen(
     onBack         : () -> Unit,
     onManageTags   : () -> Unit,
     onManageSurveys: () -> Unit,
+    onHowRecorded  : () -> Unit = {},
+    onTutorial     : () -> Unit = {},
     viewModel      : SettingsViewModel = hiltViewModel(),
     backupViewModel: BackupViewModel   = hiltViewModel(),
 ) {
@@ -122,6 +126,32 @@ fun SettingsScreen(
             singleLine    = true,
             modifier      = Modifier.fillMaxWidth(),
         )
+
+        Spacer(Modifier.height(16.dp))
+        val weekStartDay by viewModel.weekStartDay.collectAsStateWithLifecycle()
+        Text(
+            text  = "Week starts on",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            text  = "The calendar week used everywhere weeks are compared — the habit grid and by-week data views. Metrics with their own weekly reset keep their exact anchor in their \"By period\" view.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(6.dp))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier              = Modifier.horizontalScroll(rememberScrollState()),
+        ) {
+            listOf("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN").forEach { day ->
+                androidx.compose.material3.FilterChip(
+                    selected = weekStartDay == day,
+                    onClick  = { viewModel.setWeekStartDay(day) },
+                    label    = { Text(day.lowercase().replaceFirstChar { it.uppercase() }) },
+                )
+            }
+        }
 
         Spacer(Modifier.height(24.dp))
         HorizontalDivider()
@@ -261,6 +291,60 @@ fun SettingsScreen(
             )
         }
 
+        // ── How data is recorded (power-user transparency docs) ───────────
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier          = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onHowRecorded)
+                .padding(vertical = 12.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text  = "How data is recorded",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text  = "Field-by-field, per metric type — your rows, transparently",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                )
+            }
+            Icon(
+                imageVector        = Icons.AutoMirrored.Outlined.ArrowForwardIos,
+                contentDescription = null,
+                tint               = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        // ── Tutorial (replayable any time) ────────────────────────────────
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier          = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onTutorial)
+                .padding(vertical = 12.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text  = "Tutorial",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text  = "The two-minute tour — panels, gestures, metric types",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                )
+            }
+            Icon(
+                imageVector        = Icons.AutoMirrored.Outlined.ArrowForwardIos,
+                contentDescription = null,
+                tint               = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
         Spacer(Modifier.height(24.dp))
         HorizontalDivider()
         Spacer(Modifier.height(16.dp))
@@ -388,6 +472,12 @@ fun SettingsScreen(
         }
 
         Spacer(Modifier.height(24.dp))
+        Text(
+            text     = "eumeter · know thyself",
+            style    = MaterialTheme.typography.labelSmall,
+            color    = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+            modifier = Modifier.align(Alignment.CenterHorizontally),
+        )
         Spacer(Modifier.height(96.dp))
     }
 }
