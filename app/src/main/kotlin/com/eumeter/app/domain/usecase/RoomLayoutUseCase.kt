@@ -35,6 +35,7 @@ class RoomLayoutUseCase @Inject constructor(
     private val metricDao: MetricDao,
     private val roomDao: RoomDao,
     private val sharedRoomSync: SharedRoomSyncUseCase,
+    private val settings: com.eumeter.app.data.local.SettingsDataStore,
 ) {
 
     /** One participant's arrangement of one room, as offered in its folder. */
@@ -45,6 +46,10 @@ class RoomLayoutUseCase @Inject constructor(
         /** Display name of whoever arranged it, when the registry knows. */
         val by: String?,
         val panelCount: Int,
+        /** True when this arrangement is one of YOUR OWN devices'. Adoption
+         *  can be silent then — there is no ambiguity about whose it is.
+         *  Another person's is always an explicit choice. */
+        val isOwnDevice: Boolean,
         private val row: JSONObject,
     ) {
         internal fun raw(): JSONObject = row
@@ -61,6 +66,7 @@ class RoomLayoutUseCase @Inject constructor(
         val arr = record.optJSONArray("roomLayouts") ?: return emptyList()
         val known = runCatching { JSONObject(knownWriters) }.getOrDefault(JSONObject())
         val own = com.eumeter.app.domain.sync.SyncStamp.writerId
+        val ownUserUid = settings.getOrCreateUserUid()
         return (0 until arr.length()).mapNotNull { i ->
             val row = arr.optJSONObject(i) ?: return@mapNotNull null
             val writer = row.optString("writerId").takeIf { it.isNotBlank() }
@@ -73,6 +79,8 @@ class RoomLayoutUseCase @Inject constructor(
                 updatedAt = MergeCore.stampOf(row),
                 by = RoomSyncSupport.writerDisplay(known, writer),
                 panelCount = row.optJSONArray("panels")?.length() ?: 0,
+                isOwnDevice = known.optJSONObject(writer)?.optString("userUid")
+                    ?.takeIf { it.isNotBlank() } == ownUserUid,
                 row = row,
             )
         }.sortedByDescending { it.updatedAt }

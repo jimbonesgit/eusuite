@@ -344,7 +344,11 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                 // Data tabs speak the OPEN ROOM's store when one is active —
                 // the room folder is the room's sole record (spec §10);
                 // Home/Rooms/Settings always speak the main record.
-                val dataTabs = listOf(Tab.LOG, Tab.QUICK_NOTES, Tab.STANDING, Tab.METRICS, Tab.PULSE)
+                // HOME joins the data tabs while a room is open: inside a
+                // room, the grid you see is THAT room's interior — the same
+                // renderer, reading the room folder's own layout rows.
+                val dataTabs =
+                    listOf(Tab.HOME, Tab.LOG, Tab.QUICK_NOTES, Tab.STANDING, Tab.METRICS, Tab.PULSE)
                 val room = openRoom
                 val inRoom = room != null && tab in dataTabs
                 val contentStore = if (inRoom) room!!.store else store
@@ -372,7 +376,10 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                 // rev is read so every store change recomposes the content.
                 Revisioned(rev + roomRev) {
                     when (tab) {
-                        Tab.HOME -> HomeGridScreen(store)
+                        Tab.HOME -> LayoutGridScreen(
+                            store,
+                            roomStore = if (inRoom) room!!.store else null,
+                        )
                         Tab.LOG -> LogScreen(contentStore)
                         Tab.QUICK_NOTES -> QuickNotesScreen(contentStore)
                         Tab.STANDING -> StandingNotesScreen(contentStore)

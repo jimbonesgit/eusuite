@@ -54,7 +54,8 @@ class DesktopStore(
     /** ROOM MODE (SYNC_ENGINE_SPEC.md §10): this store speaks a room
      *  folder — the sole machine record of one room. Same LWW, same
      *  journals, same merge; differences: the record is kind
-     *  "eumeter-room-data" v2 over RoomScope.ROOM_TABLES, no layouts, no
+     *  "eumeter-room-data" v2 over RoomScope.ROOM_TABLES (plus the room's
+     *  own per-participant roomLayouts), no device layouts, no
      *  passthrough arrays, no separation strip, and NO user-identity
      *  adoption (other people live in room folders). */
     val roomMode: Boolean = false,
@@ -64,9 +65,14 @@ class DesktopStore(
      *  (roomUid twin + inRoomOnly), set by the caller after first load. */
     @Volatile var roomUid: String = ""
 
-    /** The record's table set: rooms speak the room subset. */
+    /** The record's table set: rooms speak the room subset, PLUS the
+     *  per-participant layout rows for that room (roomLayouts is not room
+     *  CONTENT — it is how each person arranged the room — so it rides
+     *  alongside ROOM_TABLES rather than inside it). Carrying it here is
+     *  what stops a desktop save from wiping other participants' layouts. */
     private val tableKeys: List<String> =
-        if (roomMode) com.eumeter.app.domain.sync.RoomScope.ROOM_TABLES else TABLE_KEYS
+        if (roomMode) com.eumeter.app.domain.sync.RoomScope.ROOM_TABLES + "roomLayouts"
+        else TABLE_KEYS
 
     /** Bumped on every state change — the UI recomposes off this. */
     private val _revision = MutableStateFlow(0L)
@@ -456,6 +462,41 @@ class DesktopStore(
     fun otherLayouts(): List<JSONObject> = rows("layouts")
         .filter { it.optString("writerId") != writerId }
         .sortedByDescending { MergeCore.stampOf(it) }
+
+    // ── Room layouts (per participant, per room) ─────────────────────────
+    // The same offer-never-impose rule as the home grid, one level in: a
+    // shared room can hold MANY people's arrangements of its interior.
+
+    /** This device's own arrangement of the open room, if it has one. */
+    fun ownRoomLayout(): JSONObject? =
+        rows("roomLayouts").firstOrNull {
+            it.optString("writerId") == writerId && it.optString("roomUid") == roomUid
+        }
+
+    /** Everyone else's arrangements of THIS room, newest first. */
+    fun otherRoomLayouts(): List<JSONObject> = rows("roomLayouts")
+        .filter { it.optString("roomUid") == roomUid && it.optString("writerId") != writerId }
+        .sortedByDescending { MergeCore.stampOf(it) }
+
+    /**
+     * Take a copy of [source] as this device's arrangement of the open
+     * room. A one-time copy under our own identity, exactly like
+     * [adoptLayout] — from here the two drift apart, which is a fine way
+     * for two people to use one shared room differently.
+     */
+    @Synchronized
+    fun adoptRoomLayout(source: JSONObject) {
+        if (roomUid.isBlank()) return
+        val own = JSONObject(source.toString())
+        val key = "$writerId:$roomUid"
+        own.put("uid", key)
+        own.put("writerId", writerId)
+        own.put("roomUid", roomUid)
+        own.put("updatedAt", SyncStamp.now())
+        tables.getValue("roomLayouts")[key] = own
+        dirty.getValue("roomLayouts") += key
+        save()
+    }
 
     /**
      * Adopt [source] (another device's layout row) as THIS device's grid:

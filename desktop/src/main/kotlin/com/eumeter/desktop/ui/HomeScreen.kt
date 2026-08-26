@@ -71,23 +71,60 @@ private data class PanelInfo(
  * "Layout ▾" re-imports on demand.
  */
 @Composable
-fun HomeGridScreen(store: DesktopStore) {
-    val own = store.ownLayout()
-    val others = store.otherLayouts()
+fun HomeGridScreen(store: DesktopStore) = LayoutGridScreen(store, roomStore = null)
 
-    LaunchedEffect(own == null, others.size) {
-        if (own == null && others.isNotEmpty()) {
-            store.adoptLayout(others.first())
+/**
+ * The grid, for the main home OR for one room's interior — the SAME
+ * renderer, so the two can never drift apart in behaviour. [roomStore],
+ * when given, is the open room's own store: its layout rows come from that
+ * room's folder, where every participant's arrangement lives.
+ *
+ * Adoption differs in exactly one way, and only because of who the
+ * candidates are. On the main record the only layouts present are your own
+ * devices', so the first one is adopted automatically — there is no
+ * ambiguity about whose it is. A shared room's folder holds OTHER PEOPLE's
+ * arrangements, so nothing is applied without being chosen... unless every
+ * offer happens to be from your own devices, in which case the home rule
+ * applies and it is adopted for you. One rule: adopt silently when it can
+ * only be you, ask the moment it could be someone else.
+ */
+@Composable
+fun LayoutGridScreen(store: DesktopStore, roomStore: DesktopStore?) {
+    val layoutStore = roomStore ?: store
+    val inRoom = roomStore != null
+    val own = if (inRoom) roomStore!!.ownRoomLayout() else store.ownLayout()
+    val others = if (inRoom) roomStore!!.otherRoomLayouts() else store.otherLayouts()
+    // Only auto-adopt when every offer is one of YOUR OWN devices.
+    val ownWriters = remember(others.size) {
+        store.rows("writers")
+            .filter { it.optString("userUid").isNotBlank() && it.optString("userUid") == store.userUid }
+            .map { it.optString("writerId") }.toSet()
+    }
+    val allOffersAreMine = others.isNotEmpty() &&
+        (!inRoom || others.all { it.optString("writerId") in ownWriters })
+
+    LaunchedEffect(own == null, others.size, allOffersAreMine) {
+        if (own == null && allOffersAreMine) {
+            if (inRoom) roomStore!!.adoptRoomLayout(others.first()) else store.adoptLayout(others.first())
         }
     }
     if (own == null) {
         EmptyHint(
-            if (others.isEmpty()) {
-                "No layout in the folder yet — arrange the home screen on your phone and run a backup."
-            } else {
-                "adopting your layout…"
+            when {
+                others.isEmpty() && inRoom ->
+                    "No arrangement for this room yet — arrange it on your phone and sync, " +
+                        "or take a copy of someone else's from “Layout ▾”."
+                others.isEmpty() ->
+                    "No layout in the folder yet — arrange the home screen on your phone and run a backup."
+                !allOffersAreMine ->
+                    "Others have arranged this room. Take a copy of one from “Layout ▾” — " +
+                        "or arrange it yourself; layouts are personal and drift freely."
+                else -> "adopting your layout…"
             },
         )
+        if (own == null && !allOffersAreMine && others.isNotEmpty()) {
+            RoomLayoutOffers(store, roomStore!!, others)
+        }
         return
     }
 
@@ -139,7 +176,13 @@ fun HomeGridScreen(store: DesktopStore) {
     val childrenOf: Map<Long, List<PanelInfo>> = panels.filter { it.parentId != null }
         .groupBy { it.parentId!! }
 
-    val homePanels = panels.filter { it.parentId == null && it.roomUid == null }
+    // In a room: that room's interior. On home: the main grid only (a
+    // room's panels never bleed into the home surface).
+    val homePanels = if (inRoom) {
+        panels.filter { it.parentId == null }
+    } else {
+        panels.filter { it.parentId == null && it.roomUid == null }
+    }
     val pages = homePanels.map { it.page }.distinct().sorted()
     var page by remember(own.optLong("updatedAt")) { mutableStateOf(pages.firstOrNull() ?: 0) }
     var capturePanel by remember { mutableStateOf<PanelInfo?>(null) }
@@ -174,7 +217,15 @@ fun HomeGridScreen(store: DesktopStore) {
                         )
                     }
                     if (others.isEmpty()) {
-                        DropdownMenuItem(text = { Text("No other device layouts yet") }, onClick = {})
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    if (inRoom) "Nobody else has arranged this room yet"
+                                    else "No other device layouts yet",
+                                )
+                            },
+                            onClick = {},
+                        )
                     }
                 }
             }
@@ -245,13 +296,59 @@ fun HomeGridScreen(store: DesktopStore) {
     }
 
     confirmAdopt?.let { source ->
+        val who = store.displayNameFor(source.optString("writerId"))
         ConfirmDialog(
-            title = "Import layout from ${store.displayNameFor(source.optString("writerId"))}?",
-            body = "Replaces this device's current arrangement with that device's. " +
-                "A one-time copy — the grids stay independent afterwards.",
-            confirmLabel = "Import",
+            title = if (inRoom) "Use $who's arrangement of this room?"
+                else "Import layout from $who?",
+            body = if (inRoom) {
+                "Replaces how YOU see this room. Nothing recorded changes, and " +
+                    "$who's own view is untouched — a one-time copy, independent " +
+                    "from here."
+            } else {
+                "Replaces this device's current arrangement with that device's. " +
+                    "A one-time copy — the grids stay independent afterwards."
+            },
+            confirmLabel = if (inRoom) "Use it" else "Import",
             onDismiss = { confirmAdopt = null },
-            onConfirm = { store.adoptLayout(source); confirmAdopt = null },
+            onConfirm = {
+                if (inRoom) roomStore!!.adoptRoomLayout(source) else store.adoptLayout(source)
+                confirmAdopt = null
+            },
+        )
+    }
+}
+
+/** The offers list shown when a room has other people's arrangements but
+ *  none of your own yet — choosing is the point, so it is not hidden in a
+ *  menu at the moment you have nothing. */
+@Composable
+private fun RoomLayoutOffers(
+    store: DesktopStore,
+    roomStore: DesktopStore,
+    others: List<JSONObject>,
+) {
+    var confirm by remember { mutableStateOf<JSONObject?>(null) }
+    Column(Modifier.padding(16.dp)) {
+        others.forEach { other ->
+            OutlinedButton(
+                onClick = { confirm = other },
+                modifier = Modifier.padding(top = 8.dp),
+            ) {
+                Text(
+                    "Use ${store.displayNameFor(other.optString("writerId"))}'s arrangement" +
+                        " · ${formatAt(other.optLong("updatedAt"), null)}",
+                )
+            }
+        }
+    }
+    confirm?.let { source ->
+        ConfirmDialog(
+            title = "Use ${store.displayNameFor(source.optString("writerId"))}'s arrangement?",
+            body = "Sets how you see this room. Nothing recorded changes, and their " +
+                "own view is untouched — a one-time copy, independent from here.",
+            confirmLabel = "Use it",
+            onDismiss = { confirm = null },
+            onConfirm = { roomStore.adoptRoomLayout(source); confirm = null },
         )
     }
 }

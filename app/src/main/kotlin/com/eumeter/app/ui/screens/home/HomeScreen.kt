@@ -3833,8 +3833,11 @@ private fun RoomSettingsDialog(
                                 Text(
                                     if (confirm) {
                                         "Tap again — replaces your arrangement of this room"
+                                    } else if (offer.isOwnDevice) {
+                                        "Match your ${offer.by ?: "other device"} " +
+                                            "(${offer.panelCount} panels)"
                                     } else {
-                                        "Use ${offer.by ?: "another device"}'s arrangement " +
+                                        "Use ${offer.by ?: "someone else"}'s arrangement " +
                                             "(${offer.panelCount} panels)"
                                     },
                                     style = MaterialTheme.typography.labelMedium,
