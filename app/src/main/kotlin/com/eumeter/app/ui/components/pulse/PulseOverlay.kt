@@ -428,12 +428,24 @@ fun PulseOverlay(
             val halfPx     = with(density) { (optSizeDp / 2).toPx() }
             val cx         = noteButtonCenterScreen.x
             val cy         = noteButtonCenterScreen.y
+            // Per-kind room tint: the capture menu shows, before you pick,
+            // whether that kind of capture would land IN the room you are
+            // standing in (room colour) or in the general record (baseline).
+            // Kinds are independent — a room can keep its words and leave
+            // its pulses general.
+            val notesTintHex by viewModel.captureTintHex("notes")
+                .collectAsStateWithLifecycle()
+            val audioTintHex by viewModel.captureTintHex("audio")
+                .collectAsStateWithLifecycle()
+            val notesTint = com.eumeter.app.ui.components.panel.parseRoomColor(notesTintHex)
+            val audioTint = com.eumeter.app.ui.components.panel.parseRoomColor(audioTintHex)
             // Note option — directly UP
             NoteMenuOption(
                 icon        = Icons.Outlined.Notes,
                 label       = "Quick note",
                 description = "Open quick note",
                 highlighted = noteHoveredIndex == 0,
+                roomTint    = notesTint,
                 modifier    = Modifier.offset {
                     IntOffset((cx - halfPx).toInt(), (cy - gapPx - halfPx).toInt())
                 },
@@ -445,6 +457,7 @@ fun PulseOverlay(
                 label       = "Word",
                 description = "Open word entry",
                 highlighted = noteHoveredIndex == 1,
+                roomTint    = notesTint,
                 modifier    = Modifier.offset {
                     IntOffset((cx + diagPx - halfPx).toInt(), (cy - diagPx - halfPx).toInt())
                 },
@@ -456,6 +469,7 @@ fun PulseOverlay(
                 label       = "Audio",
                 description = "Open audio recorder",
                 highlighted = noteHoveredIndex == 2,
+                roomTint    = audioTint,
                 modifier    = Modifier.offset {
                     IntOffset((cx + gapPx - halfPx).toInt(), (cy - halfPx).toInt())
                 },
@@ -1276,12 +1290,33 @@ fun PulseOverlay(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment     = Alignment.CenterVertically,
                     ) {
+                        // IN-ROOM TINT: while a word written here would be kept
+                        // in the room you are standing in, the field wears the
+                        // ROOM's colour — baseline colour means it goes to the
+                        // general record. Same inputs as the capture stamp, so
+                        // the colour can never disagree with where it lands.
+                        val noteTintHex by viewModel.captureTintHex("notes")
+                            .collectAsStateWithLifecycle()
+                        val noteTint = com.eumeter.app.ui.components.panel
+                            .parseRoomColor(noteTintHex)
                         OutlinedTextField(
                             value         = noteText,
                             onValueChange = { noteText = it },
-                            placeholder   = { Text("word") },
+                            placeholder   = {
+                                Text(if (noteTint != null) "word · in room" else "word")
+                            },
                             singleLine    = false,
                             maxLines      = 4,
+                            colors        = if (noteTint != null) {
+                                androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor   = noteTint,
+                                    unfocusedBorderColor = noteTint.copy(alpha = 0.7f),
+                                    cursorColor          = noteTint,
+                                    focusedLabelColor    = noteTint,
+                                )
+                            } else {
+                                androidx.compose.material3.OutlinedTextFieldDefaults.colors()
+                            },
                             modifier      = Modifier
                                 .weight(1f)
                                 .focusRequester(noteFocus)
@@ -1739,6 +1774,11 @@ private fun NoteMenuOption(
     description: String,
     onClick: () -> Unit,
     highlighted: Boolean = false,
+    /** The room's colour when a capture of THIS kind would be kept in the
+     *  room you are standing in — the selection itself then shows you the
+     *  thing is about to be recorded in-room, not outside it. Null = the
+     *  general record, baseline colour. */
+    roomTint: Color? = null,
     modifier: Modifier = Modifier,
 ) {
     val scale by animateFloatAsState(
@@ -1753,10 +1793,21 @@ private fun NoteMenuOption(
     ) {
         FilledTonalIconButton(
             onClick  = onClick,
-            colors   = if (highlighted)
-                androidx.compose.material3.IconButtonDefaults.filledIconButtonColors()
-            else
-                androidx.compose.material3.IconButtonDefaults.filledTonalIconButtonColors(),
+            colors   = when {
+                roomTint != null && highlighted ->
+                    androidx.compose.material3.IconButtonDefaults.filledIconButtonColors(
+                        containerColor = roomTint,
+                        contentColor   = com.eumeter.app.ui.util.contrastingContentColor(roomTint),
+                    )
+                roomTint != null ->
+                    androidx.compose.material3.IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = roomTint.copy(alpha = 0.30f),
+                    )
+                highlighted ->
+                    androidx.compose.material3.IconButtonDefaults.filledIconButtonColors()
+                else ->
+                    androidx.compose.material3.IconButtonDefaults.filledTonalIconButtonColors()
+            },
             modifier = Modifier.size(40.dp),
         ) {
             Icon(

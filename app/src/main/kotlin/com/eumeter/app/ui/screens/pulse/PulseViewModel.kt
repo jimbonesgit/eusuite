@@ -16,6 +16,8 @@ import com.eumeter.app.domain.repository.TagRepository
 import com.eumeter.app.domain.usecase.LogPulseUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -71,6 +73,44 @@ class PulseViewModel @Inject constructor(
 
     /** Non-null while a room's homescreen is being viewed. */
     val activeRoomId = activeRoomStore.activeRoomId
+
+    /**
+     * THE COLOUR OF WHERE THIS WILL LAND (Jim): while a capture made here
+     * would belong to the room you are standing in, the controls that make
+     * it wear the ROOM's colour — baseline colour means it goes to the
+     * general record. The tint is derived from the SAME inputs as
+     * [captureStamp] (active room + on-screen gate + that kind's scope), so
+     * it can never disagree with where the capture actually goes: a tint
+     * that lied about that would be worse than no tint at all.
+     *
+     * Keyed per kind because scopes are per kind — a room can keep its words
+     * and leave its pulses general.
+     */
+    fun captureTintHex(kind: String): StateFlow<String?> =
+        _captureTints.getOrPut(kind) {
+            combine(
+                activeRoomStore.activeRoomId,
+                activeRoomStore.homeVisible,
+                roomsRevision,
+            ) { roomId, visible, _ -> roomId to visible }
+                .map { (roomId, visible) ->
+                    if (roomId == null || !visible) return@map null
+                    val room = roomDao.getRoomById(roomId) ?: return@map null
+                    if (com.eumeter.app.domain.roomCaptureScope(room.config, kind) == "general") {
+                        return@map null
+                    }
+                    runCatching {
+                        org.json.JSONObject(room.config).optString("bannerColorHex")
+                            .takeIf { it.isNotBlank() }
+                    }.getOrNull()
+                }
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+        }
+
+    private val _captureTints = mutableMapOf<String, StateFlow<String?>>()
+
+    /** Bumped when room config changes so an open overlay re-reads scopes. */
+    private val roomsRevision = com.eumeter.app.domain.SyncEvents.ingestTick
 
     /** The pulse button doubles as the way OUT of a room, back to the real home. */
     fun exitRoomToHome() { activeRoomStore.exitToHome() }
