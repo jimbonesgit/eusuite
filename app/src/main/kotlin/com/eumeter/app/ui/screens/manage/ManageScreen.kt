@@ -2305,6 +2305,24 @@ internal fun MetricTypeFields(
     // Room type: banner colour and nothing else — prompts and the rest of a
     // room's behaviour are configured from the room itself (door panel gear).
     if (state.inputType == Metric.InputType.ROOM) {
+        // CONTAINMENT, said at the moment it is decided: a room made inside
+        // another room lives inside it, so the people in the outer room can
+        // reach this one too. Sharing it separately only ADDS people.
+        state.parentRoomName?.let { parent ->
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text  = "Inside “$parent”",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text  = "This room lives inside “$parent”, the way a folder does: " +
+                    "anyone you have shared “$parent” with can reach this room too. " +
+                    "Share this one separately to ADD people who get only it.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         Spacer(Modifier.height(12.dp))
         Text("Room colour", style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)

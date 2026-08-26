@@ -382,6 +382,18 @@ fun RoomsManageContent(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                        // CONTAINMENT, standing: which room holds this one.
+                        // Auditing your rooms later, this is the fact that
+                        // decides who can reach it.
+                        room.parentRoomUid?.takeIf { it.isNotBlank() }?.let { pUid ->
+                            val parent = rooms.firstOrNull { it.uid == pUid }
+                            Text(
+                                text  = parent?.let { "Inside “${it.name}” — shared with it" }
+                                    ?: "Inside another room",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                         if (isShared && link == null) {
                             Text(
                                 text  = "Shared live — share the folder rooms/${room.name} " +

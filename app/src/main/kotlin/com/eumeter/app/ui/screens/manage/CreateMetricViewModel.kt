@@ -79,6 +79,10 @@ data class CreateMetricUiState(
      *  record. SECTIONED OFF IS THE DEFAULT — and a shared room can never
      *  opt in (the sync engine enforces it even if this flag lingers). */
     val roomStoreInPersonal: Boolean = false,
+    /** Name of the room this one is being created INSIDE, when the form was
+     *  opened from within a room — null at the main home. A room created
+     *  here is contained by that room. */
+    val parentRoomName: String? = null,
     val editGraceMinutes: String = "5",
     val timerMode: String = "none",        // NUMERIC: "none" | "stopwatch" | "countdown"
     val countdownMinutes: String = "5",
@@ -183,6 +187,9 @@ class CreateMetricViewModel @Inject constructor(
         viewModelScope.launch {
             val roomId = activeRoomStore.activeRoomId.value ?: return@launch
             val room   = roomDao.getRoomById(roomId) ?: return@launch
+            // A room created in here will be CONTAINED by this room — the
+            // form says so, since it changes who can reach it.
+            _uiState.value = _uiState.value.copy(parentRoomName = room.name)
             val colour = runCatching {
                 org.json.JSONObject(room.config).optString("bannerColorHex").takeIf { it.isNotBlank() }
             }.getOrNull() ?: return@launch

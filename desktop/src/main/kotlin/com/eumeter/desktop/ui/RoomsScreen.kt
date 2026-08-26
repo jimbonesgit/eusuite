@@ -95,11 +95,30 @@ fun RoomsScreen(
 
     fun roomRecordUid(dir: File): String? = roomRecordUidOf(dir)
 
-    val ownRooms = (File(store.folder, "rooms").listFiles() ?: emptyArray())
-        .filter { it.isDirectory }
-        .mapNotNull { dir -> roomRecordUid(dir)?.let { uid -> Triple(dir, dir.name, uid) } }
-        .filter { (_, _, uid) -> uid !in deadUids }
-        .sortedBy { it.second.lowercase() }
+    // Rooms CONTAIN rooms (rooms/A/rooms/B), so the list walks the tree and
+    // shows the nesting: a child sits under its parent, labelled with where
+    // it lives. Being in the parent means reaching the child, so hiding the
+    // nesting would hide who can see what.
+    fun collectRooms(
+        dir: File,
+        prefix: String,
+        depth: Int,
+        out: MutableList<Triple<File, String, String>>,
+    ) {
+        if (depth > 8) return
+        (dir.listFiles() ?: emptyArray()).filter { it.isDirectory }
+            .sortedBy { it.name.lowercase() }
+            .forEach { d ->
+                val path = if (prefix.isEmpty()) d.name else "$prefix/${d.name}"
+                roomRecordUid(d)?.let { uid -> out += Triple(d, path, uid) }
+                File(d, "rooms").takeIf { it.isDirectory }
+                    ?.let { collectRooms(it, path, depth + 1, out) }
+            }
+    }
+    val ownRooms: List<Triple<File, String, String>> =
+        mutableListOf<Triple<File, String, String>>()
+            .also { collectRooms(File(store.folder, "rooms"), "", 1, it) }
+            .filter { (_, _, uid) -> uid !in deadUids }
 
     val linked = linkedDirs.map { File(it) }
 
@@ -127,12 +146,15 @@ fun RoomsScreen(
                 )
             }
         }
-        items(ownRooms, key = { it.first.absolutePath }) { (dir, name, _) ->
+        items(ownRooms, key = { it.first.absolutePath }) { (dir, path, _) ->
+            val leaf = path.substringAfterLast('/')
+            val parent = path.substringBeforeLast('/', "")
             RoomRow(
-                name = name,
-                subtitle = null,
+                name = leaf,
+                subtitle = parent.takeIf { it.isNotEmpty() }
+                    ?.let { "inside $it — shared with it" },
                 isOpen = dir.absolutePath == openPath,
-                onOpen = { onOpenRoom(dir, name) },
+                onOpen = { onOpenRoom(dir, leaf) },
             )
         }
 

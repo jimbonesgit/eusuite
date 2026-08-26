@@ -1492,11 +1492,37 @@ private fun HomeScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error,
                             )
+                        } else if (picked!!.contains('/')) {
+                            // NESTED: containment is the model — the parent's
+                            // members already reach this room through it, and
+                            // this invite ADDS people who get only this room.
+                            val parentPath = picked!!.substringBeforeLast('/')
+                            val leaf = picked!!.substringAfterLast('/')
+                            Hint(
+                                "“$leaf” is inside “$parentPath”. Anyone already in " +
+                                    "“$parentPath” can reach it already — that is what " +
+                                    "being inside means. This invite ADDS people who " +
+                                    "get “$leaf” and nothing above it: not " +
+                                    "“$parentPath”, not your record.",
+                            )
+                            if (!recordOnDrive) {
+                                Hint(
+                                    "On your own server there is no member list to " +
+                                        "check later — whoever holds this invite is in. " +
+                                        "On Google Drive you can see and remove members " +
+                                        "per room.",
+                                )
+                            }
                         } else {
                             Hint(
                                 "This room's folder becomes reachable by whoever you " +
                                     "give the invite to. Your record and your other " +
                                     "rooms stay private — they are never part of it.",
+                            )
+                            Hint(
+                                "Rooms inside this one come with it: anyone you invite " +
+                                    "here reaches everything nested inside, the way a " +
+                                    "shared folder works.",
                             )
                         }
                         OutlinedTextField(

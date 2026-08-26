@@ -252,19 +252,32 @@ class SyncManager {
             ?: throw IllegalStateException("Sharing in place needs the record carried on Drive.")
         val rest = driveRest()
         val recordId = main.endpoint.optString("folderId")
-        val roomsFolder = rest.listChildren(recordId)
+        // Rooms nest: walk the PATH ("A/B" = rooms/A/rooms/B).
+        var cursor = rest.listChildren(recordId)
             .firstOrNull { it.isFolder && it.name == "rooms" }
             ?: throw IllegalStateException(
                 "No rooms folder on Drive yet — run one record sync first.")
-        val clean = roomName.replace(Regex("[\\/:*?\"<>|]"), " ")
+        fun sanitize(s: String) = s.replace(Regex("[\\/:*?\"<>|]"), " ")
             .replace(Regex("\\s+"), " ").trim().ifBlank { "room" }
-        val target = rest.listChildren(roomsFolder.id)
-            .firstOrNull { it.isFolder && it.name == clean }
-            ?: throw IllegalStateException(
-                "\u201C$roomName\u201D isn't on Drive yet — sync your record once, then share.")
+        var target: com.eumeter.eusync.core.DriveRest.RemoteFile? = null
+        roomName.split('/').filter { it.isNotBlank() }.forEachIndexed { i, seg ->
+            if (i > 0) {
+                cursor = rest.listChildren(cursor.id)
+                    .firstOrNull { it.isFolder && it.name == "rooms" }
+                    ?: throw IllegalStateException(
+                        "\u201C$roomName\u201D isn't on Drive yet — sync your record once, then share.")
+            }
+            target = rest.listChildren(cursor.id)
+                .firstOrNull { it.isFolder && it.name == sanitize(seg) }
+                ?: throw IllegalStateException(
+                    "\u201C$roomName\u201D isn't on Drive yet — sync your record once, then share.")
+            cursor = target!!
+        }
+        val resolved = target ?: throw IllegalStateException(
+            "\u201C$roomName\u201D isn't on Drive yet — sync your record once, then share.")
         val room = DeskPrefs.Room(
-            key = target.id, name = roomName, recipe = "gdrive",
-            endpoint = JSONObject().put("folderId", target.id),
+            key = resolved.id, name = roomName, recipe = "gdrive",
+            endpoint = JSONObject().put("folderId", resolved.id),
             localDir = "", hosting = true,
             lastSyncNote = "shared in place — eumeter's backup keeps it fresh",
             displayName = yourName.trim(),
@@ -830,8 +843,22 @@ private fun EusyncWindow(manager: SyncManager) {
             val shared = DeskPrefs.rooms().filter { it.kind != "main" }
                 .map { it.name.lowercase() }.toSet()
             runCatching {
-                DeskPrefs.roomsDir().listFiles()?.filter { it.isDirectory }
-                    ?.mapNotNull { it.name }?.sorted()
+                // Rooms nest (rooms/A/rooms/B): list by PATH so a nested
+                // room is identifiable and reads as contained.
+                val out = mutableListOf<String>()
+                fun walk(dir: java.io.File, prefix: String, depth: Int) {
+                    if (depth > 8) return
+                    (dir.listFiles() ?: emptyArray()).filter { it.isDirectory }
+                        .sortedBy { it.name.lowercase() }
+                        .forEach { d ->
+                            val path = if (prefix.isEmpty()) d.name else "$prefix/${d.name}"
+                            out += path
+                            java.io.File(d, "rooms").takeIf { it.isDirectory }
+                                ?.let { walk(it, path, depth + 1) }
+                        }
+                }
+                walk(DeskPrefs.roomsDir(), "", 1)
+                out.toList()
             }.getOrNull().orEmpty().filter { it.lowercase() !in shared }
         }
         var yourName by remember { mutableStateOf(DeskPrefs.defaultUserName ?: "") }
@@ -898,11 +925,23 @@ private fun EusyncWindow(manager: SyncManager) {
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error,
                             )
+                        } else if (picked!!.contains('/')) {
+                            val parentPath = picked!!.substringBeforeLast('/')
+                            val leaf = picked!!.substringAfterLast('/')
+                            Text(
+                                "\u201C$leaf\u201D is inside \u201C$parentPath\u201D. Anyone " +
+                                    "already in \u201C$parentPath\u201D can reach it already — " +
+                                    "that is what being inside means. This invite ADDS " +
+                                    "people who get \u201C$leaf\u201D and nothing above it.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Eu.OnSurfaceMuted,
+                            )
                         } else {
                             Text(
                                 "This room's folder becomes reachable by whoever you give " +
                                     "the invite to. Your record and your other rooms stay " +
-                                    "private — they are never part of it.",
+                                    "private — they are never part of it. Rooms inside this " +
+                                    "one come with it, the way a shared folder works.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Eu.OnSurfaceMuted,
                             )
