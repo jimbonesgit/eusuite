@@ -1179,6 +1179,61 @@ class BackupUseCase @Inject constructor(
                     put("panels", panelsArr)
                     put("panelMetrics", panelMetricsArr)
                 }))
+                // ROOM LAYOUTS: one row per room this writer has arranged,
+                // scoped to that room's own interior. RoomScope hands each
+                // room only its own rows, so a shared room can OFFER a
+                // co-participant's arrangement — adopting stays a choice,
+                // and layouts drifting apart is a legitimate way to use the
+                // same shared data differently.
+                put("roomLayouts", JSONArray().also { out ->
+                    panels.mapNotNull { it.roomId }.distinct().forEach { rid ->
+                        val roomUid = roomUidOf[rid] ?: return@forEach
+                        val interior = panels.filter { it.roomId == rid }
+                        if (interior.isEmpty()) return@forEach
+                        val ids = interior.map { it.id }.toSet()
+                        val rPanels = JSONArray().also { arr ->
+                            interior.forEach { p ->
+                                arr.put(JSONObject().apply {
+                                    put("id", p.id)
+                                    put("gridCol", p.gridCol)
+                                    put("gridRow", p.gridRow)
+                                    put("gridColSpan", p.gridColSpan)
+                                    put("gridRowSpan", p.gridRowSpan)
+                                    put("gridPage", p.gridPage)
+                                    put("displayConfig", p.displayConfig)
+                                    put("sortOrder", p.sortOrder)
+                                    put("parentPanelId", p.parentPanelId ?: JSONObject.NULL)
+                                    put("positionInParent", p.positionInParent)
+                                    ref("roomUid", roomUid)
+                                    val doorRoomId = runCatching {
+                                        JSONObject(p.displayConfig).optLong("roomDoorFor", -1L)
+                                    }.getOrDefault(-1L)
+                                    ref(
+                                        "doorRoomUid",
+                                        doorRoomId.takeIf { it > 0 }?.let { roomUidOf[it] },
+                                    )
+                                })
+                            }
+                        }
+                        val rPanelMetrics = JSONArray().also { arr ->
+                            panelMetrics.filter { it.panelId in ids }.forEach { pm ->
+                                arr.put(JSONObject().apply {
+                                    put("panelId", pm.panelId)
+                                    put("position", pm.position)
+                                    ref("metricUid", metricUidOf[pm.metricId])
+                                })
+                            }
+                        }
+                        out.put(JSONObject().apply {
+                            put("uid", "$writerInstallId:$roomUid")
+                            put("writerId", writerInstallId)
+                            put("roomUid", roomUid)
+                            put("updatedAt", stamp)
+                            put("panels", rPanels)
+                            put("panelMetrics", rPanelMetrics)
+                        })
+                    }
+                })
             }
         }
 

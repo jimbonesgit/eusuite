@@ -120,6 +120,20 @@ object RoomScope {
                     for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { out.put(it) }
                 })
             }
+            // ROOM LAYOUTS (§7, room-scoped): how each participant arranged
+            // THIS room's interior. Offered, never imposed — layouts are
+            // per-writer rows exactly like the main record's, and adopting
+            // one is a one-time copy. Two people can arrange the same shared
+            // room completely differently and still share every reading.
+            // Only rows for THIS room travel, and only panels inside it.
+            full.optJSONArray("roomLayouts")?.let { arr ->
+                val mine = JSONArray()
+                for (i in 0 until arr.length()) {
+                    val row = arr.optJSONObject(i) ?: continue
+                    if (str(row, "roomUid") == roomUid) mine.put(row)
+                }
+                if (mine.length() > 0) put("roomLayouts", mine)
+            }
             val marks = JSONObject()
             included.values.forEach { rows ->
                 rows.forEach { row ->

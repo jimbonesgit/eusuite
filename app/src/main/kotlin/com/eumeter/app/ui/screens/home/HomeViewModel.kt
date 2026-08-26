@@ -68,6 +68,7 @@ class HomeViewModel @Inject constructor(
     private val sharedRoomSync: com.eumeter.app.domain.usecase.SharedRoomSyncUseCase,
     private val syncCheck: com.eumeter.app.domain.usecase.SyncCheckUseCase,
     private val settingsDataStore: com.eumeter.app.data.local.SettingsDataStore,
+    private val roomLayouts: com.eumeter.app.domain.usecase.RoomLayoutUseCase,
 ) : ViewModel() {
 
     /** True while the record still writes straight into a cloud folder (the
@@ -573,6 +574,36 @@ class HomeViewModel @Inject constructor(
         fun roomTags(room: RoomEntity): String? = runCatching {
             JSONObject(room.config).optString("tags").takeIf { it.isNotBlank() }
         }.getOrNull()
+    }
+
+    // ── Room layouts across people ──────────────────────────────────────
+    // A shared room can have MANY participants, so there is no "the" layout
+    // to adopt — every arrangement on offer is named by who made it, and
+    // nothing is applied without being chosen. Adopting is a one-time copy;
+    // from then on the grids drift freely, which is a legitimate way for two
+    // people to use one shared room differently.
+
+    private val _layoutOffers =
+        MutableStateFlow<List<com.eumeter.app.domain.usecase.RoomLayoutUseCase.Offer>>(emptyList())
+    val layoutOffers: StateFlow<List<com.eumeter.app.domain.usecase.RoomLayoutUseCase.Offer>> =
+        _layoutOffers.asStateFlow()
+
+    fun loadLayoutOffers(roomId: Long) {
+        viewModelScope.launch {
+            _layoutOffers.value = runCatching {
+                roomLayouts.offersFor(roomId, settingsDataStore.knownWriters.first())
+            }.getOrDefault(emptyList())
+        }
+    }
+
+    fun adoptRoomLayout(
+        roomId: Long,
+        offer: com.eumeter.app.domain.usecase.RoomLayoutUseCase.Offer,
+    ) {
+        viewModelScope.launch {
+            runCatching { roomLayouts.adopt(roomId, offer) }
+                .onSuccess { _layoutOffers.value = emptyList() }
+        }
     }
 
     fun setCurrentPage(page: Int) { activeRoomStore.setPage(page) }

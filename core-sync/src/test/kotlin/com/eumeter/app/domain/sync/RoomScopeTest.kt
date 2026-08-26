@@ -174,6 +174,45 @@ class RoomScopeTest {
         assertEquals("roomA", roomRow?.optString("parentRoomUid"))
     }
 
+    /**
+     * Room layouts are per participant PER ROOM, and a room's record must
+     * carry only its own — otherwise joining one shared room would reveal
+     * how you arranged a different one.
+     */
+    @Test
+    fun `a room record carries only its own room's layouts`() {
+        val fullRec = full(
+            "rooms" to listOf(row("roomA", 5, "w1"), row("roomB", 5, "w1")),
+            "roomSessions" to emptyList(),
+            "metrics" to emptyList(),
+            "metricEntries" to emptyList(),
+            "pulses" to emptyList(),
+            "notes" to emptyList(),
+            "hues" to emptyList(),
+            "audioRecordings" to emptyList(),
+            "goalExprHistory" to emptyList(),
+            "surveys" to emptyList(),
+            "surveyQuestions" to emptyList(),
+            "surveyVersions" to emptyList(),
+            "surveyResponses" to emptyList(),
+            "answers" to emptyList(),
+            "annotations" to emptyList(),
+        ).apply {
+            put(
+                "roomLayouts",
+                JSONArray()
+                    .put(row("w1:roomA", 9, "w1", "roomUid" to "roomA"))
+                    .put(row("w1:roomB", 9, "w1", "roomUid" to "roomB"))
+                    .put(row("w2:roomA", 9, "w2", "roomUid" to "roomA")),
+            )
+        }
+        val recA = RoomScope.filterRecord(fullRec, "roomA", emptySet())
+        val layouts = recA.optJSONArray("roomLayouts")
+        val uids = (0 until (layouts?.length() ?: 0))
+            .mapNotNull { layouts?.optJSONObject(it)?.optString("uid") }.toSet()
+        assertEquals(setOf("w1:roomA", "w2:roomA"), uids)
+    }
+
     @Test
     fun `filterRecord for the other room is disjoint`() {
         val rec = RoomScope.filterRecord(sampleFull(), "roomB", emptySet())

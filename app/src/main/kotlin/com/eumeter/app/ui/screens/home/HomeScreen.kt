@@ -372,6 +372,9 @@ fun HomeScreen(
                     onCreateSurvey = onCreateSurvey,
                     onEditSurvey   = onEditSurvey,
                     onRepaint      = { hex -> viewModel.repaintRoomContents(chromeRoom.id, hex) },
+                    layoutOffers   = viewModel.layoutOffers.collectAsStateWithLifecycle().value,
+                    onLoadLayouts  = { viewModel.loadLayoutOffers(chromeRoom.id) },
+                    onAdoptLayout  = { viewModel.adoptRoomLayout(chromeRoom.id, it) },
                     buildShareText = { cb -> viewModel.exportRoomText(chromeRoom, cb) },
                     availableTags = viewModel.availableTagNames.collectAsStateWithLifecycle().value,
                     availableSurveys = viewModel.activeSurveys.collectAsStateWithLifecycle().value,
@@ -921,6 +924,9 @@ fun HomeScreen(
                         onCreateSurvey = onCreateSurvey,
                         onEditSurvey   = onEditSurvey,
                         onRepaint      = { hex -> viewModel.repaintRoomContents(room.id, hex) },
+                        layoutOffers   = viewModel.layoutOffers.collectAsStateWithLifecycle().value,
+                        onLoadLayouts  = { viewModel.loadLayoutOffers(room.id) },
+                        onAdoptLayout  = { viewModel.adoptRoomLayout(room.id, it) },
                         buildShareText = { cb -> viewModel.exportRoomText(room, cb) },
                         availableTags = viewModel.availableTagNames.collectAsStateWithLifecycle().value,
                         availableSurveys = viewModel.activeSurveys.collectAsStateWithLifecycle().value,
@@ -3696,6 +3702,12 @@ private fun RoomSettingsDialog(
     onArchive       : (() -> Unit)? = null,
     onDelete        : (() -> Unit)? = null,
     onCreateTag     : (String) -> Unit = {},
+    /** Other participants' arrangements of THIS room, newest first. Many
+     *  people can share a room, so there is no single layout to adopt —
+     *  each is named and chosen explicitly, or ignored entirely. */
+    layoutOffers    : List<com.eumeter.app.domain.usecase.RoomLayoutUseCase.Offer> = emptyList(),
+    onLoadLayouts   : (() -> Unit)? = null,
+    onAdoptLayout   : ((com.eumeter.app.domain.usecase.RoomLayoutUseCase.Offer) -> Unit)? = null,
     /** True for shared/joined rooms: the personal-record opt-in is never
      *  offered there — a shared room cannot sit in your personal record. */
     isShared        : Boolean = false,
@@ -3781,6 +3793,56 @@ private fun RoomSettingsDialog(
                     selectedHex = colorHex.ifBlank { null },
                     onSelectHex = { hex -> colorHex = hex ?: "" },
                 )
+                // LAYOUT FROM ANOTHER PARTICIPANT: a shared room can have
+                // many people in it, so there is no "the" layout — each
+                // arrangement is named by whoever made it and adopted only
+                // on request. Taking one is a one-time copy: from then on
+                // yours and theirs drift apart freely, which is a perfectly
+                // good way to use the same shared data differently.
+                if (isShared && onAdoptLayout != null) {
+                    LaunchedEffect(room.id) { onLoadLayouts?.invoke() }
+                    Text(
+                        text  = "How this room is arranged",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (layoutOffers.isEmpty()) {
+                        Text(
+                            text  = "Only your own arrangement so far. When someone " +
+                                "else in this room syncs theirs, you can take a copy " +
+                                "of it from here.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        Text(
+                            text  = "Take a copy of someone else's arrangement of this " +
+                                "room. Yours is replaced; nothing recorded changes, and " +
+                                "the two drift apart from then on.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        layoutOffers.forEach { offer ->
+                            var confirm by remember(offer.writerId) { mutableStateOf(false) }
+                            TextButton(onClick = {
+                                if (confirm) {
+                                    onAdoptLayout(offer)
+                                    confirm = false
+                                } else confirm = true
+                            }) {
+                                Text(
+                                    if (confirm) {
+                                        "Tap again — replaces your arrangement of this room"
+                                    } else {
+                                        "Use ${offer.by ?: "another device"}'s arrangement " +
+                                            "(${offer.panelCount} panels)"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                            }
+                        }
+                    }
+                }
                 // Lowkey bulk action: recolour the room's existing metrics to
                 // match. Overwrites their custom colours, so confirm first.
                 if (onRepaint != null && colorHex.isNotBlank()) {

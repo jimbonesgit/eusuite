@@ -66,6 +66,13 @@ object MergeCore {
         // actually changed. NEVER auto-applied — a new device ADOPTS one as
         // its starting grid (familiar-by-default), then diverges freely.
         "layouts"              to listOf("writerId"),
+        // Per-room layout snapshots: one row per writer PER ROOM, so a
+        // shared room can offer each participant's arrangement of its
+        // interior. Identity is the pair — the same person arranges
+        // different rooms differently, and different people arrange the
+        // same room differently. Same rule as [layouts]: offered, never
+        // auto-applied; adopting is a one-time copy and grids then diverge.
+        "roomLayouts"          to listOf("writerId", "roomUid"),
     )
 
     /** A row's sync identity, when it carries one (stage-1+ rows). */
