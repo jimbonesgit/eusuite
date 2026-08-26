@@ -26,6 +26,25 @@ data class RoomEntity(
     val createdAt: Long,
     val isArchived: Boolean = false,
     val deletedAt: Long? = null,
+    /**
+     * CONTAINMENT (James): the room this room lives INSIDE, by uid — null =
+     * a top-level room. A room contains everything below it, exactly like a
+     * folder: its folder physically holds its children's folders
+     * (`rooms/A/rooms/B/`), so whoever can reach A's folder can reach B's,
+     * and sharing B separately ADDS people who get only B. Audiences widen
+     * downward; the transport's own folder permissions do the work.
+     *
+     * Stored as a UID, never a local id: parent and child rows arrive from
+     * sync in arbitrary order, and a uid needs no resolution pass (unlike
+     * startSurveyId) so a child can be inserted before its parent exists
+     * locally without a broken foreign key.
+     *
+     * WRITE-ONCE at creation. Reparenting is deliberately not supported:
+     * moving a room's folder means a copy-verify-delete across SAF/Drive/
+     * WebDAV with no transactional primitive, and it could never revoke the
+     * copy a member already synced from the old location.
+     */
+    val parentRoomUid: String? = null,
     /** Sync (SYNC_ENGINE_SPEC.md §3–4): stable row identity — immutable; every update path carries it from the stored row. */
     val uid: String = com.eumeter.app.domain.sync.SyncStamp.newUid(),
     /** Sync: last-edit stamp (HLC-lite) — bumped by the DAO write wrappers on every mutation. */

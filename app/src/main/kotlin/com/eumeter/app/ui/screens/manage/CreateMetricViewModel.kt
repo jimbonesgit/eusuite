@@ -321,8 +321,18 @@ class CreateMetricViewModel @Inject constructor(
                         val count = roomDao.observeRooms().first().size
                         com.eumeter.app.ui.util.ROOM_COLOUR_SEQUENCE[count % com.eumeter.app.ui.util.ROOM_COLOUR_SEQUENCE.size]
                     } else null
+                    // CONTAINMENT: a room created while you are inside
+                    // another room lives INSIDE it — its folder nests in the
+                    // parent's, so whoever can reach the parent reaches this
+                    // too. Captured here because this is the only moment the
+                    // "created inside A" context is unambiguous.
+                    val parentUid = activeRoomStore.activeRoomId.value
+                        ?.let { pid -> roomDao.getRoomById(pid) }
+                        ?.takeIf { it.deletedAt == null }
+                        ?.uid?.takeIf { it.isNotBlank() }
                     val roomId = roomDao.insertRoom(
                         RoomEntity(
+                            parentRoomUid = parentUid,
                             name      = imported?.name ?: state.name.trim(),
                             config    = importedConfig ?: org.json.JSONObject()
                                 .apply {

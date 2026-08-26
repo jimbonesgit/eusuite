@@ -74,6 +74,7 @@ object DatabaseModule {
                 com.eumeter.app.data.local.MIGRATION_30_31,
                 com.eumeter.app.data.local.MIGRATION_31_32,
                 com.eumeter.app.data.local.MIGRATION_32_33,
+                com.eumeter.app.data.local.MIGRATION_33_34,
             )
             .build()
 

@@ -303,9 +303,21 @@ class BackupUseCase @Inject constructor(
         // room edit must wake the full pass, not wait a day.
         rootFiles.firstOrNull { it.isDirectory && it.name == "rooms" }?.let { roomsDir ->
             runCatching {
-                roomsDir.listFiles().filter { it.isDirectory }
-                    .sortedBy { it.name ?: "" }
-                    .forEach { roomFolderMeta("hrm=", it) }
+                // Rooms nest, so the digest must see EVERY level: a change
+                // two levels down has to wake a full pass exactly like a
+                // top-level one, or nested rooms go quietly stale.
+                fun walk(dir: DocumentFile, depth: Int) {
+                    if (depth > RoomSyncSupport.MAX_ROOM_DEPTH) return
+                    dir.listFiles().filter { it.isDirectory }
+                        .sortedBy { it.name ?: "" }
+                        .forEach { room ->
+                            roomFolderMeta("hrm=", room)
+                            room.listFiles()
+                                .firstOrNull { it.isDirectory && it.name == "rooms" }
+                                ?.let { walk(it, depth + 1) }
+                        }
+                }
+                walk(roomsDir, 1)
             }
         }
         return sha(sb.toString())
@@ -459,18 +471,40 @@ class BackupUseCase @Inject constructor(
         if (roomsRoot != null) {
             val liveRooms = rooms.filter { it.deletedAt == null }
             val deadUids = rooms.filter { it.deletedAt != null }.map { it.uid }.toSet()
-            val uidByDirName = RoomSyncSupport.roomDirNames(liveRooms)
+            val dirNames = RoomSyncSupport.roomDirNames(liveRooms)
+            val uidByDirName = dirNames
                 .mapNotNull { (rid, name) ->
                     liveRooms.firstOrNull { it.id == rid }?.uid
                         ?.takeIf { it.isNotBlank() }?.let { name to it }
                 }.toMap()
-            for (dir in (roomsRoot.listFiles()).filter { it.isDirectory }) {
-                val name = dir.name ?: continue
-                // Folder → room uid: a live local room by its folder name, or
+            // Path-keyed too: two rooms may share a leaf name under
+            // different parents, so the full path is the unambiguous key.
+            val uidByDirPath = liveRooms.mapNotNull { r ->
+                r.uid.takeIf { it.isNotBlank() }?.let { uid ->
+                    RoomSyncSupport.roomDirPath(r.id, liveRooms, dirNames)
+                        .takeIf { it.isNotEmpty() }?.joinToString("/") to uid
+                }
+            }.mapNotNull { (p, uid) -> p?.let { it to uid } }.toMap()
+            // CONTAINMENT: room folders nest (`rooms/A/rooms/B`), so the
+            // sweep walks the whole tree. Two questions are kept strictly
+            // independent at every node: "is THIS directory a room I should
+            // ingest?" and "should I descend into its `rooms/` subfolder?".
+            // The second is always yes — a child room is not dead just
+            // because its parent folder is unrecognised or locally deleted,
+            // and starving it would silently strand a room the user is
+            // still a member of.
+            suspend fun sweep(dir: DocumentFile, path: String, depth: Int) {
+                if (depth > RoomSyncSupport.MAX_ROOM_DEPTH) {
+                    diag("ROOM-INGEST-DEPTH stopped at $path")
+                    return
+                }
+                val listing = runCatching { dir.listFiles() }.getOrDefault(emptyArray())
+                val name = dir.name ?: return
+                // Folder → room uid: a live local room by its folder PATH, or
                 // (a room arriving from another of this user's devices) the
                 // uid the folder's own record declares.
-                val roomUid = uidByDirName[name] ?: runCatching {
-                    dir.listFiles()
+                val roomUid = uidByDirPath[path] ?: uidByDirName[name] ?: runCatching {
+                    listing
                         .firstOrNull { !it.isDirectory && it.name == "data.json" }
                         ?.let { f ->
                             cr.openInputStream(f.uri)
@@ -482,14 +516,29 @@ class BackupUseCase @Inject constructor(
                         ?.optString("uid")
                 }.getOrNull()?.takeIf { it.isNotBlank() }
                 // A locally deleted room's folder is left frozen, never read
-                // back — its resurrection would undo the user's delete.
-                if (roomUid == null || roomUid in deadUids) continue
-                val res = runCatching { sharedRoomSync.ingestRoomFolder(cr, dir, roomUid) }
-                    .onFailure { diag("ROOM-INGEST-FAIL rooms/$name: ${it.message}") }
-                    .getOrNull() ?: continue
-                applied += res.applied
-                placed += res.placedInRoom
-                res.rejected.take(10).forEach { diag("ROOM-GUARD-REJECT $it") }
+                // back — its resurrection would undo the user's delete. Its
+                // CHILDREN are still walked below: they are separate rooms.
+                if (roomUid != null && roomUid !in deadUids) {
+                    val res = runCatching { sharedRoomSync.ingestRoomFolder(cr, dir, roomUid) }
+                        .onFailure { diag("ROOM-INGEST-FAIL rooms/$path: ${it.message}") }
+                        .getOrNull()
+                    if (res != null) {
+                        applied += res.applied
+                        placed += res.placedInRoom
+                        res.rejected.take(10).forEach { diag("ROOM-GUARD-REJECT $it") }
+                    }
+                }
+                // Descend into rooms nested inside this one.
+                listing.firstOrNull { it.isDirectory && it.name == "rooms" }?.let { nested ->
+                    runCatching { nested.listFiles() }.getOrDefault(emptyArray())
+                        .filter { it.isDirectory }
+                        .forEach { child ->
+                            sweep(child, "$path/${child.name ?: return@forEach}", depth + 1)
+                        }
+                }
+            }
+            for (dir in (roomsRoot.listFiles()).filter { it.isDirectory }) {
+                sweep(dir, dir.name ?: continue, 1)
             }
         }
         for (link in sharedRoomSync.links()) {
@@ -994,6 +1043,9 @@ class BackupUseCase @Inject constructor(
                         put("createdAt", r.createdAt)
                         put("isArchived", r.isArchived)
                         put("deletedAt", r.deletedAt ?: JSONObject.NULL)
+                        // Containment: already a uid, so it travels verbatim —
+                        // no id resolution, and no ordering hazard on import.
+                        put("parentRoomUid", r.parentRoomUid ?: JSONObject.NULL)
                         sync(r.uid, r.updatedAt, r.writerId)
                         val startSurveyId = runCatching {
                             JSONObject(r.config).optLong("startSurveyId", -1L)
@@ -1511,12 +1563,31 @@ class BackupUseCase @Inject constructor(
         var roomsRootListing: Array<DocumentFile>? = null
         val roomDirCache    = mutableMapOf<Long, DocumentFile?>()
         val roomSubDirCache = mutableMapOf<String, DocumentFile?>()
+        // CONTAINMENT: a room's folder lives inside its parent's own
+        // `rooms/` subfolder — `rooms/A/rooms/B`. A room folder is
+        // self-similar at every level, so everything downstream
+        // (writeRoomRecord, the per-room subfolders) is unchanged; only
+        // getting there differs. Whoever can reach A's folder reaches B's,
+        // which IS the sharing model.
         fun roomDirOf(rid: Long): DocumentFile? = roomDirCache.getOrPut(rid) {
-            val dirName = roomDirNames[rid] ?: return@getOrPut null
+            val segments = RoomSyncSupport.roomDirPath(rid, liveRoomsById.values, roomDirNames)
+            if (segments.isEmpty()) return@getOrPut null
             runCatching {
-                val parent = roomsRootDir ?: findOrCreateDirectory(cr, root, rootFilesHealed, "rooms")
+                var parent = roomsRootDir ?: findOrCreateDirectory(cr, root, rootFilesHealed, "rooms")
                     .also { roomsRootDir = it; roomsRootListing = it.listFiles() }
-                findOrCreateDirectory(cr, parent, roomsRootListing ?: parent.listFiles(), dirName)
+                var listing = roomsRootListing ?: parent.listFiles()
+                segments.forEachIndexed { i, seg ->
+                    val dir = findOrCreateDirectory(cr, parent, listing, seg)
+                    if (i < segments.lastIndex) {
+                        // Descend through this room's own `rooms/` subfolder.
+                        val nested = findOrCreateDirectory(cr, dir, dir.listFiles(), "rooms")
+                        parent = nested
+                        listing = nested.listFiles()
+                    } else {
+                        parent = dir
+                    }
+                }
+                parent
             }.getOrNull()
         }
         fun roomSubDir(rid: Long, sub: String): DocumentFile? =

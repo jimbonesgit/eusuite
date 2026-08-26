@@ -323,18 +323,53 @@ private fun EusyncApp(store: EusyncStore) {
      *  eumeter folder (rooms/<name>) — eumeter's own sync sees them there
      *  and the room appears in the app by itself. */
     fun makeMirrorDir(name: String): androidx.documentfile.provider.DocumentFile {
-        val rooms = roomsDir()
-        val dirName = sanitizeDirName(name)
-        return rooms.findFile(dirName)?.takeIf { it.isDirectory }
-            ?: rooms.createDirectory(dirName)
-            ?: throw IllegalStateException("Cannot create mirror folder.")
+        // A path ("A/B") mirrors the nesting: rooms/A/rooms/B. A plain name
+        // is a top-level room, exactly as before.
+        var dir = roomsDir()
+        name.split('/').filter { it.isNotBlank() }.forEachIndexed { i, seg ->
+            if (i > 0) {
+                dir = dir.findFile("rooms")?.takeIf { it.isDirectory }
+                    ?: dir.createDirectory("rooms")
+                    ?: throw IllegalStateException("Cannot create mirror folder.")
+            }
+            val dirName = sanitizeDirName(seg)
+            dir = dir.findFile(dirName)?.takeIf { it.isDirectory }
+                ?: dir.createDirectory(dirName)
+                ?: throw IllegalStateException("Cannot create mirror folder.")
+        }
+        return dir
     }
 
     /** Names of the rooms eumeter already has here — the host flow picks
-     *  from these instead of asking users to type a matching name. */
+     *  from these instead of asking users to type a matching name. Rooms
+     *  NEST (`rooms/A/rooms/B`), so a nested room is listed by its PATH
+     *  ("A/B"): the path is what identifies it, and it reads as containment
+     *  in the picker. */
     fun existingRoomNames(): List<String> = runCatching {
-        roomsDir().listFiles().filter { it.isDirectory }.mapNotNull { it.name }.sorted()
+        val out = mutableListOf<String>()
+        fun walk(dir: androidx.documentfile.provider.DocumentFile, prefix: String, depth: Int) {
+            if (depth > 8) return
+            dir.listFiles().filter { it.isDirectory }.sortedBy { it.name ?: "" }.forEach { d ->
+                val name = d.name ?: return@forEach
+                val path = if (prefix.isEmpty()) name else "$prefix/$name"
+                out += path
+                d.findFile("rooms")?.takeIf { it.isDirectory }?.let { walk(it, path, depth + 1) }
+            }
+        }
+        walk(roomsDir(), "", 1)
+        out
     }.getOrDefault(emptyList())
+
+    /** Resolves a room by PATH ("A/B") inside the local rooms folder. */
+    fun roomDirByPath(path: String): androidx.documentfile.provider.DocumentFile? =
+        runCatching {
+            var dir: androidx.documentfile.provider.DocumentFile? = roomsDir()
+            path.split('/').forEachIndexed { i, seg ->
+                if (i > 0) dir = dir?.findFile("rooms")?.takeIf { it.isDirectory }
+                dir = dir?.findFile(sanitizeDirName(seg))?.takeIf { it.isDirectory }
+            }
+            dir
+        }.getOrNull()
 
     // Any sync in this process — a background worker run included — must be
     // VISIBLE: an idle-looking screen refusing a tap reads as broken.
@@ -694,21 +729,39 @@ private fun EusyncApp(store: EusyncStore) {
                 val acct = account ?: return@runJob
                 val client = DriveClient(context, acct)
                 val recordId = main.endpoint.optString("folderId")
-                val roomsFolder = client.rest.listChildren(recordId)
+                // Rooms nest, so walk the PATH: "A/B" is rooms/A/rooms/B.
+                // Sharing B grants only B's folder — the people in A already
+                // reach it through A, and anyone invited here gets B alone.
+                var cursor = client.rest.listChildren(recordId)
                     .firstOrNull { it.isFolder && it.name == "rooms" }
                     ?: throw IllegalStateException(
                         "No rooms folder on Drive yet — run one record sync first.",
                     )
-                val target = client.rest.listChildren(roomsFolder.id)
-                    .firstOrNull { it.isFolder && it.name == sanitizeDirName(roomName) }
-                    ?: throw IllegalStateException(
-                        "“$roomName” isn't on Drive yet — sync your record once, then share.",
-                    )
+                val segments = roomName.split('/').filter { it.isNotBlank() }
+                var target: DriveRest.RemoteFile? = null
+                segments.forEachIndexed { i, seg ->
+                    if (i > 0) {
+                        cursor = client.rest.listChildren(cursor.id)
+                            .firstOrNull { it.isFolder && it.name == "rooms" }
+                            ?: throw IllegalStateException(
+                                "“$roomName” isn't on Drive yet — sync your record once, then share.",
+                            )
+                    }
+                    target = client.rest.listChildren(cursor.id)
+                        .firstOrNull { it.isFolder && it.name == sanitizeDirName(seg) }
+                        ?: throw IllegalStateException(
+                            "“$roomName” isn't on Drive yet — sync your record once, then share.",
+                        )
+                    cursor = target!!
+                }
+                val resolved = target ?: throw IllegalStateException(
+                    "“$roomName” isn't on Drive yet — sync your record once, then share.",
+                )
                 val room = EusyncStore.Room(
-                    key = target.id,
+                    key = resolved.id,
                     name = roomName,
                     recipe = "gdrive",
-                    endpoint = JSONObject().put("folderId", target.id),
+                    endpoint = JSONObject().put("folderId", resolved.id),
                     localDirUri = "",
                     hosting = true,
                     lastSyncNote = "shared in place — eumeter's backup keeps it fresh",
@@ -716,8 +769,8 @@ private fun EusyncApp(store: EusyncStore) {
                 )
                 store.putRoom(room)
                 sendRoomIdentity(room)
-                pendingInviteKey = target.id
-                openRoomKey = target.id
+                pendingInviteKey = resolved.id
+                openRoomKey = resolved.id
             }
         }
     }

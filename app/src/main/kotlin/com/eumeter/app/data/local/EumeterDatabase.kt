@@ -61,7 +61,7 @@ import com.eumeter.app.data.local.entity.TagEntity
         PanelGoalExprHistoryEntity::class,
         SyncHistoryEntity::class,
     ],
-    version = 33,
+    version = 34,
     exportSchema = true,
 )
 abstract class EumeterDatabase : RoomDatabase() {
@@ -605,6 +605,17 @@ val MIGRATION_31_32 = object : Migration(31, 32) {
                 "`writerId` TEXT NOT NULL)",
         )
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_sync_history_uid` ON `sync_history` (`uid`)")
+    }
+}
+
+val MIGRATION_33_34 = object : Migration(33, 34) {
+    // NESTED ROOMS (containment): a room can live inside another room. The
+    // column is nullable and every existing room migrates to NULL — i.e.
+    // stays exactly the top-level room it already is, with its folder
+    // untouched on disk. Nesting only exists for rooms created into a
+    // parent from here on.
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `rooms` ADD COLUMN `parentRoomUid` TEXT")
     }
 }
 

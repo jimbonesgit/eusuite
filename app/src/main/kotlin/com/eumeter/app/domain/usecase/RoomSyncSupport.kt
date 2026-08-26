@@ -69,7 +69,13 @@ object RoomSyncSupport {
             }
     }
 
-    /** Sanitised, collision-suffixed folder name per live room (roomId → name). */
+    /**
+     * Sanitised, collision-suffixed folder SEGMENT per live room
+     * (roomId → segment). Collisions are scoped PER PARENT: two rooms may
+     * share a name if they live in different parents, because their folders
+     * are then in different directories and cannot collide. Only siblings
+     * need the disambiguating suffix.
+     */
     fun roomDirNames(liveRooms: Collection<RoomEntity>): Map<Long, String> {
         val sanitised = liveRooms.associate { r ->
             r.id to r.name
@@ -77,9 +83,51 @@ object RoomSyncSupport {
                 .replace(Regex("\\s+"), " ").trim()
                 .ifBlank { "room-${r.id}" }
         }
-        val counts = sanitised.values.groupingBy { it.lowercase() }.eachCount()
+        val siblingCounts: Map<String?, Map<String, Int>> = liveRooms
+            .groupBy { it.parentRoomUid }
+            .mapValues { (_, sibs) ->
+                sibs.mapNotNull { sanitised[it.id] }
+                    .groupingBy { it.lowercase() }.eachCount()
+            }
         return sanitised.mapValues { (id, base) ->
-            if ((counts[base.lowercase()] ?: 0) > 1) "$base-$id" else base
+            val parent = liveRooms.firstOrNull { it.id == id }?.parentRoomUid
+            val n = siblingCounts[parent]?.get(base.lowercase()) ?: 0
+            if (n > 1) "$base-$id" else base
+        }
+    }
+
+    /** Guard for any walk up a parent chain: corrupted or hostile data must
+     *  degrade to "treat as top-level", never spin or overflow. */
+    const val MAX_ROOM_DEPTH = 8
+
+    /**
+     * The folder path segments for a room, outermost first — the physical
+     * shape of containment. A top-level room is `[A]`; a room inside A is
+     * `[A, B]`, written on disk as `rooms/A/rooms/B` (every level nests
+     * under its parent's own `rooms/` subfolder, so a room folder looks
+     * exactly the same whether it is top-level or nested).
+     *
+     * A chain longer than [MAX_ROOM_DEPTH], or one that loops, is treated as
+     * top-level rather than followed — a corrupted parent pointer must not
+     * be able to hang a backup run.
+     */
+    fun roomDirPath(
+        roomId: Long,
+        liveRooms: Collection<RoomEntity>,
+        dirNames: Map<Long, String> = roomDirNames(liveRooms),
+    ): List<String> {
+        val byUid = liveRooms.associateBy { it.uid }
+        var cur = liveRooms.firstOrNull { it.id == roomId } ?: return emptyList()
+        val chain = ArrayDeque<String>()
+        val seen = mutableSetOf<String>()
+        var hops = 0
+        while (true) {
+            val seg = dirNames[cur.id] ?: return chain.toList()
+            chain.addFirst(seg)
+            val parentUid = cur.parentRoomUid?.takeIf { it.isNotBlank() } ?: return chain.toList()
+            // A cycle or an over-deep chain: keep what we have, stop walking.
+            if (!seen.add(cur.uid) || ++hops >= MAX_ROOM_DEPTH) return chain.toList()
+            cur = byUid[parentUid] ?: return chain.toList()
         }
     }
 

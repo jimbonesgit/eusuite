@@ -106,6 +106,74 @@ class RoomScopeTest {
         assertEquals(8L, marks.optLong("w2"))   // annA
     }
 
+    /**
+     * CONTAINMENT is FILESYSTEM-structural, never JSON-referential: room B
+     * living inside room A means B's FOLDER sits inside A's folder, so
+     * whoever can reach A reaches B. A's own record must still contain only
+     * A's rows — if B's content were folded into A's data.json, B would
+     * lose its separate identity and its own separate audience.
+     */
+    @Test
+    fun `a nested room's rows never enter its parent's record`() {
+        val fullRec = full(
+            "rooms" to listOf(
+                row("roomA", 5, "w1"),
+                row("roomB", 5, "w1", "parentRoomUid" to "roomA"),
+            ),
+            "roomSessions" to emptyList(),
+            "metrics" to listOf(row("metB", 3, "w1")),
+            "metricEntries" to listOf(row("entB", 7, "w1", "metricUid" to "metB")),
+            "pulses" to listOf(
+                row("pulA", 1, "w1", "roomUid" to "roomA"),
+                row("pulB", 1, "w1", "roomUid" to "roomB"),
+            ),
+            "notes" to emptyList(),
+            "hues" to emptyList(),
+            "audioRecordings" to emptyList(),
+            "goalExprHistory" to emptyList(),
+            "surveys" to emptyList(),
+            "surveyQuestions" to emptyList(),
+            "surveyVersions" to emptyList(),
+            "surveyResponses" to emptyList(),
+            "answers" to emptyList(),
+            "annotations" to emptyList(),
+        )
+        val recA = RoomScope.filterRecord(fullRec, "roomA", emptySet())
+        assertEquals(setOf("roomA"), recA.uids("rooms"))
+        assertEquals("parent must not carry the child's captures", setOf("pulA"), recA.uids("pulses"))
+
+        val recB = RoomScope.filterRecord(fullRec, "roomB", setOf("metB"))
+        assertEquals(setOf("roomB"), recB.uids("rooms"))
+        assertEquals(setOf("pulB"), recB.uids("pulses"))
+        assertEquals(setOf("entB"), recB.uids("metricEntries"))
+    }
+
+    /** The parent pointer must survive the round trip into the room's own
+     *  record — it is how a joining device learns where the room belongs. */
+    @Test
+    fun `a nested room's record carries its parent pointer`() {
+        val fullRec = full(
+            "rooms" to listOf(row("roomB", 5, "w1", "parentRoomUid" to "roomA")),
+            "roomSessions" to emptyList(),
+            "metrics" to emptyList(),
+            "metricEntries" to emptyList(),
+            "pulses" to emptyList(),
+            "notes" to emptyList(),
+            "hues" to emptyList(),
+            "audioRecordings" to emptyList(),
+            "goalExprHistory" to emptyList(),
+            "surveys" to emptyList(),
+            "surveyQuestions" to emptyList(),
+            "surveyVersions" to emptyList(),
+            "surveyResponses" to emptyList(),
+            "answers" to emptyList(),
+            "annotations" to emptyList(),
+        )
+        val recB = RoomScope.filterRecord(fullRec, "roomB", emptySet())
+        val roomRow = recB.optJSONArray("rooms")?.optJSONObject(0)
+        assertEquals("roomA", roomRow?.optString("parentRoomUid"))
+    }
+
     @Test
     fun `filterRecord for the other room is disjoint`() {
         val rec = RoomScope.filterRecord(sampleFull(), "roomB", emptySet())

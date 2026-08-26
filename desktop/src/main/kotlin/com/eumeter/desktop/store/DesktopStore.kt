@@ -318,12 +318,23 @@ class DesktopStore(
         // room edits still reach the phone through this writer's JOURNAL
         // (transport), never the main record.
         if (!roomMode) runCatching {
-            val roomRecords = (File(folder, "rooms").listFiles() ?: emptyArray())
-                .filter { it.isDirectory }
-                .mapNotNull { d ->
-                    runCatching { JSONObject(File(d, "data.json").readText()) }.getOrNull()
-                        ?.takeIf { it.optString("kind") == "eumeter-room-data" }
-                }
+            // Rooms NEST (`rooms/A/rooms/B`), so every level must be found:
+            // a nested room's record missing from this list would leave its
+            // content in the personal record — exactly the leak separation
+            // exists to prevent.
+            fun collectRoomRecords(dir: File, depth: Int): List<JSONObject> {
+                if (depth > 8) return emptyList()
+                return (dir.listFiles() ?: emptyArray()).filter { it.isDirectory }
+                    .flatMap { d ->
+                        val own = runCatching { JSONObject(File(d, "data.json").readText()) }
+                            .getOrNull()
+                            ?.takeIf { it.optString("kind") == "eumeter-room-data" }
+                        val nested = File(d, "rooms").takeIf { it.isDirectory }
+                            ?.let { collectRoomRecords(it, depth + 1) }.orEmpty()
+                        listOfNotNull(own) + nested
+                    }
+            }
+            val roomRecords = collectRoomRecords(File(folder, "rooms"), 1)
                 // An UNSHARED room may explicitly opt into the personal
                 // record ("personalRecord" in its config); a shared mark
                 // always overrides — separation is the trust guarantee.

@@ -37,15 +37,30 @@ class RepairMissingDoorsUseCase @Inject constructor(
         val missing = rooms.filter { it.id !in doored }
         if (missing.isEmpty()) return 0
 
-        // Free-slot search over the main home grid's first page.
-        val occupied = mutableSetOf<Pair<Int, Int>>()
-        panels.filter { it.roomId == null && it.parentPanelId == null && it.gridPage == 0 }
-            .forEach { p ->
-                for (r in 0 until p.gridRowSpan)
-                    for (c in 0 until p.gridColSpan)
-                        occupied.add((p.gridCol + c) to (p.gridRow + r))
+        // A NESTED room's door belongs inside its PARENT's grid — that is
+        // what "B is inside A" means on screen. A top-level room's door
+        // goes on the main home grid, as before. Occupancy is tracked per
+        // surface so doors never land on top of each other.
+        val allRooms = roomDao.getAllRoomsForBackup()
+        val localParentOf: (com.eumeter.app.data.local.entity.RoomEntity) -> Long? = { room ->
+            room.parentRoomUid?.takeIf { it.isNotBlank() }?.let { pUid ->
+                allRooms.firstOrNull { it.uid == pUid && it.deletedAt == null && !it.isArchived }?.id
             }
-        fun findFree2x2(): Pair<Int, Int> {
+        }
+        val occupiedBySurface = mutableMapOf<Long?, MutableSet<Pair<Int, Int>>>()
+        fun occupiedFor(surface: Long?): MutableSet<Pair<Int, Int>> =
+            occupiedBySurface.getOrPut(surface) {
+                val set = mutableSetOf<Pair<Int, Int>>()
+                panels.filter { it.roomId == surface && it.parentPanelId == null && it.gridPage == 0 }
+                    .forEach { p ->
+                        for (r in 0 until p.gridRowSpan)
+                            for (c in 0 until p.gridColSpan)
+                                set.add((p.gridCol + c) to (p.gridRow + r))
+                    }
+                set
+            }
+        fun findFree2x2(surface: Long?): Pair<Int, Int> {
+            val occupied = occupiedFor(surface)
             for (r in 0..9999) {
                 for (c in 0 until GRID_COLUMNS step 2) {
                     if ((c to r) !in occupied && (c + 1 to r) !in occupied &&
@@ -57,13 +72,20 @@ class RepairMissingDoorsUseCase @Inject constructor(
         }
 
         missing.forEach { room ->
-            val (col, row) = findFree2x2()
+            // Parent not ingested yet (rooms can arrive in any order)? Place
+            // on home rather than dropping the door — a later pass has
+            // nothing to repair once a door exists, so falling back here is
+            // deliberate: a visible door beats a missing one.
+            val surface = localParentOf(room)
+            val (col, row) = findFree2x2(surface)
+            val occupied = occupiedFor(surface)
             for (r in 0 until 2) for (c in 0 until 2) occupied.add((col + c) to (row + r))
             panelDao.insertPanel(
                 PanelEntity(
                     gridCol = col, gridRow = row,
                     gridColSpan = 2, gridRowSpan = 2,
                     gridPage = 0,
+                    roomId = surface,
                     displayConfig = JSONObject()
                         .put("roomDoorFor", room.id)
                         .put("panelName", room.name)

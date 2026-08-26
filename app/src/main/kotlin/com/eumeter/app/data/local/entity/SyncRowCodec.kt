@@ -220,6 +220,9 @@ object SyncRowCodec {
         createdAt = row.lng("createdAt") ?: 0L,
         isArchived = row.boolOr("isArchived", false),
         deletedAt = row.lng("deletedAt"),
+        // Containment: kept as the uid it already is — a child can arrive
+        // before its parent exists locally without a dangling foreign key.
+        parentRoomUid = (row.opt("parentRoomUid") as? String)?.takeIf { it.isNotBlank() },
         uid = uid, updatedAt = row.stamp(), writerId = row.writer(),
     )
 
