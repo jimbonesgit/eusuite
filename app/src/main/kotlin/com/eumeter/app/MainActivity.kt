@@ -83,6 +83,8 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var leaveRoom: com.eumeter.app.domain.usecase.LeaveRoomUseCase
     @Inject lateinit var repairDoors: com.eumeter.app.domain.usecase.RepairMissingDoorsUseCase
     @Inject lateinit var roomDaoForEusync: com.eumeter.app.data.local.dao.RoomDao
+    @Inject lateinit var sharedRoomSyncForEusync:
+        com.eumeter.app.domain.usecase.SharedRoomSyncUseCase
 
     /**
      * Survey deep link (home-screen widget → questionnaire). The extra arrives
@@ -121,10 +123,47 @@ class MainActivity : ComponentActivity() {
             intent.removeExtra("eusync_leave_room_uid")
             lifecycleScope.launch(Dispatchers.IO) { runCatching { leaveRoom.byUid(uid) } }
         }
+        // STOP SHARING (not leaving): the room becomes a private room of
+        // yours again — the shared mark goes, everything recorded stays.
+        // By uid when eusync has a mirror to read it from, else by name.
+        intent?.getStringExtra("eusync_unshare_room_uid")?.takeIf { it.isNotBlank() }?.let { uid ->
+            intent.removeExtra("eusync_unshare_room_uid")
+            lifecycleScope.launch(Dispatchers.IO) { runCatching { unshareRoomByUid(uid) } }
+        }
+        intent?.getStringExtra("eusync_unshare_room_name")?.takeIf { it.isNotBlank() }?.let { nm ->
+            intent.removeExtra("eusync_unshare_room_name")
+            lifecycleScope.launch(Dispatchers.IO) {
+                runCatching {
+                    roomDaoForEusync.getAllRoomsForBackup()
+                        .firstOrNull { it.deletedAt == null && it.name.equals(nm, true) }
+                        ?.let { unshareRoomByUid(it.uid) }
+                }
+            }
+        }
         intent?.getStringExtra("eumeter_start_move")?.takeIf { it.isNotBlank() }?.let {
             intent.removeExtra("eumeter_start_move")
             pendingOpenMove.value = true
         }
+    }
+
+    /** Drops the shared mark for one of this user's own rooms: the room
+     *  folder stops being a shared surface and the room is private again.
+     *  Deliberately NOT the inverse of the personal-record opt-in — sharing
+     *  revoked it, and putting room content back into personal data is the
+     *  user's own explicit choice in room settings, never an automatic
+     *  consequence of un-sharing. */
+    private suspend fun unshareRoomByUid(uid: String) {
+        sharedRoomSyncForEusync.setShared(uid, false)
+        roomDaoForEusync.getAllRoomsForBackup()
+            .firstOrNull { it.uid == uid && it.deletedAt == null }
+            ?.let { room ->
+                val cfg = runCatching {
+                    org.json.JSONObject(room.config.ifBlank { "{}" })
+                }.getOrDefault(org.json.JSONObject())
+                cfg.remove("sharedLive")
+                roomDaoForEusync.updateRoom(room.copy(config = cfg.toString()))
+            }
+        backupRunner.start("unshare-room")
     }
 
     override fun onNewIntent(intent: Intent) {

@@ -206,7 +206,14 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
             },
         ) { backStack ->
             backStack.arguments?.getLong("metricId") ?: return@composable
-            com.eumeter.app.ui.screens.note.NoteOrTodoEditor(onBack = { navController.popBackStack() })
+            com.eumeter.app.ui.screens.note.NoteOrTodoEditor(
+                onBack = { navController.popBackStack() },
+                // The gear inside the todo goes to the SAME metric editor as
+                // every other gear in the app — one icon, one destination.
+                onOpenMetricSettings = { id ->
+                    navController.navigate(Screen.MetricDetail.route(id))
+                },
+            )
         }
 
         // ── Surveys ──────────────────────────────────────────────────────────

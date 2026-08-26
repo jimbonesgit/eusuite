@@ -56,7 +56,10 @@ dependencies {
     // SDK — raw REST over HttpURLConnection keeps the app auditable).
     implementation("com.google.android.gms:play-services-auth:21.2.0")
 
-    // QR rendering only (no camera; joining also works by pasted code).
+    // QR rendering (zxing) + scanning via Play Services' code scanner —
+    // scanning runs in a Google-provided activity, so eusync itself still
+    // needs NO camera permission (the app stays auditable).
     implementation("com.google.zxing:core:3.5.3")
+    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
 
 }

@@ -221,6 +221,28 @@ object DeskPrefs {
     private val identityFile: File
         get() = File(eumeterConfigFile().parentFile, "eusync-identity.json")
 
+    /** Asks eumeter to drop a room's shared mark (the desktop seam is
+     *  file-first — no intents here): the name is queued in the identity
+     *  file's companion list, and eumeter clears it once acted on. */
+    fun requestUnshare(roomName: String) {
+        runCatching {
+            val o = runCatching { JSONObject(unshareFile.readText()) }
+                .getOrDefault(JSONObject())
+            val arr = o.optJSONArray("unshare") ?: JSONArray()
+            var present = false
+            for (i in 0 until arr.length()) {
+                if (arr.optString(i).equals(roomName, true)) present = true
+            }
+            if (!present) arr.put(roomName)
+            o.put("unshare", arr)
+            unshareFile.parentFile?.mkdirs()
+            unshareFile.writeText(o.toString())
+        }
+    }
+
+    private val unshareFile: File
+        get() = File(eumeterConfigFile().parentFile, "eusync-unshare.json")
+
     fun writeIdentityFile() {
         runCatching {
             val o = JSONObject()

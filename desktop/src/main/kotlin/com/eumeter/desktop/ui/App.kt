@@ -44,6 +44,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.eumeter.desktop.model.formatAt
+import com.eumeter.desktop.model.isLive
 import com.eumeter.desktop.store.DesktopStore
 import com.eumeter.desktop.store.Prefs
 import kotlinx.coroutines.Dispatchers
@@ -126,6 +127,27 @@ fun Root() {
         var loaded by remember(store) { mutableStateOf(false) }
         LaunchedEffect(store) {
             withContext(Dispatchers.IO) { store.load() }
+            // eusync may have asked to STOP SHARING a room while we were
+            // closed: drop the shared mark so the room is private again.
+            // Everything recorded stays; the personal-record opt-in is NOT
+            // restored automatically — that is the user's own choice.
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val names = com.eumeter.desktop.store.EusyncIdentity.takeUnshareRequests()
+                    for (n in names) {
+                        val room = store.rows("rooms").firstOrNull {
+                            it.optString("name").equals(n, true) && it.isLive
+                        } ?: continue
+                        store.editRow("rooms", room.optString("uid")) {
+                            val cfg = runCatching {
+                                org.json.JSONObject(optString("config").ifBlank { "{}" })
+                            }.getOrDefault(org.json.JSONObject())
+                            cfg.remove("sharedLive")
+                            put("config", cfg.toString())
+                        }
+                    }
+                }
+            }
             store.startWatching()
             loaded = true
         }

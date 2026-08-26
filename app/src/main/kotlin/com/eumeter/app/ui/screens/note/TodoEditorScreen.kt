@@ -38,7 +38,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -92,6 +91,7 @@ import javax.inject.Inject
 @Composable
 fun NoteOrTodoEditor(
     onBack: () -> Unit,
+    onOpenMetricSettings: (Long) -> Unit = {},
     routerViewModel: EditorRouterViewModel = hiltViewModel(),
 ) {
     val inputType by routerViewModel.inputType.collectAsStateWithLifecycle()
@@ -99,7 +99,11 @@ fun NoteOrTodoEditor(
     when {
         inputType == null -> Unit   // loading — blank frame, no flash of the wrong editor
         inputType == Metric.InputType.TODO && !asText ->
-            TodoEditorScreen(onBack = onBack, onEditAsText = { asText = true })
+            TodoEditorScreen(
+                onBack = onBack,
+                onEditAsText = { asText = true },
+                onOpenMetricSettings = onOpenMetricSettings,
+            )
         else -> NoteEditorScreen(onBack = onBack)
     }
 }
@@ -302,21 +306,6 @@ class TodoEditorViewModel @Inject constructor(
         saveNow()
     }
 
-    /** The metric's own "Completed tasks clear" cadence — the same config the
-     *  metric edit sheet sets, reachable from the list itself so nobody has
-     *  to know it lives in Manage. */
-    fun setTodoCleanup(value: String) {
-        viewModelScope.launch {
-            val m = metricRepository.getMetricById(metricId) ?: return@launch
-            val cfg = runCatching { org.json.JSONObject(m.config ?: "{}") }
-                .getOrDefault(org.json.JSONObject())
-            cfg.put("todoCleanup", value)
-            val updated = m.copy(config = cfg.toString())
-            metricRepository.updateMetric(updated)
-            _metric.value = updated
-        }
-    }
-
     // ── History ─────────────────────────────────────────────────────────────
     // Completions derived from the version trail: a task's check-off moment
     // is the timestamp of the first version where its line turned checked.
@@ -376,6 +365,7 @@ internal fun parseTodoRows(lines: List<String>): List<TodoDocRow> = lines.mapInd
 fun TodoEditorScreen(
     onBack: () -> Unit,
     onEditAsText: () -> Unit,
+    onOpenMetricSettings: (Long) -> Unit = {},
     viewModel: TodoEditorViewModel = hiltViewModel(),
 ) {
     val metric by viewModel.metric.collectAsStateWithLifecycle()
@@ -391,7 +381,6 @@ fun TodoEditorScreen(
     var editText     by remember { mutableStateOf("") }
     var editRaw      by remember { mutableStateOf(false) }
     var showHistory  by remember { mutableStateOf(false) }
-    var showSettings by remember { mutableStateOf(false) }
 
     // Drag reorder: the gesture lives on the LIST, not the rows — a row's key
     // is its line index, which CHANGES as the document reshuffles mid-drag,
@@ -454,10 +443,16 @@ fun TodoEditorScreen(
                         tint               = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                IconButton(onClick = { showSettings = true }) {
+                // The SAME gear as everywhere else: the metric's general
+                // settings (which include "Completed tasks clear" for todo
+                // lists) — never a second, todo-only settings surface.
+                IconButton(onClick = {
+                    commitEdit()
+                    onOpenMetricSettings(viewModel.metricId)
+                }) {
                     Icon(
                         imageVector        = Icons.Outlined.Settings,
-                        contentDescription = "List settings",
+                        contentDescription = "Edit metric",
                         tint               = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -664,54 +659,6 @@ fun TodoEditorScreen(
             }
             Spacer(Modifier.height(96.dp))
         }
-    }
-
-    // ── List settings: the "Completed tasks clear" cadence, reachable from
-    // the list itself (it also lives in the metric's Manage sheet — same
-    // config key, one truth).
-    if (showSettings) {
-        val cleanup = remember(metric?.config) {
-            runCatching {
-                org.json.JSONObject(metric?.config ?: "{}").optString("todoCleanup", "reset")
-            }.getOrDefault("reset").ifBlank { "reset" }
-        }
-        AlertDialog(
-            onDismissRequest = { showSettings = false },
-            title            = { Text("Completed tasks") },
-            text             = {
-                Column {
-                    Text(
-                        text  = "When finished tasks sweep themselves off the list. " +
-                            "Unchecked tasks always stay, and everything remains in history.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    listOf(
-                        "reset" to "With the list's reset",
-                        "daily" to "Daily",
-                        "weekly" to "Weekly",
-                        "monthly" to "Monthly",
-                        "never" to "Never — I remove them myself",
-                    ).forEach { (key, label) ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier          = Modifier
-                                .fillMaxWidth()
-                                .clickable { viewModel.setTodoCleanup(key) }
-                                .padding(vertical = 2.dp),
-                        ) {
-                            RadioButton(
-                                selected = cleanup == key,
-                                onClick  = { viewModel.setTodoCleanup(key) },
-                            )
-                            Text(label, style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
-                }
-            },
-            confirmButton    = { TextButton(onClick = { showSettings = false }) { Text("Done") } },
-        )
     }
 
     // ── History: completions chronologically (when each task was checked

@@ -218,6 +218,32 @@ class SyncManager {
         refresh()
     }
 
+    /**
+     * Is this room ALSO kept in the personal record? eumeter lets an unshared
+     * room opt into the personal record; sharing REVOKES that, taking the
+     * room's content out of personal data for good. Read from the room
+     * folder's own record so the confirm step can say so.
+     */
+    fun roomIsInPersonalRecord(roomName: String): Boolean = runCatching {
+        val clean = roomName.replace(Regex("[\\/:*?\"<>|]"), " ")
+            .replace(Regex("\\s+"), " ").trim().ifBlank { "room" }
+        val f = File(File(DeskPrefs.roomsDir(), clean), "data.json")
+        val roomRow = JSONObject(f.readText()).optJSONArray("rooms")?.optJSONObject(0)
+            ?: return false
+        val cfg = JSONObject(roomRow.optString("config").ifBlank { "{}" })
+        cfg.optBoolean("personalRecord") && !cfg.optBoolean("sharedLive")
+    }.getOrDefault(false)
+
+    /** STOP SHARING — the way back from an accidental share. eusync forgets
+     *  the room as a shared surface; eumeter drops the shared mark through
+     *  the identity file's companion channel on its next read. Everything
+     *  recorded stays. */
+    fun stopSharing(room: DeskPrefs.Room) {
+        DeskPrefs.removeRoom(room.key)
+        DeskPrefs.requestUnshare(room.name)
+        refresh()
+    }
+
     /** Jim's share flow: the rooms are ALREADY THERE — tap one, get the
      *  invite. Works when eusync carries the record on Drive: the room's
      *  folder sits under <record>/rooms/<name>, resolved automatically. */
@@ -809,73 +835,147 @@ private fun EusyncWindow(manager: SyncManager) {
             }.getOrNull().orEmpty().filter { it.lowercase() !in shared }
         }
         var yourName by remember { mutableStateOf(DeskPrefs.defaultUserName ?: "") }
+        var picked by remember { mutableStateOf<String?>(null) }
+        var saveAsDefault by remember { mutableStateOf(true) }
+        val hadDefault = remember { !DeskPrefs.defaultUserName.isNullOrBlank() }
+        val leavesPersonal = remember(picked) {
+            picked?.let { manager.roomIsInPersonalRecord(it) } ?: false
+        }
         val recordOnDrive = DeskPrefs.rooms()
             .any { it.kind == "main" && it.recipe == "gdrive" }
         AlertDialog(
             onDismissRequest = { showHost = false },
-            title = { Text("Share a room") },
+            title = {
+                Text(if (picked == null) "Share a room" else "Share \u201C${picked}\u201D?")
+            },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp2p())) {
-                    if (candidates.isEmpty()) {
-                        Text(
-                            "No unshared rooms in your eumeter folder yet. Make the " +
-                                "room in eumeter first — it appears here by itself.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Eu.OnSurfaceMuted,
-                        )
-                    } else {
-                        Text("Your rooms — click one to share it:",
-                            style = MaterialTheme.typography.labelSmall)
-                        candidates.forEach { rn ->
-                            Surface(
-                                shape = RoundedCornerShape(10.dp2p()),
-                                color = Eu.SurfaceElevated,
-                                modifier = Modifier.fillMaxWidth().clickable {
-                                    showHost = false
-                                    if (recordOnDrive) {
-                                        job("sharing $rn…") {
-                                            inviteFor = manager.shareInPlace(rn, yourName.trim())
-                                        }
-                                    } else {
-                                        davPrefillName = rn
-                                        davYourName = yourName.trim()
-                                        showServerForm = true
-                                    }
-                                },
-                            ) {
-                                Text(rn, style = MaterialTheme.typography.bodyMedium,
-                                    modifier = Modifier.padding(10.dp2p()))
+                    if (picked == null) {
+                        if (candidates.isEmpty()) {
+                            Text(
+                                "No unshared rooms in your eumeter folder yet. Make the " +
+                                    "room in eumeter first — it appears here by itself.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Eu.OnSurfaceMuted,
+                            )
+                        } else {
+                            Text("Which room?", style = MaterialTheme.typography.labelSmall)
+                            candidates.forEach { rn ->
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp2p()),
+                                    color = Eu.SurfaceElevated,
+                                    modifier = Modifier.fillMaxWidth().clickable { picked = rn },
+                                ) {
+                                    Text(rn, style = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier.padding(10.dp2p()))
+                                }
                             }
+                            Text(
+                                "Nothing is shared until you confirm on the next step.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Eu.OnSurfaceMuted,
+                            )
                         }
-                    }
-                    OutlinedTextField(yourName, { yourName = it },
-                        label = { Text("Your name in this room") },
-                        singleLine = true, modifier = Modifier.fillMaxWidth())
-                    Text(
-                        "Pseudonym here, full name there — each room has its own.",
-                        style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
-                    )
-                    if (!recordOnDrive) {
+                        TextButton(onClick = {
+                            showHost = false
+                            davPrefillName = ""
+                            davYourName = yourName.trim()
+                            showServerForm = true
+                        }) {
+                            Text("On a server instead (WebDAV — no accounts for joiners)",
+                                style = MaterialTheme.typography.labelSmall)
+                        }
+                    } else {
+                        if (leavesPersonal) {
+                            Text(
+                                "\u201C${picked}\u201D is currently kept in your personal " +
+                                    "record as well. Sharing TAKES IT OUT of your personal " +
+                                    "data: from then on this room's content lives only in " +
+                                    "the room, visible to everyone you share it with. " +
+                                    "Nothing already recorded is deleted — but it stops " +
+                                    "being part of your private record, and undoing it " +
+                                    "later does not put it back automatically.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        } else {
+                            Text(
+                                "This room's folder becomes reachable by whoever you give " +
+                                    "the invite to. Your record and your other rooms stay " +
+                                    "private — they are never part of it.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Eu.OnSurfaceMuted,
+                            )
+                        }
+                        OutlinedTextField(yourName, { yourName = it },
+                            label = { Text("Your name in this room") },
+                            singleLine = true, modifier = Modifier.fillMaxWidth())
                         Text(
-                            "Your record isn't carried on Drive, so rooms are shared " +
-                                "as their own server folders — set one up below.",
+                            if (hadDefault) {
+                                "Filled in from your default name — change it here to go " +
+                                    "by something else in this room only."
+                            } else {
+                                "Pseudonym here, full name there — each room keeps its " +
+                                    "own name for you."
+                            },
                             style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
                         )
-                    }
-                    TextButton(onClick = {
-                        showHost = false
-                        davPrefillName = ""
-                        davYourName = yourName.trim()
-                        showServerForm = true
-                    }) {
-                        Text("On a server instead (WebDAV — no accounts for joiners)",
-                            style = MaterialTheme.typography.labelSmall)
+                        if (!hadDefault && yourName.isNotBlank()) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                androidx.compose.material3.Switch(
+                                    checked = saveAsDefault,
+                                    onCheckedChange = { saveAsDefault = it },
+                                )
+                                Spacer(Modifier.width(8.dp2p()))
+                                Text(
+                                    "Use \u201C${yourName.trim()}\u201D as my default name",
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                            }
+                        }
+                        if (!recordOnDrive) {
+                            Text(
+                                "Your record isn't carried on Drive, so rooms are shared " +
+                                    "as their own server folders.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Eu.OnSurfaceMuted,
+                            )
+                        }
                     }
                 }
             },
-            confirmButton = {},
+            confirmButton = {
+                picked?.let { rn ->
+                    TextButton(onClick = {
+                        showHost = false
+                        if (!hadDefault && saveAsDefault && yourName.isNotBlank()) {
+                            DeskPrefs.setIdentity(
+                                yourName.trim(), DeskPrefs.userDeviceName ?: "",
+                            )
+                        }
+                        if (recordOnDrive) {
+                            job("sharing $rn…") {
+                                inviteFor = manager.shareInPlace(rn, yourName.trim())
+                            }
+                        } else {
+                            davPrefillName = rn
+                            davYourName = yourName.trim()
+                            showServerForm = true
+                        }
+                    }) {
+                        Text(
+                            if (leavesPersonal) "Share — take it out of personal"
+                            else "Share this room",
+                            color = if (leavesPersonal) MaterialTheme.colorScheme.error
+                            else Eu.GoldBright,
+                        )
+                    }
+                }
+            },
             dismissButton = {
-                TextButton(onClick = { showHost = false }) { Text("Cancel") }
+                TextButton(onClick = {
+                    if (picked != null) picked = null else showHost = false
+                }) { Text(if (picked != null) "Back" else "Cancel") }
             },
         )
     }
@@ -940,11 +1040,14 @@ private fun EusyncWindow(manager: SyncManager) {
                     }
                     Text(
                         if (room.recipe == "webdav") {
-                            "This code CARRIES access — share it privately; rotate the " +
-                                "server credentials to revoke it."
+                            "This code doesn't expire and it CARRIES access — treat it " +
+                                "like a key, not a link. Send it privately, and change " +
+                                "the server password/token to revoke every code you've " +
+                                "handed out."
                         } else {
-                            "This code only names the room; Drive permissions decide who " +
-                                "gets in."
+                            "This code doesn't expire, but it opens nothing by itself: " +
+                                "it only names the room. Drive permissions decide who " +
+                                "gets in — manage them from the phone's Access card."
                         },
                         style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
                     )
@@ -1041,6 +1144,7 @@ private fun RoomCard(
     onSetYourName: (DeskPrefs.Room) -> Unit,
 ) {
     var confirmRemove by remember(room.key) { mutableStateOf(false) }
+    var confirmStopShare by remember(room.key) { mutableStateOf(false) }
     Surface(
         shape = RoundedCornerShape(12.dp2p()), color = Eu.SurfaceDark,
         modifier = Modifier.fillMaxWidth(),
@@ -1084,6 +1188,24 @@ private fun RoomCard(
                 }
                 if (room.kind != "main") {
                     TextButton(onClick = { onSetYourName(room) }) { Text("Your name…") }
+                }
+                // The way back from an accidental share — yours to un-share
+                // only if you host it (a joined room is left, not un-shared).
+                if (room.kind != "main" && room.hosting) {
+                    TextButton(onClick = {
+                        if (confirmStopShare) {
+                            confirmStopShare = false
+                            manager.stopSharing(room)
+                        } else {
+                            confirmStopShare = true
+                        }
+                    }) {
+                        Text(
+                            if (confirmStopShare) "Sure? Room becomes private again"
+                            else "Stop sharing…",
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                 }
                 if (room.kind == "main") {
                     TextButton(onClick = { onChangeCarrier(room) }) { Text("Change carrier…") }
