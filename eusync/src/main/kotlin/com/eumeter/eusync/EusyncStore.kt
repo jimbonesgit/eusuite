@@ -1,0 +1,152 @@
+package com.eumeter.eusync
+
+import android.content.Context
+import com.eumeter.eusync.core.FileState
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+/**
+ * eusync's tiny registry: which rooms it carries, on which RECIPE,
+ * where each one's local mirror lives, and the per-file sync state. Plain
+ * JSON in filesDir; no database, nothing clever.
+ */
+class EusyncStore(private val context: Context) {
+
+    data class Room(
+        /** Stable key: Drive folder id, or the WebDAV room URL. */
+        val key: String,
+        val name: String,
+        /** "gdrive" | "webdav" — which recipe carries this room. */
+        val recipe: String,
+        /** Recipe-specific endpoint config: gdrive {folderId} ·
+         *  webdav {url, user?, secret?}. */
+        val endpoint: JSONObject,
+        /** SAF uri of the local mirror directory ("" = none: a Drive room
+         *  shared IN PLACE — eumeter's own backup already syncs it). */
+        val localDirUri: String,
+        /** True when this user owns/controls the room's endpoint. */
+        val hosting: Boolean,
+        val lastSyncAt: Long = 0L,
+        val lastSyncNote: String = "",
+        /** "room" (a shared room) or "main" (the whole eumeter record —
+         *  eusync carries eumeter; rooms are one part of that). */
+        val kind: String = "room",
+    ) {
+        val mirrored: Boolean get() = localDirUri.isNotBlank()
+    }
+
+    private val file = File(context.filesDir, "eusync.json")
+
+    private fun load(): JSONObject =
+        runCatching { JSONObject(file.readText()) }.getOrDefault(JSONObject())
+
+    private fun save(o: JSONObject) {
+        file.writeText(o.toString())
+    }
+
+    var accountName: String?
+        get() = load().optString("account").takeIf { it.isNotBlank() }
+        set(v) = save(load().put("account", v ?: ""))
+
+    var baseFolderUri: String?
+        get() = load().optString("baseFolder").takeIf { it.isNotBlank() }
+        set(v) = save(load().put("baseFolder", v ?: ""))
+
+    // Handoff from eumeter's "Move record to this phone": where the record
+    // landed (the folder picker opens right on it) and the cloud folder's
+    // name (auto-found in Drive so nobody browses or types anything).
+    var pendingFolderHint: String?
+        get() = load().optString("pendingFolderHint").takeIf { it.isNotBlank() }
+        set(v) = save(load().put("pendingFolderHint", v ?: ""))
+
+    var pendingDriveName: String?
+        get() = load().optString("pendingDriveName").takeIf { it.isNotBlank() }
+        set(v) = save(load().put("pendingDriveName", v ?: ""))
+
+    // One-shot move prompt (legacy cloud-hosted eumeter folder): whichever
+    // app is opened first offers the transition; "Later" parks it quietly.
+    // Key is versioned ("2"): bumping re-arms the prompt for everyone on
+    // update, so a reworked flow gets a fresh showing.
+    var movePromptDismissed: Boolean
+        get() = load().optBoolean("movePromptDismissed2", false)
+        set(v) = save(load().put("movePromptDismissed2", v))
+
+    fun rooms(): List<Room> {
+        val arr = load().optJSONArray("rooms") ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            Room(
+                key = o.optString("key").takeIf { it.isNotBlank() } ?: return@mapNotNull null,
+                name = o.optString("name"),
+                recipe = o.optString("recipe", "gdrive"),
+                endpoint = o.optJSONObject("endpoint") ?: JSONObject(),
+                localDirUri = o.optString("localDirUri"),
+                hosting = o.optBoolean("hosting"),
+                lastSyncAt = o.optLong("lastSyncAt"),
+                lastSyncNote = o.optString("lastSyncNote"),
+                kind = o.optString("kind", "room"),
+            )
+        }
+    }
+
+    private fun writeRooms(rooms: List<Room>) {
+        val arr = JSONArray()
+        rooms.forEach { r ->
+            arr.put(
+                JSONObject()
+                    .put("key", r.key)
+                    .put("name", r.name)
+                    .put("recipe", r.recipe)
+                    .put("endpoint", r.endpoint)
+                    .put("localDirUri", r.localDirUri)
+                    .put("hosting", r.hosting)
+                    .put("lastSyncAt", r.lastSyncAt)
+                    .put("lastSyncNote", r.lastSyncNote)
+                    .put("kind", r.kind),
+            )
+        }
+        save(load().put("rooms", arr))
+    }
+
+    fun putRoom(room: Room) = writeRooms(rooms().filter { it.key != room.key } + room)
+
+    fun removeRoom(key: String) {
+        writeRooms(rooms().filter { it.key != key })
+        syncStateFile(key).delete()
+    }
+
+    // ── Per-room file sync state: relpath → FileState ────────────────────
+
+    private fun syncStateFile(key: String) =
+        File(context.filesDir, "sync-state-${key.hashCode()}.json")
+
+    fun loadSyncState(key: String): MutableMap<String, FileState> {
+        val out = mutableMapOf<String, FileState>()
+        val o = runCatching { JSONObject(syncStateFile(key).readText()) }
+            .getOrDefault(JSONObject())
+        o.keys().forEach { path ->
+            val e = o.optJSONObject(path) ?: return@forEach
+            out[path] = FileState(
+                ref = e.optString("ref"),
+                remoteSig = e.optString("remoteSig"),
+                localMd5 = e.optString("localMd5"),
+            )
+        }
+        return out
+    }
+
+    fun saveSyncState(key: String, state: Map<String, FileState>) {
+        val o = JSONObject()
+        state.forEach { (path, v) ->
+            o.put(
+                path,
+                JSONObject()
+                    .put("ref", v.ref)
+                    .put("remoteSig", v.remoteSig)
+                    .put("localMd5", v.localMd5),
+            )
+        }
+        syncStateFile(key).writeText(o.toString())
+    }
+}

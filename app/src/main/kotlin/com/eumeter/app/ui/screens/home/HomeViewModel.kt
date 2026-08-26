@@ -65,7 +65,27 @@ class HomeViewModel @Inject constructor(
     private val timeKeeper: com.eumeter.app.data.time.TimeKeeper,
     private val alarmEngine: com.eumeter.app.data.time.AlarmEngine,
     private val tagRepository: TagRepository,
+    private val sharedRoomSync: com.eumeter.app.domain.usecase.SharedRoomSyncUseCase,
+    private val syncCheck: com.eumeter.app.domain.usecase.SyncCheckUseCase,
+    private val settingsDataStore: com.eumeter.app.data.local.SettingsDataStore,
 ) : ViewModel() {
+
+    /** True while the record still writes straight into a cloud folder (the
+     *  legacy setup) and the one-shot nudge hasn't been dismissed. The clean
+     *  split — eumeter records, eusync carries — is offered ONCE, up front,
+     *  with a safe default; afterwards it waits in Settings. */
+    val cloudMigrationPrompt: StateFlow<Boolean> = combine(
+        settingsDataStore.storageFolderUri,
+        settingsDataStore.cloudMigrationPromptDismissed,
+    ) { uri, dismissed ->
+        !dismissed && uri != null && runCatching {
+            android.net.Uri.parse(uri).authority
+        }.getOrNull() != "com.android.externalstorage.documents"
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    fun dismissCloudMigrationPrompt() {
+        viewModelScope.launch { settingsDataStore.setCloudMigrationPromptDismissed() }
+    }
 
     /** panelId → label of the child page the user last had visible on a
      *  compound pager, so edit mode can show WHICH child you came from. */
@@ -86,6 +106,11 @@ class HomeViewModel @Inject constructor(
     /** Managed tag names — rooms (like everything else) are taggable. */
     val availableTagNames: StateFlow<List<String>> = tagRepository.observeAll()
         .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+
+    /** Joined shared rooms' uids — the personal-record opt-in is never
+     *  offered on a joined room (separation is the trust guarantee). */
+    val linkedRoomUids: StateFlow<Set<String>> = sharedRoomSync.linkedRoomUids
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptySet())
 
     private val _uiState = MutableStateFlow<HomeUiState>(HomeUiState.Loading)
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
@@ -231,6 +256,10 @@ class HomeViewModel @Inject constructor(
 
     fun enterRoomView(roomId: Long) {
         activeRoomStore.enter(roomId)
+        // Freshness nudge (SYNC_ENGINE_SPEC.md §10.5): entering a room is a
+        // moment other participants' changes matter — same cheap fingerprint
+        // check as opening a standing note.
+        viewModelScope.launch { syncCheck.request("room-open") }
     }
 
     /** System back inside a room: return to the frame it was entered from. */
@@ -453,6 +482,10 @@ class HomeViewModel @Inject constructor(
             interior.forEach { panelRepository.deletePanel(it.panel) }
             doorPanelsFor(roomId).forEach { panelRepository.deletePanel(it) }
             roomDao.softDeleteRoom(roomId, System.currentTimeMillis())
+            // Deleting a shared room from your homescreen IS leaving it: the
+            // share/link is severed NOW so the tombstone stays private and
+            // the room lives on for everyone else (SYNC_ENGINE_SPEC.md §10).
+            sharedRoomSync.leave(room.uid)
             if (activeRoomStore.activeRoomId.value == roomId) exitRoomView()
         }
     }
@@ -736,10 +769,50 @@ class HomeViewModel @Inject constructor(
     private val _lastRemovedPanel = MutableStateFlow<RemovedPanelSnapshot?>(null)
     val lastRemovedPanel: StateFlow<RemovedPanelSnapshot?> = _lastRemovedPanel.asStateFlow()
 
-    fun removePanel(panelId: Long) {
+    /** Removing a SHARED room's door is ambiguous — did they mean to leave
+     *  the room, or just tidy the grid? Ask (Jim), instead of guessing. */
+    data class DoorPrompt(val panelId: Long, val roomId: Long, val roomName: String)
+
+    private val _doorLeavePrompt = MutableStateFlow<DoorPrompt?>(null)
+    val doorLeavePrompt: StateFlow<DoorPrompt?> = _doorLeavePrompt.asStateFlow()
+
+    fun dismissDoorPrompt() {
+        _doorLeavePrompt.value = null
+    }
+
+    /** Leave the shared room from the door prompt: full leave semantics. */
+    fun leaveRoomFromPrompt(prompt: DoorPrompt) {
+        _doorLeavePrompt.value = null
+        deleteRoom(prompt.roomId)
+    }
+
+    fun removeDoorOnly(prompt: DoorPrompt) {
+        _doorLeavePrompt.value = null
+        removePanel(prompt.panelId, skipDoorPrompt = true)
+    }
+
+    fun removePanel(panelId: Long, skipDoorPrompt: Boolean = false) {
         viewModelScope.launch {
             val allPanels = panelRepository.observePanelsWithMetrics().first()
             val pwm = allPanels.firstOrNull { it.panel.id == panelId } ?: return@launch
+            if (!skipDoorPrompt) {
+                val doorRoomId = runCatching {
+                    org.json.JSONObject(pwm.panel.displayConfig).optLong("roomDoorFor", -1L)
+                }.getOrDefault(-1L)
+                if (doorRoomId > 0) {
+                    val room = roomDao.getRoomById(doorRoomId)
+                    val shared = room != null && (
+                        runCatching {
+                            org.json.JSONObject(room.config).optBoolean("sharedLive")
+                        }.getOrDefault(false) || room.uid in linkedRoomUids.value
+                        )
+                    if (shared) {
+                        _doorLeavePrompt.value =
+                            DoorPrompt(panelId, doorRoomId, room!!.name)
+                        return@launch
+                    }
+                }
+            }
             // Collect ALL metric IDs in this panel's subtree (direct + nested children).
             val idsInSubtree = pwm.allMetricIds()
             // Metrics that exist in at least one other panel (including other nested panels)

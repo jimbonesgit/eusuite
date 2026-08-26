@@ -1,0 +1,189 @@
+package com.eumeter.app.domain.sync
+
+import org.json.JSONObject
+
+/**
+ * The pure heart of the record merge — extracted from BackupUseCase (sync
+ * engine stage 0, see docs/SYNC_ENGINE_SPEC.md) so that it can be unit-tested
+ * on the JVM with simulated multi-device histories and later reused outside
+ * Android (desktop app, ingestion).
+ *
+ * PORTABILITY CONSTRAINT: nothing in this file may import Android classes.
+ * Allowed: Kotlin stdlib and org.json (present on Android and, for JVM tests,
+ * via the org.json:json test dependency). SAF/DocumentFile I/O stays in
+ * BackupUseCase; this object only ever sees strings and parsed JSON.
+ *
+ * Behavior here is LOAD-BEARING for the backup's no-loss guarantees — change
+ * it only with the MergeCoreTest suite green and extended to cover the change.
+ */
+object MergeCore {
+
+    /** data.json's exportedAt line changes every run; comparisons ignore it. */
+    val EXPORTED_AT_LINE = Regex("\"exportedAt\":\\s*\\d+,?")
+
+    /** Conflict copies of data.json that the merge must consume: our own
+     *  healing's ("data.conflict-3.json") AND the ones file-sync tools mint
+     *  when both sides changed the file offline — Syncthing's
+     *  "data.sync-conflict-20260824-123456-ABCDEFG.json". Consuming them
+     *  means an offline two-sided edit costs nothing: every row is merged
+     *  back in and the copy is healed away on the next phone run. */
+    val DATA_JSON_CONFLICT = Regex("^data\\.conflict-\\d+\\.json$|^data\\.sync-conflict-.+\\.json$")
+
+    /**
+     * Per-array identity for the data.json merge. id alone is not stable
+     * across reinstalls (Room autoincrement resets), so an immutable
+     * companion field is included: two records are "the same entry" only
+     * when BOTH match. Same identity → live DB version wins (edits
+     * propagate); different identity → both are kept.
+     *
+     * Arrays absent from this map (panels, panelMetrics — pure layout) are
+     * never merged: the fresh export's version stands.
+     */
+    val MERGE_IDENTITY: Map<String, List<String>> = mapOf(
+        "pulses"          to listOf("id", "timestamp"),
+        "notes"           to listOf("id", "timestamp"),
+        "audioRecordings" to listOf("id", "timestamp"),
+        "hues"            to listOf("id", "timestamp"),
+        "metrics"         to listOf("id", "createdAt"),
+        "metricEntries"   to listOf("id", "metricId", "timestamp"),
+        "tags"            to listOf("id", "name"),
+        "surveys"         to listOf("id", "createdAt"),
+        "surveyQuestions" to listOf("id", "surveyId", "prompt"),
+        "surveyResponses" to listOf("id", "surveyId", "completedAt"),
+        "answers"         to listOf("id", "responseId", "questionId"),
+        "surveyVersions"  to listOf("id", "surveyId", "effectiveFrom"),
+        "annotations"     to listOf("id", "entryKind", "entryId"),
+        "rooms"           to listOf("id", "createdAt"),
+        "roomSessions"    to listOf("id", "roomId", "startedAt"),
+        "goalExprHistory"      to listOf("id", "metricId", "effectiveFrom"),
+        "panelGoalExprHistory" to listOf("id", "panelId", "effectiveFrom"),
+        // Device-name registry: one row per writer (uid = writerId), LWW on
+        // rename. Merged and journaled like data; not a DB table — devices
+        // harvest it from the snapshot for display.
+        "writers"              to listOf("writerId"),
+        // Per-device layout snapshots: one row per writer (uid = writerId)
+        // holding that device's panel grid, stamped only when the layout
+        // actually changed. NEVER auto-applied — a new device ADOPTS one as
+        // its starting grid (familiar-by-default), then diverges freely.
+        "layouts"              to listOf("writerId"),
+    )
+
+    /** A row's sync identity, when it carries one (stage-1+ rows). */
+    fun uidOf(row: JSONObject): String? =
+        (row.opt("uid") as? String)?.takeIf { it.isNotBlank() }
+
+    /** A row's edit stamp; 0 for pre-sync rows so any stamped version beats them. */
+    fun stampOf(row: JSONObject): Long = (row.opt("updatedAt") as? Number)?.toLong() ?: 0L
+
+    /**
+     * Merge-retention for data.json — uid-first since sync stage 2.
+     *
+     * Identity: a row's `uid` when present, else the legacy compound key.
+     * Same uid on both sides → the HIGHER updatedAt wins (another device's
+     * edit sitting in the folder must not be clobbered by our older copy —
+     * ingestion normally applies it to the DB first, so fresh usually already
+     * carries it; this rule keeps the FILE correct even when ingestion
+     * couldn't run). A uid-less old row whose legacy key matches a fresh row
+     * is the same row from before the uid upgrade — fresh wins, so pre-uid
+     * duplicates converge away. Everything else is retained: no entry that
+     * was ever backed up disappears. Arrays without a [MERGE_IDENTITY] entry
+     * (panels, panelMetrics — pure layout) are left as the fresh export
+     * produced them.
+     */
+    fun mergeRetainedEntries(fresh: JSONObject, olds: List<JSONObject>) {
+        if (olds.isEmpty()) return
+        for ((arrayName, keyFields) in MERGE_IDENTITY) {
+            val freshArr = fresh.optJSONArray(arrayName) ?: continue
+            val byUid = HashMap<String, Int>()
+            val seenLegacy = mutableSetOf<String>()
+            for (i in 0 until freshArr.length()) {
+                freshArr.optJSONObject(i)?.let { row ->
+                    uidOf(row)?.let { byUid[it] = i }
+                    seenLegacy += identityKey(row, keyFields)
+                }
+            }
+            for (old in olds) {
+                val oldArr = old.optJSONArray(arrayName) ?: continue
+                for (i in 0 until oldArr.length()) {
+                    val entry = oldArr.optJSONObject(i) ?: continue
+                    val uid = uidOf(entry)
+                    if (uid != null) {
+                        val at = byUid[uid]
+                        if (at != null) {
+                            val cur = freshArr.optJSONObject(at)
+                            if (cur != null && stampOf(entry) > stampOf(cur)) {
+                                freshArr.put(at, entry)
+                            }
+                            continue
+                        }
+                        val legacy = identityKey(entry, keyFields)
+                        if (legacy in seenLegacy) continue
+                        byUid[uid] = freshArr.length()
+                        seenLegacy += legacy
+                        freshArr.put(entry)
+                    } else {
+                        val key = identityKey(entry, keyFields)
+                        if (key in seenLegacy) continue
+                        seenLegacy += key
+                        freshArr.put(entry)
+                    }
+                }
+            }
+        }
+    }
+
+    fun identityKey(entry: JSONObject, fields: List<String>): String =
+        fields.joinToString("\u0000") { f -> entry.opt(f)?.toString() ?: "null" }
+
+    /**
+     * True when the merged snapshot's content actually differs from the
+     * existing file — ignoring the exportedAt line, so an unchanged database
+     * never re-uploads the (large) data.json.
+     */
+    fun snapshotChanged(existing: String, merged: String): Boolean =
+        existing.replace(EXPORTED_AT_LINE, "") != merged.replace(EXPORTED_AT_LINE, "")
+
+    /**
+     * Normalization for the duplicate-merger comparison: volatile header lines
+     * (date:/updated:/exportedAt) stripped ONLY in the header zone (before the
+     * first blank line) — a body line that happens to start with "date: " is
+     * USER CONTENT and must count in the comparison — plus trailing-whitespace
+     * trimming. Two files equal under this normalization are the same file
+     * modulo timezone-variant date lines and may be safely deduplicated.
+     */
+    fun normalizeVolatileText(text: String): String {
+        val lines = text.lines()
+        val firstBlank = lines.indexOfFirst { it.isBlank() }.let { if (it < 0) lines.size else it }
+        return lines.mapIndexed { i, l ->
+            if (i < firstBlank &&
+                (l.startsWith("date: ") || l.startsWith("updated: ") || l.contains("\"exportedAt\""))
+            ) null else l.trimEnd()
+        }.filterNotNull().joinToString("\n").trim()
+    }
+
+    /** Matches "<base>.conflict-N.<ext>" siblings of [name]. */
+    fun conflictSiblingRegex(name: String): Regex {
+        val base = name.substringBeforeLast('.')
+        val ext  = name.substringAfterLast('.', "")
+        return if (ext.isEmpty()) {
+            Regex("^" + Regex.escape(name) + "\\.conflict-\\d+$")
+        } else {
+            Regex("^" + Regex.escape(base) + "\\.conflict-\\d+\\." + Regex.escape(ext) + "$")
+        }
+    }
+
+    /**
+     * Conflict-preservation name for [name]: "data.json" → "data.conflict-1.json"
+     * (marker before the extension so the file keeps its MIME type), first free N.
+     */
+    fun conflictNameFor(name: String, taken: Collection<String>): String {
+        val base = name.substringBeforeLast('.')
+        val ext  = name.substringAfterLast('.', "")
+        var i = 1
+        while (true) {
+            val candidate = if (ext.isEmpty()) "$name.conflict-$i" else "$base.conflict-$i.$ext"
+            if (taken.none { it.equals(candidate, ignoreCase = true) }) return candidate
+            i++
+        }
+    }
+}

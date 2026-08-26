@@ -1,0 +1,195 @@
+package com.eumeter.eusync.core
+
+import okhttp3.Credentials
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.w3c.dom.Element
+import java.io.IOException
+import java.net.URI
+import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
+import javax.xml.parsers.DocumentBuilderFactory
+
+/**
+ * The WebDAV recipe's data plane — the ACCOUNTLESS one (docs/EUSYNC_SPEC.md
+ * §2): a joiner needs nothing but the invite, because the invite carries the
+ * URL and credentials; access control lives entirely at the server
+ * (Nextcloud share expiry, tokens, whatever the host runs). Refs are
+ * absolute URLs; sigs are ETags, falling back to lastmodified+length where a
+ * server sends none. Pure JVM — shared by the Android and desktop apps.
+ */
+class WebDavClient(
+    baseUrl: String,
+    private val user: String?,
+    private val secret: String?,
+) : Endpoint {
+
+    override val rootRef: String = baseUrl.trim().trimEnd('/')
+
+    private val http = OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .build()
+
+    private fun Request.Builder.auth(): Request.Builder = apply {
+        if (!user.isNullOrBlank() || !secret.isNullOrBlank()) {
+            header(
+                "Authorization",
+                Credentials.basic(user.orEmpty().ifBlank { "eumeter" }, secret.orEmpty()),
+            )
+        }
+    }
+
+    private fun cleanSig(etag: String?): String? =
+        etag?.removePrefix("W/")?.trim('"')?.takeIf { it.isNotBlank() }
+
+    private fun encodeSegment(name: String): String =
+        URLEncoder.encode(name, "UTF-8").replace("+", "%20")
+
+    private fun childUrl(dirRef: String, name: String): String =
+        dirRef.trimEnd('/') + "/" + encodeSegment(name)
+
+    // ── PROPFIND ─────────────────────────────────────────────────────────
+
+    private val propfindBody = """
+        <?xml version="1.0"?>
+        <d:propfind xmlns:d="DAV:">
+          <d:prop><d:resourcetype/><d:getetag/><d:getcontentlength/><d:getlastmodified/></d:prop>
+        </d:propfind>
+    """.trimIndent()
+
+    private data class DavEntry(
+        val href: String,
+        val isDir: Boolean,
+        val etag: String?,
+        val length: String,
+        val lastModified: String,
+    )
+
+    private fun propfind(url: String, depth: Int): List<DavEntry> {
+        val req = Request.Builder()
+            .url(url.trimEnd('/') + "/")
+            .method("PROPFIND", propfindBody.toRequestBody("application/xml; charset=utf-8".toMediaType()))
+            .header("Depth", depth.toString())
+            .auth()
+            .build()
+        http.newCall(req).execute().use { resp ->
+            if (resp.code == 404) throw IOException("not found on server: $url")
+            if (resp.code !in 200..299 && resp.code != 207) {
+                throw IOException(
+                    if (resp.code == 401) {
+                        "server rejected the username/password (HTTP 401). Note: " +
+                            "many providers (Koofr, Nextcloud with 2FA…) require an " +
+                            "APP password generated in their settings — the normal " +
+                            "login password won't work over WebDAV."
+                    } else {
+                        "server refused listing (HTTP ${resp.code}) — check URL and credentials"
+                    },
+                )
+            }
+            return parseMultistatus(resp.body?.string() ?: "")
+        }
+    }
+
+    private fun parseMultistatus(xml: String): List<DavEntry> {
+        val out = mutableListOf<DavEntry>()
+        val doc = DocumentBuilderFactory.newInstance()
+            .apply { isNamespaceAware = true }
+            .newDocumentBuilder()
+            .parse(xml.byteInputStream())
+        val responses = doc.getElementsByTagNameNS("DAV:", "response")
+        for (i in 0 until responses.length) {
+            val resp = responses.item(i) as? Element ?: continue
+            fun text(local: String): String? =
+                resp.getElementsByTagNameNS("DAV:", local).item(0)?.textContent?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+            val href = text("href") ?: continue
+            val isDir = resp.getElementsByTagNameNS("DAV:", "collection").length > 0
+            out += DavEntry(
+                href = href,
+                isDir = isDir,
+                etag = text("getetag"),
+                length = text("getcontentlength") ?: "",
+                lastModified = text("getlastmodified") ?: "",
+            )
+        }
+        return out
+    }
+
+    private fun DavEntry.toEntry(): Endpoint.Entry {
+        val abs = URI(rootRef.trimEnd('/') + "/").resolve(href).toString().trimEnd('/')
+        val name = java.net.URLDecoder.decode(abs.substringAfterLast('/'), "UTF-8")
+        val sig = cleanSig(etag) ?: "$lastModified:$length"
+        return Endpoint.Entry(abs, name, isDir, if (isDir) null else sig)
+    }
+
+    /** Depth-0 stat — the connection probe, and the sig source after a PUT
+     *  when no ETag came back. */
+    fun stat(url: String): Endpoint.Entry? =
+        propfind(url, 0).firstOrNull()?.toEntry()
+
+    // ── Endpoint ─────────────────────────────────────────────────────────
+
+    override fun list(dirRef: String): List<Endpoint.Entry> {
+        val self = dirRef.trimEnd('/')
+        return propfind(dirRef, 1)
+            .map { it.toEntry() }
+            .filter { it.ref.trimEnd('/') != self }
+    }
+
+    override fun download(ref: String): ByteArray {
+        val req = Request.Builder().url(ref).get().auth().build()
+        http.newCall(req).execute().use { resp ->
+            if (resp.code !in 200..299) throw IOException("download failed: HTTP ${resp.code}")
+            return resp.body?.bytes() ?: ByteArray(0)
+        }
+    }
+
+    private fun put(url: String, bytes: ByteArray): String? {
+        val req = Request.Builder()
+            .url(url)
+            .put(bytes.toRequestBody("application/octet-stream".toMediaType()))
+            .auth()
+            .build()
+        http.newCall(req).execute().use { resp ->
+            if (resp.code !in 200..299) {
+                throw IOException("upload failed: HTTP ${resp.code} — the invite may be view-only")
+            }
+            return cleanSig(resp.header("ETag")) ?: runCatching { stat(url)?.sig }.getOrNull()
+        }
+    }
+
+    override fun uploadNew(dirRef: String, name: String, bytes: ByteArray): Pair<String, String?> {
+        val url = childUrl(dirRef, name)
+        return url to put(url, bytes)
+    }
+
+    override fun uploadUpdate(ref: String, bytes: ByteArray): String? = put(ref, bytes)
+
+    override fun createDir(parentRef: String, name: String): String {
+        val url = childUrl(parentRef, name)
+        val req = Request.Builder()
+            .url("$url/")
+            .method("MKCOL", null)
+            .auth()
+            .build()
+        http.newCall(req).execute().use { resp ->
+            // 405 = already exists — fine, that's the folder we want.
+            if (resp.code !in 200..299 && resp.code != 405) {
+                throw IOException("cannot create folder on server: HTTP ${resp.code}")
+            }
+        }
+        return url
+    }
+
+    override fun delete(ref: String) {
+        val req = Request.Builder().url(ref).delete().auth().build()
+        http.newCall(req).execute().use { resp ->
+            if (resp.code !in 200..299 && resp.code != 404) {
+                throw IOException("delete failed: HTTP ${resp.code}")
+            }
+        }
+    }
+}

@@ -19,3 +19,8 @@ dependencyResolutionManagement {
 
 rootProject.name = "eumeter"
 include(":app")
+include(":core-sync")
+include(":desktop")
+include(":eusync")
+include(":eusync-core")
+include(":eusync-desktop")

@@ -14,6 +14,10 @@ interface GoalExprHistoryDao {
     @Insert
     suspend fun insertMetricHistory(entry: MetricGoalExprHistoryEntity)
 
+    /** Sync-ingestion raw update — foreign stamps applied verbatim. */
+    @androidx.room.Update
+    suspend fun updateMetricHistoryRaw(entry: MetricGoalExprHistoryEntity)
+
     @Query("SELECT * FROM metric_goal_expr_history WHERE metricId = :metricId ORDER BY effectiveFrom DESC")
     suspend fun getMetricHistory(metricId: Long): List<MetricGoalExprHistoryEntity>
 

@@ -46,6 +46,10 @@ coroutines      = "1.9.0"
 junit           = "4.13.2"
 androidx-test-ext = "1.2.1"
 espresso        = "3.6.1"
+org-json        = "20240303"
+
+# Desktop (Compose Multiplatform for the Linux app)
+jetbrains-compose = "1.7.3"
 
 [libraries]
 # Core
@@ -98,12 +102,16 @@ vico-compose-m3             = { group = "com.patrykandpatrick.vico", name = "com
 
 # Testing
 junit                       = { group = "junit",                name = "junit",                 version.ref = "junit" }
+org-json                    = { group = "org.json",             name = "json",                  version.ref = "org-json" }
+coroutines-swing            = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-swing", version.ref = "coroutines" }
 androidx-test-ext-junit     = { group = "androidx.test.ext",    name = "junit",                 version.ref = "androidx-test-ext" }
 espresso-core               = { group = "androidx.test.espresso", name = "espresso-core",       version.ref = "espresso" }
 
 [plugins]
 android-application = { id = "com.android.application",             version.ref = "agp" }
 kotlin-android      = { id = "org.jetbrains.kotlin.android",        version.ref = "kotlin" }
+kotlin-jvm          = { id = "org.jetbrains.kotlin.jvm",            version.ref = "kotlin" }
 kotlin-compose      = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+jetbrains-compose   = { id = "org.jetbrains.compose",               version.ref = "jetbrains-compose" }
 hilt                = { id = "com.google.dagger.hilt.android",      version.ref = "hilt" }
 ksp                 = { id = "com.google.devtools.ksp",             version.ref = "ksp" }

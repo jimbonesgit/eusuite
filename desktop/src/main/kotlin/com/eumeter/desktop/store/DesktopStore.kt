@@ -1,0 +1,474 @@
+package com.eumeter.desktop.store
+
+import com.eumeter.app.domain.sync.IngestPlanner
+import com.eumeter.app.domain.sync.Journal
+import com.eumeter.app.domain.sync.MergeCore
+import com.eumeter.app.domain.sync.SyncStamp
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.nio.file.FileSystems
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.nio.file.StandardWatchEventKinds
+
+/**
+ * The desktop data layer: THE FOLDER IS THE DATABASE.
+ *
+ * This store makes the desktop app exactly one more sync writer
+ * (SYNC_ENGINE_SPEC.md §5–§6): it reads every data.json copy plus every
+ * per-writer journal, keeps the per-uid LWW winners in memory, and commits
+ * edits by (1) stamping them with its own writerId + HLC stamp, (2) appending
+ * them to its OWN journal file, and (3) rewriting data.json through the same
+ * MergeCore retention merge the phone uses. The phone ingests the journal on
+ * its next backup run; the phone's writes arrive here through the folder
+ * watcher. No second database, no schema, no server.
+ *
+ * Conservative by design: the desktop never deletes or renames anything in
+ * the folder — conflict-copy healing, projections (standing-note markdown,
+ * exports, per-room mirrors) and media stay the phone's job. data.json is
+ * written atomically (temp + rename) and the retention merge runs against
+ * the CURRENT disk copies at every save, so a cloud write landing mid-edit
+ * is never clobbered.
+ *
+ * Headless (no UI imports) — the same class drives the app and the JVM
+ * round-trip tests.
+ */
+class DesktopStore(
+    val folder: File,
+    val writerId: String,
+    /** Human-friendly name published into the folder's writers registry —
+     *  mutable so a Settings rename takes effect on the next save. */
+    @Volatile var deviceName: String = "",
+    @Volatile var deviceNameStamp: Long = 0L,
+    /** The PERSON behind this install's edits (SYNC_ENGINE_SPEC.md §10) —
+     *  distinct from the device. Adoption: the main folder holds only this
+     *  person's installs, so [load] converges to the smallest userUid seen
+     *  there and reports it via [onUserUidAdopted] for persistence. */
+    @Volatile var userUid: String = "",
+    @Volatile var userName: String = "",
+    @Volatile var userNameStamp: Long = 0L,
+    private val onUserUidAdopted: ((String) -> Unit)? = null,
+    /** ROOM MODE (SYNC_ENGINE_SPEC.md §10): this store speaks a room
+     *  folder — the sole machine record of one room. Same LWW, same
+     *  journals, same merge; differences: the record is kind
+     *  "eumeter-room-data" v2 over RoomScope.ROOM_TABLES, no layouts, no
+     *  passthrough arrays, no separation strip, and NO user-identity
+     *  adoption (other people live in room folders). */
+    val roomMode: Boolean = false,
+) {
+
+    /** Room mode: the room's uid — new captures are stamped into the room
+     *  (roomUid twin + inRoomOnly), set by the caller after first load. */
+    @Volatile var roomUid: String = ""
+
+    /** The record's table set: rooms speak the room subset. */
+    private val tableKeys: List<String> =
+        if (roomMode) com.eumeter.app.domain.sync.RoomScope.ROOM_TABLES else TABLE_KEYS
+
+    /** Bumped on every state change — the UI recomposes off this. */
+    private val _revision = MutableStateFlow(0L)
+    val revision: StateFlow<Long> get() = _revision
+
+    /** table → (uid → row): the LWW winners, tombstones included. Includes
+     *  the per-device "layouts" rows (uid = writerId) alongside the data
+     *  tables — same LWW, same journaling, same snapshot write. */
+    private val tables: Map<String, LinkedHashMap<String, JSONObject>> =
+        tableKeys.associateWith { LinkedHashMap() }
+
+    /** Newest parsed canonical snapshot — source of the arrays the desktop
+     *  doesn't model (device layout, tag registry, panel goal history). */
+    private var latestSnapshot: JSONObject? = null
+
+    private val dirty: Map<String, MutableSet<String>> =
+        tableKeys.associateWith { mutableSetOf() }
+
+    private val nextId = mutableMapOf<String, Long>()
+
+    /** Rows in the folder that predate the sync upgrade (no uid). They are
+     *  preserved on every write via the retention merge but cannot be shown
+     *  or edited — the phone's first stage-1 backup upgrades them. */
+    var uidlessRows: Int = 0
+        private set
+
+    var lastLoadedAt: Long = 0L
+        private set
+    var lastSavedAt: Long = 0L
+        private set
+
+    private val dataJson = File(folder, "data.json")
+    private val journalDir = File(folder, Journal.DIR_NAME)
+    private val ownJournal = File(journalDir, Journal.fileNameFor(writerId))
+
+    // ── Reading ──────────────────────────────────────────────────────────
+
+    private fun parseDiskCopies(): List<Pair<File, JSONObject>> =
+        (folder.listFiles() ?: emptyArray())
+            .filter { it.isFile && (it.name == "data.json" || MergeCore.DATA_JSON_CONFLICT.matches(it.name)) }
+            .mapNotNull { f ->
+                runCatching { JSONObject(f.readText()) }.getOrNull()?.let { f to it }
+            }
+
+    @Synchronized
+    fun load() {
+        val copies = parseDiskCopies()
+        latestSnapshot = copies.firstOrNull { it.first.name == "data.json" }?.second
+            ?: copies.maxByOrNull { it.first.lastModified() }?.second
+                ?: latestSnapshot
+
+        // User-identity convergence: every userUid in the MAIN folder's
+        // writers registry is this same person — settle on the smallest.
+        // (Room folders never run this; other people live there.)
+        if (!roomMode && userUid.isNotBlank()) {
+            latestSnapshot?.optJSONArray("writers")?.let { arr ->
+                var minUid = userUid
+                for (i in 0 until arr.length()) {
+                    val uu = (arr.optJSONObject(i)?.opt("userUid") as? String)
+                        ?.takeIf { it.isNotBlank() } ?: continue
+                    if (uu < minUid) minUid = uu
+                }
+                if (minUid != userUid) {
+                    userUid = minUid
+                    onUserUidAdopted?.invoke(minUid)
+                }
+            }
+        }
+
+        val journalRows = (journalDir.listFiles() ?: emptyArray())
+            .filter { it.isFile && it.name.endsWith(".jsonl") }
+            .flatMap { f -> runCatching { Journal.parse(f.readText()) }.getOrDefault(emptyList()) }
+
+        uidlessRows = 0
+        var maxStamp = 0L
+        fun offer(map: LinkedHashMap<String, JSONObject>, row: JSONObject) {
+            val uid = MergeCore.uidOf(row) ?: run { uidlessRows++; return }
+            maxStamp = maxOf(maxStamp, MergeCore.stampOf(row))
+            val cur = map[uid]
+            if (cur == null || MergeCore.stampOf(row) > MergeCore.stampOf(cur)) map[uid] = row
+        }
+
+        val fresh = tableKeys.associateWith { LinkedHashMap<String, JSONObject>() }
+        for ((_, src) in copies) {
+            for (t in tableKeys) {
+                val arr = src.optJSONArray(t) ?: continue
+                for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { offer(fresh.getValue(t), it) }
+            }
+        }
+        for ((t, row) in journalRows) fresh[t]?.let { offer(it, row) }
+        // In-flight local edits can never be lost by a refresh: LWW them in.
+        for ((t, map) in tables) for ((_, row) in map) offer(fresh.getValue(t), row)
+
+        for (t in tableKeys) {
+            tables.getValue(t).clear()
+            tables.getValue(t).putAll(fresh.getValue(t))
+            nextId[t] = (tables.getValue(t).values.maxOfOrNull {
+                (it.opt("id") as? Number)?.toLong() ?: 0L
+            } ?: 0L) + 1
+        }
+        SyncStamp.observe(maxStamp)
+        lastLoadedAt = System.currentTimeMillis()
+        _revision.value++
+    }
+
+    // ── Queries (UI reads) ───────────────────────────────────────────────
+
+    fun rows(table: String): List<JSONObject> = synchronized(this) {
+        tables[table]?.values?.toList() ?: emptyList()
+    }
+
+    fun row(table: String, uid: String): JSONObject? = synchronized(this) {
+        tables[table]?.get(uid)?.let { JSONObject(it.toString()) }
+    }
+
+    fun counts(): Map<String, Int> = synchronized(this) {
+        tables.mapValues { (_, m) -> m.size }
+    }
+
+    /** writerId → display name ("userName · deviceName" when the person is
+     *  known), from the folder's writers registry. */
+    fun knownWriterNames(): Map<String, String> = synchronized(this) {
+        val out = mutableMapOf<String, String>()
+        val arr = latestSnapshot?.optJSONArray("writers") ?: return out
+        for (i in 0 until arr.length()) {
+            val row = arr.optJSONObject(i) ?: continue
+            val id = (row.opt("writerId") as? String)?.takeIf { it.isNotBlank() } ?: continue
+            val device = (row.opt("name") as? String)?.takeIf { it.isNotBlank() }
+            val user = (row.opt("userName") as? String)?.takeIf { it.isNotBlank() }
+            val display = when {
+                user != null && device != null && user != device -> "$user · $device"
+                user != null -> user
+                else -> device
+            } ?: continue
+            out[id] = display
+        }
+        out
+    }
+
+    fun displayNameFor(writer: String?): String = when {
+        writer.isNullOrBlank() -> "another device"
+        writer == writerId -> "this device"
+        else -> knownWriterNames()[writer] ?: "another device"
+    }
+
+    // ── Editing (every mutation goes through here) ───────────────────────
+
+    @Synchronized
+    fun newRow(table: String, build: JSONObject.() -> Unit): JSONObject {
+        val id = nextId.getOrDefault(table, 1L)
+        nextId[table] = id + 1
+        val row = JSONObject()
+            .put("id", id)
+            .put("uid", SyncStamp.newUid())
+            .put("updatedAt", SyncStamp.now())
+            .put("writerId", writerId)
+        row.build()
+        // Room mode: captures recorded here BELONG to the room, period —
+        // applied AFTER build() because the general-mode builders set
+        // inRoomOnly=false as their default, which is not a room decision.
+        // (A desktop "both"-scope option would be an explicit param here.)
+        if (roomMode && roomUid.isNotBlank() && table in ROOM_CAPTURE_TABLES) {
+            row.put("roomUid", roomUid)
+            row.put("inRoomOnly", true)
+        }
+        tables.getValue(table)[row.getString("uid")] = row
+        dirty.getValue(table) += row.getString("uid")
+        save()
+        return row
+    }
+
+    @Synchronized
+    fun editRow(table: String, uid: String, mutate: JSONObject.() -> Unit): Boolean {
+        val cur = tables[table]?.get(uid) ?: return false
+        val copy = JSONObject(cur.toString())
+        copy.mutate()
+        copy.put("updatedAt", SyncStamp.now())
+        copy.put("writerId", writerId)
+        tables.getValue(table)[uid] = copy
+        dirty.getValue(table) += uid
+        save()
+        return true
+    }
+
+    fun tombstone(table: String, uid: String): Boolean =
+        editRow(table, uid) { put("deletedAt", System.currentTimeMillis()) }
+
+    // ── Writing ──────────────────────────────────────────────────────────
+
+    @Synchronized
+    fun save() {
+        // 1. Own journal: append the full current state of every dirty row.
+        //    Single writer per file — append is race-free by construction.
+        val lines = StringBuilder()
+        for ((t, uids) in dirty) {
+            for (uid in uids) tables.getValue(t)[uid]?.let {
+                lines.append(Journal.line(t, it)).append('\n')
+            }
+        }
+        if (lines.isNotEmpty()) {
+            journalDir.mkdirs()
+            if (!ownJournal.exists()) {
+                ownJournal.writeText(Journal.headerLine(writerId) + "\n")
+            }
+            ownJournal.appendText(lines.toString())
+        }
+
+        // 2. Snapshot: fresh from memory, retention-merged against every
+        //    CURRENT disk copy, then written atomically.
+        val fresh = JSONObject()
+            .put("version", if (roomMode) 2 else 1)
+            .put("exportedAt", System.currentTimeMillis())
+        if (roomMode) fresh.put("kind", "eumeter-room-data")
+        for (t in tableKeys) {
+            val arr = JSONArray()
+            tables.getValue(t).values.forEach { arr.put(it) }
+            fresh.put(t, arr)
+        }
+        if (!roomMode) {
+            for (k in listOf("panels", "panelMetrics", "tags", "panelGoalExprHistory")) {
+                fresh.put(k, latestSnapshot?.optJSONArray(k) ?: JSONArray())
+            }
+        }
+        // Writers registry: this device's row only — the merge unions the
+        // others and LWW settles renames. Stamp changes only on rename.
+        fresh.put("writers", JSONArray().also { arr ->
+            if (deviceName.isNotBlank()) {
+                arr.put(
+                    JSONObject()
+                        .put("uid", writerId)
+                        .put("writerId", writerId)
+                        .put("name", deviceName)
+                        .apply {
+                            if (userUid.isNotBlank()) put("userUid", userUid)
+                            if (userName.isNotBlank()) put("userName", userName)
+                            put("userNameUpdatedAt", userNameStamp)
+                        }
+                        .put("updatedAt", maxOf(deviceNameStamp, userNameStamp)),
+                )
+            }
+        })
+        MergeCore.mergeRetainedEntries(fresh, parseDiskCopies().map { it.second })
+        // FULL PHYSICAL SEPARATION (SYNC_ENGINE_SPEC.md §10): a room's sole
+        // machine record is its room folder — room content is stripped from
+        // the main record here exactly as the phone does it, using the room
+        // records already in the folder as the closures. Without this, rows
+        // re-learned from historical journal lines would ping-pong back into
+        // data.json forever after the phone strips them. Desktop-authored
+        // room edits still reach the phone through this writer's JOURNAL
+        // (transport), never the main record.
+        if (!roomMode) runCatching {
+            val roomRecords = (File(folder, "rooms").listFiles() ?: emptyArray())
+                .filter { it.isDirectory }
+                .mapNotNull { d ->
+                    runCatching { JSONObject(File(d, "data.json").readText()) }.getOrNull()
+                        ?.takeIf { it.optString("kind") == "eumeter-room-data" }
+                }
+                // An UNSHARED room may explicitly opt into the personal
+                // record ("personalRecord" in its config); a shared mark
+                // always overrides — separation is the trust guarantee.
+                .filter { rec ->
+                    val cfg = runCatching {
+                        JSONObject(
+                            rec.optJSONArray("rooms")?.optJSONObject(0)
+                                ?.optString("config").orEmpty().ifBlank { "{}" },
+                        )
+                    }.getOrDefault(JSONObject())
+                    !(cfg.optBoolean("personalRecord") && !cfg.optBoolean("sharedLive"))
+                }
+            val foreignWriters = buildSet {
+                val arr = fresh.optJSONArray("writers")
+                if (arr != null && userUid.isNotBlank()) {
+                    for (i in 0 until arr.length()) {
+                        val row = arr.optJSONObject(i) ?: continue
+                        val w = (row.opt("writerId") as? String)?.takeIf { it.isNotBlank() }
+                            ?: continue
+                        val uu = (row.opt("userUid") as? String)?.takeIf { it.isNotBlank() }
+                            ?: continue
+                        if (uu != userUid) add(w)
+                    }
+                }
+            }
+            if (roomRecords.isNotEmpty() || foreignWriters.isNotEmpty()) {
+                com.eumeter.app.domain.sync.RoomScope
+                    .stripRoomScope(fresh, roomRecords, emptySet(), foreignWriters)
+            }
+        }
+        val marks = JSONObject()
+        for (t in MergeCore.MERGE_IDENTITY.keys) {
+            val arr = fresh.optJSONArray(t) ?: continue
+            for (i in 0 until arr.length()) {
+                val row = arr.optJSONObject(i) ?: continue
+                val w = row.strOrNullLocal("writerId") ?: continue
+                val s = MergeCore.stampOf(row)
+                if (s > marks.optLong(w, 0L)) marks.put(w, s)
+            }
+        }
+        fresh.put("journalWatermarks", marks)
+
+        val tmp = File.createTempFile("data-", ".json.tmp", folder)
+        tmp.writeText(fresh.toString(2))
+        runCatching {
+            Files.move(tmp.toPath(), dataJson.toPath(),
+                StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        }.recoverCatching {
+            Files.move(tmp.toPath(), dataJson.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        }
+
+        // The merge may have preferred a newer disk version of some row —
+        // absorb the merged result so memory and file agree.
+        latestSnapshot = fresh
+        for (t in tableKeys) {
+            val arr = fresh.optJSONArray(t) ?: continue
+            val map = tables.getValue(t)
+            for (i in 0 until arr.length()) {
+                val row = arr.optJSONObject(i) ?: continue
+                val uid = MergeCore.uidOf(row) ?: continue
+                val cur = map[uid]
+                if (cur == null || MergeCore.stampOf(row) > MergeCore.stampOf(cur)) map[uid] = row
+            }
+        }
+        dirty.values.forEach { it.clear() }
+        lastSavedAt = System.currentTimeMillis()
+        _revision.value++
+    }
+
+    private fun JSONObject.strOrNullLocal(k: String): String? =
+        if (has(k) && !isNull(k)) (opt(k) as? String)?.takeIf { it.isNotBlank() } else null
+
+    // ── Folder watching ──────────────────────────────────────────────────
+
+    /** Reload when the sync client changes the folder under us. Debounced;
+     *  reloading our own writes is harmless (LWW keeps the newest). */
+    fun startWatching() {
+        val thread = Thread({
+            runCatching {
+                val ws = FileSystems.getDefault().newWatchService()
+                folder.toPath().register(
+                    ws,
+                    StandardWatchEventKinds.ENTRY_CREATE,
+                    StandardWatchEventKinds.ENTRY_MODIFY,
+                )
+                runCatching {
+                    journalDir.mkdirs()
+                    journalDir.toPath().register(
+                        ws,
+                        StandardWatchEventKinds.ENTRY_CREATE,
+                        StandardWatchEventKinds.ENTRY_MODIFY,
+                    )
+                }
+                while (true) {
+                    val key = ws.take()
+                    val relevant = key.pollEvents().any { ev ->
+                        val name = ev.context()?.toString() ?: ""
+                        name.startsWith("data") && name.endsWith(".json") || name.endsWith(".jsonl")
+                    }
+                    key.reset()
+                    if (relevant) {
+                        // Debounce bursts (sync clients write in flurries).
+                        Thread.sleep(700)
+                        runCatching { load() }
+                    }
+                }
+            }
+        }, "eumeter-folder-watch")
+        thread.isDaemon = true
+        thread.start()
+    }
+
+    // ── Layouts (SYNC_ENGINE_SPEC.md §7) ─────────────────────────────────
+
+    /** This device's own layout row, if it has adopted/diverged one. */
+    fun ownLayout(): JSONObject? = row("layouts", writerId)
+
+    /** Other devices' layout rows, newest first — the adoption menu. */
+    fun otherLayouts(): List<JSONObject> = rows("layouts")
+        .filter { it.optString("writerId") != writerId }
+        .sortedByDescending { MergeCore.stampOf(it) }
+
+    /**
+     * Adopt [source] (another device's layout row) as THIS device's grid:
+     * copy the row verbatim — the uid twins make it portable — under our own
+     * identity with a fresh stamp. A one-time copy, never a live link: the
+     * grids diverge freely from this moment.
+     */
+    @Synchronized
+    fun adoptLayout(source: JSONObject) {
+        val own = JSONObject(source.toString())
+        own.put("uid", writerId)
+        own.put("writerId", writerId)
+        own.put("updatedAt", SyncStamp.now())
+        tables.getValue("layouts")[writerId] = own
+        dirty.getValue("layouts") += writerId
+        save()
+    }
+
+    companion object {
+        /** The data tables the folder round-trips, plus the layouts registry. */
+        val TABLE_KEYS: List<String> = IngestPlanner.APPLY_ORDER + "layouts"
+
+        /** Capture tables that carry the roomUid/inRoomOnly stamp. */
+        val ROOM_CAPTURE_TABLES: Set<String> =
+            setOf("pulses", "notes", "hues", "audioRecordings")
+    }
+}

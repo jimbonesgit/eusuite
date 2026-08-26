@@ -1,0 +1,146 @@
+package com.eumeter.eusync.core
+
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.io.File
+import java.nio.file.Files
+
+/**
+ * The mirror algorithm (docs/EUSYNC_SPEC.md §3) against a fake in-memory
+ * endpoint and a real [FileTree]: pull, push, no-op, both-sides conflict
+ * (remote preserved under the merge engine's conflict name, local pushed),
+ * and deletion propagation ONLY against an unchanged other side.
+ */
+class MirrorSyncTest {
+
+    /** In-memory endpoint: path → bytes; refs are "mem:<path>". */
+    private class MemEndpoint : Endpoint {
+        val files = mutableMapOf<String, ByteArray>()
+        override val rootRef = "mem:"
+
+        private fun pathOf(ref: String) = ref.removePrefix("mem:").trimStart('/')
+
+        override fun list(dirRef: String): List<Endpoint.Entry> {
+            val dir = pathOf(dirRef)
+            val out = mutableListOf<Endpoint.Entry>()
+            val seenDirs = mutableSetOf<String>()
+            for (path in files.keys) {
+                if (dir.isNotEmpty() && !path.startsWith("$dir/")) continue
+                val rest = if (dir.isEmpty()) path else path.removePrefix("$dir/")
+                val name = rest.substringBefore('/')
+                if (rest.contains('/')) {
+                    if (seenDirs.add(name)) {
+                        out += Endpoint.Entry(
+                            "mem:" + (if (dir.isEmpty()) name else "$dir/$name"),
+                            name, true, null,
+                        )
+                    }
+                } else {
+                    out += Endpoint.Entry(
+                        "mem:$path", name, false, Digest.md5(files.getValue(path)),
+                    )
+                }
+            }
+            return out
+        }
+
+        override fun download(ref: String): ByteArray = files.getValue(pathOf(ref))
+
+        override fun uploadNew(dirRef: String, name: String, bytes: ByteArray): Pair<String, String?> {
+            val dir = pathOf(dirRef)
+            val path = if (dir.isEmpty()) name else "$dir/$name"
+            files[path] = bytes
+            return "mem:$path" to Digest.md5(bytes)
+        }
+
+        override fun uploadUpdate(ref: String, bytes: ByteArray): String? {
+            files[pathOf(ref)] = bytes
+            return Digest.md5(bytes)
+        }
+
+        override fun createDir(parentRef: String, name: String): String {
+            val dir = pathOf(parentRef)
+            return "mem:" + (if (dir.isEmpty()) name else "$dir/$name")
+        }
+
+        override fun delete(ref: String) {
+            files.remove(pathOf(ref))
+        }
+    }
+
+    private lateinit var localDir: File
+    private lateinit var remote: MemEndpoint
+    private lateinit var state: MutableMap<String, FileState>
+
+    @Before
+    fun setUp() {
+        localDir = Files.createTempDirectory("eusync-mirror-test").toFile()
+        remote = MemEndpoint()
+        state = mutableMapOf()
+    }
+
+    @After
+    fun tearDown() {
+        localDir.deleteRecursively()
+    }
+
+    private fun sync() = MirrorSync(FileTree(localDir), remote).sync(state)
+
+    @Test
+    fun `pull, push, then steady state`() {
+        remote.files["data.json"] = "remote record".toByteArray()
+        remote.files["journal/w1.jsonl"] = "line".toByteArray()
+        File(localDir, "local.md").writeText("local note")
+
+        val first = sync()
+        assertEquals(2, first.pulled)
+        assertEquals(1, first.pushed)
+        assertEquals("remote record", File(localDir, "data.json").readText())
+        assertEquals("local note", String(remote.files.getValue("local.md")))
+
+        val second = sync()
+        assertEquals("up to date", second.note())
+    }
+
+    @Test
+    fun `both-sides change preserves the remote as a conflict copy and pushes local`() {
+        remote.files["data.json"] = "v1".toByteArray()
+        sync()
+        // Diverge both sides.
+        remote.files["data.json"] = "remote v2".toByteArray()
+        File(localDir, "data.json").writeText("local v2")
+
+        val r = sync()
+        assertEquals(1, r.conflicts)
+        // Local pushed; remote's version kept locally under the exact
+        // conflict name the merge engine heals.
+        assertEquals("local v2", String(remote.files.getValue("data.json")))
+        val conflict = File(localDir, "data.conflict-1.json")
+        assertTrue(conflict.exists())
+        assertEquals("remote v2", conflict.readText())
+    }
+
+    @Test
+    fun `deletions propagate only against an unchanged other side`() {
+        remote.files["stale.md"] = "old".toByteArray()
+        sync()
+        // Local healing deleted it; remote unchanged → propagate.
+        File(localDir, "stale.md").delete()
+        val r = sync()
+        assertEquals(1, r.deleted)
+        assertFalse(remote.files.containsKey("stale.md"))
+
+        // But a remote-deleted file that changed locally is RE-UPLOADED.
+        remote.files["keep.md"] = "v1".toByteArray()
+        sync()
+        remote.files.remove("keep.md")
+        File(localDir, "keep.md").writeText("v2 with new info")
+        val r2 = sync()
+        assertEquals(1, r2.pushed)
+        assertEquals("v2 with new info", String(remote.files.getValue("keep.md")))
+    }
+}

@@ -14,6 +14,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -23,7 +25,66 @@ class NoteEditorViewModel @Inject constructor(
     private val metricRepository: MetricRepository,
     private val logMetricEntry: LogMetricEntryUseCase,
     private val tagRepository: com.eumeter.app.domain.repository.TagRepository,
+    private val settings: com.eumeter.app.data.local.SettingsDataStore,
+    private val syncCheck: com.eumeter.app.domain.usecase.SyncCheckUseCase,
 ) : ViewModel() {
+
+    /** A version of this note that arrived from another device and is NOT in
+     *  the text on screen — a concurrent-edit fork (VersionGraph). Shown until
+     *  the next save, which lists it as a parent and resolves the fork. */
+    data class ForkVersion(
+        val uid: String,
+        val text: String,
+        val deviceName: String,
+        val timestamp: Long,
+    )
+
+    private val _forks = MutableStateFlow<List<ForkVersion>>(emptyList())
+    val forks: StateFlow<List<ForkVersion>> = _forks.asStateFlow()
+
+    /** uid of the version row whose text the editor currently descends from. */
+    private var headUid: String? = null
+
+    private suspend fun refreshForks() {
+        val versions = metricRepository
+            .getRawEntriesInRange(metricId, 0, Long.MAX_VALUE)
+            .filter { !it.isReset && !it.isSummary && it.uid != null }
+        val analysis = com.eumeter.app.domain.sync.VersionGraph.analyze(
+            versions.map {
+                com.eumeter.app.domain.sync.VersionGraph.V(
+                    uid = it.uid!!,
+                    parents = com.eumeter.app.domain.sync.VersionGraph.parentsOf(it.basedOnUids),
+                    stamp = it.timestamp,
+                    writerId = it.writerId ?: "",
+                )
+            },
+        )
+        if (analysis.buriedTipUids.isEmpty()) {
+            _forks.value = emptyList()
+            return
+        }
+        val selfId = settings.getOrCreateInstallId()
+        val known = runCatching {
+            org.json.JSONObject(settings.knownWriters.first())
+        }.getOrDefault(org.json.JSONObject())
+        val byUid = versions.associateBy { it.uid }
+        _forks.value = analysis.buriedTipUids.mapNotNull { uid ->
+            val v = byUid[uid] ?: return@mapNotNull null
+            val w = v.writerId ?: ""
+            ForkVersion(
+                uid = uid,
+                text = v.valueText ?: "",
+                deviceName = when {
+                    w == selfId -> "this device"
+                    w.isNotBlank() ->
+                        com.eumeter.app.domain.usecase.RoomSyncSupport.writerDisplay(known, w)
+                            ?: "another device"
+                    else -> "another device"
+                },
+                timestamp = v.timestamp,
+            )
+        }
+    }
 
     fun addTag(name: String) {
         viewModelScope.launch { tagRepository.insert(name) }
@@ -106,9 +167,39 @@ class NoteEditorViewModel @Inject constructor(
             // A reset row as the latest entry = a fresh period = fresh tags/name.
             _periodTags.value = latest?.takeIf { !it.isReset }?.tags
             _entryName.value  = latest?.takeIf { !it.isReset }?.note
+            headUid = latest?.takeIf { !it.isReset }?.uid
             savedContent = text
             _pages.value = parsePages(text)
             _contentLoaded.value = true
+            refreshForks()
+        }
+        // Opening a standing note is a freshness moment: nudge an inbound
+        // check (the fast path makes an unchanged one near-free), and follow
+        // ingests that land while the editor is open.
+        viewModelScope.launch { syncCheck.request("note-open") }
+        viewModelScope.launch {
+            com.eumeter.app.domain.SyncEvents.ingestTick.drop(1).collect {
+                onExternalChange()
+            }
+        }
+    }
+
+    /** Foreign changes were just ingested. Refresh the fork banner; an
+     *  UNTOUCHED editor also follows the world (reload) — a dirty one keeps
+     *  the user's text, and their save forks against the newcomer, which the
+     *  banner then surfaces. */
+    private suspend fun onExternalChange() {
+        refreshForks()
+        if (isDirty) return
+        val latest = metricRepository.getLatestEntry(metricId)?.takeIf { !it.isReset }
+        val text = latest?.valueText ?: ""
+        if (text != savedContent) {
+            savedContent = text
+            headUid = latest?.uid
+            _periodTags.value = latest?.tags
+            _entryName.value = latest?.note
+            _pages.value = parsePages(text)
+            _selectedPageIndex.value = _selectedPageIndex.value.coerceIn(0, _pages.value.lastIndex)
         }
     }
 
@@ -134,12 +225,23 @@ class NoteEditorViewModel @Inject constructor(
         if (doc == savedContent && !tagsDirty) return
         savedContent = doc
         tagsDirty = false
+        // Ancestry: this save descends from the loaded head AND any fork
+        // versions currently shown — listing them as parents is what marks
+        // the fork reviewed (a merge node, VersionGraph).
+        val newUid = com.eumeter.app.domain.sync.SyncStamp.newUid()
+        val parents = com.eumeter.app.domain.sync.VersionGraph.parentsCsv(
+            listOfNotNull(headUid) + _forks.value.map { it.uid },
+        )
+        headUid = newUid
+        _forks.value = emptyList()
         saveScope.launch {
             logMetricEntry(
                 metricId,
                 valueText = doc,
                 tags      = _periodTags.value,
                 note      = _entryName.value?.trim()?.takeIf { it.isNotBlank() },
+                uid       = newUid,
+                basedOnUids = parents,
             )
         }
     }
@@ -175,8 +277,21 @@ class NoteEditorViewModel @Inject constructor(
         _pages.value = remainderPages
         _selectedPageIndex.value = _selectedPageIndex.value.coerceIn(0, remainderPages.lastIndex)
         savedContent = remainder ?: ""
+        // Ancestry: the submitted version descends from head + shown forks;
+        // the carry-over remainder descends from the submitted version, so
+        // the chain stays linear across the boundary.
+        val submitUid = com.eumeter.app.domain.sync.SyncStamp.newUid()
+        val submitParents = com.eumeter.app.domain.sync.VersionGraph.parentsCsv(
+            listOfNotNull(headUid) + _forks.value.map { it.uid },
+        )
+        val remainderUid = remainder?.let { com.eumeter.app.domain.sync.SyncStamp.newUid() }
+        headUid = remainderUid
+        _forks.value = emptyList()
         saveScope.launch {
-            logMetricEntry(metricId, valueText = doc, tags = tags, note = name)
+            logMetricEntry(
+                metricId, valueText = doc, tags = tags, note = name,
+                uid = submitUid, basedOnUids = submitParents,
+            )
             val t = System.currentTimeMillis()
             metricRepository.insertEntry(
                 com.eumeter.app.domain.model.MetricEntry(
@@ -192,6 +307,8 @@ class NoteEditorViewModel @Inject constructor(
                         metricId  = metricId,
                         timestamp = t + 2,
                         valueText = it,
+                        uid = remainderUid,
+                        basedOnUids = submitUid,
                     ),
                 )
             }

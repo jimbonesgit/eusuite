@@ -36,6 +36,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -45,7 +46,132 @@ class RoomsManageViewModel @Inject constructor(
     private val roomDao: RoomDao,
     private val panelRepository: PanelRepository,
     private val surveyRepository: com.eumeter.app.domain.repository.SurveyRepository,
+    private val settings: com.eumeter.app.data.local.SettingsDataStore,
+    private val sharedRoomSync: com.eumeter.app.domain.usecase.SharedRoomSyncUseCase,
+    private val backupRunner: com.eumeter.app.domain.usecase.BackupRunner,
+    @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context,
 ) : ViewModel() {
+
+    val sharedRoomUids: StateFlow<Set<String>> = settings.sharedRoomUids
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
+    val linkedRooms: StateFlow<List<com.eumeter.app.domain.usecase.SharedRoomSyncUseCase.LinkedRoom>> =
+        settings.linkedRooms
+            .map { sharedRoomSync.parseLinks(it) }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Marks one of this user's own rooms as shared. Under full separation
+     *  EVERY room folder is already a live sync surface — the mark is the
+     *  user's own label ("I share this with others"), riding the room row's
+     *  config ("sharedLive") so it shows on all their devices and shapes the
+     *  delete-confirm's leaving language. Actual sharing is the storage act:
+     *  handing someone the folder. */
+    fun setRoomShared(room: RoomEntity, shared: Boolean) {
+        viewModelScope.launch {
+            sharedRoomSync.setShared(room.uid, shared)
+            runCatching {
+                val cfg = org.json.JSONObject(room.config.ifBlank { "{}" })
+                if (shared) {
+                    cfg.put("sharedLive", true)
+                    // A shared room can never sit in the personal record —
+                    // sharing explicitly revokes any earlier opt-in.
+                    cfg.remove("personalRecord")
+                } else {
+                    cfg.remove("sharedLive")
+                }
+                roomDao.updateRoom(room.copy(config = cfg.toString()))
+            }
+            if (shared) backupRunner.start("share-room")
+        }
+    }
+
+    /** Shares one of THIS user's rooms through an arbitrary folder (courier
+     *  mirror, Syncthing share, USB stick — any folder a transport carries):
+     *  links the room to it, so the next sync run writes the room's record
+     *  there and reads others' changes back. The inverse of joining. */
+    fun shareRoomToFolder(room: RoomEntity, uri: android.net.Uri) {
+        viewModelScope.launch {
+            runCatching {
+                appContext.contentResolver.takePersistableUriPermission(
+                    uri,
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
+            }
+            sharedRoomSync.addLink(
+                com.eumeter.app.domain.usecase.SharedRoomSyncUseCase.LinkedRoom(
+                    roomUid = room.uid,
+                    uri = uri.toString(),
+                    joined = true,
+                    roomName = room.name,
+                    owned = true,
+                ),
+            )
+            // Shared through a folder = shared: the personal-record opt-in is
+            // revoked and the shared mark rides the row like "Share live".
+            setRoomShared(room, true)
+            backupRunner.start("share-folder")
+        }
+    }
+
+    /** Undoes [shareRoomToFolder]: drops the outward link and the shared
+     *  mark. The folder itself is left untouched (file-first: it's storage). */
+    fun stopFolderShare(room: RoomEntity) {
+        viewModelScope.launch {
+            sharedRoomSync.removeLink(room.uid)
+            setRoomShared(room, false)
+        }
+    }
+
+    /** Joins a room someone shared: the picked folder must hold a room
+     *  record; the first sync run pulls the room in and derives its door. */
+    fun linkSharedRoom(uri: android.net.Uri, onResult: (String?) -> Unit) {
+        viewModelScope.launch {
+            val cr = appContext.contentResolver
+            runCatching {
+                cr.takePersistableUriPermission(
+                    uri,
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
+            }.onFailure {
+                runCatching {
+                    cr.takePersistableUriPermission(
+                        uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                    )
+                }
+            }
+            val dir = androidx.documentfile.provider.DocumentFile.fromTreeUri(appContext, uri)
+            val dataFile = dir?.listFiles()?.firstOrNull { !it.isDirectory && it.name == "data.json" }
+            val parsed = dataFile?.let { f ->
+                runCatching {
+                    cr.openInputStream(f.uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
+                }.getOrNull()?.let { t -> runCatching { org.json.JSONObject(t) }.getOrNull() }
+            }
+            if (parsed == null || parsed.optString("kind") != "eumeter-room-data") {
+                onResult("That folder doesn't hold a shared eumeter room (no room record found).")
+                return@launch
+            }
+            val roomRow = parsed.optJSONArray("rooms")?.optJSONObject(0)
+            val roomUid = roomRow?.optString("uid")?.takeIf { it.isNotBlank() }
+            if (roomUid == null) {
+                onResult(
+                    "That room's folder isn't shared yet — ask its owner to turn on " +
+                        "“Share live” for it first.",
+                )
+                return@launch
+            }
+            sharedRoomSync.addLink(
+                com.eumeter.app.domain.usecase.SharedRoomSyncUseCase.LinkedRoom(
+                    roomUid = roomUid,
+                    uri = uri.toString(),
+                    roomName = roomRow.optString("name"),
+                ),
+            )
+            backupRunner.start("join-room")
+            onResult(null)
+        }
+    }
 
     /** Share text with the start survey EMBEDDED — files are self-contained. */
     fun exportRoomText(room: RoomEntity, onText: (String) -> Unit) {
@@ -134,6 +260,7 @@ class RoomsManageViewModel @Inject constructor(
         viewModelScope.launch {
             // Door/interior cleanup mirrors HomeViewModel.deleteRoom; from the
             // manage hub the common case is an already-archived room (no door).
+            val uid = rooms.value.firstOrNull { it.id == roomId }?.uid
             val allPanels = panelRepository.observePanelsWithMetrics().first()
             allPanels.filter { it.panel.roomId == roomId }
                 .forEach { panelRepository.deletePanel(it.panel) }
@@ -143,6 +270,11 @@ class RoomsManageViewModel @Inject constructor(
                 }.getOrDefault(false)
             }.forEach { panelRepository.deletePanel(it) }
             roomDao.softDeleteRoom(roomId, System.currentTimeMillis())
+            // Deleting a shared room from your homescreen IS leaving it
+            // (Jim): sever the share/link NOW, before any sync run could
+            // export — the tombstone stays private, the room lives on for
+            // everyone else, and what you recorded while a member stays yours.
+            uid?.let { sharedRoomSync.leave(it) }
         }
     }
 }
@@ -180,6 +312,23 @@ fun RoomsManageContent(
         }
     }
 
+    val sharedUids by viewModel.sharedRoomUids.collectAsStateWithLifecycle()
+    val linked by viewModel.linkedRooms.collectAsStateWithLifecycle()
+    var linkError by remember { mutableStateOf<String?>(null) }
+    val linkLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) viewModel.linkSharedRoom(uri) { linkError = it }
+    }
+    var pendingShareRoom by remember { mutableStateOf<RoomEntity?>(null) }
+    val shareFolderLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        val room = pendingShareRoom
+        pendingShareRoom = null
+        if (uri != null && room != null) viewModel.shareRoomToFolder(room, uri)
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -190,6 +339,15 @@ fun RoomsManageContent(
         // never any data. Share it, open it on any device or account.
         TextButton(onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }) {
             Text("Import a room file…")
+        }
+        // A LIVE shared room: someone shared their room's folder with you
+        // (cloud share / Syncthing); pick it and the room appears on your
+        // home screen, syncing both ways.
+        TextButton(onClick = { linkLauncher.launch(null) }) {
+            Text("Join a shared room (pick its folder)…")
+        }
+        linkError?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
         importError?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
@@ -205,6 +363,10 @@ fun RoomsManageContent(
         }
         rooms.forEach { room ->
             var confirmDelete by remember(room.id) { mutableStateOf(false) }
+            val isShared = room.uid in sharedUids || runCatching {
+                org.json.JSONObject(room.config).optBoolean("sharedLive")
+            }.getOrDefault(false)
+            val link = linked.firstOrNull { it.roomUid == room.uid }
             Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -218,6 +380,28 @@ fun RoomsManageContent(
                                 text  = "Archived — no door on home",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (isShared && link == null) {
+                            Text(
+                                text  = "Shared live — share the folder rooms/${room.name} " +
+                                    "from your storage; others join by picking it",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        if (link != null) {
+                            Text(
+                                text  = when {
+                                    link.owned ->
+                                        "Shared through a folder — others sync through it"
+                                    link.readOnly ->
+                                        "Joined (view-only) — your changes stay on this device"
+                                    else ->
+                                        "Joined from a shared folder — syncing both ways"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
                             )
                         }
                         com.eumeter.app.ui.screens.home.HomeViewModel.roomTags(room)?.let { t ->
@@ -234,6 +418,22 @@ fun RoomsManageContent(
                             shareLauncher.launch("${room.name.replace(Regex("[\\\\/:*?\"<>|]"), " ").trim()}.eumeter-room.json")
                         }
                     }) { Text("Share file") }
+                    if (link != null && link.owned) {
+                        TextButton(onClick = { viewModel.stopFolderShare(room) }) {
+                            Text("Stop folder share")
+                        }
+                    }
+                    if (link == null) {
+                        TextButton(onClick = { viewModel.setRoomShared(room, !isShared) }) {
+                            Text(if (isShared) "Stop sharing" else "Share live")
+                        }
+                        // Share THROUGH any folder a transport carries — a
+                        // courier mirror, a Syncthing share, a USB stick.
+                        TextButton(onClick = {
+                            pendingShareRoom = room
+                            shareFolderLauncher.launch(null)
+                        }) { Text("Share via folder…") }
+                    }
                     if (room.isArchived) {
                         TextButton(onClick = { viewModel.unarchiveRoom(room) }) { Text("Unarchive") }
                     }
@@ -243,7 +443,13 @@ fun RoomsManageContent(
                 }
                 if (confirmDelete) {
                     Text(
-                        text  = "Sessions stay in your data; the room and its layout are removed.",
+                        text  = if (isShared || link != null) {
+                            "This is a shared room — deleting it here means LEAVING it. " +
+                                "Everything from your time in it stays in your data; the room " +
+                                "lives on for the others, and nothing new arrives."
+                        } else {
+                            "Sessions stay in your data; the room and its layout are removed."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )

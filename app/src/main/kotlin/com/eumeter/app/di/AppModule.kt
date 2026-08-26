@@ -72,6 +72,8 @@ object DatabaseModule {
                 com.eumeter.app.data.local.MIGRATION_28_29,
                 com.eumeter.app.data.local.MIGRATION_29_30,
                 com.eumeter.app.data.local.MIGRATION_30_31,
+                com.eumeter.app.data.local.MIGRATION_31_32,
+                com.eumeter.app.data.local.MIGRATION_32_33,
             )
             .build()
 
@@ -97,6 +99,9 @@ object DatabaseModule {
 
     @Provides
     fun provideTagDao(db: EumeterDatabase): TagDao = db.tagDao()
+
+    @Provides
+    fun provideSyncDao(db: EumeterDatabase): com.eumeter.app.data.local.dao.SyncDao = db.syncDao()
 
     @Provides
     fun provideSurveyDao(db: EumeterDatabase): SurveyDao = db.surveyDao()

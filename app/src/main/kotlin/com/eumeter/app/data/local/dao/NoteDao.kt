@@ -4,8 +4,13 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import com.eumeter.app.data.local.entity.NoteEntity
+import com.eumeter.app.data.local.entity.SyncHistoryEntity
+import com.eumeter.app.data.local.entity.historyRowFor
+import com.eumeter.app.data.local.entity.toHistoryJson
+import com.eumeter.app.domain.sync.SyncStamp
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -15,7 +20,21 @@ interface NoteDao {
     suspend fun insert(note: NoteEntity): Long
 
     @Update
-    suspend fun update(note: NoteEntity)
+    suspend fun updateRaw(note: NoteEntity)
+
+    @Insert
+    suspend fun recordHistory(row: SyncHistoryEntity)
+
+    /** THE update path — uid carry, stamps, history, no-op skip; see PulseDao.update. */
+    @Transaction
+    suspend fun update(note: NoteEntity) {
+        val old = getById(note.id) ?: return updateRaw(note)
+        if (old.copy(uid = "", updatedAt = 0L, writerId = "") ==
+            note.copy(uid = "", updatedAt = 0L, writerId = "")
+        ) return
+        recordHistory(historyRowFor(old.uid, "notes", old.toHistoryJson()))
+        updateRaw(note.copy(uid = old.uid, updatedAt = SyncStamp.now(), writerId = SyncStamp.writerId))
+    }
 
     @Query("SELECT * FROM notes WHERE id = :id")
     suspend fun getById(id: Long): NoteEntity?
@@ -27,8 +46,11 @@ interface NoteDao {
     @Query("SELECT * FROM notes ORDER BY timestamp DESC")
     suspend fun getAllForBackup(): List<NoteEntity>
 
-    @Query("UPDATE notes SET deletedAt = :now WHERE id = :id")
-    suspend fun deleteById(id: Long, now: Long)
+    @Query("UPDATE notes SET deletedAt = :now, updatedAt = :stamp, writerId = :writer WHERE id = :id")
+    suspend fun deleteByIdRaw(id: Long, now: Long, stamp: Long, writer: String)
+
+    suspend fun deleteById(id: Long, now: Long) =
+        deleteByIdRaw(id, now, SyncStamp.now(), SyncStamp.writerId)
 
     // Deliberately counts tombstoned rows too: this is a "was it ever
     // generated?" provenance check (period-report dedup) — a user-deleted
@@ -41,8 +63,11 @@ interface NoteDao {
      *  general streams is the only non-destructive resolution. Keeps roomId
      *  as provenance. Returns rows released. */
     @Query(
-        "UPDATE notes SET inRoomOnly = 0 WHERE inRoomOnly = 1 AND " +
+        "UPDATE notes SET inRoomOnly = 0, updatedAt = :stamp, writerId = :writer WHERE inRoomOnly = 1 AND " +
             "(roomId IS NULL OR roomId NOT IN (SELECT id FROM rooms WHERE deletedAt IS NULL))"
     )
-    suspend fun releaseOrphanRoomCaptures(): Int
+    suspend fun releaseOrphanRoomCapturesRaw(stamp: Long, writer: String): Int
+
+    suspend fun releaseOrphanRoomCaptures(): Int =
+        releaseOrphanRoomCapturesRaw(SyncStamp.now(), SyncStamp.writerId)
 }

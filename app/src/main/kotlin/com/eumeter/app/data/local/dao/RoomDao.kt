@@ -3,13 +3,21 @@ package com.eumeter.app.data.local.dao
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import com.eumeter.app.data.local.entity.RoomEntity
 import com.eumeter.app.data.local.entity.RoomSessionEntity
+import com.eumeter.app.data.local.entity.SyncHistoryEntity
+import com.eumeter.app.data.local.entity.historyRowFor
+import com.eumeter.app.data.local.entity.toHistoryJson
+import com.eumeter.app.domain.sync.SyncStamp
 import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface RoomDao {
+
+    @Insert
+    suspend fun recordHistory(row: SyncHistoryEntity)
 
     // ── Rooms ───────────────────────────────────────────────────────────────
 
@@ -17,7 +25,18 @@ interface RoomDao {
     suspend fun insertRoom(room: RoomEntity): Long
 
     @Update
-    suspend fun updateRoom(room: RoomEntity)
+    suspend fun updateRoomRaw(room: RoomEntity)
+
+    /** THE room update path — uid carry, stamps, history, no-op skip; see PulseDao.update. */
+    @Transaction
+    suspend fun updateRoom(room: RoomEntity) {
+        val old = getRoomById(room.id) ?: return updateRoomRaw(room)
+        if (old.copy(uid = "", updatedAt = 0L, writerId = "") ==
+            room.copy(uid = "", updatedAt = 0L, writerId = "")
+        ) return
+        recordHistory(historyRowFor(old.uid, "rooms", old.toHistoryJson()))
+        updateRoomRaw(room.copy(uid = old.uid, updatedAt = SyncStamp.now(), writerId = SyncStamp.writerId))
+    }
 
     @Query("SELECT * FROM rooms WHERE id = :id")
     suspend fun getRoomById(id: Long): RoomEntity?
@@ -29,8 +48,11 @@ interface RoomDao {
     @Query("SELECT * FROM rooms ORDER BY name ASC")
     suspend fun getAllRoomsForBackup(): List<RoomEntity>
 
-    @Query("UPDATE rooms SET deletedAt = :now WHERE id = :id")
-    suspend fun softDeleteRoom(id: Long, now: Long)
+    @Query("UPDATE rooms SET deletedAt = :now, updatedAt = :stamp, writerId = :writer WHERE id = :id")
+    suspend fun softDeleteRoomRaw(id: Long, now: Long, stamp: Long, writer: String)
+
+    suspend fun softDeleteRoom(id: Long, now: Long) =
+        softDeleteRoomRaw(id, now, SyncStamp.now(), SyncStamp.writerId)
 
     // ── Sessions ────────────────────────────────────────────────────────────
 
@@ -38,7 +60,22 @@ interface RoomDao {
     suspend fun insertSession(session: RoomSessionEntity): Long
 
     @Update
-    suspend fun updateSession(session: RoomSessionEntity)
+    suspend fun updateSessionRaw(session: RoomSessionEntity)
+
+    @Query("SELECT * FROM room_sessions WHERE id = :id")
+    suspend fun getSessionById(id: Long): RoomSessionEntity?
+
+    /** Session update path — uid carry + stamps. NO history rows: session
+     *  updates are timing bookkeeping (pause/resume/end), not content edits;
+     *  discard-tombstones keep the row itself as the trace. */
+    @Transaction
+    suspend fun updateSession(session: RoomSessionEntity) {
+        val old = getSessionById(session.id) ?: return updateSessionRaw(session)
+        if (old.copy(uid = "", updatedAt = 0L, writerId = "") ==
+            session.copy(uid = "", updatedAt = 0L, writerId = "")
+        ) return
+        updateSessionRaw(session.copy(uid = old.uid, updatedAt = SyncStamp.now(), writerId = SyncStamp.writerId))
+    }
 
     @Query("SELECT * FROM room_sessions WHERE roomId = :roomId AND endedAt IS NULL AND deletedAt IS NULL LIMIT 1")
     suspend fun getActiveSession(roomId: Long): RoomSessionEntity?

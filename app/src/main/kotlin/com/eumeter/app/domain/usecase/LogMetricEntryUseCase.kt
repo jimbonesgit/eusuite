@@ -31,6 +31,11 @@ class LogMetricEntryUseCase @Inject constructor(
         /** Comma-separated tags to store on the entry (standing notes ride
          *  their current period's tags onto every version row). */
         tags: String? = null,
+        /** Standing notes: pin the new version row's uid so the editor can
+         *  chain ancestry across its own saves. */
+        uid: String? = null,
+        /** Standing notes: uids of the version(s) this save was based on. */
+        basedOnUids: String? = null,
     ): Long {
         // Session link: anything recorded live while a room with an active
         // session is being viewed BELONGS to that session — an explicit id,
@@ -53,6 +58,8 @@ class LogMetricEntryUseCase @Inject constructor(
             isBackfill = isBackfill,
             sessionId = sessionId,
             tags = tags,
+            uid = uid,
+            basedOnUids = basedOnUids,
         )
         return metricRepository.insertEntry(entry)
     }

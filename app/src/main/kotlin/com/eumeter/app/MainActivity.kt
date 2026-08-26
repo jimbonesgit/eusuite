@@ -48,8 +48,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -76,7 +78,11 @@ class MainActivity : ComponentActivity() {
 
     @Inject lateinit var settings: SettingsDataStore
     @Inject lateinit var backupRunner: com.eumeter.app.domain.usecase.BackupRunner
+    @Inject lateinit var syncCheck: com.eumeter.app.domain.usecase.SyncCheckUseCase
     @Inject lateinit var alarmEngine: AlarmEngine
+    @Inject lateinit var leaveRoom: com.eumeter.app.domain.usecase.LeaveRoomUseCase
+    @Inject lateinit var repairDoors: com.eumeter.app.domain.usecase.RepairMissingDoorsUseCase
+    @Inject lateinit var roomDaoForEusync: com.eumeter.app.data.local.dao.RoomDao
 
     /**
      * Survey deep link (home-screen widget → questionnaire). The extra arrives
@@ -85,6 +91,11 @@ class MainActivity : ComponentActivity() {
      * screen, and clears it so rotation doesn't re-navigate.
      */
     private val pendingSurveyId = MutableStateFlow<Long?>(null)
+
+    /** eusync asked us to run the move-record flow (it can't touch our
+     *  storage setting itself) — land on Settings with the move auto-started
+     *  so the transition is one continuous guided path from either app. */
+    private val pendingOpenMove = MutableStateFlow(false)
 
     private fun readSurveyExtra(intent: Intent?) {
         intent?.getLongExtra(EXTRA_OPEN_SURVEY_ID, -1L)?.takeIf { it > 0 }?.let {
@@ -95,6 +106,24 @@ class MainActivity : ComponentActivity() {
         intent?.getLongExtra(EXTRA_RESPOND_ALARM_METRIC_ID, -1L)?.takeIf { it > 0 }?.let { metricId ->
             intent.removeExtra(EXTRA_RESPOND_ALARM_METRIC_ID)
             lifecycleScope.launch(Dispatchers.IO) { alarmEngine.respond(metricId) }
+        }
+        // eusync companion taps (explicit intent, no network anywhere):
+        // restore a shared room's door, or leave the room entirely.
+        intent?.getStringExtra("eusync_add_door_room_uid")?.takeIf { it.isNotBlank() }?.let { uid ->
+            intent.removeExtra("eusync_add_door_room_uid")
+            lifecycleScope.launch(Dispatchers.IO) {
+                roomDaoForEusync.getAllRoomsForBackup()
+                    .firstOrNull { it.uid == uid && it.deletedAt == null }
+                    ?.let { runCatching { repairDoors(listOf(it.id)) } }
+            }
+        }
+        intent?.getStringExtra("eusync_leave_room_uid")?.takeIf { it.isNotBlank() }?.let { uid ->
+            intent.removeExtra("eusync_leave_room_uid")
+            lifecycleScope.launch(Dispatchers.IO) { runCatching { leaveRoom.byUid(uid) } }
+        }
+        intent?.getStringExtra("eumeter_start_move")?.takeIf { it.isNotBlank() }?.let {
+            intent.removeExtra("eumeter_start_move")
+            pendingOpenMove.value = true
         }
     }
 
@@ -127,15 +156,30 @@ class MainActivity : ComponentActivity() {
             ) { }.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         }
 
-        // Trigger backup on fresh app opens when schedule == "on_open".
+        // Trigger backup on fresh app opens when the schedule asks for it
+        // ("on_open", or "sync" — the multi-device mode, where opening the
+        // app should first PULL what other devices wrote).
         // savedInstanceState != null means the activity is being recreated
         // (e.g. rotation) — skip in that case.
         if (savedInstanceState == null) {
             // The RUNNER owns execution (process scope): rotating or leaving
             // the activity must never cancel a backup mid-run.
             lifecycleScope.launch {
-                if (settings.backupSchedule.first() == "on_open") {
+                if (settings.backupSchedule.first() in setOf("on_open", "sync")) {
                     backupRunner.start("on-open")
+                }
+            }
+        }
+
+        // Foreground freshness ticker (sync mode): while the app is visible,
+        // nudge an inbound check every few minutes — the fingerprint fast
+        // path makes an unchanged check near-free, so panels and notes stay
+        // current without the user thinking about it.
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    kotlinx.coroutines.delay(3 * 60_000L)
+                    syncCheck.request("foreground")
                 }
             }
         }
@@ -151,8 +195,29 @@ class MainActivity : ComponentActivity() {
                 EumeterRoot(
                     pendingSurveyId  = pendingSurveyId,
                     onSurveyConsumed = { pendingSurveyId.value = null },
+                    pendingOpenMove  = pendingOpenMove,
+                    onMoveConsumed   = { pendingOpenMove.value = false },
                     showTutorial     = !tutorialSeen,
                 )
+            }
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // "sync" mode: leaving the app PUSHES what was just captured, so
+        // another device isn't waiting on the 15-minute worker. Debounced —
+        // app switches are frequent, and although runs are idempotent,
+        // provider listings aren't free. The runner's process scope owns
+        // execution; backgrounding never cancels a run mid-flight.
+        if (!isChangingConfigurations) {
+            lifecycleScope.launch {
+                if (settings.backupSchedule.first() == "sync" &&
+                    System.currentTimeMillis() - lastOnCloseSync > 120_000
+                ) {
+                    lastOnCloseSync = System.currentTimeMillis()
+                    backupRunner.start("on-close")
+                }
             }
         }
     }
@@ -161,6 +226,7 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_OPEN_SURVEY_ID = "openSurveyId"
         const val EXTRA_RESPOND_ALARM_METRIC_ID = "respondAlarmMetricId"
         const val EXTRA_ALARM_RINGING = "alarmRinging"
+        private var lastOnCloseSync = 0L
     }
 }
 
@@ -168,6 +234,8 @@ class MainActivity : ComponentActivity() {
 private fun EumeterRoot(
     pendingSurveyId: StateFlow<Long?>,
     onSurveyConsumed: () -> Unit,
+    pendingOpenMove: StateFlow<Boolean>,
+    onMoveConsumed: () -> Unit,
     showTutorial: Boolean = false,
 ) {
     val navController = rememberNavController()
@@ -177,6 +245,20 @@ private fun EumeterRoot(
     LaunchedEffect(showTutorial) {
         if (showTutorial) navController.navigate(Screen.Tutorial.route)
     }
+
+    // eusync-initiated move: the flow starts right here, over whatever
+    // screen is showing — no navigation, the picker just opens.
+    val openMove by pendingOpenMove.collectAsStateWithLifecycle()
+    LaunchedEffect(openMove) {
+        if (openMove) {
+            com.eumeter.app.ui.screens.settings.MoveNudge.request.value = true
+            onMoveConsumed()
+        }
+    }
+
+    // Mounted once at the root: the guided record move (picker → eumeter
+    // subfolder → copy → eusync handoff). Its dialogs float over any screen.
+    com.eumeter.app.ui.screens.settings.RecordMoveFlow()
 
     // Widget survey deep link: jump straight into the questionnaire.
     val pendingSurvey by pendingSurveyId.collectAsStateWithLifecycle()

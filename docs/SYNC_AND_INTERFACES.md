@@ -4,11 +4,17 @@ Thinking-through of: Obsidian integration, bidirectional sync, Dropbox,
 web/desktop interfaces. Decisions here are DIRECTION, not commitments — but the
 security stance at the bottom is a hard constraint.
 
+> **Update 2026-08-24:** bidirectional sync + shared rooms is now the active
+> major goal. The engine design lives in
+> [SYNC_ENGINE_SPEC.md](SYNC_ENGINE_SPEC.md); this doc remains the direction
+> and security stance it builds on.
+
 ## Where we start from (already true today)
 
 The backup folder is already a file-first mirror: `data.json` (merge-only,
 never overwritten), `standing-notes/*.md` (real markdown), `quick-notes/`,
-`audio/`, `rooms/<name>/sessions.csv` + `entries.csv`. Any file-based tool —
+`audio/`, `rooms/<name>/` (each room's own `data.json`, per-session `.md`
+files, and its own quick-notes/standing-notes/exports/audio). Any file-based tool —
 Obsidian, Syncthing, rsync, git — can already SEE eumeter data. Everything
 below builds on that surface rather than inventing a protocol.
 
@@ -63,6 +69,19 @@ Key invariant regardless of transport: THE MERGE ENGINE IS THE PROTOCOL.
 Any second device/interface writes through the same entry-merge (identity
 keys, tombstones-as-markers, conflict copies) — never file-level "newest
 wins".
+
+**Transport reality with the desktop app (2026-08-24):** Ubuntu has no
+official Google Drive client, so a Drive-centred loop on desktop means rclone
+or third-party tools with polling latency. The better default for
+phone↔desktop is **Syncthing**: point the phone's storage folder at a real
+local folder that Syncthing shares with the desktop — propagation becomes
+push-based and near-instant, everything stays on the user's own devices
+(strictly BETTER for the security stance than any cloud hop), and the app
+needs zero code changes because both ends just see a folder. Drive can stay
+in the picture as cloud durability by having ONE side (e.g. desktop, via
+rclone cron, or a machine with the official client) mirror the same folder
+up. Phone-side cadence in "sync" schedule mode: 15-min background worker +
+on-open pull + on-close push.
 
 ## Web vs desktop interface
 

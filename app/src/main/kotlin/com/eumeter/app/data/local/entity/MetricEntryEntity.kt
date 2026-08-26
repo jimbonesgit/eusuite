@@ -44,4 +44,15 @@ data class MetricEntryEntity(
      *  session. A REAL link, never a time-window guess — sessions are separate,
      *  exportable data contexts and their entries belong to them explicitly. */
     val sessionId: Long? = null,
+    /** Standing-note version ancestry (VersionGraph): comma-separated uids of
+     *  the version(s) this row was based on. Two children of one parent =
+     *  concurrent edits on two devices — surfaced to the user instead of one
+     *  branch silently burying. Null on non-note entries and legacy rows. */
+    val basedOnUids: String? = null,
+    /** Sync (SYNC_ENGINE_SPEC.md §3–4): stable row identity — immutable; every update path carries it from the stored row. */
+    val uid: String = com.eumeter.app.domain.sync.SyncStamp.newUid(),
+    /** Sync: last-edit stamp (HLC-lite) — bumped by the DAO write wrappers on every mutation. */
+    val updatedAt: Long = com.eumeter.app.domain.sync.SyncStamp.now(),
+    /** Sync: install id that produced the current version ("" = pre-sync legacy row). */
+    val writerId: String = com.eumeter.app.domain.sync.SyncStamp.writerId,
 )

@@ -163,8 +163,12 @@ private val SECTIONS = listOf(
         "captures inline — navigate by session) plus outside-sessions.md; quick-notes/ with one " +
         "file per session-kept note in exactly the base format; standing-notes/, exports/, and " +
         "audio/ for session-linked recordings. Nothing of a room blends into the general " +
-        "folders, and nothing about it is organized differently from the base level; the main " +
-        "data.json remains the one complete machine record.",
+        "folders, and nothing about it is organized differently from the base level. The room's " +
+        "folder is the room's OWN complete machine record — the main data.json holds only your " +
+        "general data (plus your room definitions), so a room can be shared, moved, or archived " +
+        "as a folder without your personal record ever traveling with it. An unshared room can " +
+        "explicitly opt back in (“Store in personal data”, at creation or in room " +
+        "settings); a shared room never can — that separation is the trust guarantee.",
     ),
     DocSection(
         "Resets, summaries & goal history",

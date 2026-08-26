@@ -1,0 +1,165 @@
+package com.eumeter.eusync
+
+import android.content.Context
+import android.content.Intent
+import androidx.documentfile.provider.DocumentFile
+import com.eumeter.eusync.core.Endpoint
+import com.eumeter.eusync.core.LocalTree
+import com.eumeter.eusync.core.MirrorSync
+
+/**
+ * Android's mirror runner: the sync ALGORITHM lives once in the shared core
+ * ([MirrorSync]); this file only teaches it to walk a SAF tree.
+ */
+class RoomSync(
+    private val context: Context,
+    private val endpoint: Endpoint,
+    private val store: EusyncStore,
+    /** True for worker runs — failure text then also considers the
+     *  background-only network blocks (Data Saver, app restriction). */
+    private val background: Boolean = false,
+) {
+
+    companion object {
+        /** Worker and UI live in one process; two concurrent mirror runs on
+         *  an empty remote once created every folder TWICE (Drive allows
+         *  same-name siblings). One sync at a time — and a second request
+         *  NEVER blocks behind it (an invisible wait on a long first upload
+         *  is indistinguishable from a hang): it fails fast, saying exactly
+         *  what the running sync is doing right now. */
+        private val LOCK = java.util.concurrent.locks.ReentrantLock()
+
+        @Volatile var runningSince: Long = 0L
+            private set
+
+        @Volatile var currentOp: String = ""
+            private set
+    }
+
+    fun sync(
+        room: EusyncStore.Room,
+        onProgress: (String) -> Unit = {},
+    ): MirrorSync.Result {
+        if (!LOCK.tryLock()) {
+            val secs = (System.currentTimeMillis() - runningSince) / 1000
+            throw IllegalStateException(
+                "a sync is already running (${secs}s, now: $currentOp)",
+            )
+        }
+        try {
+            runningSince = System.currentTimeMillis()
+            currentOp = "starting ${room.name}"
+            val result = syncLocked(room) { op ->
+                currentOp = op
+                onProgress(op)
+            }
+            if (room.kind == "main") reportToEumeter(true, result.note())
+            return result
+        } catch (e: Exception) {
+            android.util.Log.e("eusync", "sync failed: ${room.name}", e)
+            if (room.kind == "main") {
+                reportToEumeter(false, Net.describeFailure(context, e, background))
+            }
+            throw e
+        } finally {
+            runningSince = 0L
+            currentOp = ""
+            LOCK.unlock()
+        }
+    }
+
+    private fun reportToEumeter(ok: Boolean, note: String) =
+        reportToEumeter(context, ok, note)
+
+    private fun syncLocked(
+        room: EusyncStore.Room,
+        onProgress: (String) -> Unit,
+    ): MirrorSync.Result {
+        require(room.mirrored) { "room has no local mirror" }
+        val root = DocumentFile.fromTreeUri(context, android.net.Uri.parse(room.localDirUri))
+            ?: throw IllegalStateException("local mirror folder is gone — re-choose the rooms folder")
+        val state = store.loadSyncState(room.key)
+        val result = MirrorSync(SafTree(context, root), endpoint, onProgress).sync(state)
+        store.saveSyncState(room.key, state)
+        return result
+    }
+}
+
+/** eumeter's Backup area is the control panel for the carrying — after
+ *  every record run (any trigger: tap, worker, broadcast) the result is
+ *  reported back so eumeter can show what ACTUALLY happened. That includes
+ *  "couldn't even start" (no usable network): silence there reads as a
+ *  backup that never arrived. */
+internal fun reportToEumeter(context: Context, ok: Boolean, note: String) {
+    runCatching {
+        context.sendBroadcast(
+            Intent("com.eumeter.app.action.EUSYNC_STATUS")
+                .setPackage("com.eumeter.app")
+                .putExtra("ok", ok)
+                .putExtra("note", note)
+                .putExtra("at", System.currentTimeMillis()),
+        )
+    }
+}
+
+/** [LocalTree] over a SAF directory grant. */
+private class SafTree(
+    private val context: Context,
+    private val root: DocumentFile,
+) : LocalTree {
+
+    private fun dirFor(relpath: String, create: Boolean): DocumentFile? {
+        var dir = root
+        for (p in relpath.split('/').dropLast(1)) {
+            val next = dir.findFile(p)?.takeIf { it.isDirectory }
+                ?: (if (create) dir.createDirectory(p) else null)
+                ?: return null
+            dir = next
+        }
+        return dir
+    }
+
+    private fun fileFor(relpath: String): DocumentFile? =
+        dirFor(relpath, create = false)?.findFile(relpath.substringAfterLast('/'))
+            ?.takeIf { !it.isDirectory }
+
+    override fun files(): Set<String> {
+        val out = mutableSetOf<String>()
+        fun walk(dir: DocumentFile, prefix: String) {
+            for (f in dir.listFiles()) {
+                val name = f.name ?: continue
+                val rel = if (prefix.isEmpty()) name else "$prefix/$name"
+                if (f.isDirectory) walk(f, rel) else out += rel
+            }
+        }
+        walk(root, "")
+        return out
+    }
+
+    override fun read(relpath: String): ByteArray? = fileFor(relpath)?.let { f ->
+        runCatching {
+            context.contentResolver.openInputStream(f.uri)?.use { it.readBytes() }
+        }.getOrNull()
+    }
+
+    override fun write(relpath: String, bytes: ByteArray) {
+        val dir = dirFor(relpath, create = true)
+            ?: throw IllegalStateException("cannot create local dir for $relpath")
+        val name = relpath.substringAfterLast('/')
+        val target = dir.findFile(name)?.takeIf { !it.isDirectory }
+            ?: dir.createFile("application/octet-stream", name)
+            ?: throw IllegalStateException("cannot create $name")
+        // Providers may mangle names on create; rename back like the engine does.
+        if (target.name != name) target.renameTo(name)
+        context.contentResolver.openOutputStream(target.uri, "wt")?.use { it.write(bytes) }
+            ?: throw IllegalStateException("cannot write $name")
+    }
+
+    override fun delete(relpath: String) {
+        runCatching { fileFor(relpath)?.delete() }
+    }
+
+    override fun siblingNames(relpath: String): Set<String> =
+        dirFor(relpath, create = false)?.listFiles()?.mapNotNull { it.name }?.toSet()
+            ?: emptySet()
+}

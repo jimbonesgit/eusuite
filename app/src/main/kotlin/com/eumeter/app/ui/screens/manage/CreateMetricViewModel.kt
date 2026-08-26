@@ -75,6 +75,10 @@ data class CreateMetricUiState(
     val roomCaptureScopes: Map<String, String> = emptyMap(),
     /** ROOM: new sessions start as a blank slate (reset rows for every metric). */
     val roomCleanSlate: Boolean = true,
+    /** ROOM: explicit opt-in to ALSO keep this room's data in the personal
+     *  record. SECTIONED OFF IS THE DEFAULT — and a shared room can never
+     *  opt in (the sync engine enforces it even if this flag lingers). */
+    val roomStoreInPersonal: Boolean = false,
     val editGraceMinutes: String = "5",
     val timerMode: String = "none",        // NUMERIC: "none" | "stopwatch" | "countdown"
     val countdownMinutes: String = "5",
@@ -333,6 +337,7 @@ class CreateMetricViewModel @Inject constructor(
                                     if (state.surveyId > 0L) put("startSurveyId", state.surveyId)
                                     if (!state.roomRequireSession) put("requireSession", false)
                                     if (!state.roomCleanSlate) put("sessionCleanSlate", false)
+                                    if (state.roomStoreInPersonal) put("personalRecord", true)
                                     val scoped = state.roomCaptureScopes.filterValues { it != "general" }
                                     if (scoped.isNotEmpty()) {
                                         put("captureScope", org.json.JSONObject().apply {

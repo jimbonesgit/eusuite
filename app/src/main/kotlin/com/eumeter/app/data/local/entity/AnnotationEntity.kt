@@ -39,4 +39,8 @@ data class AnnotationEntity(
     val updatedAt: Long,
     /** Soft-delete tombstone — clearing an annotation keeps its trace. */
     val deletedAt: Long? = null,
+    /** Sync (SYNC_ENGINE_SPEC.md §3–4): stable row identity — immutable; every update path carries it from the stored row. */
+    val uid: String = com.eumeter.app.domain.sync.SyncStamp.newUid(),
+    /** Sync: install id that produced the current version ("" = pre-sync legacy row). (updatedAt long predates sync here and keeps its semantics.) */
+    val writerId: String = com.eumeter.app.domain.sync.SyncStamp.writerId,
 )

@@ -279,6 +279,42 @@ fun HomeScreen(
         // ── Room mode: a room is its own sub-app. Full-bleed banner in the
         // room's colour owns the very top of the screen; the gear here is the
         // ROOM's gear; the normal home header disappears entirely.
+        // One-shot nudge for the legacy direct-to-cloud setup: offered
+        // once with a safe default and full reassurance (beta data-loss
+        // scars — users panic when storage questions appear). "Later"
+        // parks it in Settings; it never nags again.
+        if (viewModel.cloudMigrationPrompt.collectAsStateWithLifecycle().value) {
+            AlertDialog(
+                onDismissRequest = { viewModel.dismissCloudMigrationPrompt() },
+                title = { Text("eumeter records. eusync carries.") },
+                text = {
+                    Text(
+                        "Your record currently writes straight into your cloud " +
+                            "folder \u2014 the old way. The new way: eumeter keeps " +
+                            "your record on this phone, and the eusync companion " +
+                            "carries it onward in the " +
+                            "background.\n\nOne guided minute sets it up. Nothing " +
+                            "is deleted or moved in your cloud \u2014 everything " +
+                            "you have stays where it is, and your other devices " +
+                            "keep working unchanged. If now isn't the time, this " +
+                            "waits in Settings \u2192 Backups & sync.",
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        viewModel.dismissCloudMigrationPrompt()
+                        // Straight into the action: the picker opens NOW, on
+                        // this screen — no detour through Settings.
+                        com.eumeter.app.ui.screens.settings.MoveNudge.request.value = true
+                    }) { Text("Set it up (recommended)") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { viewModel.dismissCloudMigrationPrompt() }) {
+                        Text("Later")
+                    }
+                },
+            )
+        }
         val chromeRoom = activeRoomId?.let { rooms[it] }
         var roomSettingsOpen by remember { mutableStateOf(false) }
         if (chromeRoom != null) {
@@ -293,10 +329,44 @@ fun HomeScreen(
                 onEnd     = { viewModel.endSession(chromeRoom.id) },
                 onDiscard = { viewModel.discardSession(chromeRoom.id) },
             )
+            // Removing a SHARED room's door asks what was meant: leave, or tidy.
+            viewModel.doorLeavePrompt.collectAsStateWithLifecycle().value?.let { prompt ->
+                AlertDialog(
+                    onDismissRequest = { viewModel.dismissDoorPrompt() },
+                    title = { Text("\u201C${prompt.roomName}\u201D is a shared room") },
+                    text = {
+                        Text(
+                            "Remove just the door from your home screen (the room keeps " +
+                                "syncing, and eusync can bring the door back), or leave " +
+                                "the room entirely \u2014 what you recorded stays yours, " +
+                                "nothing new arrives, and the room lives on for the others.",
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { viewModel.removeDoorOnly(prompt) }) {
+                            Text("Remove door only")
+                        }
+                    },
+                    dismissButton = {
+                        Row {
+                            TextButton(onClick = { viewModel.dismissDoorPrompt() }) {
+                                Text("Cancel")
+                            }
+                            TextButton(onClick = { viewModel.leaveRoomFromPrompt(prompt) }) {
+                                Text("Leave room", color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    },
+                )
+            }
             if (roomSettingsOpen) {
+                val linkedUids by viewModel.linkedRoomUids.collectAsStateWithLifecycle()
                 RoomSettingsDialog(
                     onCreateTag     = { viewModel.addTag(it) },
                     room          = chromeRoom,
+                    isShared      = chromeRoom.uid in linkedUids || runCatching {
+                        org.json.JSONObject(chromeRoom.config).optBoolean("sharedLive")
+                    }.getOrDefault(false),
                     onSave        = { updated -> viewModel.updateRoom(updated); roomSettingsOpen = false },
                     onDismiss     = { roomSettingsOpen = false },
                     onCreateSurvey = onCreateSurvey,
@@ -363,14 +433,13 @@ fun HomeScreen(
         // shared scroll/pager state was exactly the artifact factory.
         AnimatedContent(
             targetState = activeRoomId,
+            // As simple as possible (Jim): a plain quick crossfade — no
+            // scale, no sequenced delay (the 80ms gap flashed the background
+            // and the grow-pop read as a glitch). The exit surface staying
+            // DEAF to shared page/scroll state (below) is what makes even an
+            // overlapped crossfade artifact-free.
             transitionSpec = {
-                val enteringRoom = targetState != null
-                (fadeIn(tween(160, delayMillis = 80)) + scaleIn(
-                    animationSpec   = tween(160, delayMillis = 80),
-                    initialScale    = if (enteringRoom) 0.94f else 0.97f,
-                    transformOrigin = if (enteringRoom) PanelOriginStore.origin
-                                      else TransformOrigin.Center,
-                )).togetherWith(fadeOut(tween(80)))
+                fadeIn(tween(150)).togetherWith(fadeOut(tween(150)))
             },
             label = "home-surface",
         ) { surfaceRoomId ->
@@ -437,7 +506,9 @@ fun HomeScreen(
                         currentPage = pages.getOrNull(pagerState.currentPage) ?: currentPage,
                         onSelect    = { viewModel.setCurrentPage(it) },
                     )
-                    Spacer(Modifier.height(8.dp))
+                    // Tall panels' tops (elevation/edit-wobble overdraw) were
+                    // grazing the dots — keep a clear lane between them.
+                    Spacer(Modifier.height(16.dp))
                 }
 
                 if (surfaceRoomId == null && state.panels.isEmpty()) {
@@ -838,9 +909,13 @@ fun HomeScreen(
                 if (room == null) {
                     settingsPanelId = null
                 } else {
+                    val linkedUids by viewModel.linkedRoomUids.collectAsStateWithLifecycle()
                     RoomSettingsDialog(
                     onCreateTag     = { viewModel.addTag(it) },
                         room          = room,
+                        isShared      = room.uid in linkedUids || runCatching {
+                            org.json.JSONObject(room.config).optBoolean("sharedLive")
+                        }.getOrDefault(false),
                         onSave        = { updated -> viewModel.updateRoom(updated); settingsPanelId = null },
                         onDismiss     = { settingsPanelId = null },
                         onCreateSurvey = onCreateSurvey,
@@ -892,13 +967,17 @@ private fun HomeHeader(
     var menuExpanded by remember { mutableStateOf(false) }
     // Close dropdown on back instead of exiting the app.
     BackHandler(enabled = menuExpanded) { menuExpanded = false }
+    // The greeting follows the app's LOGICAL day (Jim): before the global
+    // day-change time it is still last night — never "Good morning" at 2am.
+    val settingsVm: com.eumeter.app.ui.screens.settings.SettingsViewModel = hiltViewModel()
+    val dayChangeTime by settingsVm.dayChangeTime.collectAsStateWithLifecycle()
     Row(
         modifier          = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text  = timeAwareGreeting(),
+                text  = timeAwareGreeting(dayChangeTime),
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onBackground,
             )
@@ -2894,9 +2973,19 @@ private fun ManualEntryDialog(
     }
 }
 
-private fun timeAwareGreeting(): String {
-    val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+/** Greets by the LOGICAL day, not the wall clock: until the global
+ *  day-change time (Settings, default 04:00) the day hasn't rolled over —
+ *  it is still last night, and the greeting stays "Good night". */
+private fun timeAwareGreeting(dayChangeTime: String): String {
+    val cal = java.util.Calendar.getInstance()
+    val nowMin = cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE)
+    val resetMin = dayChangeTime.split(":").let {
+        (it.getOrNull(0)?.trim()?.toIntOrNull() ?: 4) * 60 +
+            (it.getOrNull(1)?.trim()?.toIntOrNull() ?: 0)
+    }
+    val hour = nowMin / 60
     return when {
+        nowMin < resetMin -> "Good night"
         hour < 12 -> "Good morning"
         hour < 17 -> "Good afternoon"
         hour < 21 -> "Good evening"
@@ -3607,6 +3696,9 @@ private fun RoomSettingsDialog(
     onArchive       : (() -> Unit)? = null,
     onDelete        : (() -> Unit)? = null,
     onCreateTag     : (String) -> Unit = {},
+    /** True for shared/joined rooms: the personal-record opt-in is never
+     *  offered there — a shared room cannot sit in your personal record. */
+    isShared        : Boolean = false,
 ) {
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     var showDeleteConfirm by remember(room.id) { mutableStateOf(false) }
@@ -3641,6 +3733,12 @@ private fun RoomSettingsDialog(
                 .getOrDefault(true),
         )
     }
+    var storeInPersonal by remember(room.id) {
+        mutableStateOf(
+            runCatching { org.json.JSONObject(room.config).optBoolean("personalRecord", false) }
+                .getOrDefault(false),
+        )
+    }
     // One builder for the saved room so EVERY path out of this dialog (Save,
     // "+ New survey", "Edit survey") carries the draft — navigating away must
     // never silently discard what was being built.
@@ -3656,6 +3754,10 @@ private fun RoomSettingsDialog(
             captureScopes.forEach { (k, v) -> if (v != "general") put(k, v) }
         })
         if (sessionCleanSlate) cfg.remove("sessionCleanSlate") else cfg.put("sessionCleanSlate", false)
+        // Personal-record opt-in (unshared rooms only): a shared room can
+        // never sit in the personal record, so shared always clears it.
+        if (storeInPersonal && !isShared) cfg.put("personalRecord", true)
+        else cfg.remove("personalRecord")
         return room.copy(name = name.trim().ifBlank { room.name }, config = cfg.toString())
     }
     AlertDialog(
@@ -3803,6 +3905,42 @@ private fun RoomSettingsDialog(
                     androidx.compose.material3.Switch(
                         checked         = sessionCleanSlate,
                         onCheckedChange = { c -> sessionCleanSlate = c },
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                // ── Personal-record opt-in — SECTIONED OFF IS THE DEFAULT.
+                // Rooms exist so shareable data and personal data can never
+                // entangle; keeping a room's data in the personal record is
+                // a deliberate, explicit choice — and never possible for a
+                // shared room.
+                if (!isShared) {
+                    Row(
+                        modifier          = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Store in personal data",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface)
+                            Text(
+                                text  = if (storeInPersonal)
+                                            "This room's data is also woven into your main personal record."
+                                        else
+                                            "Sectioned off (default): this room's data lives only in the room's own folder.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                            )
+                        }
+                        androidx.compose.material3.Switch(
+                            checked         = storeInPersonal,
+                            onCheckedChange = { c -> storeInPersonal = c },
+                        )
+                    }
+                } else {
+                    Text(
+                        text  = "Shared room — kept fully apart from your personal record.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                     )
                 }
                 Spacer(Modifier.height(8.dp))

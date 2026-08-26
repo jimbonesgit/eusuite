@@ -1,0 +1,316 @@
+package com.eumeter.app.domain.usecase
+
+import android.content.ContentResolver
+import androidx.documentfile.provider.DocumentFile
+import com.eumeter.app.data.local.SettingsDataStore
+import com.eumeter.app.data.local.dao.AnnotationDao
+import com.eumeter.app.data.local.dao.AudioDao
+import com.eumeter.app.data.local.dao.GoalExprHistoryDao
+import com.eumeter.app.data.local.dao.HueDao
+import com.eumeter.app.data.local.dao.MetricDao
+import com.eumeter.app.data.local.dao.MetricEntryDao
+import com.eumeter.app.data.local.dao.NoteDao
+import com.eumeter.app.data.local.dao.PanelDao
+import com.eumeter.app.data.local.dao.PulseDao
+import com.eumeter.app.data.local.dao.RoomDao
+import com.eumeter.app.data.local.dao.SurveyDao
+import com.eumeter.app.data.local.entity.PanelEntity
+import com.eumeter.app.domain.sync.Journal
+import com.eumeter.app.domain.sync.MergeCore
+import com.eumeter.app.domain.sync.RoomScope
+import com.eumeter.app.ui.components.grid.GRID_COLUMNS
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import org.json.JSONArray
+import org.json.JSONObject
+import javax.inject.Inject
+
+/**
+ * The ingest half of shared rooms (SYNC_ENGINE_SPEC.md §10): reads one room
+ * folder (this user hosting, or a folder joined from someone else), guards it
+ * with [RoomScope.guardForeign] — structural scope + the never-clobber-your-
+ * general-record rule — applies what passed through the normal
+ * [SyncIngestUseCase], and places arrived metrics INSIDE the room (§10.4:
+ * room interiors auto-place; only the home grid is sacred).
+ *
+ * Also owns the linked-rooms registry (rooms joined from other people) and
+ * the leave rule (Jim): deleting a shared room from your own homescreen IS
+ * leaving — the link/share mark is dropped BEFORE any export, so the local
+ * tombstone never reaches the shared folder and can never kill the room for
+ * everyone else.
+ */
+class SharedRoomSyncUseCase @Inject constructor(
+    private val settings: SettingsDataStore,
+    private val pulseDao: PulseDao,
+    private val noteDao: NoteDao,
+    private val hueDao: HueDao,
+    private val audioDao: AudioDao,
+    private val metricDao: MetricDao,
+    private val metricEntryDao: MetricEntryDao,
+    private val roomDao: RoomDao,
+    private val surveyDao: SurveyDao,
+    private val annotationDao: AnnotationDao,
+    private val goalExprHistoryDao: GoalExprHistoryDao,
+    private val panelDao: PanelDao,
+    private val syncIngest: SyncIngestUseCase,
+    private val repairMissingDoors: RepairMissingDoorsUseCase,
+) {
+
+    // ── Linked-rooms registry (device-local, like the storage URI) ────────
+
+    data class LinkedRoom(
+        val roomUid: String,
+        val uri: String,
+        /** True once an ingest has bound the folder to a local room — only
+         *  then does a missing/tombstoned local room mean "left". */
+        val joined: Boolean = false,
+        /** Detected, not configured: the folder refused our last write. */
+        val readOnly: Boolean = false,
+        val roomName: String = "",
+        /** True when this link shares one of THIS user's own rooms outward
+         *  (courier mirror / Syncthing folder), false for joined rooms. */
+        val owned: Boolean = false,
+    )
+
+    suspend fun links(): List<LinkedRoom> = parseLinks(settings.linkedRooms.first())
+
+    /** Live view of joined rooms' uids — UI gates (e.g. the personal-record
+     *  opt-in is never offered on a joined room) observe this. */
+    val linkedRoomUids: kotlinx.coroutines.flow.Flow<Set<String>>
+        get() = settings.linkedRooms.map { json ->
+            parseLinks(json).map { it.roomUid }.toSet()
+        }
+
+    fun parseLinks(json: String): List<LinkedRoom> = runCatching {
+        val arr = JSONArray(json)
+        (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val uid = o.optString("roomUid").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val uri = o.optString("uri").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            LinkedRoom(
+                uid, uri, o.optBoolean("joined"), o.optBoolean("readOnly"),
+                o.optString("roomName"), o.optBoolean("owned"),
+            )
+        }
+    }.getOrDefault(emptyList())
+
+    private fun encodeLinks(links: List<LinkedRoom>): String =
+        JSONArray().also { arr ->
+            links.forEach {
+                arr.put(
+                    JSONObject()
+                        .put("roomUid", it.roomUid)
+                        .put("uri", it.uri)
+                        .put("joined", it.joined)
+                        .put("readOnly", it.readOnly)
+                        .put("roomName", it.roomName)
+                        .put("owned", it.owned),
+                )
+            }
+        }.toString()
+
+    suspend fun addLink(link: LinkedRoom) {
+        val cur = links().filter { it.roomUid != link.roomUid }
+        settings.setLinkedRooms(encodeLinks(cur + link))
+    }
+
+    suspend fun updateLink(roomUid: String, transform: (LinkedRoom) -> LinkedRoom) {
+        settings.setLinkedRooms(encodeLinks(links().map { if (it.roomUid == roomUid) transform(it) else it }))
+    }
+
+    suspend fun removeLink(roomUid: String) {
+        settings.setLinkedRooms(encodeLinks(links().filter { it.roomUid != roomUid }))
+    }
+
+    /** Leave = stop participating, both directions. Called from the room
+     *  delete flows and as a sweep at the start of every sync run. */
+    suspend fun leave(roomUid: String) {
+        val shared = settings.sharedRoomUids.first()
+        if (roomUid in shared) settings.setSharedRoomUids(shared - roomUid)
+        removeLink(roomUid)
+    }
+
+    /** Marks one of this user's own rooms as shared (folder becomes
+     *  bidirectional on the next run) — or unshares it. */
+    suspend fun setShared(roomUid: String, shared: Boolean) {
+        val cur = settings.sharedRoomUids.first()
+        settings.setSharedRoomUids(if (shared) cur + roomUid else cur - roomUid)
+    }
+
+    // ── Ingest one room folder ────────────────────────────────────────────
+
+    data class RoomIngestResult(
+        val applied: Int,
+        val rejected: List<String>,
+        val placedInRoom: Int,
+        val roomArrived: Boolean,
+        val error: String? = null,
+    )
+
+    suspend fun ingestRoomFolder(
+        cr: ContentResolver,
+        dir: DocumentFile,
+        roomUid: String,
+    ): RoomIngestResult {
+        val listing = runCatching { dir.listFiles() }.getOrNull()
+            ?: return RoomIngestResult(0, emptyList(), 0, false, "folder unreadable")
+        val copies = listing
+            .filter { !it.isDirectory && (it.name == "data.json" || it.name?.matches(MergeCore.DATA_JSON_CONFLICT) == true) }
+            .mapNotNull { f ->
+                runCatching {
+                    cr.openInputStream(f.uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
+                }.getOrNull()?.let { t -> runCatching { JSONObject(t) }.getOrNull() }
+            }
+        val journalTexts = listing
+            .firstOrNull { it.isDirectory && it.name == Journal.DIR_NAME }
+            ?.let { jd ->
+                runCatching {
+                    jd.listFiles()
+                        .filter { !it.isDirectory && it.name?.endsWith(".jsonl") == true }
+                        .mapNotNull { f ->
+                            runCatching {
+                                cr.openInputStream(f.uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
+                            }.getOrNull()
+                        }
+                }.getOrDefault(emptyList())
+            } ?: emptyList()
+
+        val foreign = mutableMapOf<String, MutableList<JSONObject>>()
+        for (copy in copies) {
+            for (table in RoomScope.ROOM_TABLES) {
+                val arr = copy.optJSONArray(table) ?: continue
+                val dst = foreign.getOrPut(table) { mutableListOf() }
+                for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { dst += it }
+            }
+        }
+        for (text in journalTexts) {
+            for ((table, row) in Journal.parse(text)) {
+                if (table in RoomScope.ROOM_TABLES) foreign.getOrPut(table) { mutableListOf() } += row
+            }
+        }
+        if (foreign.values.all { it.isEmpty() }) {
+            return RoomIngestResult(0, emptyList(), 0, false)
+        }
+
+        // Local scope partition via the SAME closure the export uses.
+        val entities = localEntities()
+        val skeleton = RoomSyncSupport.scopeSkeleton(entities)
+        val panels = panelDao.getAllPanelsSuspend()
+        val joins = panelDao.getAllPanelMetricsSuspend()
+        val liveRooms = entities.rooms.filter { it.deletedAt == null }
+        val owned = RoomSyncSupport.roomOwned(panels, joins, entities.metrics, liveRooms)
+        val localRoomId = entities.rooms.firstOrNull { it.uid == roomUid }?.id
+        val metricUidById = entities.metrics.associate { it.id to it.uid }
+        val roomMetricUids = owned.filterValues { it == localRoomId }
+            .keys.mapNotNull { metricUidById[it] }.toSet()
+        val scoped = RoomScope.filterRecord(skeleton, roomUid, roomMetricUids)
+        fun uidsOf(o: JSONObject, table: String): Set<String> {
+            val arr = o.optJSONArray(table) ?: return emptySet()
+            return (0 until arr.length())
+                .mapNotNull { arr.optJSONObject(it)?.optString("uid")?.takeIf { u -> u.isNotBlank() } }
+                .toSet()
+        }
+        val inScope = RoomScope.ROOM_TABLES.associateWith { uidsOf(scoped, it) }
+        val outside = RoomScope.ROOM_TABLES.associateWith {
+            uidsOf(skeleton, it) - inScope.getValue(it)
+        }
+
+        val guarded = RoomScope.guardForeign(foreign, roomUid, inScope, outside)
+        if (guarded.accepted.values.all { it.isEmpty() }) {
+            return RoomIngestResult(0, guarded.rejected, 0, false)
+        }
+
+        val preMetricUids = entities.metrics.map { it.uid }.toSet()
+        val acceptedMetricUids = guarded.accepted["metrics"].orEmpty()
+            .mapNotNull { MergeCore.uidOf(it) }.toSet()
+
+        val r = runCatching { syncIngest(guarded.accepted) }.getOrNull()
+            ?: return RoomIngestResult(0, guarded.rejected, 0, false, "ingest failed")
+
+        if (r.newRoomIds.isNotEmpty()) runCatching { repairMissingDoors(r.newRoomIds) }
+
+        // Interior placement (§10.4): metrics that just arrived through THIS
+        // room go into this room's grid, before the archive invariant could
+        // home-place them.
+        var placed = 0
+        val roomIdNow = roomDao.getAllRoomsForBackup()
+            .firstOrNull { it.uid == roomUid && it.deletedAt == null }?.id
+        if (roomIdNow != null) {
+            val arrivedIds = metricDao.getAllForBackup()
+                .filter { it.uid in acceptedMetricUids && it.uid !in preMetricUids && it.deletedAt == null }
+                .map { it.id }
+            placed = placeInRoomInterior(roomIdNow, arrivedIds)
+        }
+
+        // Writers registry from the room record — the attribution map for
+        // "who recorded this" (userName · device).
+        RoomSyncSupport.mergeWritersRegistry(settings.knownWriters.first(), copies)
+            ?.let { settings.setKnownWriters(it) }
+
+        if (r.changedAnything) com.eumeter.app.domain.SyncEvents.bumpIngest()
+        return RoomIngestResult(
+            applied = r.inserted + r.updated + r.adopted,
+            rejected = guarded.rejected,
+            placedInRoom = placed,
+            roomArrived = r.newRoomIds.isNotEmpty(),
+        )
+    }
+
+    private suspend fun localEntities() = RoomSyncSupport.LocalEntities(
+        pulses = pulseDao.getAllForBackup(),
+        notes = noteDao.getAllForBackup(),
+        hues = hueDao.getAllForBackup(),
+        audios = audioDao.getAllForBackup(),
+        metrics = metricDao.getAllForBackup(),
+        entries = metricEntryDao.getAllForBackup(),
+        rooms = roomDao.getAllRoomsForBackup(),
+        sessions = roomDao.getAllSessionsForBackup(),
+        surveys = surveyDao.getAllSurveys(),
+        questions = surveyDao.getAllQuestions(),
+        responses = surveyDao.getAllResponses(),
+        answers = surveyDao.getAllAnswers(),
+        versions = surveyDao.getAllVersions(),
+        annotations = annotationDao.getAllForBackup(),
+        goalHist = goalExprHistoryDao.getAllMetricHistoryForBackup(),
+    )
+
+    /** 2×2 free-slot placement inside the room's grid — same shape the other
+     *  auto-placements use. Skips metrics that already sit on any panel. */
+    private suspend fun placeInRoomInterior(roomId: Long, metricIds: List<Long>): Int {
+        if (metricIds.isEmpty()) return 0
+        val panels = panelDao.getAllPanelsSuspend()
+        val joins = panelDao.getAllPanelMetricsSuspend()
+        val alreadyPlaced = joins.map { it.metricId }.toSet()
+        val toPlace = metricIds.filter { it !in alreadyPlaced }
+        if (toPlace.isEmpty()) return 0
+        val occupied = mutableSetOf<Pair<Int, Int>>()
+        panels.filter { it.roomId == roomId && it.parentPanelId == null }
+            .forEach { p ->
+                for (r in 0 until p.gridRowSpan)
+                    for (c in 0 until p.gridColSpan)
+                        occupied.add((p.gridCol + c) to (p.gridRow + r))
+            }
+        fun findFree2x2(): Pair<Int, Int> {
+            for (r in 0..9999) {
+                for (c in 0 until GRID_COLUMNS step 2) {
+                    if ((c to r) !in occupied && (c + 1 to r) !in occupied &&
+                        (c to r + 1) !in occupied && (c + 1 to r + 1) !in occupied
+                    ) return c to r
+                }
+            }
+            return 0 to 0
+        }
+        toPlace.forEach { mid ->
+            val (col, row) = findFree2x2()
+            for (r in 0 until 2) for (c in 0 until 2) occupied.add((col + c) to (row + r))
+            panelDao.insertPanelWithMetrics(
+                PanelEntity(
+                    gridCol = col, gridRow = row, gridColSpan = 2, gridRowSpan = 2,
+                    gridPage = 0, roomId = roomId,
+                ),
+                listOf(mid),
+            )
+        }
+        return toPlace.size
+    }
+}

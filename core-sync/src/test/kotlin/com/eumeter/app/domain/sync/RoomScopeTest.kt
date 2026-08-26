@@ -1,0 +1,199 @@
+package com.eumeter.app.domain.sync
+
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class RoomScopeTest {
+
+    private fun row(uid: String, stamp: Long = 1L, writer: String = "w1", vararg refs: Pair<String, Any?>) =
+        JSONObject().apply {
+            put("uid", uid)
+            put("updatedAt", stamp)
+            put("writerId", writer)
+            refs.forEach { (k, v) -> put(k, v ?: JSONObject.NULL) }
+        }
+
+    private fun JSONObject.uids(table: String): Set<String> {
+        val arr = optJSONArray(table) ?: return emptySet()
+        return (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.optString("uid") }.toSet()
+    }
+
+    private fun full(vararg tables: Pair<String, List<JSONObject>>) = JSONObject().apply {
+        put("exportedAt", 99L)
+        tables.forEach { (name, rows) ->
+            put(name, JSONArray().also { arr -> rows.forEach { arr.put(it) } })
+        }
+    }
+
+    // ── filterRecord ─────────────────────────────────────────────────────
+
+    private fun sampleFull() = full(
+        "rooms" to listOf(
+            row("roomA", 5, "w1", "startSurveyUid" to "srvA"),
+            row("roomB", 5, "w1"),
+        ),
+        "roomSessions" to listOf(
+            row("sessA1", 6, "w1", "roomUid" to "roomA", "startSurveyResponseUid" to "respStart"),
+            row("sessB1", 2, "w1", "roomUid" to "roomB"),
+        ),
+        "metrics" to listOf(
+            row("metA", 3, "w1", "surveyUid" to "srvM"),
+            row("metGeneral", 3, "w1"),
+        ),
+        "metricEntries" to listOf(
+            row("entA", 7, "w2", "metricUid" to "metA"),
+            row("entSess", 4, "w1", "metricUid" to "metGeneral", "sessionUid" to "sessA1"),
+            row("entOther", 4, "w1", "metricUid" to "metGeneral"),
+        ),
+        "pulses" to listOf(
+            row("pulRoom", 1, "w1", "roomUid" to "roomA"),
+            row("pulSess", 1, "w1", "sessionUid" to "sessA1"),
+            row("pulFree", 1, "w1"),
+        ),
+        "notes" to listOf(row("noteB", 1, "w1", "roomUid" to "roomB")),
+        "hues" to emptyList(),
+        "audioRecordings" to emptyList(),
+        "goalExprHistory" to listOf(
+            row("ghA", 1, "w1", "metricUid" to "metA"),
+            row("ghG", 1, "w1", "metricUid" to "metGeneral"),
+        ),
+        "surveys" to listOf(row("srvA", 1, "w1"), row("srvM", 1, "w1"), row("srvX", 1, "w1")),
+        "surveyQuestions" to listOf(
+            row("qA", 1, "w1", "surveyUid" to "srvA"),
+            row("qX", 1, "w1", "surveyUid" to "srvX"),
+        ),
+        "surveyVersions" to listOf(row("svA", 1, "w1", "surveyUid" to "srvM")),
+        "surveyResponses" to listOf(
+            row("respStart", 1, "w1"),
+            row("respMet", 1, "w1", "metricUid" to "metA"),
+            row("respX", 1, "w1"),
+        ),
+        "answers" to listOf(
+            row("ansA", 1, "w1", "responseUid" to "respMet"),
+            row("ansX", 1, "w1", "responseUid" to "respX"),
+        ),
+        "annotations" to listOf(
+            row("annA", 8, "w2", "entryUid" to "entA"),
+            row("annX", 1, "w1", "entryUid" to "entOther"),
+        ),
+    ).put("writers", JSONArray().put(JSONObject().put("writerId", "w1").put("name", "Phone")))
+
+    @Test
+    fun `filterRecord takes exactly the room's closure`() {
+        val rec = RoomScope.filterRecord(sampleFull(), "roomA", setOf("metA"))
+        assertEquals(2, rec.optInt("version"))
+        assertEquals("eumeter-room-data", rec.optString("kind"))
+        assertEquals(setOf("roomA"), rec.uids("rooms"))
+        assertEquals(setOf("sessA1"), rec.uids("roomSessions"))
+        assertEquals(setOf("metA"), rec.uids("metrics"))
+        assertEquals(setOf("entA", "entSess"), rec.uids("metricEntries"))
+        assertEquals(setOf("pulRoom", "pulSess"), rec.uids("pulses"))
+        assertEquals(emptySet<String>(), rec.uids("notes"))
+        assertEquals(setOf("ghA"), rec.uids("goalExprHistory"))
+        assertEquals(setOf("srvA", "srvM"), rec.uids("surveys"))
+        assertEquals(setOf("qA"), rec.uids("surveyQuestions"))
+        assertEquals(setOf("svA"), rec.uids("surveyVersions"))
+        assertEquals(setOf("respStart", "respMet"), rec.uids("surveyResponses"))
+        assertEquals(setOf("ansA"), rec.uids("answers"))
+        assertEquals(setOf("annA"), rec.uids("annotations"))
+        // Writers registry passes through; watermarks cover exactly the rows.
+        assertEquals(1, rec.optJSONArray("writers")?.length())
+        val marks = rec.getJSONObject("journalWatermarks")
+        assertEquals(6L, marks.optLong("w1"))   // sessA1 is w1's highest included stamp
+        assertEquals(8L, marks.optLong("w2"))   // annA
+    }
+
+    @Test
+    fun `filterRecord for the other room is disjoint`() {
+        val rec = RoomScope.filterRecord(sampleFull(), "roomB", emptySet())
+        assertEquals(setOf("roomB"), rec.uids("rooms"))
+        assertEquals(setOf("sessB1"), rec.uids("roomSessions"))
+        assertEquals(setOf("noteB"), rec.uids("notes"))
+        assertEquals(emptySet<String>(), rec.uids("metrics"))
+        assertEquals(emptySet<String>(), rec.uids("pulses"))
+    }
+
+    // ── guardForeign ─────────────────────────────────────────────────────
+
+    @Test
+    fun `guard accepts the room's chain and new metrics`() {
+        val g = RoomScope.guardForeign(
+            foreign = mapOf(
+                "rooms" to listOf(row("roomA", 9, "wPeer")),
+                "roomSessions" to listOf(row("sessNew", 9, "wPeer", "roomUid" to "roomA")),
+                "metrics" to listOf(row("metNew", 9, "wPeer")),
+                "metricEntries" to listOf(
+                    row("entNew", 9, "wPeer", "metricUid" to "metNew"),
+                    row("entSessNew", 9, "wPeer", "sessionUid" to "sessNew"),
+                ),
+                "pulses" to listOf(row("pulNew", 9, "wPeer", "sessionUid" to "sessNew")),
+                "annotations" to listOf(row("annNew", 9, "wPeer", "entryUid" to "entNew")),
+            ),
+            roomUid = "roomA",
+            localInScopeUids = mapOf("rooms" to setOf("roomA")),
+            localOutsideUids = mapOf("metrics" to setOf("metGeneral")),
+        )
+        assertTrue(g.rejected.isEmpty())
+        assertEquals(1, g.accepted["rooms"]?.size)
+        assertEquals(1, g.accepted["metrics"]?.size)
+        assertEquals(2, g.accepted["metricEntries"]?.size)
+        assertEquals(1, g.accepted["pulses"]?.size)
+        assertEquals(1, g.accepted["annotations"]?.size)
+    }
+
+    @Test
+    fun `guard rejects clobbers of rows outside the room`() {
+        val g = RoomScope.guardForeign(
+            foreign = mapOf(
+                "metrics" to listOf(row("metGeneral", 99, "wPeer")),
+                "pulses" to listOf(row("pulPrivate", 99, "wPeer", "roomUid" to "roomA")),
+            ),
+            roomUid = "roomA",
+            localInScopeUids = emptyMap(),
+            localOutsideUids = mapOf(
+                "metrics" to setOf("metGeneral"),
+                "pulses" to setOf("pulPrivate"),
+            ),
+        )
+        assertTrue(g.accepted["metrics"].isNullOrEmpty())
+        assertTrue(g.accepted["pulses"].isNullOrEmpty())
+        assertEquals(2, g.rejected.size)
+        assertTrue(g.rejected.all { "outside this room" in it })
+    }
+
+    @Test
+    fun `guard rejects other rooms, room tombstones, and unchained rows`() {
+        val g = RoomScope.guardForeign(
+            foreign = mapOf(
+                "rooms" to listOf(
+                    row("roomB", 9, "wPeer"),
+                    row("roomA", 9, "wPeer", "deletedAt" to 123L),
+                ),
+                "roomSessions" to listOf(row("sessB", 9, "wPeer", "roomUid" to "roomB")),
+                "pulses" to listOf(row("pulLoose", 9, "wPeer")),
+                "annotations" to listOf(row("annLoose", 9, "wPeer", "entryUid" to "nowhere")),
+            ),
+            roomUid = "roomA",
+            localInScopeUids = emptyMap(),
+            localOutsideUids = emptyMap(),
+        )
+        assertTrue(g.accepted.values.all { it.isEmpty() })
+        assertEquals(5, g.rejected.size)
+        assertTrue(g.rejected.any { "leave is local-only" in it })
+    }
+
+    @Test
+    fun `guard chains captures through locally known sessions`() {
+        val g = RoomScope.guardForeign(
+            foreign = mapOf("notes" to listOf(row("noteNew", 9, "wPeer", "sessionUid" to "sessLocal"))),
+            roomUid = "roomA",
+            localInScopeUids = mapOf("roomSessions" to setOf("sessLocal")),
+            localOutsideUids = emptyMap(),
+        )
+        assertTrue(g.rejected.isEmpty())
+        assertEquals(1, g.accepted["notes"]?.size)
+    }
+}

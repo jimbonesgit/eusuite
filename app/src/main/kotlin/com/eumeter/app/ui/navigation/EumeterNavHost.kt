@@ -43,9 +43,12 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
         // reading as a hang between two screens). Pops fade the leaving
         // screen away. Destinations with their own character (slide-up
         // forms, the note pop-out) override these.
-        enterTransition    = { fadeIn(tween(200)) },
-        exitTransition     = { ExitTransition.None },
-        popEnterTransition = { EnterTransition.None },
+        // As simple as possible (Jim): a plain, quick, SYMMETRIC crossfade
+        // both ways — no asymmetric None branches (their instant swaps read
+        // as glitches on heavier screens like Settings).
+        enterTransition    = { fadeIn(tween(150)) },
+        exitTransition     = { fadeOut(tween(150)) },
+        popEnterTransition = { fadeIn(tween(150)) },
         popExitTransition  = { fadeOut(tween(150)) },
     ) {
         composable(Screen.Home.route) {

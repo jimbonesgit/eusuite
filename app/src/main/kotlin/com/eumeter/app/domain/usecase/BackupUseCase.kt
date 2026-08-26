@@ -25,6 +25,9 @@ import com.eumeter.app.data.local.entity.QuestionEntity
 import com.eumeter.app.data.local.entity.SurveyResponseEntity
 import com.eumeter.app.data.local.entity.SurveyVersionEntity
 import com.eumeter.app.domain.model.Metric
+import com.eumeter.app.domain.sync.IngestPlanner
+import com.eumeter.app.domain.sync.Journal
+import com.eumeter.app.domain.sync.MergeCore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -67,6 +70,11 @@ class BackupUseCase @Inject constructor(
     private val tagDao: TagDao,
     private val surveyDao: SurveyDao,
     private val goalExprHistoryDao: com.eumeter.app.data.local.dao.GoalExprHistoryDao,
+    private val syncDao: com.eumeter.app.data.local.dao.SyncDao,
+    private val syncIngest: SyncIngestUseCase,
+    private val repairMissingDoors: RepairMissingDoorsUseCase,
+    private val repairArchiveInvariant: RepairArchiveInvariantUseCase,
+    private val sharedRoomSync: SharedRoomSyncUseCase,
 ) {
     /**
      * The app's own durable record of every file it has written into the
@@ -220,6 +228,895 @@ class BackupUseCase @Inject constructor(
         }
     }
 
+    /**
+     * Cheap digest of every change vector a sync run responds to: the local
+     * record's max edit stamp (bumped by every stamped write), the layout
+     * tables (unstamped — digested directly, they're tiny), the tag registry,
+     * the device name, and the FOLDER side as pure metadata (names, sizes,
+     * modified times of data.json copies + journals — no content reads).
+     * Matching fingerprints ⇒ a full run would produce byte-identical output.
+     */
+    private suspend fun computeSyncFingerprint(
+        folderUri: Uri,
+        rootFiles: Array<DocumentFile>,
+    ): String {
+        val sb = StringBuilder()
+        sb.append(folderUri).append('\n')
+        sb.append("stamp=").append(runCatching { syncDao.maxKnownStamp() }.getOrNull() ?: 0L).append('\n')
+        val fpPanels = panelDao.getAllPanelsSuspend()
+        val fpJoins = panelDao.getAllPanelMetricsSuspend()
+        sb.append("layout=").append(
+            sha(
+                fpPanels.joinToString {
+                    "${it.id},${it.gridCol},${it.gridRow},${it.gridColSpan},${it.gridRowSpan}," +
+                        "${it.gridPage},${it.sortOrder},${it.parentPanelId},${it.positionInParent}," +
+                        "${it.roomId},${it.displayConfig}"
+                } + "|" + fpJoins.joinToString { "${it.panelId},${it.metricId},${it.position}" },
+            ),
+        ).append('\n')
+        val fpTags = tagDao.observeAll().first()
+        sb.append("tags=").append(fpTags.size).append(':')
+            .append(fpTags.maxOfOrNull { it.id } ?: 0L).append('\n')
+        sb.append("name=").append(settings.deviceNameUpdatedAt.first()).append('\n')
+        fun meta(f: DocumentFile) =
+            "${f.name}:${runCatching { f.length() }.getOrDefault(-1L)}:" +
+                "${runCatching { f.lastModified() }.getOrDefault(-1L)}"
+        rootFiles.filter { !it.isDirectory }
+            .filter { it.name == "data.json" || it.name?.matches(MergeCore.DATA_JSON_CONFLICT) == true }
+            .sortedBy { it.name ?: "" }
+            .forEach { sb.append("src=").append(meta(it)).append('\n') }
+        rootFiles.firstOrNull { it.isDirectory && it.name == Journal.DIR_NAME }?.let { jd ->
+            runCatching {
+                jd.listFiles()
+                    .filter { !it.isDirectory && it.name?.endsWith(".jsonl") == true }
+                    .sortedBy { it.name ?: "" }
+                    .forEach { sb.append("jrn=").append(meta(it)).append('\n') }
+            }
+        }
+        // Shared-room surfaces (SYNC_ENGINE_SPEC.md §10.5) join the digest —
+        // metadata only, so another participant's write is caught by the
+        // event nudges instead of waiting for the daily full pass.
+        fun roomFolderMeta(tag: String, dir: DocumentFile) {
+            runCatching {
+                val files = dir.listFiles()
+                files.filter { !it.isDirectory && it.name == "data.json" }
+                    .forEach { sb.append(tag).append(meta(it)).append('\n') }
+                files.firstOrNull { it.isDirectory && it.name == Journal.DIR_NAME }?.let { jd ->
+                    jd.listFiles()
+                        .filter { !it.isDirectory && it.name?.endsWith(".jsonl") == true }
+                        .sortedBy { it.name ?: "" }
+                        .forEach { sb.append(tag).append(meta(it)).append('\n') }
+                }
+            }
+        }
+        sb.append("user=").append(settings.userNameUpdatedAt.first()).append('\n')
+        val linksJson = settings.linkedRooms.first()
+        sb.append("links=").append(linksJson).append('\n')
+        sb.append("shared=").append(settings.sharedRoomUids.first().sorted().joinToString(","))
+            .append('\n')
+        for (link in sharedRoomSync.parseLinks(linksJson)) {
+            runCatching { DocumentFile.fromTreeUri(context, Uri.parse(link.uri)) }
+                .getOrNull()?.let { roomFolderMeta("lrm=", it) }
+        }
+        // Every room folder is a sync surface (full separation), so every
+        // room folder's metadata is part of the digest — another writer's
+        // room edit must wake the full pass, not wait a day.
+        rootFiles.firstOrNull { it.isDirectory && it.name == "rooms" }?.let { roomsDir ->
+            runCatching {
+                roomsDir.listFiles().filter { it.isDirectory }
+                    .sortedBy { it.name ?: "" }
+                    .forEach { roomFolderMeta("hrm=", it) }
+            }
+        }
+        return sha(sb.toString())
+    }
+
+    /** The sync ingest step (read folder → apply → repairs) + writers
+     *  harvest — extracted from performBackup for the same 64KB reason. */
+    private suspend fun ingestAndHarvest(
+        cr: android.content.ContentResolver,
+        parsedCopies: List<Triple<DocumentFile, String, JSONObject>>,
+        rootFilesHealed: Array<DocumentFile>,
+    ): String? {
+        var ingestSummary: String? = null
+        // Harvest the writers registry — attribution for foreign changes
+        // ("Jim · Pixel 7"). MERGED into the stored registry, never a
+        // replace: room-folder writers (other people) must survive this.
+        runCatching {
+            RoomSyncSupport.mergeWritersRegistry(
+                settings.knownWriters.first(), parsedCopies.map { it.third },
+            )?.let { settings.setKnownWriters(it) }
+        }
+        // User-identity convergence (SYNC_ENGINE_SPEC.md §10): the MAIN folder
+        // holds only this person's devices, so every userUid seen here is the
+        // same person — converge to the smallest (the row-uid adoption trick).
+        // Room folders NEVER run this: other people live there.
+        runCatching {
+            val ownUserUid = settings.getOrCreateUserUid()
+            var bestName: Pair<String, Long>? = null
+            var minUid = ownUserUid
+            for (copy in parsedCopies) {
+                val arr = copy.third.optJSONArray("writers") ?: continue
+                for (i in 0 until arr.length()) {
+                    val row = arr.optJSONObject(i) ?: continue
+                    val uu = (row.opt("userUid") as? String)?.takeIf { it.isNotBlank() } ?: continue
+                    if (uu < minUid) minUid = uu
+                    val un = (row.opt("userName") as? String)?.takeIf { it.isNotBlank() }
+                    // The name races on its OWN stamp — the row stamp also
+                    // moves on device renames, which must not resurrect a
+                    // stale user name.
+                    val stamp = (row.opt("userNameUpdatedAt") as? Number)?.toLong()
+                        ?: MergeCore.stampOf(row)
+                    if (un != null && stamp > (bestName?.second ?: -1L)) bestName = un to stamp
+                }
+            }
+            if (minUid != ownUserUid) {
+                settings.adoptUserUid(minUid)
+                diag("USER-ADOPT converged to userUid ${minUid.take(8)} (was ${ownUserUid.take(8)})")
+            }
+            bestName?.let { (name, stamp) ->
+                if (stamp > settings.userNameUpdatedAt.first() && name != settings.userName.first()) {
+                    settings.setUserName(name, stamp)
+                }
+            }
+        }
+        run {
+            val journalDirDoc = rootFilesHealed.firstOrNull { it.isDirectory && it.name == Journal.DIR_NAME }
+            val journalTexts = (journalDirDoc?.listFiles() ?: emptyArray())
+                .filter { !it.isDirectory && it.name?.endsWith(".jsonl") == true }
+                .mapNotNull { f ->
+                    runCatching {
+                        cr.openInputStream(f.uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
+                    }.getOrNull()
+                }
+            val foreign = mutableMapOf<String, MutableList<JSONObject>>()
+            for (copy in parsedCopies) {
+                for (table in IngestPlanner.APPLY_ORDER) {
+                    val arr = copy.third.optJSONArray(table) ?: continue
+                    val dst = foreign.getOrPut(table) { mutableListOf() }
+                    for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { dst += it }
+                }
+            }
+            for (text in journalTexts) {
+                for ((table, row) in Journal.parse(text)) {
+                    if (table in IngestPlanner.APPLY_ORDER) {
+                        foreign.getOrPut(table) { mutableListOf() } += row
+                    }
+                }
+            }
+            if (foreign.values.any { it.isNotEmpty() }) {
+                val r = runCatching { syncIngest(foreign) }
+                    .onFailure { diag("INGEST-FAIL ${it.message}") }
+                    .getOrNull()
+                if (r != null) {
+                    r.skipped.take(20).forEach { diag("INGEST-SKIP $it") }
+                    if (r.changedAnything) {
+                        diag(
+                            "INGEST applied: ${r.inserted} inserted, ${r.updated} updated, " +
+                                "${r.adopted} adopted" +
+                                (if (r.skipped.isNotEmpty()) "; ${r.skipped.size} skipped" else ""),
+                        )
+                        // Derived layout: doors for arrived rooms ONLY (never
+                        // all rooms — user-removed doors stay removed); panels
+                        // for arrived metrics via the archive invariant.
+                        if (r.newRoomIds.isNotEmpty()) runCatching { repairMissingDoors(r.newRoomIds) }
+                        runCatching { repairArchiveInvariant() }
+                        // Screens that hold text stable (the note editor) get
+                        // an explicit nudge; everything Room-observed refreshes
+                        // by itself.
+                        com.eumeter.app.domain.SyncEvents.bumpIngest()
+                        ingestSummary = buildString {
+                            append("pulled ${r.inserted} new")
+                            if (r.updated > 0) {
+                                append(" + ${r.updated} updated (previous versions kept in history)")
+                            }
+                            append(" from other devices")
+                        }
+                    }
+                }
+            }
+        }
+        return ingestSummary
+    }
+
+    /**
+     * Room-folder sweep + ingest (SYNC_ENGINE_SPEC.md §10). Under full
+     * physical separation EVERY room folder is a sync surface — the sole
+     * machine record of its room — so every folder under rooms/ is read
+     * back through the scope guard, plus every linked (joined) folder.
+     * The leave rule runs FIRST: a shared room deleted from this user's
+     * homescreen means they left — the link is dropped before anything is
+     * read or written, so the local tombstone stays private and one
+     * person's leave can never kill the room for everyone.
+     */
+    private suspend fun sharedRoomsIngestPass(
+        cr: android.content.ContentResolver,
+        rootFilesHealed: Array<DocumentFile>,
+    ): String? {
+        val rooms = roomDao.getAllRoomsForBackup()
+        val links = sharedRoomSync.links()
+        val roomsRoot = rootFilesHealed.firstOrNull { it.isDirectory && it.name == "rooms" }
+        if (roomsRoot == null && links.isEmpty()) return null
+        val byUid = rooms.associateBy { it.uid }
+        for (link in links) {
+            if (!link.joined) continue
+            val r = byUid[link.roomUid]
+            if (r == null || r.deletedAt != null) {
+                sharedRoomSync.leave(link.roomUid)
+                runCatching {
+                    context.contentResolver.releasePersistableUriPermission(
+                        Uri.parse(link.uri),
+                        android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                            android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                    )
+                }
+                diag("SHARED-ROOM left (linked room deleted locally): ${link.roomUid.take(8)}")
+            }
+        }
+
+        var applied = 0
+        var placed = 0
+        if (roomsRoot != null) {
+            val liveRooms = rooms.filter { it.deletedAt == null }
+            val deadUids = rooms.filter { it.deletedAt != null }.map { it.uid }.toSet()
+            val uidByDirName = RoomSyncSupport.roomDirNames(liveRooms)
+                .mapNotNull { (rid, name) ->
+                    liveRooms.firstOrNull { it.id == rid }?.uid
+                        ?.takeIf { it.isNotBlank() }?.let { name to it }
+                }.toMap()
+            for (dir in (roomsRoot.listFiles()).filter { it.isDirectory }) {
+                val name = dir.name ?: continue
+                // Folder → room uid: a live local room by its folder name, or
+                // (a room arriving from another of this user's devices) the
+                // uid the folder's own record declares.
+                val roomUid = uidByDirName[name] ?: runCatching {
+                    dir.listFiles()
+                        .firstOrNull { !it.isDirectory && it.name == "data.json" }
+                        ?.let { f ->
+                            cr.openInputStream(f.uri)
+                                ?.use { it.readBytes().toString(Charsets.UTF_8) }
+                        }
+                        ?.let { JSONObject(it) }
+                        ?.takeIf { it.optString("kind") == "eumeter-room-data" }
+                        ?.optJSONArray("rooms")?.optJSONObject(0)
+                        ?.optString("uid")
+                }.getOrNull()?.takeIf { it.isNotBlank() }
+                // A locally deleted room's folder is left frozen, never read
+                // back — its resurrection would undo the user's delete.
+                if (roomUid == null || roomUid in deadUids) continue
+                val res = runCatching { sharedRoomSync.ingestRoomFolder(cr, dir, roomUid) }
+                    .onFailure { diag("ROOM-INGEST-FAIL rooms/$name: ${it.message}") }
+                    .getOrNull() ?: continue
+                applied += res.applied
+                placed += res.placedInRoom
+                res.rejected.take(10).forEach { diag("ROOM-GUARD-REJECT $it") }
+            }
+        }
+        for (link in sharedRoomSync.links()) {
+            val dir = runCatching {
+                DocumentFile.fromTreeUri(context, Uri.parse(link.uri))
+            }.getOrNull() ?: continue
+            val res = runCatching { sharedRoomSync.ingestRoomFolder(cr, dir, link.roomUid) }
+                .onFailure { diag("ROOM-INGEST-FAIL linked ${link.roomUid.take(8)}: ${it.message}") }
+                .getOrNull() ?: continue
+            applied += res.applied
+            placed += res.placedInRoom
+            res.rejected.take(10).forEach { diag("ROOM-GUARD-REJECT ${link.roomUid.take(8)} $it") }
+            if (!link.joined &&
+                roomDao.getAllRoomsForBackup().any { it.uid == link.roomUid && it.deletedAt == null }
+            ) {
+                sharedRoomSync.updateLink(link.roomUid) { it.copy(joined = true) }
+            }
+        }
+        if (applied > 0) {
+            diag("SHARED-ROOMS applied $applied change(s), placed $placed metric panel(s) in rooms")
+        }
+        return if (applied > 0) "$applied shared-room change(s) pulled" else null
+    }
+
+    /**
+     * Writes one room's folder artifacts (SYNC_ENGINE_SPEC.md §10.1) — the
+     * room folder is the SOLE machine record of its room, so this always
+     * merges with every copy other writers left there (a blind overwrite
+     * would drop rows whose only home this folder is), recomputes the
+     * watermarks over the merged result, heals consumed conflict copies,
+     * and rewrites this writer's room journal whole from its local mirror
+     * (same single-writer discipline as the main journal). Returns files
+     * written; throws when the folder refuses writes — the caller maps that
+     * to view-only for linked rooms.
+     */
+    private suspend fun writeRoomRecord(
+        cr: android.content.ContentResolver,
+        dir: DocumentFile,
+        record: JSONObject,
+        roomUid: String,
+        label: String,
+        writerInstallId: String,
+        changedPaths: MutableList<String>,
+    ): Int {
+        var written = 0
+        val listing = dir.listFiles()
+        val parsed = listing
+            .filter {
+                !it.isDirectory &&
+                    (it.name == "data.json" || it.name?.matches(MergeCore.DATA_JSON_CONFLICT) == true)
+            }
+            .sortedByDescending { runCatching { it.lastModified() }.getOrDefault(0L) }
+            .mapNotNull { f ->
+                runCatching {
+                    cr.openInputStream(f.uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
+                }.getOrNull()
+                    ?.let { t -> runCatching { JSONObject(t) }.getOrNull() }
+                    ?.let { f to it }
+            }
+        MergeCore.mergeRetainedEntries(record, parsed.map { it.second })
+        run {
+            val marks = JSONObject()
+            for (table in MergeCore.MERGE_IDENTITY.keys) {
+                val arr = record.optJSONArray(table) ?: continue
+                for (i in 0 until arr.length()) {
+                    val row = arr.optJSONObject(i) ?: continue
+                    val w = (row.opt("writerId") as? String)?.takeIf { it.isNotBlank() } ?: continue
+                    val s = MergeCore.stampOf(row)
+                    if (s > marks.optLong(w, 0L)) marks.put(w, s)
+                }
+            }
+            record.put("journalWatermarks", marks)
+        }
+        if (writeTextFile(
+                cr, dir, "data.json", record.toString(2),
+                normalize = { it.replace(MergeCore.EXPORTED_AT_LINE, "") },
+                listing = listing, dirName = label,
+            )
+        ) {
+            written++
+            changedPaths += "$label/data.json"
+        }
+        // Conflict copies that parsed are subsumed by the merge — heal away.
+        for ((f, _) in parsed) {
+            if (f.name != "data.json") runCatching { f.delete() }
+        }
+        // This writer's room journal — room-scoped rows only, from a local
+        // mirror rewritten whole (SAF append is unreliable; single writer).
+        val mirror = File(context.filesDir, "room-journal-$roomUid.jsonl")
+        val mirrorText = runCatching { mirror.readText() }.getOrDefault("")
+        val watermark = Journal.maxStamp(mirrorText)
+        val newLines = StringBuilder()
+        for (table in MergeCore.MERGE_IDENTITY.keys) {
+            val arr = record.optJSONArray(table) ?: continue
+            for (i in 0 until arr.length()) {
+                val row = arr.optJSONObject(i) ?: continue
+                if ((row.opt("writerId") as? String) != writerInstallId) continue
+                if (MergeCore.stampOf(row) <= watermark) continue
+                newLines.append(Journal.line(table, row)).append('\n')
+            }
+        }
+        if (newLines.isNotEmpty() || mirrorText.isNotBlank()) {
+            var content = mirrorText.ifBlank { Journal.headerLine(writerInstallId) + "\n" }
+            if (newLines.isNotEmpty()) {
+                content = content.trimEnd('\n') + "\n" + newLines
+                runCatching { mirror.writeText(content) }
+            }
+            val journalDir = findOrCreateDirectory(cr, dir, listing, Journal.DIR_NAME)
+            if (content.length > 128_000) {
+                val archiveDir = findOrCreateDirectory(
+                    cr, journalDir, journalDir.listFiles(), Journal.ARCHIVE_DIR_NAME,
+                )
+                val archiveName = "$writerInstallId-${Journal.maxStamp(content)}.jsonl"
+                val archivedOk = runCatching {
+                    writeTextFile(
+                        cr, archiveDir, archiveName, content,
+                        listing = archiveDir.listFiles(), dirName = "$label/journal/archive",
+                    )
+                    true
+                }.getOrDefault(false)
+                if (archivedOk) {
+                    content = Journal.headerLine(writerInstallId) + "\n"
+                    runCatching { mirror.writeText(content) }
+                }
+            }
+            if (writeTextFile(
+                    cr, journalDir, Journal.fileNameFor(writerInstallId), content,
+                    listing = journalDir.listFiles(), dirName = "$label/journal",
+                )
+            ) {
+                written++
+                changedPaths += "$label/journal/${Journal.fileNameFor(writerInstallId)}"
+            }
+        }
+        return written
+    }
+
+    /**
+     * Builds the complete data.json export. Extracted from performBackup:
+     * the JVM caps a method at 64KB of bytecode and the run outgrew it
+     * ("Method too large") — this is the single biggest block.
+     */
+    private suspend fun buildExportJson(
+        writerInstallId: String,
+        pulses: List<com.eumeter.app.data.local.entity.PulseEntity>,
+        notes: List<com.eumeter.app.data.local.entity.NoteEntity>,
+        audios: List<com.eumeter.app.data.local.entity.AudioEntity>,
+        hues: List<com.eumeter.app.data.local.entity.HueEntity>,
+        metrics: List<MetricEntity>,
+        entries: List<MetricEntryEntity>,
+        tags: List<com.eumeter.app.data.local.entity.TagEntity>,
+        annotations: List<com.eumeter.app.data.local.entity.AnnotationEntity>,
+        goalHistoryM: List<com.eumeter.app.data.local.entity.MetricGoalExprHistoryEntity>,
+        goalHistoryP: List<com.eumeter.app.data.local.entity.PanelGoalExprHistoryEntity>,
+        allRooms: List<com.eumeter.app.data.local.entity.RoomEntity>,
+        roomSessions: List<com.eumeter.app.data.local.entity.RoomSessionEntity>,
+        panels: List<com.eumeter.app.data.local.entity.PanelEntity>,
+        panelMetrics: List<com.eumeter.app.data.local.entity.PanelMetricEntity>,
+        surveys: List<com.eumeter.app.data.local.entity.SurveyEntity>,
+        questions: List<QuestionEntity>,
+        responses: List<SurveyResponseEntity>,
+        answers: List<AnswerEntity>,
+        surveyVersions: List<SurveyVersionEntity>,
+        displayNames: Map<Long, String?>,
+    ): JSONObject {
+        // ── Sync fields (SYNC_ENGINE_SPEC.md §3–4) ───────────────────────
+        // Every synced row exports uid/updatedAt/writerId, and every
+        // cross-reference gets a uid TWIN resolved here against the live
+        // query results — stored config JSON is never rewritten, and
+        // ingestion never has to guess what a device-local id meant.
+        val pulseUidOf    = pulses.associate { it.id to it.uid }
+        val noteUidOf     = notes.associate { it.id to it.uid }
+        val hueUidOf      = hues.associate { it.id to it.uid }
+        val audioUidOf    = audios.associate { it.id to it.uid }
+        val metricUidOf   = metrics.associate { it.id to it.uid }
+        val entryUidOf    = entries.associate { it.id to it.uid }
+        val roomUidOf     = allRooms.associate { it.id to it.uid }
+        val sessionUidOf  = roomSessions.associate { it.id to it.uid }
+        val surveyUidOf   = surveys.associate { it.id to it.uid }
+        val questionUidOf = questions.associate { it.id to it.uid }
+        val responseUidOf = responses.associate { it.id to it.uid }
+        fun annotatedUidOf(kind: String, id: Long): String? = when (kind) {
+            "PULSE"           -> pulseUidOf[id]
+            "HUE"             -> hueUidOf[id]
+            "NOTE"            -> noteUidOf[id]
+            "AUDIO"           -> audioUidOf[id]
+            "METRIC_ENTRY"    -> entryUidOf[id]
+            "SURVEY_RESPONSE" -> responseUidOf[id]
+            "ROOM_SESSION"    -> sessionUidOf[id]
+            else              -> null
+        }
+        fun JSONObject.sync(uid: String, updatedAt: Long, writerId: String) = apply {
+            put("uid", uid.ifBlank { JSONObject.NULL })
+            put("updatedAt", updatedAt)
+            put("writerId", writerId.ifBlank { JSONObject.NULL })
+        }
+        fun JSONObject.ref(name: String, uid: String?) = apply {
+            put(name, uid ?: JSONObject.NULL)
+        }
+
+        // Write order is PRIORITY order — the canonical record first, the
+        // files users watch next, bulk media and convenience views last —
+        // so fresh data reaches the cloud in the first seconds of a run,
+        // not after every projection has been reconsidered.
+        // ── data.json ─────────────────────────────────────────────────────
+        return JSONObject().apply {
+            put("version", 1)
+            put("exportedAt", System.currentTimeMillis())
+            put("pulses", JSONArray().also { arr ->
+                pulses.forEach { p ->
+                    arr.put(JSONObject().apply {
+                        put("id", p.id)
+                        put("score", p.score)
+                        put("timestamp", p.timestamp)
+                        put("editLockedAt", p.editLockedAt ?: JSONObject.NULL)
+                        put("note", p.note ?: JSONObject.NULL)
+                        put("tags", p.tags ?: JSONObject.NULL)
+                        put("tzOffsetMin", p.tzOffsetMin ?: JSONObject.NULL)
+                        put("tzId", p.tzId ?: JSONObject.NULL)
+                        put("sessionId", p.sessionId ?: JSONObject.NULL)
+                        put("roomId", p.roomId ?: JSONObject.NULL)
+                        put("inRoomOnly", p.inRoomOnly)
+                        put("deletedAt", p.deletedAt ?: JSONObject.NULL)
+                        sync(p.uid, p.updatedAt, p.writerId)
+                        ref("sessionUid", p.sessionId?.let { sessionUidOf[it] })
+                        ref("roomUid", p.roomId?.let { roomUidOf[it] })
+                    })
+                }
+            })
+            put("notes", JSONArray().also { arr ->
+                notes.forEach { n ->
+                    arr.put(JSONObject().apply {
+                        put("id", n.id)
+                        put("text", n.text)
+                        put("timestamp", n.timestamp)
+                        put("type", n.type)
+                        put("tags", n.tags ?: JSONObject.NULL)
+                        put("tzOffsetMin", n.tzOffsetMin ?: JSONObject.NULL)
+                        put("tzId", n.tzId ?: JSONObject.NULL)
+                        put("sessionId", n.sessionId ?: JSONObject.NULL)
+                        put("roomId", n.roomId ?: JSONObject.NULL)
+                        put("inRoomOnly", n.inRoomOnly)
+                        put("deletedAt", n.deletedAt ?: JSONObject.NULL)
+                        sync(n.uid, n.updatedAt, n.writerId)
+                        ref("sessionUid", n.sessionId?.let { sessionUidOf[it] })
+                        ref("roomUid", n.roomId?.let { roomUidOf[it] })
+                    })
+                }
+            })
+            put("audioRecordings", JSONArray().also { arr ->
+                audios.forEach { a ->
+                    arr.put(JSONObject().apply {
+                        put("id", a.id)
+                        put("timestamp", a.timestamp)
+                        put("durationMs", a.durationMs)
+                        put("tags", a.tags ?: JSONObject.NULL)
+                        put("tzOffsetMin", a.tzOffsetMin ?: JSONObject.NULL)
+                        put("tzId", a.tzId ?: JSONObject.NULL)
+                        put("sessionId", a.sessionId ?: JSONObject.NULL)
+                        put("roomId", a.roomId ?: JSONObject.NULL)
+                        put("inRoomOnly", a.inRoomOnly)
+                        put("text", a.text ?: JSONObject.NULL)
+                        put("deletedAt", a.deletedAt ?: JSONObject.NULL)
+                        sync(a.uid, a.updatedAt, a.writerId)
+                        ref("sessionUid", a.sessionId?.let { sessionUidOf[it] })
+                        ref("roomUid", a.roomId?.let { roomUidOf[it] })
+                        val displayName = displayNames[a.id]
+                        if (displayName != null) {
+                            put("audioFile", "audio/$displayName")
+                            put("legacyFilePath", JSONObject.NULL)
+                        } else {
+                            put("audioFile", JSONObject.NULL)
+                            put("legacyFilePath", a.filePath)
+                        }
+                    })
+                }
+            })
+            put("hues", JSONArray().also { arr ->
+                hues.forEach { h ->
+                    arr.put(JSONObject().apply {
+                        put("id", h.id)
+                        put("colorArgb", h.colorArgb)
+                        put("timestamp", h.timestamp)
+                        put("tags", h.tags ?: JSONObject.NULL)
+                        put("tzOffsetMin", h.tzOffsetMin ?: JSONObject.NULL)
+                        put("tzId", h.tzId ?: JSONObject.NULL)
+                        put("sessionId", h.sessionId ?: JSONObject.NULL)
+                        put("roomId", h.roomId ?: JSONObject.NULL)
+                        put("inRoomOnly", h.inRoomOnly)
+                        put("deletedAt", h.deletedAt ?: JSONObject.NULL)
+                        sync(h.uid, h.updatedAt, h.writerId)
+                        ref("sessionUid", h.sessionId?.let { sessionUidOf[it] })
+                        ref("roomUid", h.roomId?.let { roomUidOf[it] })
+                    })
+                }
+            })
+            put("metrics", JSONArray().also { arr ->
+                metrics.forEach { m ->
+                    arr.put(JSONObject().apply {
+                        put("id", m.id)
+                        put("name", m.name)
+                        put("inputType", m.inputType)
+                        put("surveyId", m.surveyId ?: JSONObject.NULL)
+                        put("config", m.config ?: JSONObject.NULL)
+                        put("unit", m.unit ?: JSONObject.NULL)
+                        put("icon", m.icon ?: JSONObject.NULL)
+                        put("completeColorHex", m.completeColorHex ?: JSONObject.NULL)
+                        put("incompleteColorHex", m.incompleteColorHex ?: JSONObject.NULL)
+                        put("description", m.description ?: JSONObject.NULL)
+                        put("groupTag", m.groupTag ?: JSONObject.NULL)
+                        put("tags", m.tags ?: JSONObject.NULL)
+                        put("editLockMode", m.editLockMode)
+                        put("editGraceMinutes", m.editGraceMinutes ?: JSONObject.NULL)
+                        put("isArchived", m.isArchived)
+                        put("createdAt", m.createdAt)
+                        put("lifecycleLog", m.lifecycleLog ?: JSONObject.NULL)
+                        put("deletedAt", m.deletedAt ?: JSONObject.NULL)
+                        sync(m.uid, m.updatedAt, m.writerId)
+                        ref("surveyUid", m.surveyId?.let { surveyUidOf[it] })
+                    })
+                }
+            })
+            put("metricEntries", JSONArray().also { arr ->
+                entries.forEach { e ->
+                    arr.put(JSONObject().apply {
+                        put("id", e.id)
+                        put("metricId", e.metricId)
+                        put("timestamp", e.timestamp)
+                        put("valueNumeric", e.valueNumeric ?: JSONObject.NULL)
+                        put("valueInt", e.valueInt ?: JSONObject.NULL)
+                        put("valueBool", e.valueBool ?: JSONObject.NULL)
+                        put("valueText", e.valueText ?: JSONObject.NULL)
+                        put("note", e.note ?: JSONObject.NULL)
+                        put("editLockedAt", e.editLockedAt ?: JSONObject.NULL)
+                        put("isSummary", e.isSummary)
+                        put("isReset", e.isReset)
+                        put("isBackfill", e.isBackfill)
+                        put("tags", e.tags ?: JSONObject.NULL)
+                        put("deletedAt", e.deletedAt ?: JSONObject.NULL)
+                        put("sessionId", e.sessionId ?: JSONObject.NULL)
+                        put("tzOffsetMin", e.tzOffsetMin ?: JSONObject.NULL)
+                        put("tzId", e.tzId ?: JSONObject.NULL)
+                        put("basedOnUids", e.basedOnUids ?: JSONObject.NULL)
+                        sync(e.uid, e.updatedAt, e.writerId)
+                        ref("metricUid", metricUidOf[e.metricId])
+                        ref("sessionUid", e.sessionId?.let { sessionUidOf[it] })
+                    })
+                }
+            })
+            put("tags", JSONArray().also { arr ->
+                tags.forEach { t ->
+                    arr.put(JSONObject().apply {
+                        put("id", t.id)
+                        put("name", t.name)
+                    })
+                }
+            })
+            // Goal-change history: when a goal was introduced or changed. This
+            // is what makes historical met/unmet rendering honest — losing it
+            // would silently rewrite the past, so it backs up like everything.
+            put("goalExprHistory", JSONArray().also { arr ->
+                goalHistoryM.forEach { g ->
+                    arr.put(JSONObject().apply {
+                        put("id", g.id)
+                        put("metricId", g.metricId)
+                        put("exprJson", g.exprJson)
+                        put("effectiveFrom", g.effectiveFrom)
+                        sync(g.uid, g.updatedAt, g.writerId)
+                        ref("metricUid", metricUidOf[g.metricId])
+                    })
+                }
+            })
+            put("panelGoalExprHistory", JSONArray().also { arr ->
+                goalHistoryP.forEach { g ->
+                    arr.put(JSONObject().apply {
+                        put("id", g.id)
+                        put("panelId", g.panelId)
+                        put("exprJson", g.exprJson)
+                        put("effectiveFrom", g.effectiveFrom)
+                        sync(g.uid, g.updatedAt, g.writerId)
+                    })
+                }
+            })
+            put("panels", JSONArray().also { arr ->
+                panels.forEach { p ->
+                    arr.put(JSONObject().apply {
+                        put("id", p.id)
+                        put("gridCol", p.gridCol)
+                        put("gridRow", p.gridRow)
+                        put("gridColSpan", p.gridColSpan)
+                        put("gridRowSpan", p.gridRowSpan)
+                        put("gridPage", p.gridPage)
+                        put("displayConfig", p.displayConfig)
+                        put("sortOrder", p.sortOrder)
+                        put("parentPanelId", p.parentPanelId ?: JSONObject.NULL)
+                        put("positionInParent", p.positionInParent)
+                        put("roomId", p.roomId ?: JSONObject.NULL)
+                    })
+                }
+            })
+            put("panelMetrics", JSONArray().also { arr ->
+                panelMetrics.forEach { pm ->
+                    arr.put(JSONObject().apply {
+                        put("panelId", pm.panelId)
+                        put("metricId", pm.metricId)
+                        put("position", pm.position)
+                    })
+                }
+            })
+            put("surveys", JSONArray().also { arr ->
+                surveys.forEach { s ->
+                    arr.put(JSONObject().apply {
+                        put("id", s.id)
+                        put("title", s.title)
+                        put("description", s.description ?: JSONObject.NULL)
+                        put("createdAt", s.createdAt)
+                        put("isArchived", s.isArchived)
+                        put("deletedAt", s.deletedAt ?: JSONObject.NULL)
+                        sync(s.uid, s.updatedAt, s.writerId)
+                    })
+                }
+            })
+            put("surveyQuestions", JSONArray().also { arr ->
+                questions.forEach { q ->
+                    arr.put(JSONObject().apply {
+                        put("id", q.id)
+                        put("surveyId", q.surveyId)
+                        put("prompt", q.prompt)
+                        put("type", q.type)
+                        put("config", q.config)
+                        put("sortOrder", q.sortOrder)
+                        put("isRequired", q.isRequired)
+                        sync(q.uid, q.updatedAt, q.writerId)
+                        ref("surveyUid", surveyUidOf[q.surveyId])
+                    })
+                }
+            })
+            put("surveyResponses", JSONArray().also { arr ->
+                responses.forEach { r ->
+                    arr.put(JSONObject().apply {
+                        put("id", r.id)
+                        put("surveyId", r.surveyId)
+                        put("metricId", r.metricId ?: JSONObject.NULL)
+                        put("completedAt", r.completedAt)
+                        put("deletedAt", r.deletedAt ?: JSONObject.NULL)
+                        put("tzOffsetMin", r.tzOffsetMin ?: JSONObject.NULL)
+                        put("tzId", r.tzId ?: JSONObject.NULL)
+                        sync(r.uid, r.updatedAt, r.writerId)
+                        ref("surveyUid", surveyUidOf[r.surveyId])
+                        ref("metricUid", r.metricId?.let { metricUidOf[it] })
+                    })
+                }
+            })
+            put("answers", JSONArray().also { arr ->
+                answers.forEach { a ->
+                    arr.put(JSONObject().apply {
+                        put("id", a.id)
+                        put("responseId", a.responseId)
+                        put("questionId", a.questionId)
+                        put("valueNumeric", a.valueNumeric ?: JSONObject.NULL)
+                        put("valueText", a.valueText ?: JSONObject.NULL)
+                        sync(a.uid, a.updatedAt, a.writerId)
+                        ref("responseUid", responseUidOf[a.responseId])
+                        ref("questionUid", questionUidOf[a.questionId])
+                    })
+                }
+            })
+            put("rooms", JSONArray().also { arr ->
+                allRooms.forEach { r ->
+                    arr.put(JSONObject().apply {
+                        put("id", r.id)
+                        put("name", r.name)
+                        put("config", r.config)
+                        put("createdAt", r.createdAt)
+                        put("isArchived", r.isArchived)
+                        put("deletedAt", r.deletedAt ?: JSONObject.NULL)
+                        sync(r.uid, r.updatedAt, r.writerId)
+                        val startSurveyId = runCatching {
+                            JSONObject(r.config).optLong("startSurveyId", -1L)
+                        }.getOrDefault(-1L)
+                        ref("startSurveyUid", startSurveyId.takeIf { it > 0 }?.let { surveyUidOf[it] })
+                    })
+                }
+            })
+            put("roomSessions", JSONArray().also { arr ->
+                roomSessions.forEach { rs ->
+                    arr.put(JSONObject().apply {
+                        put("id", rs.id)
+                        put("roomId", rs.roomId)
+                        put("startedAt", rs.startedAt)
+                        put("endedAt", rs.endedAt ?: JSONObject.NULL)
+                        put("pausedAccumMs", rs.pausedAccumMs)
+                        put("pauseStartedAt", rs.pauseStartedAt ?: JSONObject.NULL)
+                        put("paramsJson", rs.paramsJson ?: JSONObject.NULL)
+                        put("deletedAt", rs.deletedAt ?: JSONObject.NULL)
+                        put("tzOffsetMin", rs.tzOffsetMin ?: JSONObject.NULL)
+                        put("tzId", rs.tzId ?: JSONObject.NULL)
+                        sync(rs.uid, rs.updatedAt, rs.writerId)
+                        ref("roomUid", roomUidOf[rs.roomId])
+                        val startResponseId = rs.paramsJson?.let { pj ->
+                            runCatching { JSONObject(pj).optLong("startSurveyResponseId", -1L) }
+                                .getOrDefault(-1L)
+                        } ?: -1L
+                        ref("startSurveyResponseUid", startResponseId.takeIf { it > 0 }?.let { responseUidOf[it] })
+                    })
+                }
+            })
+            put("annotations", JSONArray().also { arr ->
+                annotations.forEach { a ->
+                    arr.put(JSONObject().apply {
+                        put("id", a.id)
+                        put("entryKind", a.entryKind)
+                        put("entryId", a.entryId)
+                        put("text", a.text)
+                        put("tags", a.tags ?: JSONObject.NULL)
+                        put("createdAt", a.createdAt)
+                        put("updatedAt", a.updatedAt)
+                        put("deletedAt", a.deletedAt ?: JSONObject.NULL)
+                        put("uid", a.uid.ifBlank { JSONObject.NULL })
+                        put("writerId", a.writerId.ifBlank { JSONObject.NULL })
+                        ref("entryUid", annotatedUidOf(a.entryKind, a.entryId))
+                    })
+                }
+            })
+            put("surveyVersions", JSONArray().also { arr ->
+                surveyVersions.forEach { v ->
+                    arr.put(JSONObject().apply {
+                        put("id", v.id)
+                        put("surveyId", v.surveyId)
+                        put("snapshotJson", v.snapshotJson)
+                        put("effectiveFrom", v.effectiveFrom)
+                        sync(v.uid, v.updatedAt, v.writerId)
+                        ref("surveyUid", surveyUidOf[v.surveyId])
+                    })
+                }
+            })
+            // Device-name registry: this device's row only — the merge unions
+            // the other writers' rows from the existing copies, and LWW by
+            // updatedAt settles renames. Stamp changes only on rename, so an
+            // unchanged name never churns the file. Since stage 4 the row
+            // also names the PERSON behind the device (userUid/userName —
+            // SYNC_ENGINE_SPEC.md §10): writerId is the edit id, the user is
+            // who recorded it; the name carries its own stamp so a device
+            // rename can never resurrect a stale user name.
+            put("writers", JSONArray().put(JSONObject().apply {
+                put("uid", writerInstallId)
+                put("writerId", writerInstallId)
+                put("name", settings.deviceName.first())
+                put("userUid", settings.getOrCreateUserUid())
+                settings.userName.first().takeIf { it.isNotBlank() }?.let { put("userName", it) }
+                put("userNameUpdatedAt", settings.userNameUpdatedAt.first())
+                put(
+                    "updatedAt",
+                    maxOf(settings.deviceNameUpdatedAt.first(), settings.userNameUpdatedAt.first()),
+                )
+            }))
+            // Per-device layout snapshot (SYNC_ENGINE_SPEC.md §7): THIS
+            // device's grid, portable — every reference carries a uid twin so
+            // another device can ADOPT it as a starting layout. Internal
+            // panel ids stay raw (they only link rows within this one
+            // snapshot). Stamped only when the layout content changed.
+            run {
+                val panelsArr = JSONArray().also { arr ->
+                    panels.forEach { p ->
+                        arr.put(JSONObject().apply {
+                            put("id", p.id)
+                            put("gridCol", p.gridCol)
+                            put("gridRow", p.gridRow)
+                            put("gridColSpan", p.gridColSpan)
+                            put("gridRowSpan", p.gridRowSpan)
+                            put("gridPage", p.gridPage)
+                            put("displayConfig", p.displayConfig)
+                            put("sortOrder", p.sortOrder)
+                            put("parentPanelId", p.parentPanelId ?: JSONObject.NULL)
+                            put("positionInParent", p.positionInParent)
+                            put("roomId", p.roomId ?: JSONObject.NULL)
+                            ref("roomUid", p.roomId?.let { roomUidOf[it] })
+                            val doorRoomId = runCatching {
+                                JSONObject(p.displayConfig).optLong("roomDoorFor", -1L)
+                            }.getOrDefault(-1L)
+                            ref("doorRoomUid", doorRoomId.takeIf { it > 0 }?.let { roomUidOf[it] })
+                        })
+                    }
+                }
+                val panelMetricsArr = JSONArray().also { arr ->
+                    panelMetrics.forEach { pm ->
+                        arr.put(JSONObject().apply {
+                            put("panelId", pm.panelId)
+                            put("metricId", pm.metricId)
+                            put("position", pm.position)
+                            ref("metricUid", metricUidOf[pm.metricId])
+                        })
+                    }
+                }
+                val sig = sha(panelsArr.toString() + "|" + panelMetricsArr.toString())
+                val stamp = if (settings.layoutSnapshotSig.first() == sig) {
+                    settings.layoutSnapshotStamp.first()
+                } else {
+                    com.eumeter.app.domain.sync.SyncStamp.now().also {
+                        settings.setLayoutSnapshot(sig, it)
+                    }
+                }
+                put("layouts", JSONArray().put(JSONObject().apply {
+                    put("uid", writerInstallId)
+                    put("writerId", writerInstallId)
+                    put("updatedAt", stamp)
+                    put("panels", panelsArr)
+                    put("panelMetrics", panelMetricsArr)
+                }))
+            }
+        }
+
+        // ── Merge with what is already backed up, then write ──────────────
+        // The backup must never lose an entry. Parse every existing copy of
+        // data.json (the canonical file, any same-named duplicate, any
+        // conflict copy from an earlier heal) and merge them into the fresh
+        // export: an entry that exists anywhere is retained. Identity is
+        // per-array — id plus an immutable field like timestamp, so a
+        // reinstall with reset autoincrement ids cannot silently replace old
+        // history. When the same entry exists on both sides the live
+        // database's version wins, so in-app edits still propagate. Layout
+        // state (panels, panelMetrics) mirrors current state only and is not
+        // merged. Once written, the extra copies are deleted — their entries
+        // are in the canonical file by construction, so duplicates and
+        // conflict copies never accumulate.
+    }
+
     suspend operator fun invoke(trigger: String = "manual"): BackupResult {
         val uriString = settings.storageFolderUri.first()
             ?: return BackupResult.Error("No storage folder configured")
@@ -293,6 +1190,7 @@ class BackupUseCase @Inject constructor(
         var filesCopied  = 0
         val changedPaths = mutableListOf<String>()
         val skippedSections = mutableListOf<String>()
+        val reportNotes = mutableListOf<String>()
 
         // One root listing for the whole run. If this folder has completed a
         // backup before, it MUST contain data.json — a listing without it is a
@@ -322,6 +1220,34 @@ class BackupUseCase @Inject constructor(
                         "a storage provider error — nothing was written so no duplicates " +
                         "are created. The backup will retry.",
                 )
+            }
+        }
+
+        // ── FAST PATH ─────────────────────────────────────────────────────
+        // Scheduled runs' common case is "nothing changed anywhere". Detect
+        // it from cheap metadata — one max-stamp query, two tiny layout
+        // tables, file sizes/dates, NO content reads, NO full export — and
+        // end immediately: the 15-minute sync worker must cost near-nothing
+        // in battery when there is nothing to do. Manual runs always do the
+        // full pass (the button is the user asking for the real thing), as do
+        // heal runs and uninitialized folders.
+        // A thorough pass still happens at least daily (and on every manual
+        // run): if the fingerprint ever misses a change vector, drift lasts
+        // hours, never forever.
+        val fullPassDue =
+            System.currentTimeMillis() - settings.lastFullSyncAt.first() > 24 * 60 * 60_000L
+        if (trigger != "manual" && initialized && !healVerifyRun && !fullPassDue) {
+            val fp = computeSyncFingerprint(folderUri, rootFiles)
+            if (fp == settings.syncFingerprint.first()) {
+                diag("FAST-PATH fingerprint unchanged — full run skipped")
+                val took = (System.currentTimeMillis() - runT0) / 1000.0
+                settings.setLastBackupReport(
+                    java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT)
+                        .format(Date()) +
+                        " — nothing changed (fast check) · via $trigger · took ${"%.1f".format(took)}s",
+                )
+                flushDiagnostics(trigger, "fast-path: no changes anywhere")
+                return BackupResult.Success(filesWritten = 0, filesCopied = 0)
             }
         }
 
@@ -371,7 +1297,7 @@ class BackupUseCase @Inject constructor(
         }
 
         var healedDuplicates = 0
-        for (dirName in listOf("quick-notes", "standing-notes", "audio", "exports", "rooms")) {
+        for (dirName in listOf("quick-notes", "standing-notes", "audio", "exports", "rooms", "journal")) {
             if (rootFilesNow.count { it.isDirectory && it.name == dirName } > 1) {
                 runCatching { findOrCreateDirectory(cr, root, rootFilesNow, dirName) }
                 changedPaths += "$dirName/ (healed duplicate)"
@@ -379,6 +1305,35 @@ class BackupUseCase @Inject constructor(
             }
         }
         val rootFilesHealed = if (healedDuplicates > 0) root.listFiles() else rootFilesNow
+
+        // ── Sync ingest (SYNC_ENGINE_SPEC.md §6) ─────────────────────────
+        // Read the folder BEFORE exporting: what other writers recorded —
+        // every data.json copy plus every per-writer journal — is applied to
+        // the local database first, so the fresh export below already
+        // contains everything just learned. Parsing is forgiving and a
+        // failed ingest never blocks the backup; per-row failures are
+        // skipped, reported, and retried next run.
+        val dataJsonCopies = rootFiles.filter {
+            it.name == "data.json" || it.name?.matches(MergeCore.DATA_JSON_CONFLICT) == true
+        }
+        val parsedCopies = dataJsonCopies.mapNotNull { f ->
+            val text = runCatching {
+                cr.openInputStream(f.uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
+            }.getOrNull()
+            val parsed = text?.let { t -> runCatching { JSONObject(t) }.getOrNull() }
+            if (parsed != null) Triple(f, text, parsed) else null
+        }
+        val ingestSummary = ingestAndHarvest(cr, parsedCopies, rootFilesHealed)
+        mark("ingest")
+
+        // ── Shared rooms: leave sweep + ingest (SYNC_ENGINE_SPEC.md §10) ──
+        // Runs after the main ingest (parents may have just arrived there) and
+        // BEFORE any export, so a locally deleted shared room is severed
+        // before its tombstone could ever reach the shared folder.
+        val sharedIngestSummary = runCatching { sharedRoomsIngestPass(cr, rootFilesHealed) }
+            .onFailure { diag("SHARED-ROOMS-FAIL ${it.message}") }
+            .getOrNull()
+        mark("shared-rooms")
 
         val quickNotesDir = findOrCreateDirectory(cr, root, rootFilesHealed, "quick-notes")
         val audioDir      = findOrCreateDirectory(cr, root, rootFilesHealed, "audio")
@@ -508,60 +1463,21 @@ class BackupUseCase @Inject constructor(
         mark("audio-names")
 
         // ── Room scoping ─────────────────────────────────────────────────
-        // ROOMS ARE SECTIONED-OFF DATA CONTEXTS. A metric is ROOM-OWNED when
-        // every panel it sits on resolves (through compound parents) to the
-        // same room. Everything a room owns — its standing notes, exports,
-        // session-linked audio, its sessions themselves — lives INSIDE
-        // rooms/<name>/ and never blends into the general folders. data.json
-        // stays the one complete machine record.
-        val panelById = panels.associateBy { it.id }
-        fun roomOfPanel(panelId: Long): Long? {
-            var next = panelById[panelId]
-            var hops = 0
-            while (true) {
-                val cur = next ?: return null
-                if (hops++ >= 12) return null
-                // Super-room panels are WINDOWS out of the room — the panel
-                // renders inside, but the metric and its data stay general.
-                val superWindow = runCatching {
-                    org.json.JSONObject(cur.displayConfig).optBoolean("superRoom")
-                }.getOrDefault(false)
-                if (superWindow) return null
-                cur.roomId?.let { return it }
-                next = cur.parentPanelId?.let { panelById[it] }
-            }
-        }
-        // ALL metrics within a room are WITHIN the room: ANY panel placement
-        // inside a room claims the metric (several rooms → lowest id wins,
-        // deterministically).
+        // ROOMS ARE SECTIONED-OFF DATA CONTEXTS — PHYSICALLY (Jim,
+        // 2026-08-25). A metric is ROOM-OWNED when any panel it sits on
+        // resolves (through compound parents) to a room. Everything a room
+        // owns — its record, standing notes, exports, session-linked audio,
+        // its sessions themselves — lives INSIDE rooms/<name>/, which is the
+        // room's SOLE machine record; the main data.json carries only the
+        // general record plus this user's room definitions.
+        // Ownership + folder naming live in RoomSyncSupport — the shared-room
+        // sync path uses the exact same derivations, so the two can never
+        // disagree about what a room owns or what its folder is called.
         val liveRoomsById = allRooms.filter { it.deletedAt == null }.associateBy { it.id }
-        // A room's START SURVEY is room data — its metric (legacy auto-created
-        // or not) is owned by the room like anything placed inside it.
-        val startSurveyRoom: Map<Long, Long> = liveRoomsById.values.mapNotNull { r ->
-            runCatching { JSONObject(r.config).optLong("startSurveyId", -1L) }.getOrDefault(-1L)
-                .takeIf { it > 0 }?.let { it to r.id }
-        }.toMap()
-        val roomOwned: Map<Long, Long> = panelMetrics
-            .mapNotNull { pm -> roomOfPanel(pm.panelId)?.let { pm.metricId to it } }
-            .groupBy({ it.first }, { it.second })
-            .mapValues { (_, rids) -> rids.min() } +
-            metrics.mapNotNull { m ->
-                m.surveyId?.let { sid -> startSurveyRoom[sid]?.let { m.id to it } }
-            }
+        val roomOwned: Map<Long, Long> =
+            RoomSyncSupport.roomOwned(panels, panelMetrics, metrics, liveRoomsById.values)
         val sessionRoomId: Map<Long, Long> = roomSessions.associate { it.id to it.roomId }
-        // Sanitised, collision-suffixed folder name per live room.
-        val roomDirNames: Map<Long, String> = run {
-            val sanitised = liveRoomsById.values.associate { r ->
-                r.id to r.name
-                    .replace(Regex("[\\\\/:*?\"<>|]"), " ")
-                    .replace(Regex("\\s+"), " ").trim()
-                    .ifBlank { "room-${r.id}" }
-            }
-            val counts = sanitised.values.groupingBy { it.lowercase() }.eachCount()
-            sanitised.mapValues { (id, base) ->
-                if ((counts[base.lowercase()] ?: 0) > 1) "$base-$id" else base
-            }
-        }
+        val roomDirNames: Map<Long, String> = RoomSyncSupport.roomDirNames(liveRoomsById.values)
         // Lazy room folders (created only when a room has something to hold).
         var roomsRootDir: DocumentFile? = null
         var roomsRootListing: Array<DocumentFile>? = null
@@ -581,326 +1497,98 @@ class BackupUseCase @Inject constructor(
                 runCatching { findOrCreateDirectory(cr, rd, rd.listFiles(), sub) }.getOrNull()
             }
 
-        // Write order is PRIORITY order — the canonical record first, the
-        // files users watch next, bulk media and convenience views last —
-        // so fresh data reaches the cloud in the first seconds of a run,
-        // not after every projection has been reconsidered.
-        // ── data.json ─────────────────────────────────────────────────────
-        val json = JSONObject().apply {
-            put("version", 1)
-            put("exportedAt", System.currentTimeMillis())
-            put("pulses", JSONArray().also { arr ->
-                pulses.forEach { p ->
-                    arr.put(JSONObject().apply {
-                        put("id", p.id)
-                        put("score", p.score)
-                        put("timestamp", p.timestamp)
-                        put("editLockedAt", p.editLockedAt ?: JSONObject.NULL)
-                        put("note", p.note ?: JSONObject.NULL)
-                        put("tags", p.tags ?: JSONObject.NULL)
-                        put("tzOffsetMin", p.tzOffsetMin ?: JSONObject.NULL)
-                        put("tzId", p.tzId ?: JSONObject.NULL)
-                        put("sessionId", p.sessionId ?: JSONObject.NULL)
-                        put("roomId", p.roomId ?: JSONObject.NULL)
-                        put("inRoomOnly", p.inRoomOnly)
-                        put("deletedAt", p.deletedAt ?: JSONObject.NULL)
-                    })
-                }
-            })
-            put("notes", JSONArray().also { arr ->
-                notes.forEach { n ->
-                    arr.put(JSONObject().apply {
-                        put("id", n.id)
-                        put("text", n.text)
-                        put("timestamp", n.timestamp)
-                        put("type", n.type)
-                        put("tags", n.tags ?: JSONObject.NULL)
-                        put("tzOffsetMin", n.tzOffsetMin ?: JSONObject.NULL)
-                        put("tzId", n.tzId ?: JSONObject.NULL)
-                        put("sessionId", n.sessionId ?: JSONObject.NULL)
-                        put("roomId", n.roomId ?: JSONObject.NULL)
-                        put("inRoomOnly", n.inRoomOnly)
-                        put("deletedAt", n.deletedAt ?: JSONObject.NULL)
-                    })
-                }
-            })
-            put("audioRecordings", JSONArray().also { arr ->
-                audios.forEach { a ->
-                    arr.put(JSONObject().apply {
-                        put("id", a.id)
-                        put("timestamp", a.timestamp)
-                        put("durationMs", a.durationMs)
-                        put("tags", a.tags ?: JSONObject.NULL)
-                        put("tzOffsetMin", a.tzOffsetMin ?: JSONObject.NULL)
-                        put("tzId", a.tzId ?: JSONObject.NULL)
-                        put("sessionId", a.sessionId ?: JSONObject.NULL)
-                        put("roomId", a.roomId ?: JSONObject.NULL)
-                        put("inRoomOnly", a.inRoomOnly)
-                        put("text", a.text ?: JSONObject.NULL)
-                        put("deletedAt", a.deletedAt ?: JSONObject.NULL)
-                        val displayName = displayNames[a.id]
-                        if (displayName != null) {
-                            put("audioFile", "audio/$displayName")
-                            put("legacyFilePath", JSONObject.NULL)
-                        } else {
-                            put("audioFile", JSONObject.NULL)
-                            put("legacyFilePath", a.filePath)
-                        }
-                    })
-                }
-            })
-            put("hues", JSONArray().also { arr ->
-                hues.forEach { h ->
-                    arr.put(JSONObject().apply {
-                        put("id", h.id)
-                        put("colorArgb", h.colorArgb)
-                        put("timestamp", h.timestamp)
-                        put("tags", h.tags ?: JSONObject.NULL)
-                        put("tzOffsetMin", h.tzOffsetMin ?: JSONObject.NULL)
-                        put("tzId", h.tzId ?: JSONObject.NULL)
-                        put("sessionId", h.sessionId ?: JSONObject.NULL)
-                        put("roomId", h.roomId ?: JSONObject.NULL)
-                        put("inRoomOnly", h.inRoomOnly)
-                        put("deletedAt", h.deletedAt ?: JSONObject.NULL)
-                    })
-                }
-            })
-            put("metrics", JSONArray().also { arr ->
-                metrics.forEach { m ->
-                    arr.put(JSONObject().apply {
-                        put("id", m.id)
-                        put("name", m.name)
-                        put("inputType", m.inputType)
-                        put("surveyId", m.surveyId ?: JSONObject.NULL)
-                        put("config", m.config ?: JSONObject.NULL)
-                        put("unit", m.unit ?: JSONObject.NULL)
-                        put("icon", m.icon ?: JSONObject.NULL)
-                        put("completeColorHex", m.completeColorHex ?: JSONObject.NULL)
-                        put("incompleteColorHex", m.incompleteColorHex ?: JSONObject.NULL)
-                        put("description", m.description ?: JSONObject.NULL)
-                        put("groupTag", m.groupTag ?: JSONObject.NULL)
-                        put("tags", m.tags ?: JSONObject.NULL)
-                        put("editLockMode", m.editLockMode)
-                        put("editGraceMinutes", m.editGraceMinutes ?: JSONObject.NULL)
-                        put("isArchived", m.isArchived)
-                        put("createdAt", m.createdAt)
-                        put("lifecycleLog", m.lifecycleLog ?: JSONObject.NULL)
-                        put("deletedAt", m.deletedAt ?: JSONObject.NULL)
-                    })
-                }
-            })
-            put("metricEntries", JSONArray().also { arr ->
-                entries.forEach { e ->
-                    arr.put(JSONObject().apply {
-                        put("id", e.id)
-                        put("metricId", e.metricId)
-                        put("timestamp", e.timestamp)
-                        put("valueNumeric", e.valueNumeric ?: JSONObject.NULL)
-                        put("valueInt", e.valueInt ?: JSONObject.NULL)
-                        put("valueBool", e.valueBool ?: JSONObject.NULL)
-                        put("valueText", e.valueText ?: JSONObject.NULL)
-                        put("note", e.note ?: JSONObject.NULL)
-                        put("editLockedAt", e.editLockedAt ?: JSONObject.NULL)
-                        put("isSummary", e.isSummary)
-                        put("isReset", e.isReset)
-                        put("isBackfill", e.isBackfill)
-                        put("tags", e.tags ?: JSONObject.NULL)
-                        put("deletedAt", e.deletedAt ?: JSONObject.NULL)
-                        put("sessionId", e.sessionId ?: JSONObject.NULL)
-                        put("tzOffsetMin", e.tzOffsetMin ?: JSONObject.NULL)
-                        put("tzId", e.tzId ?: JSONObject.NULL)
-                    })
-                }
-            })
-            put("tags", JSONArray().also { arr ->
-                tags.forEach { t ->
-                    arr.put(JSONObject().apply {
-                        put("id", t.id)
-                        put("name", t.name)
-                    })
-                }
-            })
-            // Goal-change history: when a goal was introduced or changed. This
-            // is what makes historical met/unmet rendering honest — losing it
-            // would silently rewrite the past, so it backs up like everything.
-            put("goalExprHistory", JSONArray().also { arr ->
-                goalHistoryM.forEach { g ->
-                    arr.put(JSONObject().apply {
-                        put("id", g.id)
-                        put("metricId", g.metricId)
-                        put("exprJson", g.exprJson)
-                        put("effectiveFrom", g.effectiveFrom)
-                    })
-                }
-            })
-            put("panelGoalExprHistory", JSONArray().also { arr ->
-                goalHistoryP.forEach { g ->
-                    arr.put(JSONObject().apply {
-                        put("id", g.id)
-                        put("panelId", g.panelId)
-                        put("exprJson", g.exprJson)
-                        put("effectiveFrom", g.effectiveFrom)
-                    })
-                }
-            })
-            put("panels", JSONArray().also { arr ->
-                panels.forEach { p ->
-                    arr.put(JSONObject().apply {
-                        put("id", p.id)
-                        put("gridCol", p.gridCol)
-                        put("gridRow", p.gridRow)
-                        put("gridColSpan", p.gridColSpan)
-                        put("gridRowSpan", p.gridRowSpan)
-                        put("gridPage", p.gridPage)
-                        put("displayConfig", p.displayConfig)
-                        put("sortOrder", p.sortOrder)
-                        put("parentPanelId", p.parentPanelId ?: JSONObject.NULL)
-                        put("positionInParent", p.positionInParent)
-                        put("roomId", p.roomId ?: JSONObject.NULL)
-                    })
-                }
-            })
-            put("panelMetrics", JSONArray().also { arr ->
-                panelMetrics.forEach { pm ->
-                    arr.put(JSONObject().apply {
-                        put("panelId", pm.panelId)
-                        put("metricId", pm.metricId)
-                        put("position", pm.position)
-                    })
-                }
-            })
-            put("surveys", JSONArray().also { arr ->
-                surveys.forEach { s ->
-                    arr.put(JSONObject().apply {
-                        put("id", s.id)
-                        put("title", s.title)
-                        put("description", s.description ?: JSONObject.NULL)
-                        put("createdAt", s.createdAt)
-                        put("isArchived", s.isArchived)
-                        put("deletedAt", s.deletedAt ?: JSONObject.NULL)
-                    })
-                }
-            })
-            put("surveyQuestions", JSONArray().also { arr ->
-                questions.forEach { q ->
-                    arr.put(JSONObject().apply {
-                        put("id", q.id)
-                        put("surveyId", q.surveyId)
-                        put("prompt", q.prompt)
-                        put("type", q.type)
-                        put("config", q.config)
-                        put("sortOrder", q.sortOrder)
-                        put("isRequired", q.isRequired)
-                    })
-                }
-            })
-            put("surveyResponses", JSONArray().also { arr ->
-                responses.forEach { r ->
-                    arr.put(JSONObject().apply {
-                        put("id", r.id)
-                        put("surveyId", r.surveyId)
-                        put("metricId", r.metricId ?: JSONObject.NULL)
-                        put("completedAt", r.completedAt)
-                        put("deletedAt", r.deletedAt ?: JSONObject.NULL)
-                        put("tzOffsetMin", r.tzOffsetMin ?: JSONObject.NULL)
-                        put("tzId", r.tzId ?: JSONObject.NULL)
-                    })
-                }
-            })
-            put("answers", JSONArray().also { arr ->
-                answers.forEach { a ->
-                    arr.put(JSONObject().apply {
-                        put("id", a.id)
-                        put("responseId", a.responseId)
-                        put("questionId", a.questionId)
-                        put("valueNumeric", a.valueNumeric ?: JSONObject.NULL)
-                        put("valueText", a.valueText ?: JSONObject.NULL)
-                    })
-                }
-            })
-            put("rooms", JSONArray().also { arr ->
-                allRooms.forEach { r ->
-                    arr.put(JSONObject().apply {
-                        put("id", r.id)
-                        put("name", r.name)
-                        put("config", r.config)
-                        put("createdAt", r.createdAt)
-                        put("isArchived", r.isArchived)
-                        put("deletedAt", r.deletedAt ?: JSONObject.NULL)
-                    })
-                }
-            })
-            put("roomSessions", JSONArray().also { arr ->
-                roomSessions.forEach { rs ->
-                    arr.put(JSONObject().apply {
-                        put("id", rs.id)
-                        put("roomId", rs.roomId)
-                        put("startedAt", rs.startedAt)
-                        put("endedAt", rs.endedAt ?: JSONObject.NULL)
-                        put("pausedAccumMs", rs.pausedAccumMs)
-                        put("pauseStartedAt", rs.pauseStartedAt ?: JSONObject.NULL)
-                        put("paramsJson", rs.paramsJson ?: JSONObject.NULL)
-                        put("deletedAt", rs.deletedAt ?: JSONObject.NULL)
-                        put("tzOffsetMin", rs.tzOffsetMin ?: JSONObject.NULL)
-                        put("tzId", rs.tzId ?: JSONObject.NULL)
-                    })
-                }
-            })
-            put("annotations", JSONArray().also { arr ->
-                annotations.forEach { a ->
-                    arr.put(JSONObject().apply {
-                        put("id", a.id)
-                        put("entryKind", a.entryKind)
-                        put("entryId", a.entryId)
-                        put("text", a.text)
-                        put("tags", a.tags ?: JSONObject.NULL)
-                        put("createdAt", a.createdAt)
-                        put("updatedAt", a.updatedAt)
-                        put("deletedAt", a.deletedAt ?: JSONObject.NULL)
-                    })
-                }
-            })
-            put("surveyVersions", JSONArray().also { arr ->
-                surveyVersions.forEach { v ->
-                    arr.put(JSONObject().apply {
-                        put("id", v.id)
-                        put("surveyId", v.surveyId)
-                        put("snapshotJson", v.snapshotJson)
-                        put("effectiveFrom", v.effectiveFrom)
-                    })
-                }
-            })
-        }
+        val json = buildExportJson(
+            writerInstallId = writerInstallId,
+            pulses = pulses, notes = notes, audios = audios, hues = hues,
+            metrics = metrics, entries = entries, tags = tags,
+            annotations = annotations, goalHistoryM = goalHistoryM,
+            goalHistoryP = goalHistoryP, allRooms = allRooms,
+            roomSessions = roomSessions, panels = panels,
+            panelMetrics = panelMetrics, surveys = surveys,
+            questions = questions, responses = responses, answers = answers,
+            surveyVersions = surveyVersions, displayNames = displayNames,
+        )
 
-        // ── Merge with what is already backed up, then write ──────────────
-        // The backup must never lose an entry. Parse every existing copy of
-        // data.json (the canonical file, any same-named duplicate, any
-        // conflict copy from an earlier heal) and merge them into the fresh
-        // export: an entry that exists anywhere is retained. Identity is
-        // per-array — id plus an immutable field like timestamp, so a
-        // reinstall with reset autoincrement ids cannot silently replace old
-        // history. When the same entry exists on both sides the live
-        // database's version wins, so in-app edits still propagate. Layout
-        // state (panels, panelMetrics) mirrors current state only and is not
-        // merged. Once written, the extra copies are deleted — their entries
-        // are in the canonical file by construction, so duplicates and
-        // conflict copies never accumulate.
-        val dataJsonCopies = rootFiles.filter {
-            it.name == "data.json" || it.name?.matches(DATA_JSON_CONFLICT) == true
-        }
-        val parsedCopies = dataJsonCopies.mapNotNull { f ->
-            val text = runCatching {
-                cr.openInputStream(f.uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
-            }.getOrNull()
-            val parsed = text?.let { t -> runCatching { JSONObject(t) }.getOrNull() }
-            if (parsed != null) Triple(f, text, parsed) else null
-        }
-        mergeRetainedEntries(
+        // (dataJsonCopies/parsedCopies were read before the ingest step —
+        // the same parsed copies feed both ingestion and this merge.)
+        MergeCore.mergeRetainedEntries(
             fresh = json,
             olds = parsedCopies
                 .sortedByDescending { runCatching { it.first.lastModified() }.getOrDefault(0L) }
                 .map { it.third },
         )
+        // ── FULL PHYSICAL SEPARATION (SYNC_ENGINE_SPEC.md §10, Jim) ────
+        // Each room folder is the SOLE machine record of its room. The
+        // per-room records are extracted from the merged export FIRST (their
+        // uid sets ARE the closures), then every room's content is stripped
+        // from the main record: main data.json = the user's GENERAL data
+        // plus their own room definitions (how deletions propagate between
+        // their devices). Foreign-authored rows never enter the main record.
+        val roomUidById = allRooms.associate { it.id to it.uid }
+        val metricUidById = metrics.associate { it.id to it.uid }
+        val roomRecords: Map<Long, JSONObject> = roomDirNames.keys.mapNotNull { rid ->
+            val roomUid = roomUidById[rid]?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val owned = roomOwned.filterValues { it == rid }.keys
+                .mapNotNull { metricUidById[it] }.toSet()
+            rid to com.eumeter.app.domain.sync.RoomScope.filterRecord(json, roomUid, owned)
+        }.toMap()
+        run {
+            val linkedUids = sharedRoomSync.links().map { it.roomUid }.toSet()
+            val ownUserUid = settings.getOrCreateUserUid()
+            val foreignWriters = buildSet {
+                val known = runCatching { JSONObject(settings.knownWriters.first()) }
+                    .getOrDefault(JSONObject())
+                known.keys().forEach { w ->
+                    val uu = known.optJSONObject(w)?.optString("userUid")
+                        ?.takeIf { it.isNotBlank() }
+                    if (uu != null && uu != ownUserUid) add(w)
+                }
+            }
+            // Jim's balance (2026-08-25): an UNSHARED room may explicitly
+            // opt back into the personal record ("personalRecord" in its
+            // config — offered at create-room and in room settings). Shared
+            // or joined rooms can NEVER opt in — the separation is the trust
+            // guarantee — so any shared mark or link overrides the flag.
+            val sharedMarks = settings.sharedRoomUids.first()
+            val personalRids = roomDirNames.keys.filter { rid ->
+                val r = liveRoomsById[rid] ?: return@filter false
+                configFlag(r.config, "personalRecord") &&
+                    !configFlag(r.config, "sharedLive") &&
+                    r.uid !in linkedUids && r.uid !in sharedMarks
+            }.toSet()
+            if (personalRids.isNotEmpty()) {
+                diag("SEPARATION ${personalRids.size} room(s) explicitly opted into the personal record")
+            }
+            val stripped = com.eumeter.app.domain.sync.RoomScope.stripRoomScope(
+                json, roomRecords.filterKeys { it !in personalRids }.values,
+                linkedUids, foreignWriters,
+            )
+            if (stripped.isNotEmpty()) {
+                diag(
+                    "SEPARATION room content kept out of the main record: " +
+                        stripped.entries.joinToString { "${it.key}=${it.value}" },
+                )
+            }
+        }
+
+        // Per-writer journal watermarks (SYNC_ENGINE_SPEC.md §5): the highest
+        // stamp of each writer's rows this snapshot includes — computed AFTER
+        // the separation strip, so a watermark never vouches for a row whose
+        // file home is a room record. A writer may safely compact its journal
+        // up to its own watermark here.
+        run {
+            val marks = JSONObject()
+            for (table in MergeCore.MERGE_IDENTITY.keys) {
+                val arr = json.optJSONArray(table) ?: continue
+                for (i in 0 until arr.length()) {
+                    val row = arr.optJSONObject(i) ?: continue
+                    val w = (row.opt("writerId") as? String)?.takeIf { it.isNotBlank() } ?: continue
+                    val s = MergeCore.stampOf(row)
+                    if (s > marks.optLong(w, 0L)) marks.put(w, s)
+                }
+            }
+            json.put("journalWatermarks", marks)
+        }
         val mergedText = json.toString(2)
 
         // exportedAt changes every run; ignore it when deciding whether the
@@ -925,7 +1613,7 @@ class BackupUseCase @Inject constructor(
         if (!adoptedUnreadable) {
             target = when {
                 adoptedCorrupt -> {
-                    val conflictName = conflictNameFor("data.json", rootNames)
+                    val conflictName = MergeCore.conflictNameFor("data.json", rootNames)
                     if (runCatching { adopted!!.renameTo(conflictName) }.getOrDefault(false)) {
                         rootNames += conflictName
                         // Empty prefetch: rootFiles still lists the old name.
@@ -940,7 +1628,7 @@ class BackupUseCase @Inject constructor(
         }
         if (target != null) {
             val dataChanged = adoptedText == null ||
-                adoptedText.replace(EXPORTED_AT_LINE, "") != mergedText.replace(EXPORTED_AT_LINE, "")
+                MergeCore.snapshotChanged(adoptedText, mergedText)
             if (dataChanged) {
                 cr.openOutputStream(target.uri, "wt")
                     ?.bufferedWriter()
@@ -960,7 +1648,7 @@ class BackupUseCase @Inject constructor(
                 if (parsedCopies.any { it.first.uri == f.uri }) {
                     runCatching { f.delete() }
                 } else if (f.name == "data.json") {
-                    val conflictName = conflictNameFor("data.json", rootNames)
+                    val conflictName = MergeCore.conflictNameFor("data.json", rootNames)
                     if (runCatching { f.renameTo(conflictName) }.getOrDefault(false)) {
                         rootNames += conflictName
                     }
@@ -968,112 +1656,133 @@ class BackupUseCase @Inject constructor(
             }
         }
 
-        // ── Per-room data.json — a room is a SUB-APP ─────────────────────
-        // Each room's folder carries its own complete machine record in the
-        // EXACT schema of the main data.json, filtered to the room: the room
-        // row, its sessions, its metrics with all their entries, session-
-        // linked captures, goal history, and its surveys with the responses
-        // linked to it. Take the folder and you have the room. Regenerated
-        // from the merged record every run; the main data.json remains the
-        // single complete store.
+        // ── Per-room record — a room is a SUB-APP, fully separated ───────
+        // EVERY room folder is the sole machine record of its room and a
+        // full sync surface (SYNC_ENGINE_SPEC.md §10): merged with whatever
+        // other writers (this user's other devices, or other participants)
+        // left there, watermarked, and accompanied by this writer's room
+        // journal — never a blind overwrite, no shared-vs-unshared special
+        // case. "Sharing" is nothing but letting someone else reach the
+        // folder.
         if (liveRoomsById.isNotEmpty()) {
-            fun longAt(o: JSONObject, key: String): Long? = (o.opt(key) as? Number)?.toLong()
-            fun filterArr(name: String, pred: (JSONObject) -> Boolean): JSONArray {
-                val out = JSONArray()
-                val arr = json.optJSONArray(name) ?: return out
-                for (i in 0 until arr.length()) {
-                    arr.optJSONObject(i)?.let { if (pred(it)) out.put(it) }
-                }
-                return out
-            }
             for ((rid, label) in roomDirNames) {
                 val roomDirForData = roomDirOf(rid) ?: continue
-                val roomMetricIds  = roomOwned.filterValues { it == rid }.keys
-                val sessionIds     = roomSessions.filter { it.roomId == rid }.map { it.id }.toSet()
-                val surveyIds = buildSet {
-                    liveRoomsById[rid]?.config?.let { cfg ->
-                        runCatching { JSONObject(cfg).optLong("startSurveyId", -1L) }.getOrDefault(-1L)
-                            .takeIf { it > 0 }?.let { add(it) }
-                    }
-                    metrics.filter { it.id in roomMetricIds }.forEach { m -> m.surveyId?.let { add(it) } }
-                }
-                val startResponseIds = buildSet {
-                    roomSessions.filter { it.roomId == rid }.forEach { sess ->
-                        sess.paramsJson?.let { pj ->
-                            runCatching { JSONObject(pj).optLong("startSurveyResponseId", -1L) }
-                                .getOrDefault(-1L).takeIf { it > 0 }?.let { add(it) }
-                        }
-                    }
-                }
-                val roomJson = JSONObject().apply {
-                    put("version", 1)
-                    put("kind", "eumeter-room-data")
-                    put(
-                        "room",
-                        json.optJSONArray("rooms")?.let { arr ->
-                            (0 until arr.length()).asSequence()
-                                .mapNotNull { arr.optJSONObject(it) }
-                                .firstOrNull { it.optLong("id") == rid }
-                        } ?: JSONObject.NULL,
+                val roomUid = roomUidById[rid]?.takeIf { it.isNotBlank() } ?: continue
+                val record = roomRecords[rid] ?: continue
+                runCatching {
+                    filesWritten += writeRoomRecord(
+                        cr, roomDirForData, record, roomUid, "rooms/$label",
+                        writerInstallId, changedPaths,
                     )
-                    put("sessions", filterArr("roomSessions") { it.optLong("roomId") == rid })
-                    put("metrics", filterArr("metrics") { it.optLong("id") in roomMetricIds })
-                    put("metricEntries", filterArr("metricEntries") {
-                        it.optLong("metricId") in roomMetricIds ||
-                            longAt(it, "sessionId")?.let { s -> s in sessionIds } == true
-                    })
-                    put("pulses", filterArr("pulses") {
-                        longAt(it, "sessionId")?.let { s -> s in sessionIds } == true ||
-                            longAt(it, "roomId") == rid
-                    })
-                    put("notes", filterArr("notes") {
-                        longAt(it, "sessionId")?.let { s -> s in sessionIds } == true ||
-                            longAt(it, "roomId") == rid
-                    })
-                    put("hues", filterArr("hues") {
-                        longAt(it, "sessionId")?.let { s -> s in sessionIds } == true ||
-                            longAt(it, "roomId") == rid
-                    })
-                    put("audioRecordings", filterArr("audioRecordings") {
-                        longAt(it, "sessionId")?.let { s -> s in sessionIds } == true ||
-                            longAt(it, "roomId") == rid
-                    })
-                    put("goalExprHistory", filterArr("goalExprHistory") {
-                        it.optLong("metricId") in roomMetricIds
-                    })
-                    put("surveys", filterArr("surveys") { it.optLong("id") in surveyIds })
-                    put("surveyQuestions", filterArr("surveyQuestions") { it.optLong("surveyId") in surveyIds })
-                    put("surveyVersions", filterArr("surveyVersions") { it.optLong("surveyId") in surveyIds })
-                    put("surveyResponses", filterArr("surveyResponses") {
-                        it.optLong("id") in startResponseIds ||
-                            longAt(it, "metricId")?.let { m -> m in roomMetricIds } == true
-                    })
-                }
-                val includedResponses = buildSet {
-                    roomJson.optJSONArray("surveyResponses")?.let { arr ->
-                        for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { add(it.optLong("id")) }
-                    }
-                }
-                roomJson.put("answers", filterArr("answers") { it.optLong("responseId") in includedResponses })
-                if (writeTextFile(
-                        cr, roomDirForData, "data.json", roomJson.toString(2),
-                        listing = roomDirForData.listFiles(), dirName = "rooms/$label", disposable = true,
+                }.onFailure { diag("ROOM-RECORD-FAIL rooms/$label: ${it.message}") }
+            }
+            // Linked rooms (joined from someone else's share): same record,
+            // THEIR folder too. A refused write means view-only access —
+            // changes stay local, said plainly, retried every run.
+            for (link in sharedRoomSync.links()) {
+                val rid = allRooms.firstOrNull { it.uid == link.roomUid && it.deletedAt == null }?.id
+                    ?: continue
+                val record = roomRecords[rid] ?: continue
+                val dir = runCatching {
+                    DocumentFile.fromTreeUri(context, Uri.parse(link.uri))
+                }.getOrNull() ?: continue
+                val label = "linked-rooms/${link.roomName.ifBlank { link.roomUid.take(8) }}"
+                val res = runCatching {
+                    writeRoomRecord(
+                        cr, dir, record, link.roomUid, label, writerInstallId, changedPaths,
                     )
-                ) {
-                    filesWritten++
-                    changedPaths += "rooms/$label/data.json"
+                }
+                if (res.isFailure) {
+                    if (!link.readOnly) {
+                        sharedRoomSync.updateLink(link.roomUid) { it.copy(readOnly = true) }
+                    }
+                    reportNotes += "shared room '${link.roomName.ifBlank { "linked" }}' is " +
+                        "view-only — your changes stay on this device"
+                    diag("ROOM-READONLY ${link.roomUid.take(8)}: ${res.exceptionOrNull()?.message}")
+                } else {
+                    filesWritten += res.getOrDefault(0)
+                    if (link.readOnly) {
+                        sharedRoomSync.updateLink(link.roomUid) { it.copy(readOnly = false) }
+                    }
                 }
             }
         }
 
         mark("data.json")
 
+        // ── Per-writer journal (SYNC_ENGINE_SPEC.md §5) ──────────────────
+        // Our own rows stamped since the last journaled watermark, appended
+        // to a LOCAL mirror (filesDir) and mirrored to
+        // journal/<writerId>.jsonl. Only this install ever writes that file —
+        // same-file write races are structurally impossible — and the cloud
+        // copy is always rewritten whole from the mirror, so it self-heals
+        // from any divergence. Rows come from the MERGED export json, so a
+        // journal line is exactly the row the snapshot carries.
+        run {
+            val mirror = File(context.filesDir, "sync-journal-${folderUri.toString().hashCode()}.jsonl")
+            val mirrorText = runCatching { mirror.readText() }.getOrDefault("")
+            val watermark = Journal.maxStamp(mirrorText)
+            val newLines = StringBuilder()
+            for (table in MergeCore.MERGE_IDENTITY.keys) {
+                val arr = json.optJSONArray(table) ?: continue
+                for (i in 0 until arr.length()) {
+                    val row = arr.optJSONObject(i) ?: continue
+                    if ((row.opt("writerId") as? String) != writerInstallId) continue
+                    if (MergeCore.stampOf(row) <= watermark) continue
+                    newLines.append(Journal.line(table, row)).append('\n')
+                }
+            }
+            if (newLines.isNotEmpty() || mirrorText.isNotBlank()) {
+                var content = mirrorText.ifBlank { Journal.headerLine(writerInstallId) + "\n" }
+                if (newLines.isNotEmpty()) {
+                    content = content.trimEnd('\n') + "\n" + newLines
+                    runCatching { mirror.writeText(content) }
+                }
+                runCatching {
+                    val journalDir = findOrCreateDirectory(cr, root, rootFilesHealed, Journal.DIR_NAME)
+                    // Compaction: everything just exported is in the snapshot
+                    // written above, so once the live journal outgrows its
+                    // budget, archive it wholesale (decision: retain) and
+                    // start fresh. Truncate ONLY after the archive verifiably
+                    // landed.
+                    if (content.length > 384_000) {
+                        val archiveDir = findOrCreateDirectory(
+                            cr, journalDir, journalDir.listFiles(), Journal.ARCHIVE_DIR_NAME,
+                        )
+                        val archiveName = "$writerInstallId-${Journal.maxStamp(content)}.jsonl"
+                        val archivedOk = runCatching {
+                            writeTextFile(
+                                cr, archiveDir, archiveName, content,
+                                listing = archiveDir.listFiles(), dirName = "journal/archive",
+                            )
+                            true
+                        }.getOrDefault(false)
+                        if (archivedOk) {
+                            content = Journal.headerLine(writerInstallId) + "\n"
+                            runCatching { mirror.writeText(content) }
+                            diag("JOURNAL compacted to archive/$archiveName")
+                        }
+                    }
+                    if (writeTextFile(
+                            cr, journalDir, Journal.fileNameFor(writerInstallId), content,
+                            listing = journalDir.listFiles(), dirName = Journal.DIR_NAME,
+                        )
+                    ) {
+                        filesWritten++
+                        changedPaths += "journal/${Journal.fileNameFor(writerInstallId)}"
+                    }
+                }.onFailure { diag("JOURNAL-FAIL ${it.message}") }
+            }
+        }
+        mark("journal")
+
         // ── Readable projections (standing-notes/ + exports/) ────────────
         // Derived, disposable views of the database — regenerated wholesale on
         // every backup so app-side edits, renames and deletions propagate. The
         // app owns both folders: anything it didn't generate this run is
-        // pruned. data.json stays the single complete record; these are
-        // read-only conveniences and are never read back.
+        // pruned. The machine records (main data.json + each room's own
+        // record) are the source; these are read-only conveniences and are
+        // never read back.
         //   standing-notes/ — every NOTE metric (standing note) as a real markdown file, always.
         //   exports/   — metrics with the "exportAsFile" config flag, as a
         //                dated .md log (text-like) or .csv (numeric / survey).
@@ -1376,7 +2085,7 @@ class BackupUseCase @Inject constructor(
                                 changedPaths += "audio/$name (deleted verified-identical duplicate)"
                             }
                         } else {
-                            val conflictName = conflictNameFor(name, names)
+                            val conflictName = MergeCore.conflictNameFor(name, names)
                             if (runCatching { extra.renameTo(conflictName) }.getOrDefault(false)) {
                                 names += conflictName
                                 changedPaths += "audio/$conflictName (divergent duplicate preserved)"
@@ -1597,6 +2306,17 @@ class BackupUseCase @Inject constructor(
         // from the base level — a room is the same app, sectioned.
         if (liveRoomsById.isNotEmpty()) {
             val metricNames = metrics.associate { it.id to it.name }
+            // Attribution (SYNC_ENGINE_SPEC.md §10): inside rooms — the shared
+            // surface — every line names its recorder when it wasn't us.
+            val knownWritersJson = runCatching {
+                org.json.JSONObject(settings.knownWriters.first())
+            }.getOrDefault(org.json.JSONObject())
+            fun recorderSuffix(writerId: String?): String {
+                if (writerId.isNullOrBlank() || writerId == writerInstallId) return ""
+                val n = RoomSyncSupport.writerDisplay(knownWritersJson, writerId)
+                    ?: "another device"
+                return "  · by $n"
+            }
             for (room in liveRoomsById.values) try {
                 val label   = roomDirNames[room.id] ?: continue
                 val roomDir = roomDirOf(room.id) ?: continue
@@ -1611,7 +2331,8 @@ class BackupUseCase @Inject constructor(
                         ?: e.valueText ?: ""
                     val note = e.note?.takeIf { it.isNotBlank() }?.let { "  \u2014  $it" } ?: ""
                     return "- ${com.eumeter.app.domain.formatAtRecordedOffset(e.timestamp, e.tzOffsetMin)} \u00b7 " +
-                        "${metricNames[e.metricId] ?: "metric-${e.metricId}"}: $value$note"
+                        "${metricNames[e.metricId] ?: "metric-${e.metricId}"}: $value$note" +
+                        recorderSuffix(e.writerId)
                 }
 
                 fun sessionDoc(sess: com.eumeter.app.data.local.entity.RoomSessionEntity): String = buildString {
@@ -1642,22 +2363,26 @@ class BackupUseCase @Inject constructor(
                         pulses.filter { it.sessionId == sess.id && it.deletedAt == null }.forEach { pu ->
                             add(pu.timestamp to (
                                 "- ${com.eumeter.app.domain.formatAtRecordedOffset(pu.timestamp, pu.tzOffsetMin)} \u00b7 pulse ${pu.score}" +
-                                    (pu.note?.takeIf { it.isNotBlank() }?.let { "  \u2014  $it" } ?: "")
+                                    (pu.note?.takeIf { it.isNotBlank() }?.let { "  \u2014  $it" } ?: "") +
+                                    recorderSuffix(pu.writerId)
                             ))
                         }
                         notes.filter { it.sessionId == sess.id && it.deletedAt == null }.forEach { n ->
                             add(n.timestamp to
-                                "- ${com.eumeter.app.domain.formatAtRecordedOffset(n.timestamp, n.tzOffsetMin)} \u00b7 note: ${n.text}")
+                                "- ${com.eumeter.app.domain.formatAtRecordedOffset(n.timestamp, n.tzOffsetMin)} \u00b7 note: ${n.text}" +
+                                recorderSuffix(n.writerId))
                         }
                         hues.filter { it.sessionId == sess.id && it.deletedAt == null }.forEach { h ->
                             add(h.timestamp to
-                                "- ${com.eumeter.app.domain.formatAtRecordedOffset(h.timestamp, h.tzOffsetMin)} \u00b7 hue ${String.format("#%08X", h.colorArgb)}")
+                                "- ${com.eumeter.app.domain.formatAtRecordedOffset(h.timestamp, h.tzOffsetMin)} \u00b7 hue ${String.format("#%08X", h.colorArgb)}" +
+                                recorderSuffix(h.writerId))
                         }
                         audios.filter { it.sessionId == sess.id && it.deletedAt == null }.forEach { a ->
                             val aName = displayNames[a.id] ?: "${a.timestamp}.m4a"
                             add(a.timestamp to (
                                 "- ${com.eumeter.app.domain.formatAtRecordedOffset(a.timestamp, a.tzOffsetMin)} \u00b7 audio $aName (${formatDuration(a.durationMs)})" +
-                                    (a.text?.takeIf { it.isNotBlank() }?.let { "  \u2014  $it" } ?: "")
+                                    (a.text?.takeIf { it.isNotBlank() }?.let { "  \u2014  $it" } ?: "") +
+                                    recorderSuffix(a.writerId)
                             ))
                         }
                     }
@@ -1685,21 +2410,25 @@ class BackupUseCase @Inject constructor(
                     pulses.filter { it.roomId == room.id && it.sessionId == null && it.deletedAt == null }.forEach { pu ->
                         add(pu.timestamp to (
                             "- ${com.eumeter.app.domain.formatAtRecordedOffset(pu.timestamp, pu.tzOffsetMin)} \u00b7 pulse ${pu.score}" +
-                                (pu.note?.takeIf { it.isNotBlank() }?.let { "  \u2014  $it" } ?: "")
+                                (pu.note?.takeIf { it.isNotBlank() }?.let { "  \u2014  $it" } ?: "") +
+                                recorderSuffix(pu.writerId)
                         ))
                     }
                     notes.filter { it.roomId == room.id && it.sessionId == null && it.deletedAt == null }.forEach { n ->
                         add(n.timestamp to
-                            "- ${com.eumeter.app.domain.formatAtRecordedOffset(n.timestamp, n.tzOffsetMin)} \u00b7 note: ${n.text}")
+                            "- ${com.eumeter.app.domain.formatAtRecordedOffset(n.timestamp, n.tzOffsetMin)} \u00b7 note: ${n.text}" +
+                            recorderSuffix(n.writerId))
                     }
                     hues.filter { it.roomId == room.id && it.sessionId == null && it.deletedAt == null }.forEach { h ->
                         add(h.timestamp to
-                            "- ${com.eumeter.app.domain.formatAtRecordedOffset(h.timestamp, h.tzOffsetMin)} \u00b7 hue ${String.format("#%08X", h.colorArgb)}")
+                            "- ${com.eumeter.app.domain.formatAtRecordedOffset(h.timestamp, h.tzOffsetMin)} \u00b7 hue ${String.format("#%08X", h.colorArgb)}" +
+                            recorderSuffix(h.writerId))
                     }
                     audios.filter { it.roomId == room.id && it.sessionId == null && it.deletedAt == null }.forEach { a ->
                         val aName = displayNames[a.id] ?: "${a.timestamp}.m4a"
                         add(a.timestamp to
-                            "- ${com.eumeter.app.domain.formatAtRecordedOffset(a.timestamp, a.tzOffsetMin)} \u00b7 audio $aName (${formatDuration(a.durationMs)})")
+                            "- ${com.eumeter.app.domain.formatAtRecordedOffset(a.timestamp, a.tzOffsetMin)} \u00b7 audio $aName (${formatDuration(a.durationMs)})" +
+                            recorderSuffix(a.writerId))
                     }
                 }
                 if (outside.isNotEmpty() || looseCapLines.isNotEmpty()) {
@@ -1882,6 +2611,9 @@ class BackupUseCase @Inject constructor(
         }
         val flakesCaught = runDiagnostics.count { "FLAKE-CAUGHT" in it }
         val finalReport = "$report · via $trigger" +
+            (ingestSummary?.let { " · $it" } ?: "") +
+            (sharedIngestSummary?.let { " · $it" } ?: "") +
+            (if (reportNotes.isNotEmpty()) " · " + reportNotes.distinct().joinToString(" · ") else "") +
             (if (healedDuplicates > 0) " · healed $healedDuplicates duplicate(s)" else "") +
             (if (flakesCaught > 0) " · caught $flakesCaught listing flake(s) — duplicates PREVENTED" else "") +
             " · took ${"%.1f".format((System.currentTimeMillis() - runT0) / 1000.0)}s"
@@ -1893,42 +2625,30 @@ class BackupUseCase @Inject constructor(
         // this folder is treated as a provider error, never as "create anew".
         settings.setBackupInitializedUri(folderUri.toString())
 
+        // Post-run fingerprint (our own writes changed the folder metadata it
+        // includes) so the next unchanged scheduled run takes the fast path.
+        runCatching {
+            settings.setSyncFingerprint(computeSyncFingerprint(folderUri, root.listFiles()))
+            settings.setLastFullSyncAt(System.currentTimeMillis())
+        }
+
+        // Hand the finished record to eusync (Jim: eumeter writes, eusync
+        // carries): an explicit broadcast — cheap, silent, and a no-op when
+        // eusync isn't installed. This is the whole seam between the apps.
+        runCatching {
+            context.sendBroadcast(
+                android.content.Intent("com.eumeter.eusync.action.SYNC_NOW")
+                    .setPackage("com.eumeter.eusync"),
+            )
+        }
+
         return BackupResult.Success(filesWritten = filesWritten, filesCopied = filesCopied)
     }
 
-    /**
-     * Merge-retention for data.json: appends to each mergeable array in
-     * [fresh] every entry from [olds] whose identity key is absent, so no
-     * entry that was ever backed up disappears from the backup. [olds] are
-     * ordered newest-first; the fresh (live database) version always wins for
-     * a matching identity, so edits propagate. Arrays without an entry in
-     * [MERGE_IDENTITY] (panels, panelMetrics — pure layout) are left as the
-     * fresh export produced them.
-     */
-    private fun mergeRetainedEntries(fresh: JSONObject, olds: List<JSONObject>) {
-        if (olds.isEmpty()) return
-        for ((arrayName, keyFields) in MERGE_IDENTITY) {
-            val freshArr = fresh.optJSONArray(arrayName) ?: continue
-            val seen = mutableSetOf<String>()
-            for (i in 0 until freshArr.length()) {
-                freshArr.optJSONObject(i)?.let { seen += identityKey(it, keyFields) }
-            }
-            for (old in olds) {
-                val oldArr = old.optJSONArray(arrayName) ?: continue
-                for (i in 0 until oldArr.length()) {
-                    val entry = oldArr.optJSONObject(i) ?: continue
-                    val key = identityKey(entry, keyFields)
-                    if (key !in seen) {
-                        seen += key
-                        freshArr.put(entry)
-                    }
-                }
-            }
-        }
-    }
-
-    private fun identityKey(entry: JSONObject, fields: List<String>): String =
-        fields.joinToString("\u0000") { f -> entry.opt(f)?.toString() ?: "null" }
+    // Merge-retention, identity keys, conflict naming and volatile-line
+    // normalization live in [MergeCore] (domain/sync) — pure, JVM-tested, and
+    // shared with the coming sync-engine ingestion. This class keeps only the
+    // SAF/provider I/O around them.
 
     /**
      * Writes [content] to [filename] in [dir] — idempotently. Returns true if
@@ -2123,7 +2843,7 @@ class BackupUseCase @Inject constructor(
                         if (alreadyPreserved) {
                             true
                         } else {
-                            val conflictName = conflictNameFor(childName, canonicalByName.keys)
+                            val conflictName = MergeCore.conflictNameFor(childName, canonicalByName.keys)
                             val copied = runCatching { copyIntoVerified(cr, child, canonical, conflictName) }
                                 .getOrNull()
                             if (copied != null) canonicalByName[conflictName] = copied
@@ -2188,17 +2908,7 @@ class BackupUseCase @Inject constructor(
             val text = runCatching {
                 cr.openInputStream(f.uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
             }.getOrNull() ?: return null
-            val lines = text.lines()
-            // Volatile lines are stripped ONLY in the header zone (before the
-            // first blank line): a body line that happens to start with
-            // "date: " is USER CONTENT and must count in the comparison —
-            // never risk deleting a copy over stripped body text.
-            val firstBlank = lines.indexOfFirst { it.isBlank() }.let { if (it < 0) lines.size else it }
-            return lines.mapIndexed { i, l ->
-                if (i < firstBlank &&
-                    (l.startsWith("date: ") || l.startsWith("updated: ") || l.contains("\"exportedAt\""))
-                ) null else l.trimEnd()
-            }.filterNotNull().joinToString("\n").trim()
+            return MergeCore.normalizeVolatileText(text)
         }
         val na = norm(a) ?: return false
         val nb = norm(b) ?: return false
@@ -2207,29 +2917,8 @@ class BackupUseCase @Inject constructor(
 
     /** Existing "<base>.conflict-N.<ext>" siblings of [name] in [byName]. */
     private fun conflictSiblings(name: String, byName: Map<String, DocumentFile>): List<DocumentFile> {
-        val base = name.substringBeforeLast('.')
-        val ext  = name.substringAfterLast('.', "")
-        val regex = if (ext.isEmpty()) {
-            Regex("^" + Regex.escape(name) + "\\.conflict-\\d+$")
-        } else {
-            Regex("^" + Regex.escape(base) + "\\.conflict-\\d+\\." + Regex.escape(ext) + "$")
-        }
+        val regex = MergeCore.conflictSiblingRegex(name)
         return byName.filterKeys { it.matches(regex) }.values.toList()
-    }
-
-    /**
-     * Conflict-preservation name for [name]: "data.json" → "data.conflict-1.json"
-     * (marker before the extension so the file keeps its MIME type), first free N.
-     */
-    private fun conflictNameFor(name: String, taken: Collection<String>): String {
-        val base = name.substringBeforeLast('.')
-        val ext  = name.substringAfterLast('.', "")
-        var i = 1
-        while (true) {
-            val candidate = if (ext.isEmpty()) "$name.conflict-$i" else "$base.conflict-$i.$ext"
-            if (taken.none { it.equals(candidate, ignoreCase = true) }) return candidate
-            i++
-        }
     }
 
     /**
@@ -2319,7 +3008,7 @@ class BackupUseCase @Inject constructor(
                     diag("HEAL disposable projection duplicate '${dir.name}/$filename' — stale sibling deleted")
                     runCatching { extra.delete() }
                 } else {
-                    val conflictName = conflictNameFor(filename, names)
+                    val conflictName = MergeCore.conflictNameFor(filename, names)
                     if (runCatching { extra.renameTo(conflictName) }.getOrDefault(false)) {
                         names += conflictName
                     }
@@ -2696,36 +3385,8 @@ class BackupUseCase @Inject constructor(
     }
 
     companion object {
-        private val EXPORTED_AT_LINE = Regex("\"exportedAt\":\\s*\\d+,?")
-
-        private val DATA_JSON_CONFLICT = Regex("^data\\.conflict-\\d+\\.json$")
-
-        /**
-         * Per-array identity for the data.json merge. id alone is not stable
-         * across reinstalls (Room autoincrement resets), so an immutable
-         * companion field is included: two records are "the same entry" only
-         * when BOTH match. Same identity → live DB version wins (edits
-         * propagate); different identity → both are kept.
-         */
-        private val MERGE_IDENTITY = mapOf(
-            "pulses"          to listOf("id", "timestamp"),
-            "notes"           to listOf("id", "timestamp"),
-            "audioRecordings" to listOf("id", "timestamp"),
-            "hues"            to listOf("id", "timestamp"),
-            "metrics"         to listOf("id", "createdAt"),
-            "metricEntries"   to listOf("id", "metricId", "timestamp"),
-            "tags"            to listOf("id", "name"),
-            "surveys"         to listOf("id", "createdAt"),
-            "surveyQuestions" to listOf("id", "surveyId", "prompt"),
-            "surveyResponses" to listOf("id", "surveyId", "completedAt"),
-            "answers"         to listOf("id", "responseId", "questionId"),
-            "surveyVersions"  to listOf("id", "surveyId", "effectiveFrom"),
-            "annotations"     to listOf("id", "entryKind", "entryId"),
-            "rooms"           to listOf("id", "createdAt"),
-            "roomSessions"    to listOf("id", "roomId", "startedAt"),
-            "goalExprHistory"      to listOf("id", "metricId", "effectiveFrom"),
-            "panelGoalExprHistory" to listOf("id", "panelId", "effectiveFrom"),
-        )
+        // Merge identity, conflict-name and exportedAt regexes live in
+        // [MergeCore] (domain/sync).
 
         // Process-wide, not per-instance: BackupUseCase is unscoped and has
         // three entry points (manual button, on-open trigger, daily worker).

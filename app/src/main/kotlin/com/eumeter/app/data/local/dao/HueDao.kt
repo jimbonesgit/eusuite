@@ -4,8 +4,13 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import com.eumeter.app.data.local.entity.HueEntity
+import com.eumeter.app.data.local.entity.SyncHistoryEntity
+import com.eumeter.app.data.local.entity.historyRowFor
+import com.eumeter.app.data.local.entity.toHistoryJson
+import com.eumeter.app.domain.sync.SyncStamp
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -15,7 +20,21 @@ interface HueDao {
     suspend fun insert(hue: HueEntity): Long
 
     @Update
-    suspend fun update(hue: HueEntity)
+    suspend fun updateRaw(hue: HueEntity)
+
+    @Insert
+    suspend fun recordHistory(row: SyncHistoryEntity)
+
+    /** THE update path — uid carry, stamps, history, no-op skip; see PulseDao.update. */
+    @Transaction
+    suspend fun update(hue: HueEntity) {
+        val old = getById(hue.id) ?: return updateRaw(hue)
+        if (old.copy(uid = "", updatedAt = 0L, writerId = "") ==
+            hue.copy(uid = "", updatedAt = 0L, writerId = "")
+        ) return
+        recordHistory(historyRowFor(old.uid, "hues", old.toHistoryJson()))
+        updateRaw(hue.copy(uid = old.uid, updatedAt = SyncStamp.now(), writerId = SyncStamp.writerId))
+    }
 
     @Query("SELECT * FROM hues WHERE id = :id")
     suspend fun getById(id: Long): HueEntity?
@@ -27,16 +46,22 @@ interface HueDao {
     @Query("SELECT * FROM hues ORDER BY timestamp DESC")
     suspend fun getAllForBackup(): List<HueEntity>
 
-    @Query("UPDATE hues SET deletedAt = :now WHERE id = :id")
-    suspend fun deleteById(id: Long, now: Long)
+    @Query("UPDATE hues SET deletedAt = :now, updatedAt = :stamp, writerId = :writer WHERE id = :id")
+    suspend fun deleteByIdRaw(id: Long, now: Long, stamp: Long, writer: String)
+
+    suspend fun deleteById(id: Long, now: Long) =
+        deleteByIdRaw(id, now, SyncStamp.now(), SyncStamp.writerId)
 
     /** BLACK-HOLE rescue: a room-only capture whose room is gone (or was
      *  never recorded) can be displayed NOWHERE — releasing it to the
      *  general streams is the only non-destructive resolution. Keeps roomId
      *  as provenance. Returns rows released. */
     @Query(
-        "UPDATE hues SET inRoomOnly = 0 WHERE inRoomOnly = 1 AND " +
+        "UPDATE hues SET inRoomOnly = 0, updatedAt = :stamp, writerId = :writer WHERE inRoomOnly = 1 AND " +
             "(roomId IS NULL OR roomId NOT IN (SELECT id FROM rooms WHERE deletedAt IS NULL))"
     )
-    suspend fun releaseOrphanRoomCaptures(): Int
+    suspend fun releaseOrphanRoomCapturesRaw(stamp: Long, writer: String): Int
+
+    suspend fun releaseOrphanRoomCaptures(): Int =
+        releaseOrphanRoomCapturesRaw(SyncStamp.now(), SyncStamp.writerId)
 }

@@ -1,0 +1,188 @@
+package com.eumeter.desktop.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.eumeter.desktop.model.T
+import com.eumeter.desktop.model.formatAt
+import com.eumeter.desktop.model.intOrNull
+import com.eumeter.desktop.model.isLive
+import com.eumeter.desktop.model.rowUid
+import com.eumeter.desktop.model.strOrNull
+import com.eumeter.desktop.model.timestampMs
+import com.eumeter.desktop.store.DesktopStore
+import com.eumeter.desktop.store.Ops
+import org.json.JSONObject
+
+/**
+ * Standing notes — NOTE/TODO metrics as living documents. Saving an edit
+ * APPENDS a new version row (the append-only rule): history is never
+ * rewritten, so a concurrent phone edit can never be lost — both versions
+ * stand in the record.
+ */
+@Composable
+fun StandingNotesScreen(store: DesktopStore) {
+    val standing = store.rows(T.METRICS)
+        .filter { it.isLive && it.optString("inputType") in setOf("NOTE", "TODO") && !it.optBoolean("isArchived") }
+        .sortedBy { it.optString("name").lowercase() }
+    var selectedUid by remember { mutableStateOf<String?>(null) }
+    val selected = standing.firstOrNull { it.rowUid == selectedUid } ?: standing.firstOrNull()
+
+    Row(Modifier.fillMaxSize()) {
+        Column(Modifier.width(260.dp).fillMaxHeight().padding(12.dp)) {
+            Text("Standing notes", style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.height(8.dp))
+            if (standing.isEmpty()) EmptyHint("No standing notes yet — create a NOTE metric on the phone.")
+            ScrollableList(Modifier.weight(1f)) {
+                items(standing, key = { it.rowUid }) { m ->
+                    Surface(
+                        color = if (m.rowUid == selected?.rowUid) SurfaceOverlay
+                        else MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)
+                            .handCursor()
+                            .clickable { selectedUid = m.rowUid },
+                    ) {
+                        Text(
+                            m.optString("name"),
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.padding(10.dp),
+                        )
+                    }
+                }
+            }
+        }
+        HorizontalDivider(Modifier.width(1.dp).fillMaxHeight(), color = MaterialTheme.colorScheme.outline)
+        selected?.let { metric -> StandingEditor(store, metric) }
+    }
+}
+
+@Composable
+private fun StandingEditor(store: DesktopStore, metric: JSONObject) {
+    val metricId = metric.optLong("id")
+    val versions: List<JSONObject> = store.rows(T.ENTRIES)
+        .filter { row ->
+            row.isLive && row.optLong("metricId") == metricId &&
+                !row.optBoolean("isReset") && !row.optBoolean("isSummary")
+        }
+        .sortedByDescending { row -> row.timestampMs }
+    val current: String = versions.firstOrNull()?.strOrNull("valueText") ?: ""
+    val latestUid: String? = versions.firstOrNull()?.optString("uid")
+    var text by remember(metric.rowUid, latestUid) { mutableStateOf(current) }
+
+    // Concurrent-edit forks (VersionGraph): versions the current text does
+    // NOT descend from. Saving lists them as parents = reviewed.
+    val analysis = com.eumeter.app.domain.sync.VersionGraph.analyze(
+        versions.filter { it.strOrNull("uid") != null }.map { v ->
+            com.eumeter.app.domain.sync.VersionGraph.V(
+                uid = v.optString("uid"),
+                parents = com.eumeter.app.domain.sync.VersionGraph.parentsOf(v.strOrNull("basedOnUids")),
+                stamp = v.timestampMs,
+                writerId = v.strOrNull("writerId") ?: "",
+            )
+        },
+    )
+    val buried: List<JSONObject> = analysis.buriedTipUids
+        .mapNotNull { uid -> versions.firstOrNull { it.strOrNull("uid") == uid } }
+
+    Column(Modifier.fillMaxSize().padding(16.dp)) {
+        Text(metric.optString("name"), style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.height(8.dp))
+        buried.forEach { fork ->
+            Surface(
+                color = WarmError.copy(alpha = 0.12f),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            ) {
+                Column(Modifier.padding(12.dp)) {
+                    Text(
+                        "Parallel edit from ${store.displayNameFor(fork.strOrNull("writerId"))} " +
+                            "(${formatAt(fork.timestampMs, fork.intOrNull("tzOffsetMin"))}) — " +
+                            "not in the text below. Merge what you want to keep, then save.",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = WarmError,
+                    )
+                    Text(
+                        (fork.strOrNull("valueText") ?: "").take(600),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
+            }
+        }
+        val canSave = text != current || buried.isNotEmpty()
+        val doSave = {
+            Ops.appendStandingVersion(
+                store, metric, text,
+                parents = listOfNotNull(analysis.currentUid) + analysis.buriedTipUids,
+            )
+            Unit
+        }
+        OutlinedTextField(
+            value = text,
+            onValueChange = { text = it },
+            modifier = Modifier.fillMaxWidth().weight(1f)
+                .onCommitKey(enabled = canSave, saveStyle = true) { doSave() },
+            label = { Text("current  ·  Ctrl+S saves a new version") },
+        )
+        Spacer(Modifier.height(8.dp))
+        Row {
+            Button(
+                enabled = canSave,
+                onClick = doSave,
+            ) { Text("Save as new version") }
+            Spacer(Modifier.width(12.dp))
+            Text(
+                "saving appends — history below stays intact",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 12.dp),
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        Text("versions", style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        ScrollableList(Modifier.height(180.dp)) {
+            items(versions, key = { row -> row.optString("uid") }) { v: JSONObject ->
+                Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Text(
+                        formatAt(v.timestampMs, v.intOrNull("tzOffsetMin")),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        (v.strOrNull("valueText") ?: "").take(200),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}

@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -99,6 +100,20 @@ class SettingsDataStore @Inject constructor(
 
     // ── Storage folder (SAF tree URI) ─────────────────────────────────────
     // Stores the persisted tree URI for the user-chosen backup/audio folder.
+
+    // One-shot home prompt for the legacy direct-to-cloud folder setup —
+    // shown once, then lives quietly in Settings ▸ Backups & sync.
+    private val cloudMigrationPromptDismissedKey =
+        // v2: the key is versioned — bumping it re-arms the prompt for everyone
+        // on update (the flow changed enough to warrant a fresh look).
+        booleanPreferencesKey("cloud_migration_prompt_dismissed_v2")
+
+    val cloudMigrationPromptDismissed: Flow<Boolean> = context.dataStore.data
+        .map { prefs -> prefs[cloudMigrationPromptDismissedKey] ?: false }
+
+    suspend fun setCloudMigrationPromptDismissed() {
+        context.dataStore.edit { it[cloudMigrationPromptDismissedKey] = true }
+    }
 
     private val storageFolderUriKey = stringPreferencesKey("storage_folder_uri")
 
@@ -204,16 +219,184 @@ class SettingsDataStore @Inject constructor(
     // ── Install id ────────────────────────────────────────────────────────
     // Stable per-install UUID, written into the backup folder's writer marker
     // so two installs sharing one folder (a duplicate-minting configuration)
-    // can be detected and reported.
+    // can be detected and reported. With the sync engine it also becomes the
+    // writerId stamped on every row (SYNC_ENGINE_SPEC.md §4/§8).
+    //
+    // STORAGE: a file in noBackupFilesDir, NOT the DataStore — allowBackup is
+    // on, and Android auto-backup restoring the DataStore onto a new phone
+    // would clone the id: two live devices, one writer identity, silently
+    // corrupting second-writer detection and per-writer journals. A restored
+    // clone finds noBackupFilesDir empty, mints a fresh id, and is simply a
+    // new writer — safe by construction. Existing installs migrate their
+    // DataStore id into the file once (identity continuity: the folder's
+    // .eumeter-writer marker already holds that value), then the DataStore
+    // key is removed so later restores carry nothing to clone.
 
     private val installIdKey = stringPreferencesKey("install_id")
 
     suspend fun getOrCreateInstallId(): String {
-        val existing = context.dataStore.data.map { it[installIdKey] }.first()
-        if (existing != null) return existing
-        val fresh = java.util.UUID.randomUUID().toString()
-        context.dataStore.edit { it[installIdKey] = fresh }
-        return fresh
+        val f = java.io.File(context.noBackupFilesDir, "install-id")
+        runCatching { f.readText().trim() }.getOrNull()
+            ?.takeIf { it.isNotBlank() }?.let { return it }
+        val legacy = context.dataStore.data.map { it[installIdKey] }.first()
+        val id = legacy ?: java.util.UUID.randomUUID().toString()
+        val persisted = runCatching {
+            f.writeText(id)
+            f.readText().trim() == id
+        }.getOrDefault(false)
+        if (persisted) {
+            if (legacy != null) context.dataStore.edit { it.remove(installIdKey) }
+        } else if (legacy == null) {
+            // Filesystem refused noBackupFilesDir (shouldn't happen) — fall
+            // back to the legacy DataStore home rather than re-minting an id
+            // on every call.
+            context.dataStore.edit { it[installIdKey] = id }
+        }
+        return id
+    }
+
+    // ── Device name (sync display) ────────────────────────────────────────
+    // Human-friendly name shown wherever a change is attributed to a device
+    // ("edited on Pixel 7") — travels through the snapshot's writers registry,
+    // never as codes in the UX. Rename stamps updatedAt so LWW settles
+    // concurrent renames.
+
+    private val deviceNameKey = stringPreferencesKey("device_name")
+    private val deviceNameUpdatedAtKey = longPreferencesKey("device_name_updated_at")
+    private val knownWritersKey = stringPreferencesKey("known_writers")
+
+    val deviceName: Flow<String> = context.dataStore.data
+        .map { prefs -> prefs[deviceNameKey] ?: android.os.Build.MODEL ?: "Phone" }
+
+    val deviceNameUpdatedAt: Flow<Long> = context.dataStore.data
+        .map { prefs -> prefs[deviceNameUpdatedAtKey] ?: 0L }
+
+    suspend fun setDeviceName(name: String, stamp: Long) {
+        context.dataStore.edit {
+            it[deviceNameKey] = name
+            it[deviceNameUpdatedAtKey] = stamp
+        }
+    }
+
+    /** writerId → display info, harvested from the folder's writers registry
+     *  at each sync run. JSON object string; values are either a bare name
+     *  (legacy) or {"name","userUid","userName"} (stage 4). */
+    val knownWriters: Flow<String> = context.dataStore.data
+        .map { prefs -> prefs[knownWritersKey] ?: "{}" }
+
+    suspend fun setKnownWriters(json: String) {
+        context.dataStore.edit { it[knownWritersKey] = json }
+    }
+
+    // ── User identity (SYNC_ENGINE_SPEC.md §10) ──────────────────────────
+    // WHO recorded an edit, distinct from the device it was made on: every
+    // row's writerId (the edit id) maps to a person through the writers
+    // registry. Unlike the install id, the user uid SHOULD travel with the
+    // person — it lives in the DataStore (auto-backup restoring it onto the
+    // person's next phone is correct), and one person's devices converge to
+    // one uid through their MAIN folder (min-uid adoption). A room folder
+    // never changes it — other people live there.
+
+    private val userUidKey = stringPreferencesKey("user_uid")
+    private val userNameKey = stringPreferencesKey("user_name")
+    private val userNameUpdatedAtKey = longPreferencesKey("user_name_updated_at")
+
+    suspend fun getOrCreateUserUid(): String {
+        context.dataStore.data.map { it[userUidKey] }.first()
+            ?.takeIf { it.isNotBlank() }?.let { return it }
+        val uid = com.eumeter.app.domain.sync.SyncStamp.newUid()
+        context.dataStore.edit { it[userUidKey] = uid }
+        return uid
+    }
+
+    /** Main-folder convergence: this person's devices settle on one uid. */
+    suspend fun adoptUserUid(uid: String) {
+        context.dataStore.edit { it[userUidKey] = uid }
+    }
+
+    val userName: Flow<String> = context.dataStore.data
+        .map { prefs -> prefs[userNameKey] ?: "" }
+
+    val userNameUpdatedAt: Flow<Long> = context.dataStore.data
+        .map { prefs -> prefs[userNameUpdatedAtKey] ?: 0L }
+
+    suspend fun setUserName(name: String, stamp: Long) {
+        context.dataStore.edit {
+            it[userNameKey] = name
+            it[userNameUpdatedAtKey] = stamp
+        }
+    }
+
+    // ── Shared rooms (SYNC_ENGINE_SPEC.md §10) ───────────────────────────
+    // Both registries are DEVICE-LOCAL (like the storage URI — SAF grants
+    // don't travel). sharedRoomUids: rooms THIS user hosts whose folder is
+    // merged + journaled instead of overwritten. linkedRooms: rooms joined
+    // from someone else's shared folder — JSON array of
+    // {"roomUid","uri","joined","readOnly"}.
+
+    private val sharedRoomUidsKey = stringPreferencesKey("shared_room_uids")
+    private val linkedRoomsKey = stringPreferencesKey("linked_rooms")
+
+    val sharedRoomUids: Flow<Set<String>> = context.dataStore.data
+        .map { prefs ->
+            (prefs[sharedRoomUidsKey] ?: "")
+                .split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        }
+
+    suspend fun setSharedRoomUids(uids: Set<String>) {
+        context.dataStore.edit { it[sharedRoomUidsKey] = uids.joinToString(",") }
+    }
+
+    val linkedRooms: Flow<String> = context.dataStore.data
+        .map { prefs -> prefs[linkedRoomsKey] ?: "[]" }
+
+    suspend fun setLinkedRooms(json: String) {
+        context.dataStore.edit { it[linkedRoomsKey] = json }
+    }
+
+    // Sync fast-path fingerprint: a digest of everything that could make a
+    // sync run produce output (local max stamp, layout, tags, device name,
+    // folder file metadata), stored after each COMPLETED full run. A
+    // background run whose current fingerprint matches ends immediately —
+    // the 15-minute worker's common case must cost near-nothing in battery.
+    private val syncFingerprintKey = stringPreferencesKey("sync_fingerprint")
+
+    val syncFingerprint: Flow<String?> = context.dataStore.data
+        .map { prefs -> prefs[syncFingerprintKey] }
+
+    suspend fun setSyncFingerprint(fp: String) {
+        context.dataStore.edit { it[syncFingerprintKey] = fp }
+    }
+
+    /** When the last FULL (non-fast-path) run completed — the fast path
+     *  yields to a thorough pass at least once a day, so a change vector the
+     *  fingerprint ever missed could hide for hours, not forever. */
+    private val lastFullSyncAtKey = longPreferencesKey("last_full_sync_at")
+
+    val lastFullSyncAt: Flow<Long> = context.dataStore.data
+        .map { prefs -> prefs[lastFullSyncAtKey] ?: 0L }
+
+    suspend fun setLastFullSyncAt(at: Long) {
+        context.dataStore.edit { it[lastFullSyncAtKey] = at }
+    }
+
+    // Layout snapshot bookkeeping: the exported layouts row must carry a NEW
+    // stamp only when the layout actually changed — otherwise every backup
+    // would churn the file and win LWW races it has no business winning.
+    private val layoutSigKey = stringPreferencesKey("layout_snapshot_sig")
+    private val layoutStampKey = longPreferencesKey("layout_snapshot_stamp")
+
+    val layoutSnapshotSig: Flow<String?> = context.dataStore.data
+        .map { prefs -> prefs[layoutSigKey] }
+
+    val layoutSnapshotStamp: Flow<Long> = context.dataStore.data
+        .map { prefs -> prefs[layoutStampKey] ?: 0L }
+
+    suspend fun setLayoutSnapshot(sig: String, stamp: Long) {
+        context.dataStore.edit {
+            it[layoutSigKey] = sig
+            it[layoutStampKey] = stamp
+        }
     }
 
     // ── Tutorial seen ─────────────────────────────────────────────────────

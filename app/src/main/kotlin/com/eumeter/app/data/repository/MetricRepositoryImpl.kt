@@ -214,6 +214,9 @@ class MetricRepositoryImpl @Inject constructor(
         sessionId = sessionId,
         tzOffsetMin = tzOffsetMin,
         tzId = tzId,
+        uid = uid,
+        basedOnUids = basedOnUids,
+        writerId = writerId,
     )
 
     private fun MetricEntry.toEntity() = MetricEntryEntity(
@@ -233,5 +236,10 @@ class MetricRepositoryImpl @Inject constructor(
         sessionId = sessionId,
         tzOffsetMin = tzOffsetMin,
         tzId = tzId,
+        basedOnUids = basedOnUids,
+        // A caller-pinned uid lets the note editor chain version ancestry
+        // across its own saves; updates never mint anyway (the DAO wrapper
+        // carries the stored row's uid).
+        uid = uid ?: com.eumeter.app.domain.sync.SyncStamp.newUid(),
     )
 }

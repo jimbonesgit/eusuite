@@ -40,3 +40,4 @@ out/
 # OS
 Thumbs.db
 .DS_Store
+eusync-desktop/src/main/resources/drive-client.properties

@@ -1,0 +1,127 @@
+package com.eumeter.desktop.store
+
+import java.io.File
+import java.util.Properties
+import java.util.UUID
+
+/**
+ * Desktop preferences: ~/.config/eumeter/desktop.properties. Holds the linked
+ * folder path and this install's writer id — the desktop is a WRITER like any
+ * device (SYNC_ENGINE_SPEC.md §4/§8), with its own stable identity that never
+ * travels anywhere.
+ */
+object Prefs {
+
+    private val dir = File(System.getProperty("user.home"), ".config/eumeter")
+    private val file = File(dir, "desktop.properties")
+
+    private fun load(): Properties = Properties().apply {
+        runCatching { file.inputStream().use { load(it) } }
+    }
+
+    private fun store(p: Properties) {
+        runCatching {
+            dir.mkdirs()
+            file.outputStream().use { p.store(it, "eumeter desktop") }
+        }
+    }
+
+    var folderPath: String?
+        get() = load().getProperty("folder")?.takeIf { it.isNotBlank() }
+        set(value) {
+            val p = load()
+            if (value == null) p.remove("folder") else p.setProperty("folder", value)
+            store(p)
+        }
+
+    val writerId: String
+        get() {
+            val p = load()
+            p.getProperty("writerId")?.takeIf { it.isNotBlank() }?.let { return it }
+            val fresh = UUID.randomUUID().toString()
+            p.setProperty("writerId", fresh)
+            store(p)
+            return fresh
+        }
+
+    /** Human-friendly device name shown on other devices ("edited on …"). */
+    fun deviceName(): String =
+        load().getProperty("deviceName")?.takeIf { it.isNotBlank() }
+            ?: runCatching { java.net.InetAddress.getLocalHost().hostName }.getOrNull()
+                ?.takeIf { it.isNotBlank() }
+            ?: "Desktop"
+
+    fun deviceNameStamp(): Long =
+        load().getProperty("deviceNameStamp")?.toLongOrNull() ?: 0L
+
+    fun setDeviceName(name: String, stamp: Long) {
+        val p = load()
+        p.setProperty("deviceName", name)
+        p.setProperty("deviceNameStamp", stamp.toString())
+        store(p)
+    }
+
+    /** The PERSON behind this install's edits (SYNC_ENGINE_SPEC.md §10) —
+     *  distinct from the device; one person's installs converge to one uid
+     *  through their main folder (min-uid adoption). */
+    val userUid: String
+        get() {
+            val p = load()
+            p.getProperty("userUid")?.takeIf { it.isNotBlank() }?.let { return it }
+            val fresh = com.eumeter.app.domain.sync.SyncStamp.newUid()
+            p.setProperty("userUid", fresh)
+            store(p)
+            return fresh
+        }
+
+    fun setUserUid(uid: String) {
+        val p = load()
+        p.setProperty("userUid", uid)
+        store(p)
+    }
+
+    fun userName(): String = load().getProperty("userName")?.trim() ?: ""
+
+    fun userNameStamp(): Long =
+        load().getProperty("userNameStamp")?.toLongOrNull() ?: 0L
+
+    fun setUserName(name: String, stamp: Long) {
+        val p = load()
+        p.setProperty("userName", name)
+        p.setProperty("userNameStamp", stamp.toString())
+        store(p)
+    }
+
+    /** Launch the eusync tray app alongside eumeter (if installed). */
+    fun launchEusync(): Boolean = load().getProperty("launchEusync") == "true"
+
+    fun setLaunchEusync(on: Boolean) {
+        val p = load()
+        p.setProperty("launchEusync", on.toString())
+        store(p)
+    }
+
+    // ── Linked shared rooms (SYNC_ENGINE_SPEC.md §10) ────────────────────
+    // Room folders JOINED from elsewhere (someone's share synced here, a
+    // eusync mirror, a Syncthing folder) — absolute paths, device-local.
+
+    fun linkedRoomDirs(): List<String> = runCatching {
+        val arr = org.json.JSONArray(load().getProperty("linkedRoomDirs") ?: "[]")
+        (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { p -> p.isNotBlank() } }
+    }.getOrDefault(emptyList())
+
+    private fun writeLinkedRoomDirs(paths: List<String>) {
+        val p = load()
+        p.setProperty(
+            "linkedRoomDirs",
+            org.json.JSONArray().also { arr -> paths.forEach { arr.put(it) } }.toString(),
+        )
+        store(p)
+    }
+
+    fun addLinkedRoomDir(path: String) =
+        writeLinkedRoomDirs(linkedRoomDirs().filter { it != path } + path)
+
+    fun removeLinkedRoomDir(path: String) =
+        writeLinkedRoomDirs(linkedRoomDirs().filter { it != path })
+}

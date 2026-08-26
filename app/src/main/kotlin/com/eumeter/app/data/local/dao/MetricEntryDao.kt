@@ -4,8 +4,13 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import com.eumeter.app.data.local.entity.MetricEntryEntity
+import com.eumeter.app.data.local.entity.SyncHistoryEntity
+import com.eumeter.app.data.local.entity.historyRowFor
+import com.eumeter.app.data.local.entity.toHistoryJson
+import com.eumeter.app.domain.sync.SyncStamp
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -19,17 +24,40 @@ interface MetricEntryDao {
     suspend fun insertAll(entries: List<MetricEntryEntity>)
 
     @Update
-    suspend fun update(entry: MetricEntryEntity)
+    suspend fun updateRaw(entry: MetricEntryEntity)
 
-    @Query("UPDATE metric_entries SET deletedAt = :now WHERE id = :id")
-    suspend fun softDelete(id: Long, now: Long)
+    @Insert
+    suspend fun recordHistory(row: SyncHistoryEntity)
 
-    /** Clears a tombstone — the redo path of undo/delete. */
-    @Query("UPDATE metric_entries SET deletedAt = NULL WHERE id = :id")
-    suspend fun restore(id: Long)
+    /** THE update path — uid carry, stamps, history, no-op skip; see PulseDao.update. */
+    @Transaction
+    suspend fun update(entry: MetricEntryEntity) {
+        val old = getById(entry.id) ?: return updateRaw(entry)
+        if (old.copy(uid = "", updatedAt = 0L, writerId = "") ==
+            entry.copy(uid = "", updatedAt = 0L, writerId = "")
+        ) return
+        recordHistory(historyRowFor(old.uid, "metric_entries", old.toHistoryJson()))
+        updateRaw(entry.copy(uid = old.uid, updatedAt = SyncStamp.now(), writerId = SyncStamp.writerId))
+    }
 
-    @Query("UPDATE metric_entries SET deletedAt = :now WHERE metricId = :metricId AND deletedAt IS NULL")
-    suspend fun deleteAllForMetric(metricId: Long, now: Long)
+    @Query("UPDATE metric_entries SET deletedAt = :now, updatedAt = :stamp, writerId = :writer WHERE id = :id")
+    suspend fun softDeleteRaw(id: Long, now: Long, stamp: Long, writer: String)
+
+    suspend fun softDelete(id: Long, now: Long) =
+        softDeleteRaw(id, now, SyncStamp.now(), SyncStamp.writerId)
+
+    /** Clears a tombstone — the redo path of undo/delete. A stamped edit:
+     *  an un-delete must be able to beat the tombstone in LWW. */
+    @Query("UPDATE metric_entries SET deletedAt = NULL, updatedAt = :stamp, writerId = :writer WHERE id = :id")
+    suspend fun restoreRaw(id: Long, stamp: Long, writer: String)
+
+    suspend fun restore(id: Long) = restoreRaw(id, SyncStamp.now(), SyncStamp.writerId)
+
+    @Query("UPDATE metric_entries SET deletedAt = :now, updatedAt = :stamp, writerId = :writer WHERE metricId = :metricId AND deletedAt IS NULL")
+    suspend fun deleteAllForMetricRaw(metricId: Long, now: Long, stamp: Long, writer: String)
+
+    suspend fun deleteAllForMetric(metricId: Long, now: Long) =
+        deleteAllForMetricRaw(metricId, now, SyncStamp.now(), SyncStamp.writerId)
 
     @Query("SELECT * FROM metric_entries WHERE deletedAt IS NULL ORDER BY timestamp DESC")
     fun observeAll(): Flow<List<MetricEntryEntity>>
@@ -62,8 +90,11 @@ interface MetricEntryDao {
     )
     suspend fun getUnlockedBefore(graceCutoff: Long): List<MetricEntryEntity>
 
-    @Query("UPDATE metric_entries SET editLockedAt = :lockedAt WHERE id IN (:ids)")
-    suspend fun lockEntries(ids: List<Long>, lockedAt: Long)
+    @Query("UPDATE metric_entries SET editLockedAt = :lockedAt, updatedAt = :stamp, writerId = :writer WHERE id IN (:ids)")
+    suspend fun lockEntriesRaw(ids: List<Long>, lockedAt: Long, stamp: Long, writer: String)
+
+    suspend fun lockEntries(ids: List<Long>, lockedAt: Long) =
+        lockEntriesRaw(ids, lockedAt, SyncStamp.now(), SyncStamp.writerId)
 
     @Query(
         """

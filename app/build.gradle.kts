@@ -51,6 +51,9 @@ ksp {
 }
 
 dependencies {
+    // The portable sync engine (merge/journals/ingest planning) — shared with :desktop
+    implementation(project(":core-sync"))
+
     // Core
     implementation(libs.core.ktx)
     implementation(libs.lifecycle.runtime.ktx)
@@ -100,6 +103,9 @@ dependencies {
 
     // Testing
     testImplementation(libs.junit)
+    // Real org.json for JVM unit tests — android.jar's stubs throw "not mocked".
+    // Lets domain/sync (MergeCore) be tested off-device.
+    testImplementation(libs.org.json)
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.espresso.core)
     androidTestImplementation(platform(libs.compose.bom))

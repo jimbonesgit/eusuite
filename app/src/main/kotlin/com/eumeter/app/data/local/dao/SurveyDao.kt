@@ -11,18 +11,31 @@ import com.eumeter.app.data.local.entity.QuestionEntity
 import com.eumeter.app.data.local.entity.SurveyEntity
 import com.eumeter.app.data.local.entity.SurveyResponseEntity
 import com.eumeter.app.data.local.entity.SurveyVersionEntity
+import com.eumeter.app.domain.sync.SyncStamp
 import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface SurveyDao {
 
     // ── Surveys ─────────────────────────────────────────────────────────────────
+    // Survey/question updates carry uid + stamps but record NO sync_history
+    // rows: survey_versions is already the definition-change audit trail.
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertSurvey(survey: SurveyEntity): Long
 
     @Update
-    suspend fun updateSurvey(survey: SurveyEntity)
+    suspend fun updateSurveyRaw(survey: SurveyEntity)
+
+    /** THE survey update path — uid carry + stamps + no-op skip; see PulseDao.update. */
+    @Transaction
+    suspend fun updateSurvey(survey: SurveyEntity) {
+        val old = getSurveyById(survey.id) ?: return updateSurveyRaw(survey)
+        if (old.copy(uid = "", updatedAt = 0L, writerId = "") ==
+            survey.copy(uid = "", updatedAt = 0L, writerId = "")
+        ) return
+        updateSurveyRaw(survey.copy(uid = old.uid, updatedAt = SyncStamp.now(), writerId = SyncStamp.writerId))
+    }
 
     @Query("SELECT * FROM surveys WHERE isArchived = 0 AND deletedAt IS NULL ORDER BY title ASC")
     fun observeActiveSurveys(): Flow<List<SurveyEntity>>
@@ -39,11 +52,17 @@ interface SurveyDao {
     @Query("SELECT * FROM surveys")
     suspend fun getAllSurveys(): List<SurveyEntity>
 
-    @Query("UPDATE surveys SET isArchived = :archived WHERE id = :id")
-    suspend fun setArchived(id: Long, archived: Boolean)
+    @Query("UPDATE surveys SET isArchived = :archived, updatedAt = :stamp, writerId = :writer WHERE id = :id")
+    suspend fun setArchivedRaw(id: Long, archived: Boolean, stamp: Long, writer: String)
 
-    @Query("UPDATE surveys SET deletedAt = :now WHERE id = :id")
-    suspend fun deleteSurvey(id: Long, now: Long)
+    suspend fun setArchived(id: Long, archived: Boolean) =
+        setArchivedRaw(id, archived, SyncStamp.now(), SyncStamp.writerId)
+
+    @Query("UPDATE surveys SET deletedAt = :now, updatedAt = :stamp, writerId = :writer WHERE id = :id")
+    suspend fun deleteSurveyRaw(id: Long, now: Long, stamp: Long, writer: String)
+
+    suspend fun deleteSurvey(id: Long, now: Long) =
+        deleteSurveyRaw(id, now, SyncStamp.now(), SyncStamp.writerId)
 
     // ── Questions ───────────────────────────────────────────────────────────────
 
@@ -51,7 +70,20 @@ interface SurveyDao {
     suspend fun insertQuestion(question: QuestionEntity): Long
 
     @Update
-    suspend fun updateQuestion(question: QuestionEntity)
+    suspend fun updateQuestionRaw(question: QuestionEntity)
+
+    @Query("SELECT * FROM questions WHERE id = :id")
+    suspend fun getQuestionById(id: Long): QuestionEntity?
+
+    /** Question update path — uid carry + stamps (reconcile feeds it fresh-constructed entities). */
+    @Transaction
+    suspend fun updateQuestion(question: QuestionEntity) {
+        val old = getQuestionById(question.id) ?: return updateQuestionRaw(question)
+        if (old.copy(uid = "", updatedAt = 0L, writerId = "") ==
+            question.copy(uid = "", updatedAt = 0L, writerId = "")
+        ) return
+        updateQuestionRaw(question.copy(uid = old.uid, updatedAt = SyncStamp.now(), writerId = SyncStamp.writerId))
+    }
 
     @Query("SELECT * FROM questions WHERE surveyId = :surveyId ORDER BY sortOrder ASC")
     suspend fun getQuestionsForSurvey(surveyId: Long): List<QuestionEntity>
@@ -85,6 +117,17 @@ interface SurveyDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertAnswer(answer: AnswerEntity): Long
 
+    // Sync-ingestion raw updates (responses/answers/versions are otherwise
+    // insert-only): foreign stamps are applied verbatim, never re-stamped.
+    @Update
+    suspend fun updateResponseRaw(response: SurveyResponseEntity)
+
+    @Update
+    suspend fun updateAnswerRaw(answer: AnswerEntity)
+
+    @Update
+    suspend fun updateVersionRaw(version: SurveyVersionEntity)
+
     @Transaction
     suspend fun insertResponseWithAnswers(
         response: SurveyResponseEntity,
@@ -113,8 +156,11 @@ interface SurveyDao {
     @Query("SELECT * FROM answers")
     suspend fun getAllAnswers(): List<AnswerEntity>
 
-    @Query("UPDATE survey_responses SET deletedAt = :now WHERE id = :id")
-    suspend fun deleteResponse(id: Long, now: Long)
+    @Query("UPDATE survey_responses SET deletedAt = :now, updatedAt = :stamp, writerId = :writer WHERE id = :id")
+    suspend fun deleteResponseRaw(id: Long, now: Long, stamp: Long, writer: String)
+
+    suspend fun deleteResponse(id: Long, now: Long) =
+        deleteResponseRaw(id, now, SyncStamp.now(), SyncStamp.writerId)
 
     // ── Version history ─────────────────────────────────────────────────────────
     // One row per save that changes survey content (see SurveyVersionEntity).

@@ -4,8 +4,13 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import com.eumeter.app.data.local.entity.PulseEntity
+import com.eumeter.app.data.local.entity.SyncHistoryEntity
+import com.eumeter.app.data.local.entity.historyRowFor
+import com.eumeter.app.data.local.entity.toHistoryJson
+import com.eumeter.app.domain.sync.SyncStamp
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -15,10 +20,33 @@ interface PulseDao {
     suspend fun insert(pulse: PulseEntity): Long
 
     @Update
-    suspend fun update(pulse: PulseEntity)
+    suspend fun updateRaw(pulse: PulseEntity)
 
-    @Query("UPDATE pulses SET deletedAt = :now WHERE id = :id")
-    suspend fun softDelete(id: Long, now: Long)
+    @Insert
+    suspend fun recordHistory(row: SyncHistoryEntity)
+
+    /**
+     * THE update path (sync stage 1, SYNC_ENGINE_SPEC.md §3–4a): carries the
+     * stored row's uid so a fresh-constructed entity can never re-mint an
+     * existing row's identity, stamps updatedAt/writerId, records the
+     * superseded version into sync_history — and skips entirely when nothing
+     * changed, so no-op saves cause no stamp churn in the backup.
+     */
+    @Transaction
+    suspend fun update(pulse: PulseEntity) {
+        val old = getById(pulse.id) ?: return updateRaw(pulse)
+        if (old.copy(uid = "", updatedAt = 0L, writerId = "") ==
+            pulse.copy(uid = "", updatedAt = 0L, writerId = "")
+        ) return
+        recordHistory(historyRowFor(old.uid, "pulses", old.toHistoryJson()))
+        updateRaw(pulse.copy(uid = old.uid, updatedAt = SyncStamp.now(), writerId = SyncStamp.writerId))
+    }
+
+    @Query("UPDATE pulses SET deletedAt = :now, updatedAt = :stamp, writerId = :writer WHERE id = :id")
+    suspend fun softDeleteRaw(id: Long, now: Long, stamp: Long, writer: String)
+
+    suspend fun softDelete(id: Long, now: Long) =
+        softDeleteRaw(id, now, SyncStamp.now(), SyncStamp.writerId)
 
     @Query("SELECT * FROM pulses WHERE deletedAt IS NULL ORDER BY timestamp DESC")
     fun observeAll(): Flow<List<PulseEntity>>
@@ -30,8 +58,11 @@ interface PulseDao {
     @Query("SELECT * FROM pulses WHERE id = :id")
     suspend fun getById(id: Long): PulseEntity?
 
-    @Query("UPDATE pulses SET editLockedAt = :lockedAt WHERE id IN (:ids)")
-    suspend fun lockEntries(ids: List<Long>, lockedAt: Long)
+    @Query("UPDATE pulses SET editLockedAt = :lockedAt, updatedAt = :stamp, writerId = :writer WHERE id IN (:ids)")
+    suspend fun lockEntriesRaw(ids: List<Long>, lockedAt: Long, stamp: Long, writer: String)
+
+    suspend fun lockEntries(ids: List<Long>, lockedAt: Long) =
+        lockEntriesRaw(ids, lockedAt, SyncStamp.now(), SyncStamp.writerId)
 
     @Query(
         """
@@ -48,8 +79,11 @@ interface PulseDao {
      *  general streams is the only non-destructive resolution. Keeps roomId
      *  as provenance. Returns rows released. */
     @Query(
-        "UPDATE pulses SET inRoomOnly = 0 WHERE inRoomOnly = 1 AND " +
+        "UPDATE pulses SET inRoomOnly = 0, updatedAt = :stamp, writerId = :writer WHERE inRoomOnly = 1 AND " +
             "(roomId IS NULL OR roomId NOT IN (SELECT id FROM rooms WHERE deletedAt IS NULL))"
     )
-    suspend fun releaseOrphanRoomCaptures(): Int
+    suspend fun releaseOrphanRoomCapturesRaw(stamp: Long, writer: String): Int
+
+    suspend fun releaseOrphanRoomCaptures(): Int =
+        releaseOrphanRoomCapturesRaw(SyncStamp.now(), SyncStamp.writerId)
 }

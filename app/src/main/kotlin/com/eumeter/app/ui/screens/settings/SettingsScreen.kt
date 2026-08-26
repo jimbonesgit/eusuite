@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -27,6 +28,16 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
@@ -69,18 +80,50 @@ fun SettingsScreen(
         }.getOrNull()
     }
 
+    // eumeter records, eusync carries: the storage folder must live ON THIS
+    // PHONE. A cloud-provider folder (Drive, Dropbox…) would be eumeter doing
+    // its own backup — the exact split we removed. Local-only, validated here.
+    var cloudPickRejected by remember { mutableStateOf(false) }
     val folderPickerLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
     ) { uri: Uri? ->
         if (uri != null) {
-            context.contentResolver.takePersistableUriPermission(
-                uri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-            )
-            viewModel.setStorageFolderUri(uri.toString())
+            if (uri.authority != "com.android.externalstorage.documents") {
+                cloudPickRejected = true
+            } else {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
+                viewModel.setStorageFolderUri(uri.toString())
+            }
         }
     }
 
+    if (cloudPickRejected) {
+        AlertDialog(
+            onDismissRequest = { cloudPickRejected = false },
+            title = { Text("Pick a folder on this phone") },
+            text = {
+                Text(
+                    "That folder lives in a cloud service. eumeter records on " +
+                        "this phone and never touches the internet — carrying " +
+                        "your record to Drive or a server is eusync's job. Pick " +
+                        "a folder under this phone's storage (Documents works " +
+                        "well), then point eusync's carrying at your cloud.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    cloudPickRejected = false
+                    folderPickerLauncher.launch(documentsInitialUri())
+                }) { Text("Pick again") }
+            },
+            dismissButton = {
+                TextButton(onClick = { cloudPickRejected = false }) { Text("Cancel") }
+            },
+        )
+    }
     // Auto-dismiss success/error after a moment — user can also tap to dismiss
     LaunchedEffect(backupState) {
         if (backupState is BackupState.Success || backupState is BackupState.Error) {
@@ -356,7 +399,10 @@ fun SettingsScreen(
             color = MaterialTheme.colorScheme.onSurface,
         )
         Text(
-            text  = "Audio recordings are saved here. Required for backup.",
+            text  = "Your record writes here as plain files — a folder on this " +
+                "phone. eumeter records and never touches the internet; all " +
+                "backup and sync go through the eusync companion, which carries " +
+                "this folder (and shared rooms) between devices and people.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -365,7 +411,7 @@ fun SettingsScreen(
             verticalAlignment = Alignment.CenterVertically,
             modifier          = Modifier
                 .fillMaxWidth()
-                .clickable { folderPickerLauncher.launch(null) }
+                .clickable { folderPickerLauncher.launch(documentsInitialUri()) }
                 .padding(vertical = 12.dp),
         ) {
             Text(
@@ -388,11 +434,104 @@ fun SettingsScreen(
         HorizontalDivider()
         Spacer(Modifier.height(16.dp))
 
-        // ── Back up now ───────────────────────────────────────────────────
+        // ── Backups & sync — one story (Jim): eumeter WRITES the record
+        // to the storage folder; eusync CARRIES it onward. Every backup run
+        // ends by handing off to eusync automatically, so this area stays
+        // the one place users think about backups.
         Text(
-            text  = "Backup",
+            text  = "Backup & sync — carried by eusync",
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
+        )
+        run {
+            val eusyncInstalled = remember {
+                runCatching {
+                    context.packageManager.getPackageInfo("com.eumeter.eusync", 0)
+                }.isSuccess
+            }
+            // Say what IS true for THIS setup — never imply a carrier that
+            // isn't there. One story on every device (Jim): eumeter records,
+            // eusync does ALL backup and sync. A folder still living in a
+            // cloud provider is the legacy setup — offer the move.
+            val folderAuthority = storageFolderUri?.let {
+                runCatching { Uri.parse(it).authority }.getOrNull()
+            }
+            val folderIsCloud = storageFolderUri != null &&
+                folderAuthority != "com.android.externalstorage.documents"
+            Text(
+                text  = when {
+                    storageFolderUri == null ->
+                        "Pick a storage folder above — a folder on this phone. " +
+                            "Backup and sync then run through the eusync " +
+                            "companion; eumeter itself never touches the internet."
+                    folderIsCloud ->
+                        "Your record still writes straight into your cloud " +
+                            "folder — the old way. One guided minute moves it " +
+                            "onto this phone and hands the carrying to eusync. " +
+                            "Nothing in your cloud is deleted; other devices " +
+                            "keep working unchanged."
+                    eusyncInstalled ->
+                        "Your record is on this phone; eusync carries it onward and " +
+                            "brings other devices' changes back. \u201CBack up now\u201D " +
+                            "writes and hands off in one press."
+                    else ->
+                        "Your record is on this phone. All backup and sync go " +
+                            "through the eusync companion — eumeter itself never " +
+                            "touches the internet. Install eusync to carry your " +
+                            "record and shared rooms; until then, nothing leaves " +
+                            "this device."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (folderIsCloud) {
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = { MoveNudge.request.value = true }) {
+                    Text("Move record to this phone\u2026")
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+
+        // Device name — how this device is shown wherever a change is
+        // attributed across devices ("edited on …"). Committed explicitly so
+        // typing doesn't stamp a rename per keystroke.
+        val deviceName by viewModel.deviceName.collectAsStateWithLifecycle()
+        var deviceNameDraft by remember(deviceName) { mutableStateOf(deviceName) }
+        OutlinedTextField(
+            value = deviceNameDraft,
+            onValueChange = { deviceNameDraft = it },
+            label = { Text("Device name (shown on other devices)") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+            trailingIcon = {
+                if (deviceNameDraft.trim() != deviceName && deviceNameDraft.isNotBlank()) {
+                    TextButton(onClick = { viewModel.setDeviceName(deviceNameDraft) }) {
+                        Text("Save")
+                    }
+                }
+            },
+        )
+        Spacer(Modifier.height(8.dp))
+
+        // Your name — the PERSON behind this device's edits. In shared rooms
+        // everyone sees who recorded what ("Jim · phone"); one person's
+        // devices settle on one identity through their own sync folder.
+        val userName by viewModel.userName.collectAsStateWithLifecycle()
+        var userNameDraft by remember(userName) { mutableStateOf(userName) }
+        OutlinedTextField(
+            value = userNameDraft,
+            onValueChange = { userNameDraft = it },
+            label = { Text("Your name (shown in shared rooms)") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+            trailingIcon = {
+                if (userNameDraft.trim() != userName) {
+                    TextButton(onClick = { viewModel.setUserName(userNameDraft) }) {
+                        Text("Save")
+                    }
+                }
+            },
         )
         Spacer(Modifier.height(8.dp))
 
@@ -401,6 +540,7 @@ fun SettingsScreen(
             "manual"   to "Manual only",
             "on_open"  to "On app open",
             "daily"    to "Daily (background)",
+            "sync"     to "Sync — every 15 min + on open/close (multi-device)",
         ).forEach { (value, label) ->
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -436,8 +576,8 @@ fun SettingsScreen(
                 is BackupState.InProgress -> "Backing up\u2026"
                 is BackupState.Success    -> {
                     val changed = s.filesWritten + s.filesCopied
-                    if (changed == 0) "Backup complete \u2014 nothing changed"
-                    else "Backup complete \u2014 $changed file${if (changed == 1) "" else "s"} updated"
+                    if (changed == 0) "Record written \u2014 nothing changed \u00b7 eusync called to carry"
+                    else "Record written \u2014 $changed file${if (changed == 1) "" else "s"} updated \u00b7 eusync called to carry"
                 }
                 is BackupState.Error      -> "Error: ${s.message}"
             }
@@ -458,6 +598,51 @@ fun SettingsScreen(
             if (isBackupRunning) {
                 CircularProgressIndicator(modifier = Modifier.padding(end = 4.dp))
             }
+        }
+
+        // eusync's own report of the last record carry — the honest second
+        // half of "Back up now": eumeter writes, eusync carries, and THIS
+        // line is eusync answering. Polled while the screen is open.
+        run {
+            var carry by remember {
+                mutableStateOf<Triple<Boolean, String, Long>?>(null)
+            }
+            LaunchedEffect(Unit) {
+                while (true) {
+                    val p = context.getSharedPreferences(
+                        "eusync_status", android.content.Context.MODE_PRIVATE,
+                    )
+                    carry = if (p.contains("at")) {
+                        Triple(
+                            p.getBoolean("ok", true),
+                            p.getString("note", "") ?: "",
+                            p.getLong("at", 0L),
+                        )
+                    } else null
+                    kotlinx.coroutines.delay(2_000)
+                }
+            }
+            carry?.let { (ok, note, at) ->
+                val mins = ((System.currentTimeMillis() - at) / 60_000L)
+                val whenText = when {
+                    mins < 1 -> "just now"
+                    mins < 60 -> "$mins min ago"
+                    mins < 60 * 48 -> "${mins / 60} h ago"
+                    else -> "${mins / (60 * 24)} d ago"
+                }
+                Text(
+                    text  = if (ok) "eusync carried it $whenText \u2014 $note"
+                        else "eusync couldn't carry it $whenText \u2014 $note",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (ok) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.error,
+                )
+            }
+            TextButton(onClick = {
+                context.packageManager
+                    .getLaunchIntentForPackage("com.eumeter.eusync")
+                    ?.let { context.startActivity(it) }
+            }) { Text("Open eusync") }
         }
 
         // What the most recent backup (manual OR nightly worker) actually

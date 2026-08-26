@@ -2362,6 +2362,32 @@ internal fun MetricTypeFields(
             )
         }
         Spacer(Modifier.height(8.dp))
+        // Sectioned off is the DEFAULT and the point of rooms — keeping a
+        // room's data in the personal record is a deliberate opt-in, and a
+        // shared room can never make it.
+        Row(
+            modifier          = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Store in personal data",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface)
+                Text(
+                    text  = if (state.roomStoreInPersonal)
+                                "This room's data is also woven into your main personal record."
+                            else
+                                "Sectioned off (default): the room's data lives only in its own folder — sharing the room can never touch your personal record.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                )
+            }
+            Switch(
+                checked         = state.roomStoreInPersonal,
+                onCheckedChange = { onUpdate { copy(roomStoreInPersonal = it) } },
+            )
+        }
+        Spacer(Modifier.height(8.dp))
         com.eumeter.app.ui.components.CaptureScopeSelector(
             scopes   = state.roomCaptureScopes,
             onChange = { kind, scope ->

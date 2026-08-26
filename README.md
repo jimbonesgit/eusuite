@@ -2,9 +2,10 @@
 
 A personal data collection and analysis app for Android.
 
-**Status:** Phase 0 — workspace setup & design  
+**Status:** v1.1 — bidirectional sync + SHARED ROOMS shipped (phone & desktop), with the eusync transport apps ([roadmap](docs/ROADMAP.md), [EUSYNC_SPEC](docs/EUSYNC_SPEC.md))  
 **Minimum SDK:** Android 8.0 (API 26)  
-**Language:** Kotlin · Jetpack Compose · Material3
+**Language:** Kotlin · Jetpack Compose · Material3  
+**Motto:** know thyself
 
 ---
 
@@ -18,7 +19,11 @@ eumeter lets you track anything self-related, on your terms:
 - **Full history log** — browse, filter, and review everything you've logged
 - **Analysis** *(Phase 2)* — charts, trends, and correlations across all your data
 
-All data stays on your device. No accounts, no cloud, no sync.
+All data stays in your hands. No accounts, no server of ours, no network
+permission — the app mirrors everything into a folder you choose
+([the folder contract](docs/BACKUP_SPEC.md)), and any syncing is done by your
+own channel (Drive, Syncthing, …). Multi-device sync is being built on exactly
+that surface ([sync engine spec](docs/SYNC_ENGINE_SPEC.md)).
 
 ---
 
@@ -29,7 +34,10 @@ All data stays on your device. No accounts, no cloud, no sync.
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Tech stack, layer diagram, package structure |
 | [docs/DATA_MODEL.md](docs/DATA_MODEL.md) | All entities, fields, and relationships |
 | [docs/UI_DESIGN.md](docs/UI_DESIGN.md) | Screen-by-screen design spec + component inventory |
-| [docs/ROADMAP.md](docs/ROADMAP.md) | Phase-by-phase feature plan |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | Shipped state + stage plan for the active goal |
+| [docs/BACKUP_SPEC.md](docs/BACKUP_SPEC.md) | The backup folder contract (implemented) |
+| [docs/SYNC_ENGINE_SPEC.md](docs/SYNC_ENGINE_SPEC.md) | Bidirectional sync engine design (draft) |
+| [docs/SYNC_AND_INTERFACES.md](docs/SYNC_AND_INTERFACES.md) | Direction & security stance for sync/interfaces |
 | [docs/design-system/DESIGN_SYSTEM.md](docs/design-system/DESIGN_SYSTEM.md) | Colors, typography, spacing, motion |
 | [docs/wireframes/WIREFRAMES.md](docs/wireframes/WIREFRAMES.md) | ASCII wireframes for all key screens |
 
@@ -39,16 +47,21 @@ All data stays on your device. No accounts, no cloud, no sync.
 
 ```
 measure/
-├── app/
-│   ├── src/main/
-│   │   ├── kotlin/com/eumeter/app/
-│   │   │   ├── ui/           — Compose screens, components, theme, navigation
-│   │   │   ├── domain/       — Pure Kotlin models + use cases
-│   │   │   ├── data/         — Room DB, DAOs, repository implementations
-│   │   │   └── di/           — Hilt modules
-│   │   ├── res/
-│   │   └── AndroidManifest.xml
-│   └── build.gradle.kts
+├── app/                      — the Android app
+│   └── src/main/kotlin/com/eumeter/app/
+│       ├── ui/               — Compose screens, components, theme, navigation
+│       ├── domain/           — Pure Kotlin models + use cases
+│       ├── data/             — Room DB, DAOs, repository implementations
+│       └── di/               — Hilt modules
+├── core-sync/                — the portable sync engine (pure Kotlin):
+│                               merge, identity, journals, ingest planning
+├── eusync/                   — Android transport app (the ONLY module with the
+│                               network permission): carries shared room folders
+├── eusync-core/              — pure-JVM transport core (Drive REST, WebDAV,
+│                               mirror sync, invite codec) shared by both eusyncs
+├── eusync-desktop/           — Linux tray app: background room sync, same invites
+├── desktop/                  — the Linux desktop app (Compose Desktop):
+│                               file-first over the same backup folder
 ├── gradle/
 │   ├── libs.versions.toml    — version catalog (single source of truth)
 │   └── wrapper/
@@ -58,6 +71,12 @@ measure/
 ├── settings.gradle.kts
 └── .gitignore
 ```
+
+**Desktop (Linux):** run with `./gradlew :desktop:run` (or
+`:desktop:packageDeb` for an installer). On first launch, link the same
+folder your phone backs up to — synced to this machine by your own channel
+(Drive client, Syncthing, rclone). The desktop app is another sync writer
+over that folder: no server, no accounts, no network access of its own.
 
 ---
 

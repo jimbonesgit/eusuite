@@ -1,0 +1,1249 @@
+package com.eumeter.eusync.desktop
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.window.Tray
+import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.application
+import androidx.compose.ui.window.rememberWindowState
+import com.eumeter.eusync.core.DriveEndpoint
+import com.eumeter.eusync.core.DriveRest
+import com.eumeter.eusync.core.Endpoint
+import com.eumeter.eusync.core.FileTree
+import com.eumeter.eusync.core.InviteCodec
+import com.eumeter.eusync.core.MirrorSync
+import com.eumeter.eusync.core.WebDavClient
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+
+// eusync desktop — the tray courier. Same invite codes as the phone; the
+// recipes and the sync algorithm live once in :eusync-core.
+
+private object Eu {
+    val BackgroundDeep = Color(0xFF0D0A08)
+    val SurfaceDark = Color(0xFF161210)
+    val SurfaceElevated = Color(0xFF1E1916)
+    val AmberGlow = Color(0xFFD4860A)
+    val GoldBright = Color(0xFFE8B84B)
+    val OnSurfaceWarm = Color(0xFFF2E8DC)
+    val OnSurfaceMuted = Color(0xFF9A8878)
+    val OutlineSubtle = Color(0xFF2A2420)
+    val WarmError = Color(0xFFCF4A35)
+}
+
+enum class TrayKind { IDLE, SYNCING, ERROR }
+
+class SyncManager {
+    val rooms = MutableStateFlow(DeskPrefs.rooms())
+    val status = MutableStateFlow("idle")
+    val error = MutableStateFlow<String?>(null)
+    val kind = MutableStateFlow(TrayKind.IDLE)
+
+
+
+    fun refresh() {
+        rooms.value = DeskPrefs.rooms()
+    }
+
+    fun driveRest(): DriveRest {
+        val id = DeskPrefs.driveClientId
+        val secret = DeskPrefs.driveClientSecret
+        val refresh = DeskPrefs.driveRefreshToken
+        if (id.isNullOrBlank() || secret.isNullOrBlank() || refresh.isNullOrBlank()) {
+            throw IllegalStateException("Connect Google Drive first (Settings).")
+        }
+        return DriveRest(
+            tokenProvider = { DriveAuth.accessToken(id, secret, refresh) },
+            invalidateToken = { DriveAuth.invalidate() },
+        )
+    }
+
+    private fun endpointFor(room: DeskPrefs.Room): Endpoint = when (room.recipe) {
+        "webdav" -> WebDavClient(
+            baseUrl = room.endpoint.optString("url"),
+            user = room.endpoint.optString("user").takeIf { it.isNotBlank() },
+            secret = room.endpoint.optString("secret").takeIf { it.isNotBlank() },
+        )
+        else -> DriveEndpoint(driveRest(), room.endpoint.optString("folderId"))
+    }
+
+    private val syncLock = Any()
+
+    fun syncRoom(room: DeskPrefs.Room): String = synchronized(syncLock) {
+        val state = DeskPrefs.loadSyncState(room.key)
+        val result = MirrorSync(FileTree(File(room.localDir)), endpointFor(room)).sync(state)
+        DeskPrefs.saveSyncState(room.key, state)
+        DeskPrefs.putRoom(room.copy(lastSyncNote = result.note()))
+        refresh()
+        return result.note()
+    }
+
+    /** Owns the tray state: amber while carrying, red if ANY room failed
+     *  (a partial failure must never show a calm gold plane). */
+    fun syncAll(): String {
+        val list = DeskPrefs.rooms()
+        if (list.isEmpty()) return "no rooms"
+        kind.value = TrayKind.SYNCING
+        var ok = 0
+        var firstError: String? = null
+        list.forEach {
+            runCatching { syncRoom(it) }
+                .onSuccess { ok++ }
+                .onFailure { e -> if (firstError == null) firstError = "${it.name}: ${e.message}" }
+        }
+        kind.value = if (ok == list.size) TrayKind.IDLE else TrayKind.ERROR
+        error.value = firstError
+        return "synced $ok/${list.size} room(s)" +
+            (firstError?.let { " — $it" } ?: "")
+    }
+
+    private fun mirrorDirFor(name: String): File {
+        val clean = name.replace(Regex("[\\/:*?\"<>|]"), " ")
+            .replace(Regex("\\s+"), " ").trim().ifBlank { "room" }
+        return File(DeskPrefs.roomsDir(), clean).apply { mkdirs() }
+    }
+
+    fun join(payload: InviteCodec.Payload) {
+        val room = when (payload.recipe) {
+            "webdav" -> {
+                val url = payload.url ?: throw IllegalStateException("Invite has no server URL.")
+                val dav = WebDavClient(url, payload.user, payload.secret)
+                dav.stat(url) ?: throw IllegalStateException("Room not reachable at $url")
+                val name = payload.name.ifBlank {
+                    java.net.URLDecoder.decode(url.trimEnd('/').substringAfterLast('/'), "UTF-8")
+                }
+                DeskPrefs.Room(
+                    key = url.trimEnd('/'), name = name, recipe = "webdav",
+                    endpoint = JSONObject().put("url", url)
+                        .put("user", payload.user ?: "").put("secret", payload.secret ?: ""),
+                    localDir = mirrorDirFor(name).absolutePath, hosting = false,
+                )
+            }
+            else -> {
+                val folderId = payload.folderId
+                    ?: throw IllegalStateException("Invite has no folder id.")
+                val meta = driveRest().getMeta(folderId)
+                val name = payload.name.ifBlank { meta.name }
+                DeskPrefs.Room(
+                    key = folderId, name = name, recipe = "gdrive",
+                    endpoint = JSONObject().put("folderId", folderId),
+                    localDir = mirrorDirFor(name).absolutePath, hosting = false,
+                )
+            }
+        }
+        DeskPrefs.putRoom(room)
+        refresh()
+        syncRoom(room)
+    }
+
+    /** RECORD SYNC — eusync carries eumeter, not just rooms: mirror the
+     *  whole local eumeter folder to a Drive folder or a WebDAV server.
+     *  The merge engine's own conflict handling (per-writer journals,
+     *  conflict copies it heals) is what makes a dumb mirror safe here. */
+    fun setupMainSync(localDir: String, recipe: String, endpoint: org.json.JSONObject) {
+        DeskPrefs.putRoom(
+            DeskPrefs.Room(
+                key = "eumeter-record",
+                name = "your eumeter record",
+                recipe = recipe,
+                endpoint = endpoint,
+                localDir = localDir,
+                hosting = true,
+                kind = "main",
+            ),
+        )
+        refresh()
+    }
+
+    fun hostWebDav(name: String, url: String, user: String, secret: String) {
+        val roomUrl = url.trim().trimEnd('/')
+        val lastSeg = java.net.URLDecoder.decode(roomUrl.substringAfterLast('/'), "UTF-8")
+        val dav = WebDavClient(roomUrl.substringBeforeLast('/'), user, secret)
+        runCatching { dav.createDir(roomUrl.substringBeforeLast('/'), lastSeg) }
+        val finalName = name.ifBlank { lastSeg }
+        DeskPrefs.putRoom(
+            DeskPrefs.Room(
+                key = roomUrl, name = finalName, recipe = "webdav",
+                endpoint = JSONObject().put("url", roomUrl)
+                    .put("user", user).put("secret", secret),
+                localDir = mirrorDirFor(finalName).absolutePath, hosting = true,
+                lastSyncNote = "now fill the mirror from eumeter: Rooms → link this " +
+                    "mirror folder (own room: Share via folder on the phone, or link here)",
+            ),
+        )
+        refresh()
+    }
+}
+
+private fun qrImage(text: String, size: Int): ImageBitmap {
+    val m = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size)
+    val img = java.awt.image.BufferedImage(size, size, java.awt.image.BufferedImage.TYPE_INT_RGB)
+    for (x in 0 until size) for (y in 0 until size) {
+        img.setRGB(x, y, if (m.get(x, y)) 0x000000 else 0xFFFFFF)
+    }
+    return img.toComposeImageBitmap()
+}
+
+/** freedesktop autostart entry management (GNOME/KDE both honor it). */
+object Autostart {
+    private val dir = File(
+        (System.getenv("XDG_CONFIG_HOME")?.takeIf { it.isNotBlank() }
+            ?: (System.getProperty("user.home") + "/.config")),
+        "autostart",
+    )
+    private val entry = File(dir, "eusync.desktop")
+    fun isEnabled(): Boolean = entry.exists()
+    fun set(enabled: Boolean) {
+        if (!enabled) { entry.delete(); return }
+        dir.mkdirs()
+        entry.writeText(
+            "[Desktop Entry]\n" +
+                "Type=Application\n" +
+                "Name=eusync\n" +
+                "Comment=carries shared eumeter rooms\n" +
+                "Exec=/opt/eusync/bin/eusync --hidden\n" +
+                "X-GNOME-Autostart-enabled=true\n",
+        )
+    }
+    fun installed(): Boolean = File("/opt/eusync/bin/eusync").exists()
+}
+
+/** Bumped by later launches (drawer click while we live in the tray) — the
+ *  window shows itself in response instead of the click doing nothing. */
+private val showWindowRequests = MutableStateFlow(0L)
+
+fun main(args: Array<String>) {
+    // Single instance, whatever launched us — autostart at login, eumeter's
+    // companion launch, a manual open (Jim: TWO tray squares after a
+    // restart). The lock lives for the process. A second copy doesn't die
+    // silently: opening again MEANS "show me the window", so it taps the
+    // running instance on the shoulder first, then leaves.
+    val configDir = File(
+        System.getenv("XDG_CONFIG_HOME") ?: (System.getProperty("user.home") + "/.config"),
+        "eusync",
+    ).apply { mkdirs() }
+    val lockChannel = java.io.RandomAccessFile(File(configDir, "app.lock"), "rw").channel
+    val instanceLock = runCatching { lockChannel.tryLock() }.getOrNull()
+    val portFile = File(configDir, "instance.port")
+    if (instanceLock == null) {
+        runCatching {
+            java.net.Socket(
+                java.net.InetAddress.getLoopbackAddress(),
+                portFile.readText().trim().toInt(),
+            ).close()
+        }
+        return
+    }
+    runCatching {
+        val server = java.net.ServerSocket(
+            0, 8, java.net.InetAddress.getLoopbackAddress(),
+        )
+        portFile.writeText(server.localPort.toString())
+        Thread {
+            while (true) {
+                if (runCatching { server.accept().close() }.isFailure) return@Thread
+                showWindowRequests.value += 1
+            }
+        }.apply { isDaemon = true; name = "eusync-show-window"; start() }
+    }
+
+    runApp(args)
+}
+
+private fun runApp(args: Array<String>) = application {
+    // X11 WM_CLASS: pin to "eusync" so the dock matches the desktop entry —
+    // same reflection fix as eumeter desktop, and for the same reason it
+    // MUST run inside application{} (early AWT init freezes display-scale
+    // detection — the tiny-text incident).
+    remember {
+        runCatching {
+            val toolkit = java.awt.Toolkit.getDefaultToolkit()
+            val field = toolkit.javaClass.getDeclaredField("awtAppClassName")
+            field.isAccessible = true
+            field.set(toolkit, "eusync")
+        }
+    }
+    val manager = remember { SyncManager() }
+    // --hidden: autostarted at login — live in the tray, no window flash.
+    var windowVisible by remember { mutableStateOf("--hidden" !in args) }
+    val showRequest by showWindowRequests.collectAsState()
+    LaunchedEffect(showRequest) {
+        if (showRequest > 0) windowVisible = true
+    }
+    val status by manager.status.collectAsState()
+    val kind by manager.kind.collectAsState()
+    // While carrying, the trail dots fill one by one — monochrome, motion
+    // says "working" instead of colour.
+    var syncFrame by remember { mutableStateOf(1) }
+    LaunchedEffect(kind) {
+        if (kind == TrayKind.SYNCING) {
+            while (true) {
+                delay(350)
+                syncFrame = syncFrame % 3 + 1
+            }
+        }
+    }
+
+    // The desktop seam (Jim: eumeter writes, eusync carries — seamlessly):
+    // watch each carried folder's record for changes and sync shortly after
+    // eumeter saves, instead of waiting for the big timer. A cheap mtime
+    // poll — a handful of stat calls — debounced one minute.
+    LaunchedEffect(Unit) {
+        val lastSeen = mutableMapOf<String, Long>()
+        var pendingSince = 0L
+        while (true) {
+            delay(20_000L)
+            var changed = false
+            for (room in DeskPrefs.rooms()) {
+                val dir = File(room.localDir)
+                val sig = maxOf(
+                    File(dir, "data.json").lastModified(),
+                    File(dir, "journal").lastModified(),
+                    File(dir, "rooms").lastModified(),
+                )
+                val prev = lastSeen.put(room.key, sig)
+                if (prev != null && prev != sig) changed = true
+            }
+            if (changed && pendingSince == 0L) pendingSince = System.currentTimeMillis()
+            if (pendingSince != 0L && System.currentTimeMillis() - pendingSince > 60_000L) {
+                pendingSince = 0L
+                manager.status.value = "carrying changes…"
+                val note = withContext(Dispatchers.IO) {
+                    runCatching { manager.syncAll() }
+                        .getOrElse { "sync failed: ${it.message}" }
+                }
+                manager.status.value = note
+            }
+        }
+    }
+
+    // Background heartbeat — desktop has no Doze wars: a plain timer.
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(DeskPrefs.syncIntervalMin.coerceAtLeast(1) * 60_000L)
+            manager.status.value = "syncing…"
+            val note = withContext(Dispatchers.IO) {
+                runCatching { manager.syncAll() }
+                    .getOrElse { "sync failed: ${it.message}" }
+            }
+            manager.status.value = note
+        }
+    }
+
+    // Java's AWT tray drops PNG alpha on Linux — the icon composited onto an
+    // opaque square (white on white = the blank square Jim kept seeing).
+    // dorkbox speaks AppIndicator/SNI directly, so transparency and theming
+    // actually work. AWT Tray stays as the fallback where dorkbox can't run.
+    fun trayIconName() = when (kind) {
+        TrayKind.SYNCING -> "tray-sync-$syncFrame.png"
+        TrayKind.ERROR -> "tray-error.png"
+        else -> "tray-idle.png"
+    }
+    val doSyncNow = {
+        manager.status.value = "syncing…"
+        Thread {
+            val note = runCatching { manager.syncAll() }
+                .getOrElse { "sync failed: ${it.message}" }
+            manager.status.value = note
+        }.start()
+        Unit
+    }
+    val dorkTray = remember {
+        // Any failure — no SNI host, missing native, packaging gap — lands on
+        // the AWT fallback below instead of crashing at startup.
+        runCatching {
+            val t = dorkbox.systemTray.SystemTray.get() ?: return@runCatching null
+            t.setImage(javaClass.getResource("/tray-idle.png"))
+            t.menu.add(dorkbox.systemTray.MenuItem("Sync now") { doSyncNow() })
+            t.menu.add(
+                dorkbox.systemTray.MenuItem("Show / hide window") {
+                    windowVisible = !windowVisible
+                },
+            )
+            t.menu.add(
+                dorkbox.systemTray.MenuItem("Quit") {
+                    runCatching { t.shutdown() }
+                    javax.swing.SwingUtilities.invokeLater { exitApplication() }
+                },
+            )
+            t
+        }.getOrNull()
+    }
+    if (dorkTray != null) {
+        LaunchedEffect(kind, syncFrame) {
+            runCatching { dorkTray.setImage(javaClass.getResource("/" + trayIconName())) }
+        }
+        LaunchedEffect(status) {
+            runCatching { dorkTray.setTooltip("eusync — $status") }
+        }
+    } else {
+        Tray(
+            icon = painterResource(trayIconName()),
+            tooltip = "eusync — $status",
+            menu = {
+                Item("Sync now") { doSyncNow() }
+                Item(if (windowVisible) "Hide window" else "Show window") {
+                    windowVisible = !windowVisible
+                }
+                Item("Quit") { exitApplication() }
+            },
+        )
+    }
+
+    Window(
+        onCloseRequest = { windowVisible = false },  // close = to tray, not quit
+        visible = windowVisible,
+        state = rememberWindowState(width = 560.dp2p(), height = 720.dp2p()),
+        title = "eusync",
+        icon = painterResource("eusync-icon.png"),
+    ) {
+        LaunchedEffect(showRequest) {
+            if (showRequest > 0) {
+                window.toFront()
+                window.requestFocus()
+            }
+        }
+        MaterialTheme(
+            colorScheme = darkColorScheme(
+                primary = Eu.AmberGlow,
+                onPrimary = Color(0xFF1A1206),
+                background = Eu.BackgroundDeep,
+                surface = Eu.SurfaceDark,
+                surfaceVariant = Eu.SurfaceElevated,
+                onBackground = Eu.OnSurfaceWarm,
+                onSurface = Eu.OnSurfaceWarm,
+                onSurfaceVariant = Eu.OnSurfaceMuted,
+                outline = Eu.OutlineSubtle,
+                error = Eu.WarmError,
+            ),
+        ) {
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                EusyncWindow(manager)
+            }
+        }
+    }
+}
+
+@Composable
+private fun EusyncWindow(manager: SyncManager) {
+    val scope = rememberCoroutineScope()
+    val rooms by manager.rooms.collectAsState()
+    val status by manager.status.collectAsState()
+    val error by manager.error.collectAsState()
+    var showJoin by remember { mutableStateOf(false) }
+    var showHost by remember { mutableStateOf(false) }
+    var inviteFor by remember { mutableStateOf<DeskPrefs.Room?>(null) }
+    var skippedWelcome by remember { mutableStateOf(false) }
+    var newHomePath by remember { mutableStateOf<String?>(null) }
+    var recordWizard by remember { mutableStateOf(0) } // 0 off · 1 local · 2 dest
+    var wizardLocalDir by remember { mutableStateOf("") }
+    var showConnectDrive by remember { mutableStateOf(false) }
+    var showDavForm by remember { mutableStateOf(false) }
+
+    fun job(label: String, block: suspend () -> Unit) {
+        manager.status.value = label
+        manager.error.value = null
+        manager.kind.value = TrayKind.SYNCING
+        scope.launch {
+            runCatching { withContext(Dispatchers.IO) { block() } }
+                .onFailure {
+                    manager.error.value = it.message
+                    manager.kind.value = TrayKind.ERROR
+                }
+                .onSuccess {
+                    if (manager.kind.value != TrayKind.ERROR) {
+                        manager.kind.value = TrayKind.IDLE
+                    }
+                }
+            manager.status.value = "idle"
+            manager.refresh()
+        }
+    }
+
+    fun driveReady(): Boolean =
+        !DeskPrefs.driveClientId.isNullOrBlank() &&
+            !DeskPrefs.driveClientSecret.isNullOrBlank() &&
+            !DeskPrefs.driveRefreshToken.isNullOrBlank()
+
+    fun finishRecordSetup(recipe: String, endpoint: org.json.JSONObject) {
+        recordWizard = 0
+        job("setting up record sync…") {
+            manager.setupMainSync(wizardLocalDir, recipe, endpoint)
+            manager.syncRoom(DeskPrefs.rooms().first { it.kind == "main" })
+        }
+    }
+
+    /** Zero-thought Drive setup under drive.file: the app only ever sees the
+     *  one "eumeter" folder it created itself — find it (phone-created counts:
+     *  same app, same account) or make it at the Drive root. The steps are
+     *  separate from the job wrapper so the connect flow can run them INSIDE
+     *  its own job, after the OAuth consent actually finishes — jobs don't
+     *  nest (they share one status line and tray state). */
+    fun setupDriveRecordSteps() {
+        val rest = manager.driveRest()
+        val folderId = rest.findFoldersByName("eumeter").firstOrNull()?.id
+            ?: rest.createFolder("root", "eumeter")
+        manager.setupMainSync(
+            wizardLocalDir, "gdrive",
+            org.json.JSONObject().put("folderId", folderId),
+        )
+        manager.syncRoom(DeskPrefs.rooms().first { it.kind == "main" })
+    }
+
+    fun setupDriveRecord() {
+        recordWizard = 0
+        job("setting up your Drive folder…") { setupDriveRecordSteps() }
+    }
+
+    // ── First run: ONE question, big choices, nothing else ───────────────
+    if (rooms.isEmpty() && !skippedWelcome) {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(36.dp2p()),
+            verticalArrangement = Arrangement.spacedBy(14.dp2p()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Spacer(Modifier.height(20.dp2p()))
+            Image(painterResource("eusync-icon.png"), null, Modifier.size(64.dp2p()))
+            Text("eusync", style = MaterialTheme.typography.headlineMedium,
+                color = Eu.GoldBright)
+            Text(
+                "all of eumeter's backup and sync — your record across devices, " +
+                    "shared rooms across people. eumeter itself never touches " +
+                    "the internet; eusync is the only thing that does.",
+                style = MaterialTheme.typography.bodyMedium, color = Eu.OnSurfaceMuted,
+            )
+            StatusLine(status, error)
+            Spacer(Modifier.height(8.dp2p()))
+            Text("First: connect your eumeter.", style = MaterialTheme.typography.titleMedium)
+            ChoiceCard(
+                title = "I already use eumeter on this computer",
+                sub = "eusync finds its home here and takes over all its backup " +
+                    "and sync — you pick where the record is carried.",
+                onClick = {
+                    wizardLocalDir = DeskPrefs.ensureEumeterHome()
+                    recordWizard = 2
+                },
+            )
+            ChoiceCard(
+                title = "My record is on another device or in the cloud",
+                sub = "Bring it here: point eusync at the Drive or server folder " +
+                    "your record lives in and it flows down onto this computer — " +
+                    "then keeps flowing both ways.",
+                onClick = {
+                    wizardLocalDir = DeskPrefs.ensureEumeterHome()
+                    recordWizard = 2
+                },
+            )
+            ChoiceCard(
+                title = "I'm brand new to eumeter",
+                sub = "Start from scratch: your eumeter home is created and the app " +
+                    "opens into it. Syncing and shared rooms come whenever you're " +
+                    "ready.",
+                onClick = { newHomePath = DeskPrefs.ensureEumeterHome() },
+            )
+            Spacer(Modifier.height(4.dp2p()))
+            Text(
+                "Shared rooms — joining, sharing — live on the next screen, once " +
+                    "you're set up.",
+                style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
+            )
+            // No join-only side door (Jim): rooms are always in a house,
+            // and the house is eumeter — set up first, rooms follow.
+        }
+    } else {
+        MainView(
+            manager = manager, rooms = rooms, status = status, error = error,
+            job = ::job,
+            onSetupRecord = {
+                wizardLocalDir = DeskPrefs.ensureEumeterHome()
+                recordWizard = 2
+            },
+            onJoin = { showJoin = true },
+            onHost = { showHost = true },
+            onInvite = { inviteFor = it },
+        )
+    }
+
+    newHomePath?.let { path ->
+        AlertDialog(
+            onDismissRequest = { newHomePath = null },
+            title = { Text("Ready to start") },
+            text = {
+                Text(
+                    "Your eumeter home is ready at $path, and the eumeter app is " +
+                        "pointed at it. Open it and start recording — come back here " +
+                        "whenever you want syncing or shared rooms.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    newHomePath = null
+                    skippedWelcome = true
+                    runCatching { ProcessBuilder("/opt/eumeter/bin/eumeter").start() }
+                }) { Text("Open eumeter") }
+            },
+            dismissButton = {
+                TextButton(onClick = { newHomePath = null; skippedWelcome = true }) { Text("Done") }
+            },
+        )
+    }
+
+    // ── Record wizard: the local home is resolved/created automatically —
+    // the only question left is where it syncs.
+    if (recordWizard == 2) {
+        AlertDialog(
+            onDismissRequest = { recordWizard = 0 },
+            title = { Text("Where does your eumeter sync?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp2p())) {
+                    Text(
+                        "Already carrying on another device? Pick the same place " +
+                            "(its eusync \u201CYour record\u201D card names it) and your " +
+                            "record meets itself here. First device? Either works.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Button(
+                        onClick = {
+                            if (driveReady()) setupDriveRecord() else showConnectDrive = true
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Google Drive") }
+                    Text(
+                        "eusync keeps one \u201Ceumeter\u201D folder it creates itself — " +
+                            "it can never see or touch anything else in your Drive.",
+                        style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
+                    )
+                    Button(
+                        onClick = { showDavForm = true },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("My own server (WebDAV)") }
+                    var notSure by remember { mutableStateOf(false) }
+                    TextButton(onClick = { notSure = !notSure }) {
+                        Text("Not sure?", color = Eu.OnSurfaceMuted)
+                    }
+                    if (notSure) {
+                        Text(
+                            "On your phone, open eusync: its \u201CYour record\u201D card " +
+                                "says drive or server. Match it here and the two devices " +
+                                "meet in the same place. Starting completely fresh? " +
+                                "Either choice works — your phone can join later.",
+                            style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
+                        )
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { recordWizard = 0 }) { Text("Cancel") }
+            },
+        )
+    }
+    if (showConnectDrive) {
+        ConnectDriveDialog(
+            job = ::job,
+            onDismiss = { showConnectDrive = false },
+            // Runs inside the connect job, AFTER consent stored the refresh
+            // token — calling setupDriveRecord() here instead once raced the
+            // still-pending browser consent and failed with "Connect Google
+            // Drive first" every time.
+            onConnected = { recordWizard = 0; setupDriveRecordSteps() },
+        )
+    }
+    if (showDavForm) {
+        WebDavFormDialog(
+            onDismiss = { showDavForm = false },
+            onConfirm = { url, user, secret ->
+                showDavForm = false
+                val clean = url.trimEnd('/')
+                // Create the folder if it doesn't exist yet (MKCOL tolerates
+                // "already exists") — pointing at a fresh path just works.
+                runCatching {
+                    if (clean.substringAfter("://").contains('/')) {
+                        val parent = clean.substringBeforeLast('/')
+                        val name = java.net.URLDecoder.decode(
+                            clean.substringAfterLast('/'), "UTF-8",
+                        )
+                        com.eumeter.eusync.core.WebDavClient(
+                            parent,
+                            user.takeIf { it.isNotBlank() },
+                            secret.takeIf { it.isNotBlank() },
+                        ).createDir(parent, name)
+                    }
+                }
+                finishRecordSetup(
+                    "webdav",
+                    org.json.JSONObject().put("url", clean)
+                        .put("user", user).put("secret", secret),
+                )
+            },
+        )
+    }
+
+    if (showJoin) {
+        JoinDialog(
+            onDismiss = { showJoin = false },
+            onJoin = { text ->
+                showJoin = false
+                val payload = InviteCodec.decode(text)
+                if (payload == null) manager.error.value = "That doesn't look like an invite."
+                else job("joining…") { manager.join(payload) }
+            },
+        )
+    }
+    if (showHost) {
+        HostDialog(
+            onDismiss = { showHost = false },
+            onConfirm = { n, u, us, sec ->
+                showHost = false
+                job("setting up…") { manager.hostWebDav(n, u, us, sec) }
+            },
+        )
+    }
+    inviteFor?.let { room ->
+        val code = if (room.recipe == "webdav") {
+            InviteCodec.encodeWebDav(
+                room.name, room.endpoint.optString("url"),
+                room.endpoint.optString("user"), room.endpoint.optString("secret"),
+            )
+        } else InviteCodec.encodeDrive(room.name, room.endpoint.optString("folderId"))
+        AlertDialog(
+            onDismissRequest = { inviteFor = null },
+            title = { Text("Invite — ${room.name}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp2p())) {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Image(qrImage(code, 480), "Invite QR", Modifier.size(220.dp2p()))
+                    }
+                    Text(
+                        if (room.recipe == "webdav") {
+                            "This code CARRIES access — share it privately; rotate the " +
+                                "server credentials to revoke it."
+                        } else {
+                            "This code only names the room; Drive permissions decide who " +
+                                "gets in."
+                        },
+                        style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
+                    )
+                    OutlinedTextField(code, {}, readOnly = true, modifier = Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = { TextButton(onClick = { inviteFor = null }) { Text("Done") } },
+        )
+    }
+}
+
+/** The everyday screen: record, rooms, three actions — and everything else
+ *  behind a collapsed Settings. Simple front, options in the back — the
+ *  same philosophy as everywhere in eumeter. */
+@Composable
+private fun MainView(
+    manager: SyncManager,
+    rooms: List<DeskPrefs.Room>,
+    status: String,
+    error: String?,
+    job: (String, suspend () -> Unit) -> Unit,
+    onSetupRecord: () -> Unit,
+    onJoin: () -> Unit,
+    onHost: () -> Unit,
+    onInvite: (DeskPrefs.Room) -> Unit,
+) {
+    var settingsOpen by remember { mutableStateOf(false) }
+    val mainEntry = rooms.firstOrNull { it.kind == "main" }
+    val roomEntries = rooms.filter { it.kind != "main" }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp2p()),
+        verticalArrangement = Arrangement.spacedBy(12.dp2p()),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Image(painterResource("eusync-icon.png"), null, Modifier.size(34.dp2p()))
+            Spacer(Modifier.width(10.dp2p()))
+            Column {
+                Text("eusync", style = MaterialTheme.typography.titleLarge, color = Eu.GoldBright)
+                Text("all of eumeter's sync and backup",
+                    style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted)
+            }
+            Spacer(Modifier.weight(1f))
+            Text(status, style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted)
+        }
+        error?.let {
+            Text(it, color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall)
+        }
+
+        Text("Your record", style = MaterialTheme.typography.titleMedium,
+            color = Eu.GoldBright)
+        if (mainEntry == null) {
+            Text(
+                "Your record stays on this computer until it's carried — set up " +
+                    "where it syncs and eusync keeps it flowing in the background.",
+                style = MaterialTheme.typography.bodySmall, color = Eu.OnSurfaceMuted,
+            )
+            TextButton(onClick = onSetupRecord) { Text("Set up record sync…") }
+        } else {
+            RoomCard(manager, mainEntry, job, onInvite)
+        }
+
+        Text("Shared rooms", style = MaterialTheme.typography.titleMedium,
+            color = Eu.GoldBright)
+        roomEntries.forEach { RoomCard(manager, it, job, onInvite) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp2p())) {
+            Button(onClick = onJoin, Modifier.weight(1f)) { Text("Join a room") }
+            Button(onClick = onHost, Modifier.weight(1f)) { Text("Share a room") }
+            Button(
+                onClick = { job("syncing…") { manager.syncAll() } },
+                Modifier.weight(1f),
+            ) { Text("Sync all") }
+        }
+
+        TextButton(onClick = { settingsOpen = !settingsOpen }) {
+            Text(if (settingsOpen) "Settings ▾" else "Settings ▸", color = Eu.OnSurfaceMuted)
+        }
+        if (settingsOpen) {
+            SettingsSection(manager, job)
+        }
+    }
+}
+
+@Composable
+private fun RoomCard(
+    manager: SyncManager,
+    room: DeskPrefs.Room,
+    job: (String, suspend () -> Unit) -> Unit,
+    onInvite: (DeskPrefs.Room) -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp2p()), color = Eu.SurfaceDark,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(14.dp2p()), verticalArrangement = Arrangement.spacedBy(6.dp2p())) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(room.name, style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.weight(1f))
+                Text(
+                    (if (room.recipe == "webdav") "server" else "drive") +
+                        when {
+                            room.kind == "main" -> " · your record"
+                            room.hosting -> " · hosting"
+                            else -> " · joined"
+                        },
+                    style = MaterialTheme.typography.labelSmall, color = Eu.AmberGlow,
+                )
+            }
+            if (room.lastSyncNote.isNotBlank()) {
+                Text(room.lastSyncNote, style = MaterialTheme.typography.labelSmall,
+                    color = Eu.OnSurfaceMuted)
+            }
+            Text(
+                (if (room.kind == "main") "folder: " else "mirror: ") + room.localDir,
+                style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp2p())) {
+                TextButton(onClick = { job("syncing ${room.name}…") { manager.syncRoom(room) } }) {
+                    Text("Sync now")
+                }
+                if (room.kind != "main" && (room.recipe == "webdav" || room.hosting)) {
+                    TextButton(onClick = { onInvite(room) }) { Text("Invite") }
+                }
+                TextButton(onClick = { DeskPrefs.removeRoom(room.key); manager.refresh() }) {
+                    Text(
+                        if (room.kind == "main") "Stop carrying" else "Remove",
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** All the knobs, in one collapsed place: Drive connection, rooms folder,
+ *  interval, autostart. Power users open it; nobody else has to. */
+@Composable
+private fun SettingsSection(manager: SyncManager, job: (String, suspend () -> Unit) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp2p())) {
+        Surface(shape = RoundedCornerShape(12.dp2p()), color = Eu.SurfaceDark,
+            modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(14.dp2p()), verticalArrangement = Arrangement.spacedBy(8.dp2p())) {
+                Text("Google Drive", style = MaterialTheme.typography.titleMedium)
+                val connected = !DeskPrefs.driveRefreshToken.isNullOrBlank()
+                Text(
+                    if (connected) "Connected."
+                    else "Only needed when something syncs via Drive — the record " +
+                        "wizard walks you through it when required.",
+                    style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
+                )
+                if (connected) {
+                    TextButton(onClick = {
+                        DeskPrefs.driveRefreshToken = null
+                        DriveAuth.invalidate()
+                    }) { Text("Disconnect") }
+                }
+            }
+        }
+        Surface(shape = RoundedCornerShape(12.dp2p()), color = Eu.SurfaceDark,
+            modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(14.dp2p()), verticalArrangement = Arrangement.spacedBy(8.dp2p())) {
+                var interval by remember { mutableStateOf(DeskPrefs.syncIntervalMin.toString()) }
+                Text(
+                    "Rooms live inside your eumeter folder (rooms/) — they appear " +
+                        "in the eumeter app by themselves.",
+                    style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
+                )
+                OutlinedTextField(interval, {
+                    interval = it
+                    it.toIntOrNull()?.let { v -> DeskPrefs.syncIntervalMin = v }
+                }, label = { Text("Background sync every (minutes)") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth())
+                var autostart by remember { mutableStateOf(Autostart.isEnabled()) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Start in background at login",
+                            style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            if (Autostart.installed()) "Starts hidden in the tray when you log in."
+                            else "Takes effect once eusync is installed (the deb).",
+                            style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
+                        )
+                    }
+                    androidx.compose.material3.Switch(
+                        checked = autostart,
+                        onCheckedChange = { on -> Autostart.set(on); autostart = Autostart.isEnabled() },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Google connection, asked for ONLY when a Drive choice needs it. */
+@Composable
+private fun ConnectDriveDialog(
+    job: (String, suspend () -> Unit) -> Unit,
+    onDismiss: () -> Unit,
+    onConnected: () -> Unit,
+) {
+    var clientId by remember { mutableStateOf(DeskPrefs.driveClientId ?: "") }
+    var clientSecret by remember { mutableStateOf(DeskPrefs.driveClientSecret ?: "") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Connect Google Drive") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp2p())) {
+                Text(
+                    "Your browser opens; sign in with the SAME Google account your " +
+                        "phone uses and allow access. That's the whole step — eusync " +
+                        "keeps the connection from then on.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                if (!DeskPrefs.driveClientReady()) {
+                    Text(
+                        "This build has no Drive app credentials baked in — a " +
+                            "developer step, once per build (eusync/README.md):",
+                        style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
+                    )
+                    OutlinedTextField(clientId, { clientId = it },
+                        label = { Text("Client id") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(clientSecret, { clientSecret = it },
+                        label = { Text("Client secret") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth())
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                if (clientId.isNotBlank() && clientSecret.isNotBlank() &&
+                    (DeskPrefs.driveClientId != clientId.trim() ||
+                        DeskPrefs.driveClientSecret != clientSecret.trim())
+                ) {
+                    DeskPrefs.driveClientId = clientId.trim()
+                    DeskPrefs.driveClientSecret = clientSecret.trim()
+                }
+                val id = DeskPrefs.driveClientId
+                val secret = DeskPrefs.driveClientSecret
+                if (!id.isNullOrBlank() && !secret.isNullOrBlank()) {
+                    // One job for the whole flow: authorize BLOCKS on the
+                    // browser redirect, so everything after the consent —
+                    // including [onConnected] — belongs behind it.
+                    onDismiss()
+                    job("waiting for Google consent in your browser…") {
+                        DeskPrefs.driveRefreshToken = DriveAuth.authorize(id, secret)
+                        onConnected()
+                    }
+                }
+            }) { Text("Connect") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** A real Drive folder PICKER — browse, create, select. No link-pasting. */
+@Composable
+private fun DriveFolderBrowser(
+    manager: SyncManager,
+    job: (String, suspend () -> Unit) -> Unit,
+    onDismiss: () -> Unit,
+    onSelect: (folderId: String) -> Unit,
+) {
+    var stack by remember { mutableStateOf(listOf("root" to "My Drive")) }
+    var entries by remember { mutableStateOf<List<DriveRest.RemoteFile>?>(null) }
+    var newName by remember { mutableStateOf("") }
+
+    LaunchedEffect(stack) {
+        entries = null
+        job("listing Drive folders…") {
+            entries = manager.driveRest().listChildren(stack.last().first)
+                .filter { it.isFolder }.sortedBy { it.name.lowercase() }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stack.last().second) },
+        text = {
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp2p()),
+            ) {
+                Text(
+                    "Open the folder your phone backs up to (usually \"eumeter\"), " +
+                        "then press Use this folder.",
+                    style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
+                )
+                if (stack.size > 1) {
+                    TextButton(onClick = { stack = stack.dropLast(1) }) { Text("← Back") }
+                }
+                when (val list = entries) {
+                    null -> Text("…", color = Eu.OnSurfaceMuted)
+                    else -> list.forEach { f ->
+                        TextButton(onClick = { stack = stack + (f.id to f.name) }) {
+                            Text(f.name)
+                        }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(newName, { newName = it },
+                        label = { Text("New folder") }, singleLine = true,
+                        modifier = Modifier.weight(1f))
+                    TextButton(onClick = {
+                        val n = newName.trim()
+                        if (n.isNotEmpty()) {
+                            val parent = stack.last().first
+                            newName = ""
+                            job("creating $n…") {
+                                val id = manager.driveRest().createFolder(parent, n)
+                                stack = stack + (id to n)
+                            }
+                        }
+                    }) { Text("Create") }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSelect(stack.last().first) }) { Text("Use this folder") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun WebDavFormDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (url: String, user: String, secret: String) -> Unit,
+) {
+    var url by remember { mutableStateOf("") }
+    var user by remember { mutableStateOf("") }
+    var secret by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Your server") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp2p())) {
+                OutlinedTextField(url, { url = it },
+                    label = { Text("Folder URL (https://…/eumeter)") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(user, { user = it }, label = { Text("Username (optional)") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(secret, { secret = it },
+                    label = { Text("Password / token (optional)") }, singleLine = true,
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                if (url.isNotBlank()) onConfirm(url.trim(), user.trim(), secret.trim())
+            }) { Text("Use this server") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun ChoiceCard(title: String, sub: String, onClick: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(14.dp2p()), color = Eu.SurfaceDark,
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+    ) {
+        Column(Modifier.padding(16.dp2p()), verticalArrangement = Arrangement.spacedBy(4.dp2p())) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = Eu.OnSurfaceWarm)
+            Text(sub, style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted)
+        }
+    }
+}
+
+@Composable
+private fun StatusLine(status: String, error: String?) {
+    if (status != "idle") {
+        Text(status, style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted)
+    }
+    error?.let {
+        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+/** Native directory picker (zenity/kdialog), like the eumeter desktop app. */
+fun pickDirNative(): String? {
+    val candidates = listOf(
+        listOf("zenity", "--file-selection", "--directory", "--title=Choose your eumeter folder"),
+        listOf("kdialog", "--getexistingdirectory", System.getProperty("user.home") ?: "/"),
+    )
+    for (cmd in candidates) {
+        try {
+            val p = ProcessBuilder(cmd).start()
+            val out = p.inputStream.bufferedReader().readText().trim()
+            val code = p.waitFor()
+            if (code == 0 && out.isNotBlank()) return out
+            if (code == 1) return null
+        } catch (_: Exception) {
+        }
+    }
+    return null
+}
+
+private fun Int.dp2p() = androidx.compose.ui.unit.Dp(this.toFloat())
+
+@Composable
+private fun JoinDialog(onDismiss: () -> Unit, onJoin: (String) -> Unit) {
+    var text by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Join a shared room") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp2p())) {
+                Text(
+                    "Paste the invite — a eusync code, a Drive folder link, or a " +
+                        "server URL all work.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                OutlinedTextField(text, { text = it }, label = { Text("Invite") },
+                    modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = { TextButton(onClick = { onJoin(text) }) { Text("Join") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun HostDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (String, String, String, String) -> Unit,
+) {
+    val existing = remember {
+        runCatching {
+            DeskPrefs.roomsDir().listFiles()?.filter { it.isDirectory }
+                ?.mapNotNull { it.name }?.sorted()
+        }.getOrNull() ?: emptyList()
+    }
+    var name by remember { mutableStateOf("") }
+    var url by remember { mutableStateOf("") }
+    var user by remember { mutableStateOf("") }
+    var secret by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Host a room on a server") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp2p())) {
+                Text(
+                    "Any WebDAV folder works (Nextcloud, most storage providers). " +
+                        "The folder is created if it doesn't exist; joiners need " +
+                        "nothing but the invite.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                if (existing.isNotEmpty()) {
+                    Text("Which of your rooms?", style = MaterialTheme.typography.labelSmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp2p())) {
+                        existing.forEach { rn ->
+                            TextButton(onClick = { name = rn }) {
+                                Text(if (name == rn) "● $rn" else rn)
+                            }
+                        }
+                    }
+                } else {
+                    OutlinedTextField(name, { name = it }, label = { Text("Room name") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth())
+                }
+                OutlinedTextField(url, { url = it },
+                    label = { Text("Folder URL (https://…/rooms/my-room)") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(user, { user = it }, label = { Text("Username (optional)") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(secret, { secret = it },
+                    label = { Text("Password / token (optional)") }, singleLine = true,
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                if (url.isNotBlank()) onConfirm(name.trim(), url.trim(), user.trim(), secret.trim())
+            }) { Text("Set up") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}

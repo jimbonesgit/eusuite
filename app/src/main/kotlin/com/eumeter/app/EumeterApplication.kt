@@ -43,11 +43,22 @@ class EumeterApplication : Application() {
     @Inject lateinit var panelRepository: PanelRepository
     @Inject lateinit var timeKeeper: TimeKeeper
     @Inject lateinit var alarmEngine: AlarmEngine
+    @Inject lateinit var syncDao: com.eumeter.app.data.local.dao.SyncDao
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate() {
         super.onCreate()
+        // Sync stamps (SYNC_ENGINE_SPEC.md §3–4): seed the writer id and the
+        // HLC-lite clock floor as early as possible — rows created before the
+        // seed lands carry writerId "" and are treated as legacy (harmless,
+        // merely anonymous). The max-known-stamp seed restores clock
+        // monotonicity across process death even if the wall clock regressed.
+        appScope.launch {
+            com.eumeter.app.domain.sync.SyncStamp.writerId = settings.getOrCreateInstallId()
+            runCatching { syncDao.maxKnownStamp() }.getOrNull()
+                ?.let { com.eumeter.app.domain.sync.SyncStamp.observe(it) }
+        }
         // Crash forensics: whatever kills the app gets its full stack written
         // to filesDir/crash.log BEFORE the process dies, so "it crashed when I
         // closed the room" becomes a named line of code, not a guess. The
@@ -90,6 +101,9 @@ class EumeterApplication : Application() {
         appScope.launch {
             repairOrphanRoomCaptures()
         }
+        // NOTE: no startup door repair — doors are derived ONLY for rooms
+        // arriving via sync ingestion (BackupUseCase). Running it over all
+        // rooms resurrected doors the user had deliberately removed.
         // Freeze forensics: a crash leaves a stack in crash.log, but a FREEZE
         // (main thread stuck) leaves nothing — this watchdog turns "it froze"
         // into the exact main-thread stack. A sentinel is posted to the main
@@ -142,16 +156,23 @@ class EumeterApplication : Application() {
         // Reconcile on every launch — KEEP makes this a no-op when healthy.
         appScope.launch {
             val wm = androidx.work.WorkManager.getInstance(this@EumeterApplication)
-            if (settings.backupSchedule.first() == "daily") {
-                wm.enqueueUniquePeriodicWork(
+            when (settings.backupSchedule.first()) {
+                "daily" -> wm.enqueueUniquePeriodicWork(
                     com.eumeter.app.domain.usecase.BackupWorker.WORK_NAME,
                     androidx.work.ExistingPeriodicWorkPolicy.KEEP,
                     androidx.work.PeriodicWorkRequestBuilder<com.eumeter.app.domain.usecase.BackupWorker>(
                         1, java.util.concurrent.TimeUnit.DAYS,
                     ).build(),
                 )
-            } else {
-                wm.cancelUniqueWork(com.eumeter.app.domain.usecase.BackupWorker.WORK_NAME)
+                // Multi-device sync mode: WorkManager's 15-minute floor.
+                "sync" -> wm.enqueueUniquePeriodicWork(
+                    com.eumeter.app.domain.usecase.BackupWorker.WORK_NAME,
+                    androidx.work.ExistingPeriodicWorkPolicy.KEEP,
+                    androidx.work.PeriodicWorkRequestBuilder<com.eumeter.app.domain.usecase.BackupWorker>(
+                        15, java.util.concurrent.TimeUnit.MINUTES,
+                    ).build(),
+                )
+                else -> wm.cancelUniqueWork(com.eumeter.app.domain.usecase.BackupWorker.WORK_NAME)
             }
         }
 

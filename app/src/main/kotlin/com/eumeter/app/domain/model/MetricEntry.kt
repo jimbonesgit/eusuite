@@ -24,4 +24,12 @@ data class MetricEntry(
     val tzOffsetMin: Int? = com.eumeter.app.domain.currentTzOffsetMin(),
     /** IANA zone id at capture ("Asia/Tokyo"). */
     val tzId: String? = com.eumeter.app.domain.currentTzId(),
+    /** Sync identity of the stored row (read path); on insert, a non-null
+     *  value pins the new row's uid so callers can chain ancestry. */
+    val uid: String? = null,
+    /** Standing-note version ancestry — see MetricEntryEntity.basedOnUids. */
+    val basedOnUids: String? = null,
+    /** Read path only: which device wrote the current version ("" = this
+     *  device pre-sync, or unknown). Never set by callers. */
+    val writerId: String? = null,
 )

@@ -48,6 +48,7 @@ import androidx.compose.material.icons.outlined.Title
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -194,6 +195,17 @@ fun NoteEditorScreen(
                 IconButton(onClick = { showAddPageDialog = true }) {
                     Icon(Icons.Outlined.Add, contentDescription = "Add page")
                 }
+                // Submit: a quiet icon IN THIS ROW, next to Save (Jim) —
+                // an occasional act that must not shout over the writing.
+                if (metric?.inputType == com.eumeter.app.domain.model.Metric.InputType.NOTE) {
+                    IconButton(onClick = { showSubmitDialog = true }) {
+                        Icon(
+                            Icons.AutoMirrored.Outlined.Send,
+                            contentDescription = "Submit",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
                 FilledTonalButton(onClick = { viewModel.saveIfDirty(); onBack() }) {
                     Text("Save")
                 }
@@ -210,7 +222,7 @@ fun NoteEditorScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier          = Modifier
                     .fillMaxWidth()
-                    .padding(start = 20.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
+                    .padding(start = 20.dp, end = 12.dp, top = 2.dp, bottom = 2.dp),
             ) {
                 BasicTextField(
                     value         = entryName ?: "",
@@ -226,17 +238,6 @@ fun NoteEditorScreen(
                     // whoever wants a per-entry one, without shouting about it.
                     modifier      = Modifier.weight(1f).padding(vertical = 2.dp),
                 )
-                // Submit lives HERE, on EVERY standing note — beside the title
-                // of the piece it ships. It logs the content to history and
-                // clears for the next entry; confirmed first, nothing lost.
-                // (It used to hide behind a per-note settings switch — an
-                // affordance nobody could find is no affordance.)
-                if (metric?.inputType == com.eumeter.app.domain.model.Metric.InputType.NOTE) {
-                    Spacer(Modifier.width(10.dp))
-                    OutlinedButton(onClick = { showSubmitDialog = true }) {
-                        Text("Submit")
-                    }
-                }
             }
 
             // ── Page tabs (only shown when multiple pages exist) ─────────────
@@ -256,6 +257,38 @@ fun NoteEditorScreen(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             },
+                        )
+                    }
+                }
+            }
+
+            // ── Concurrent-edit fork banner ──────────────────────────────────
+            // A parallel version from another device exists that this text
+            // does NOT include (VersionGraph). Shown until the next save,
+            // which records it as reviewed. Never silent, never blocking.
+            val forkVersions by viewModel.forks.collectAsStateWithLifecycle()
+            forkVersions.forEach { fork ->
+                androidx.compose.material3.Surface(
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.25f),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                ) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text(
+                            text = "Parallel edit from ${fork.deviceName} — not in the text below. " +
+                                "Merge what you want to keep, then save.",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        Text(
+                            text = fork.text,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 8,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 6.dp),
                         )
                     }
                 }
@@ -573,7 +606,21 @@ private fun NoteLiveEditor(
                     if (stable > 300) break
                 }
                 lastT = t
-                scrollState.scrollTo(scrollState.maxValue)
+                // Pin the CURSOR just above the keyboard — not maxValue: the
+                // field's height can exceed its text, so scrolling to the
+                // bottom overshot into blank space with the cursor stranded
+                // at the top of the viewport. Same math as the typing
+                // follower below.
+                val pinTarget = layoutResult?.let { layout ->
+                    val offset = fieldValue.selection.end
+                        .coerceIn(0, layout.layoutInput.text.length)
+                    runCatching { layout.getCursorRect(offset).bottom }.getOrNull()?.let { cursorBottom ->
+                        with(editorDensity) {
+                            (cursorBottom + 12.dp.toPx() + 48.dp.toPx() - editorViewportPx).toInt()
+                        }
+                    }
+                } ?: scrollState.maxValue
+                scrollState.scrollTo(pinTarget.coerceIn(0, scrollState.maxValue))
             }
             openPinActive = false
         }

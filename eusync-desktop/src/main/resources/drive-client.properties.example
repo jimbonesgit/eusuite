@@ -1,0 +1,6 @@
+# Bake the Desktop-app OAuth client into the build so users never see
+# id/secret fields: copy this file to drive-client.properties (same folder)
+# and fill in the values from the Cloud project (client type: Desktop app).
+# Installed-app "secrets" are not confidential per Google's OAuth docs.
+clientId=
+clientSecret=

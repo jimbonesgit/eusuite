@@ -1,0 +1,402 @@
+package com.eumeter.eusync.core
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+
+/**
+ * Google Drive REST v3 over plain HttpURLConnection — deliberately no Drive
+ * SDK, so the entire Drive surface fits in one readable file. Auth is
+ * delegated: [tokenProvider] returns a bearer token however the platform
+ * gets one (Android: GoogleAuthUtil; desktop: loopback OAuth); a 401 calls
+ * [invalidateToken] and retries once. Whatever the provider throws (e.g. a
+ * needs-consent signal) propagates untouched to the caller.
+ */
+class DriveRest(
+    private val tokenProvider: () -> String,
+    private val invalidateToken: (String) -> Unit = {},
+    /** How a URL becomes a connection. Android overrides this to bind onto a
+     *  network the OS has VALIDATED as reaching the internet — the default
+     *  network can be a connected-but-dead Wi-Fi while mobile data works. */
+    private val openConnection: (URL) -> HttpURLConnection =
+        { it.openConnection() as HttpURLConnection },
+    /** Platform's explanation for why the network can't work right now
+     *  (Data Saver, no connection, captive portal…), null when it looks
+     *  healthy. A known cause fails FAST with those words — retrying can't
+     *  fix a setting, and a raw DNS stack trace explains nothing. */
+    private val networkProblem: () -> String? = { null },
+) {
+
+    companion object {
+        // drive.file, deliberately NOT full drive: the app can only see and
+        // touch files/folders it created itself. The consent screen asks for
+        // "only the specific files you use with this app" instead of "all
+        // your Drive files" — and the scope is non-restricted, so no heavy
+        // verification looms. Every flow works folder-first accordingly.
+        const val DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file"
+        const val FOLDER_MIME = "application/vnd.google-apps.folder"
+        private const val API = "https://www.googleapis.com/drive/v3"
+        private const val UPLOAD = "https://www.googleapis.com/upload/drive/v3"
+
+        /** Accepts a bare id or any Drive folder URL and extracts the id. */
+        fun folderIdFrom(text: String): String? {
+            val t = text.trim()
+            if (t.isEmpty()) return null
+            Regex("/folders/([A-Za-z0-9_-]{10,})").find(t)?.let { return it.groupValues[1] }
+            Regex("[?&]id=([A-Za-z0-9_-]{10,})").find(t)?.let { return it.groupValues[1] }
+            return t.takeIf { it.matches(Regex("[A-Za-z0-9_-]{10,}")) }
+        }
+    }
+
+    private fun request(
+        method: String,
+        url: String,
+        body: ByteArray? = null,
+        contentType: String? = null,
+        retryOnAuthFail: Boolean = true,
+    ): Pair<Int, ByteArray> {
+        // Flaky mobile networks must not abort a sync run half-done (the
+        // half-uploaded-record incident): transient transport failures get
+        // quiet retries with backoff. But a failure the platform can EXPLAIN
+        // (Data Saver blocking background data, no connection, captive
+        // portal…) is not transient — it surfaces immediately, in words that
+        // name the setting to fix, with the transport error as the cause.
+        val backoff = listOf(1_000L, 3_000L, 10_000L)
+        var attempt = 0
+        while (true) {
+            try {
+                return requestOnce(method, url, body, contentType, retryOnAuthFail)
+            } catch (e: IOException) {
+                networkProblem()?.let { why -> throw IOException(why, e) }
+                if (attempt >= backoff.size) {
+                    val u = URL(url)
+                    throw IOException(
+                        "$method ${u.host}${u.path} failed after ${backoff.size + 1} attempts" +
+                            " (${e.message ?: e.javaClass.simpleName})",
+                        e,
+                    )
+                }
+                Thread.sleep(backoff[attempt])
+                attempt++
+            }
+        }
+    }
+
+    private fun requestOnce(
+        method: String,
+        url: String,
+        body: ByteArray? = null,
+        contentType: String? = null,
+        retryOnAuthFail: Boolean = true,
+    ): Pair<Int, ByteArray> {
+        val tok = tokenProvider()
+        val conn = openConnection(URL(url))
+        try {
+            conn.requestMethod = if (method == "PATCH") "POST" else method
+            if (method == "PATCH") conn.setRequestProperty("X-HTTP-Method-Override", "PATCH")
+            conn.setRequestProperty("Authorization", "Bearer $tok")
+            conn.connectTimeout = 20_000
+            conn.readTimeout = 60_000
+            if (body != null) {
+                conn.doOutput = true
+                // Stream with a known length — never buffer the whole body
+                // and stall invisibly inside responseCode on a big file.
+                conn.setFixedLengthStreamingMode(body.size)
+                contentType?.let { conn.setRequestProperty("Content-Type", it) }
+                conn.outputStream.use { it.write(body) }
+            }
+            val code = conn.responseCode
+            if (code == 401 && retryOnAuthFail) {
+                invalidateToken(tok)
+                return requestOnce(method, url, body, contentType, retryOnAuthFail = false)
+            }
+            val bytes = (if (code in 200..299) conn.inputStream else conn.errorStream)
+                ?.use { it.readBytes() } ?: ByteArray(0)
+            return code to bytes
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun expectJson(result: Pair<Int, ByteArray>, what: String): JSONObject {
+        val (code, bytes) = result
+        if (code !in 200..299) {
+            throw IOException("$what failed: HTTP $code ${bytes.toString(Charsets.UTF_8).take(300)}")
+        }
+        return JSONObject(bytes.toString(Charsets.UTF_8))
+    }
+
+    private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+
+    data class RemoteFile(
+        val id: String,
+        val name: String,
+        val isFolder: Boolean,
+        val md5: String?,
+    )
+
+    fun listChildren(folderId: String): List<RemoteFile> {
+        val out = mutableListOf<RemoteFile>()
+        var pageToken: String? = null
+        do {
+            val q = enc("'$folderId' in parents and trashed=false")
+            val fields = enc("nextPageToken,files(id,name,mimeType,md5Checksum)")
+            val page = pageToken?.let { "&pageToken=${enc(it)}" } ?: ""
+            val o = expectJson(
+                request("GET", "$API/files?q=$q&fields=$fields&pageSize=1000$page"),
+                "list children",
+            )
+            val files: JSONArray = o.optJSONArray("files") ?: JSONArray()
+            for (i in 0 until files.length()) {
+                val f = files.getJSONObject(i)
+                out += RemoteFile(
+                    id = f.getString("id"),
+                    name = f.getString("name"),
+                    isFolder = f.optString("mimeType") == FOLDER_MIME,
+                    md5 = f.optString("md5Checksum").takeIf { it.isNotBlank() },
+                )
+            }
+            pageToken = o.optString("nextPageToken").takeIf { it.isNotBlank() }
+        } while (pageToken != null)
+        return out
+    }
+
+    /** Folders anywhere in the Drive with exactly this name — the auto-find
+     *  behind "we found your eumeter folder": no browsing, no typing. */
+    fun findFoldersByName(name: String): List<RemoteFile> {
+        val safe = name.replace("\\", "\\\\").replace("'", "\\'")
+        val q = enc("name = '$safe' and mimeType = '$FOLDER_MIME' and trashed=false")
+        val fields = enc("files(id,name,mimeType,md5Checksum)")
+        val o = expectJson(
+            request("GET", "$API/files?q=$q&fields=$fields&pageSize=25"),
+            "find folders",
+        )
+        val files: JSONArray = o.optJSONArray("files") ?: JSONArray()
+        return (0 until files.length()).map { i ->
+            val f = files.getJSONObject(i)
+            RemoteFile(
+                id = f.getString("id"),
+                name = f.getString("name"),
+                isFolder = true,
+                md5 = null,
+            )
+        }
+    }
+
+    fun getMeta(fileId: String): RemoteFile {
+        val f = expectJson(
+            request("GET", "$API/files/${enc(fileId)}?fields=${enc("id,name,mimeType,md5Checksum")}"),
+            "get metadata",
+        )
+        return RemoteFile(
+            id = f.getString("id"),
+            name = f.getString("name"),
+            isFolder = f.optString("mimeType") == FOLDER_MIME,
+            md5 = f.optString("md5Checksum").takeIf { it.isNotBlank() },
+        )
+    }
+
+    fun download(fileId: String): ByteArray {
+        val (code, bytes) = request("GET", "$API/files/${enc(fileId)}?alt=media")
+        if (code !in 200..299) {
+            throw IOException("download failed: HTTP $code ${bytes.toString(Charsets.UTF_8).take(200)}")
+        }
+        return bytes
+    }
+
+    fun uploadNew(parentId: String, name: String, bytes: ByteArray): String {
+        val boundary = "eusync-${System.nanoTime()}"
+        val meta = JSONObject().put("name", name).put("parents", JSONArray().put(parentId))
+        val body = buildMultipart(boundary, meta, bytes)
+        val o = expectJson(
+            request(
+                "POST", "$UPLOAD/files?uploadType=multipart&fields=id",
+                body, "multipart/related; boundary=$boundary",
+            ),
+            "upload $name",
+        )
+        return o.getString("id")
+    }
+
+    fun uploadUpdate(fileId: String, bytes: ByteArray) {
+        expectJson(
+            request(
+                "PATCH", "$UPLOAD/files/${enc(fileId)}?uploadType=media&fields=id",
+                bytes, "application/octet-stream",
+            ),
+            "update file",
+        )
+    }
+
+    fun createFolder(parentId: String, name: String): String {
+        val meta = JSONObject()
+            .put("name", name)
+            .put("mimeType", FOLDER_MIME)
+            .put("parents", JSONArray().put(parentId))
+        val o = expectJson(
+            request(
+                "POST", "$API/files?fields=id",
+                meta.toString().toByteArray(), "application/json; charset=UTF-8",
+            ),
+            "create folder $name",
+        )
+        return o.getString("id")
+    }
+
+    /** Recoverable removal — dedupe healing uses this, never hard delete. */
+    fun trash(fileId: String) {
+        val (code, bytes) = request(
+            "PATCH", "$API/files/${enc(fileId)}",
+            body = JSONObject().put("trashed", true).toString().toByteArray(),
+            contentType = "application/json",
+        )
+        if (code !in 200..299 && code != 404) {
+            throw IOException("trash failed: HTTP $code ${bytes.toString(Charsets.UTF_8).take(200)}")
+        }
+    }
+
+    /** Reparents a file — merging duplicate folders moves children this way. */
+    fun moveTo(fileId: String, fromParent: String, toParent: String) {
+        val (code, bytes) = request(
+            "PATCH",
+            "$API/files/${enc(fileId)}?addParents=${enc(toParent)}&removeParents=${enc(fromParent)}",
+            body = "{}".toByteArray(),
+            contentType = "application/json",
+        )
+        if (code !in 200..299) {
+            throw IOException("move failed: HTTP $code ${bytes.toString(Charsets.UTF_8).take(200)}")
+        }
+    }
+
+    fun delete(fileId: String) {
+        val (code, bytes) = request("DELETE", "$API/files/${enc(fileId)}")
+        if (code !in 200..299 && code != 404) {
+            throw IOException("delete failed: HTTP $code ${bytes.toString(Charsets.UTF_8).take(200)}")
+        }
+    }
+
+    // ── Sharing (the invite machinery) ───────────────────────────────────
+
+    data class Grant(val id: String, val type: String, val role: String, val email: String?)
+
+    fun listGrants(fileId: String): List<Grant> {
+        val o = expectJson(
+            request(
+                "GET",
+                "$API/files/${enc(fileId)}/permissions?fields=${enc("permissions(id,type,role,emailAddress)")}",
+            ),
+            "list permissions",
+        )
+        val arr = o.optJSONArray("permissions") ?: JSONArray()
+        return (0 until arr.length()).map { i ->
+            val p = arr.getJSONObject(i)
+            Grant(
+                id = p.getString("id"),
+                type = p.optString("type"),
+                role = p.optString("role"),
+                email = p.optString("emailAddress").takeIf { it.isNotBlank() },
+            )
+        }
+    }
+
+    fun grantWriter(fileId: String, email: String) {
+        val meta = JSONObject().put("type", "user").put("role", "writer").put("emailAddress", email)
+        expectJson(
+            request(
+                "POST", "$API/files/${enc(fileId)}/permissions?sendNotificationEmail=true&fields=id",
+                meta.toString().toByteArray(), "application/json; charset=UTF-8",
+            ),
+            "invite $email",
+        )
+    }
+
+    /** The manual invite window: anyone with the invite can join while ON. */
+    fun setLinkAccess(fileId: String, on: Boolean) {
+        if (on) {
+            val meta = JSONObject().put("type", "anyone").put("role", "writer")
+            expectJson(
+                request(
+                    "POST", "$API/files/${enc(fileId)}/permissions?fields=id",
+                    meta.toString().toByteArray(), "application/json; charset=UTF-8",
+                ),
+                "open invite window",
+            )
+        } else {
+            listGrants(fileId).filter { it.type == "anyone" }.forEach { revoke(fileId, it.id) }
+        }
+    }
+
+    fun revoke(fileId: String, permissionId: String) {
+        val (code, bytes) = request("DELETE", "$API/files/${enc(fileId)}/permissions/${enc(permissionId)}")
+        if (code !in 200..299 && code != 404) {
+            throw IOException("revoke failed: HTTP $code ${bytes.toString(Charsets.UTF_8).take(200)}")
+        }
+    }
+
+    private fun buildMultipart(boundary: String, meta: JSONObject, bytes: ByteArray): ByteArray {
+        val head = (
+            "--$boundary\r\n" +
+                "Content-Type: application/json; charset=UTF-8\r\n\r\n" +
+                meta.toString() + "\r\n" +
+                "--$boundary\r\n" +
+                "Content-Type: application/octet-stream\r\n\r\n"
+            ).toByteArray()
+        val tail = "\r\n--$boundary--".toByteArray()
+        return head + bytes + tail
+    }
+}
+
+/** Drive's data plane: refs are file ids, sigs are content md5 (which Drive
+ *  computes server-side identically to [Digest.md5], so a pushed file's sig
+ *  is known without a round trip). */
+class DriveEndpoint(
+    private val rest: DriveRest,
+    override val rootRef: String,
+) : Endpoint {
+    override fun list(dirRef: String): List<Endpoint.Entry> {
+        // Drive is not a filesystem: two folders can share a name (concurrent
+        // first syncs did exactly that once). Self-heal on every listing —
+        // keep the first of each duplicate group, merge dup folders' children
+        // into the keeper, trash the emptied dups (recoverable). Best-effort:
+        // a failed heal just tries again next sync.
+        val raw = rest.listChildren(dirRef)
+        val keep = LinkedHashMap<Pair<String, Boolean>, DriveRest.RemoteFile>()
+        for (item in raw) {
+            val key = item.name to item.isFolder
+            val keeper = keep[key]
+            if (keeper == null) {
+                keep[key] = item
+            } else {
+                runCatching {
+                    if (item.isFolder) {
+                        rest.listChildren(item.id).forEach { child ->
+                            rest.moveTo(child.id, item.id, keeper.id)
+                        }
+                    }
+                    rest.trash(item.id)
+                }
+            }
+        }
+        return keep.values.map { Endpoint.Entry(it.id, it.name, it.isFolder, it.md5) }
+    }
+
+    override fun download(ref: String): ByteArray = rest.download(ref)
+
+    override fun uploadNew(dirRef: String, name: String, bytes: ByteArray): Pair<String, String?> =
+        rest.uploadNew(dirRef, name, bytes) to Digest.md5(bytes)
+
+    override fun uploadUpdate(ref: String, bytes: ByteArray): String? {
+        rest.uploadUpdate(ref, bytes)
+        return Digest.md5(bytes)
+    }
+
+    override fun createDir(parentRef: String, name: String): String =
+        // Find-first: creating blindly is how duplicates are born on Drive.
+        rest.listChildren(parentRef).firstOrNull { it.isFolder && it.name == name }?.id
+            ?: rest.createFolder(parentRef, name)
+
+    override fun delete(ref: String) = rest.delete(ref)
+}

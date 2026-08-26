@@ -15,6 +15,7 @@ import com.eumeter.app.data.local.dao.PanelDao
 import com.eumeter.app.data.local.dao.PulseDao
 import com.eumeter.app.data.local.dao.RoomDao
 import com.eumeter.app.data.local.dao.SurveyDao
+import com.eumeter.app.data.local.dao.SyncDao
 import com.eumeter.app.data.local.dao.TagDao
 import com.eumeter.app.data.local.entity.AnnotationEntity
 import com.eumeter.app.data.local.entity.AnswerEntity
@@ -34,6 +35,7 @@ import com.eumeter.app.data.local.entity.QuestionEntity
 import com.eumeter.app.data.local.entity.SurveyEntity
 import com.eumeter.app.data.local.entity.SurveyResponseEntity
 import com.eumeter.app.data.local.entity.SurveyVersionEntity
+import com.eumeter.app.data.local.entity.SyncHistoryEntity
 import com.eumeter.app.data.local.entity.TagEntity
 
 @Database(
@@ -57,8 +59,9 @@ import com.eumeter.app.data.local.entity.TagEntity
         RoomEntity::class,
         RoomSessionEntity::class,
         PanelGoalExprHistoryEntity::class,
+        SyncHistoryEntity::class,
     ],
-    version = 31,
+    version = 33,
     exportSchema = true,
 )
 abstract class EumeterDatabase : RoomDatabase() {
@@ -74,6 +77,7 @@ abstract class EumeterDatabase : RoomDatabase() {
     abstract fun goalExprHistoryDao(): GoalExprHistoryDao
     abstract fun annotationDao(): AnnotationDao
     abstract fun roomDao(): RoomDao
+    abstract fun syncDao(): SyncDao
 }
 
 val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -544,5 +548,73 @@ val MIGRATION_29_30 = object : Migration(29, 30) {
                     "WHERE `sessionId` IS NOT NULL",
             )
         }
+    }
+}
+
+val MIGRATION_31_32 = object : Migration(31, 32) {
+    // Sync engine stage 1 (docs/SYNC_ENGINE_SPEC.md §3–4): every synced row
+    // gains a stable cross-device identity (uid — 128 random bits as hex-32,
+    // matching SyncStamp.newUid()), an HLC-lite last-edit stamp (updatedAt)
+    // and the writer install id (writerId). Backfill: uid random per row;
+    // updatedAt from the row's best natural timestamp (deletedAt first — a
+    // tombstone IS the row's latest edit); writerId '' = pre-sync legacy row
+    // (ingestion treats those through the identity-key fallback).
+    // Plus the sync_history table (§4a): superseded row versions — the
+    // near-at-hand history layer, populated by the DAO edit wrappers now and
+    // by LWW losses at ingestion in stage 2.
+    override fun migrate(db: SupportSQLiteDatabase) {
+        // (table, best natural updatedAt expression) — annotations excluded:
+        // that table has carried updatedAt since creation and keeps it.
+        val stamped = listOf(
+            "pulses"                   to "COALESCE(`deletedAt`, `timestamp`, 0)",
+            "notes"                    to "COALESCE(`deletedAt`, `timestamp`, 0)",
+            "hues"                     to "COALESCE(`deletedAt`, `timestamp`, 0)",
+            "audio_recordings"         to "COALESCE(`deletedAt`, `timestamp`, 0)",
+            "metrics"                  to "COALESCE(`deletedAt`, `createdAt`, 0)",
+            "metric_entries"           to "COALESCE(`deletedAt`, `timestamp`, 0)",
+            "surveys"                  to "COALESCE(`deletedAt`, `createdAt`, 0)",
+            "questions"                to "0",
+            "survey_responses"         to "COALESCE(`deletedAt`, `completedAt`, 0)",
+            "answers"                  to "0",
+            "survey_versions"          to "`effectiveFrom`",
+            "rooms"                    to "COALESCE(`deletedAt`, `createdAt`, 0)",
+            "room_sessions"            to "COALESCE(`deletedAt`, `endedAt`, `startedAt`, 0)",
+            "metric_goal_expr_history" to "`effectiveFrom`",
+            "panel_goal_expr_history"  to "`effectiveFrom`",
+        )
+        for ((table, stampExpr) in stamped) {
+            db.execSQL("ALTER TABLE `$table` ADD COLUMN `uid` TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE `$table` ADD COLUMN `updatedAt` INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE `$table` ADD COLUMN `writerId` TEXT NOT NULL DEFAULT ''")
+            db.execSQL(
+                "UPDATE `$table` SET `uid` = lower(hex(randomblob(16))), `updatedAt` = $stampExpr",
+            )
+        }
+        db.execSQL("ALTER TABLE `annotations` ADD COLUMN `uid` TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE `annotations` ADD COLUMN `writerId` TEXT NOT NULL DEFAULT ''")
+        db.execSQL("UPDATE `annotations` SET `uid` = lower(hex(randomblob(16)))")
+
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `sync_history` (" +
+                "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`uid` TEXT NOT NULL, " +
+                "`entityKind` TEXT NOT NULL, " +
+                "`snapshotJson` TEXT NOT NULL, " +
+                "`reason` TEXT NOT NULL, " +
+                "`recordedAt` INTEGER NOT NULL, " +
+                "`writerId` TEXT NOT NULL)",
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_sync_history_uid` ON `sync_history` (`uid`)")
+    }
+}
+
+val MIGRATION_32_33 = object : Migration(32, 33) {
+    // Standing-note version ancestry (SYNC_ENGINE_SPEC.md §4a follow-up):
+    // each version row records which version(s) it was based on, so
+    // concurrent edits on two devices become a DETECTED fork with both
+    // branches surfaced — never one branch silently buried under the newer
+    // stamp. Legacy rows stay null and are treated as chain roots.
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `metric_entries` ADD COLUMN `basedOnUids` TEXT")
     }
 }

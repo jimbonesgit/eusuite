@@ -4,8 +4,13 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import com.eumeter.app.data.local.entity.MetricEntity
+import com.eumeter.app.data.local.entity.SyncHistoryEntity
+import com.eumeter.app.data.local.entity.historyRowFor
+import com.eumeter.app.data.local.entity.toHistoryJson
+import com.eumeter.app.domain.sync.SyncStamp
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -15,7 +20,21 @@ interface MetricDao {
     suspend fun insert(metric: MetricEntity): Long
 
     @Update
-    suspend fun update(metric: MetricEntity)
+    suspend fun updateRaw(metric: MetricEntity)
+
+    @Insert
+    suspend fun recordHistory(row: SyncHistoryEntity)
+
+    /** THE update path — uid carry, stamps, history, no-op skip; see PulseDao.update. */
+    @Transaction
+    suspend fun update(metric: MetricEntity) {
+        val old = getById(metric.id) ?: return updateRaw(metric)
+        if (old.copy(uid = "", updatedAt = 0L, writerId = "") ==
+            metric.copy(uid = "", updatedAt = 0L, writerId = "")
+        ) return
+        recordHistory(historyRowFor(old.uid, "metrics", old.toHistoryJson()))
+        updateRaw(metric.copy(uid = old.uid, updatedAt = SyncStamp.now(), writerId = SyncStamp.writerId))
+    }
 
     @Query("SELECT * FROM metrics WHERE isArchived = 0 AND deletedAt IS NULL ORDER BY name ASC")
     fun observeActive(): Flow<List<MetricEntity>>
@@ -39,9 +58,15 @@ interface MetricDao {
     @Query("SELECT * FROM metrics WHERE surveyId = :surveyId AND deletedAt IS NULL LIMIT 1")
     suspend fun getBySurveyId(surveyId: Long): MetricEntity?
 
-    @Query("UPDATE metrics SET deletedAt = :now WHERE id = :id")
-    suspend fun softDelete(id: Long, now: Long)
+    @Query("UPDATE metrics SET deletedAt = :now, updatedAt = :stamp, writerId = :writer WHERE id = :id")
+    suspend fun softDeleteRaw(id: Long, now: Long, stamp: Long, writer: String)
 
-    @Query("UPDATE metrics SET isArchived = :archived WHERE id = :id")
-    suspend fun setArchived(id: Long, archived: Boolean)
+    suspend fun softDelete(id: Long, now: Long) =
+        softDeleteRaw(id, now, SyncStamp.now(), SyncStamp.writerId)
+
+    @Query("UPDATE metrics SET isArchived = :archived, updatedAt = :stamp, writerId = :writer WHERE id = :id")
+    suspend fun setArchivedRaw(id: Long, archived: Boolean, stamp: Long, writer: String)
+
+    suspend fun setArchived(id: Long, archived: Boolean) =
+        setArchivedRaw(id, archived, SyncStamp.now(), SyncStamp.writerId)
 }

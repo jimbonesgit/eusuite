@@ -1,0 +1,486 @@
+package com.eumeter.app.domain.usecase
+
+import androidx.room.withTransaction
+import com.eumeter.app.data.local.EumeterDatabase
+import com.eumeter.app.data.local.dao.AnnotationDao
+import com.eumeter.app.data.local.dao.AudioDao
+import com.eumeter.app.data.local.dao.GoalExprHistoryDao
+import com.eumeter.app.data.local.dao.HueDao
+import com.eumeter.app.data.local.dao.MetricDao
+import com.eumeter.app.data.local.dao.MetricEntryDao
+import com.eumeter.app.data.local.dao.NoteDao
+import com.eumeter.app.data.local.dao.PulseDao
+import com.eumeter.app.data.local.dao.RoomDao
+import com.eumeter.app.data.local.dao.SurveyDao
+import com.eumeter.app.data.local.dao.SyncDao
+import com.eumeter.app.data.local.dao.TagDao
+import com.eumeter.app.data.local.entity.SyncRowCodec
+import com.eumeter.app.data.local.entity.TagEntity
+import com.eumeter.app.data.local.entity.historyRowFor
+import com.eumeter.app.data.local.entity.toHistoryJson
+import com.eumeter.app.domain.sync.IngestPlanner
+import com.eumeter.app.domain.sync.SyncStamp
+import kotlinx.coroutines.flow.first
+import org.json.JSONObject
+import javax.inject.Inject
+
+/**
+ * The write half of bidirectional sync (SYNC_ENGINE_SPEC.md §6): applies an
+ * [IngestPlanner] plan to the local database inside one transaction, in
+ * FK-safe order, with every cross-device reference resolved uid → local id.
+ *
+ * Discipline:
+ *  - Foreign stamps (updatedAt/writerId) are applied VERBATIM via the raw DAO
+ *    methods — re-stamping would echo every ingested row back out as a fresh
+ *    local edit, forever.
+ *  - A row whose REQUIRED reference cannot be resolved is skipped and
+ *    reported, never guessed — it retries next run once its parent arrived.
+ *  - Every LWW-losing local version of a content row is recorded into
+ *    sync_history ("lww-loss") before being replaced (§4a).
+ *  - Per-row failures never abort the ingest (the backup's per-item lesson).
+ */
+class SyncIngestUseCase @Inject constructor(
+    private val db: EumeterDatabase,
+    private val pulseDao: PulseDao,
+    private val noteDao: NoteDao,
+    private val hueDao: HueDao,
+    private val audioDao: AudioDao,
+    private val metricDao: MetricDao,
+    private val metricEntryDao: MetricEntryDao,
+    private val surveyDao: SurveyDao,
+    private val roomDao: RoomDao,
+    private val annotationDao: AnnotationDao,
+    private val goalExprHistoryDao: GoalExprHistoryDao,
+    private val tagDao: TagDao,
+    private val syncDao: SyncDao,
+) {
+
+    data class Result(
+        val inserted: Int,
+        val updated: Int,
+        val adopted: Int,
+        /** Rows skipped with the reason — surfaced in backup diagnostics. */
+        val skipped: List<String>,
+        /** Rooms that did not exist locally before this ingest — the caller
+         *  derives door panels for them (§7). */
+        val newRoomIds: List<Long>,
+        val maxForeignStamp: Long,
+    ) {
+        val changedAnything: Boolean get() = inserted + updated + adopted > 0
+    }
+
+    private val sep = Char(0).toString()
+    private fun key(vararg parts: Any?) = parts.joinToString(sep) { it?.toString() ?: "null" }
+
+    suspend operator fun invoke(foreign: Map<String, List<JSONObject>>): Result {
+        if (foreign.values.all { it.isEmpty() }) {
+            return Result(0, 0, 0, emptyList(), emptyList(), 0L)
+        }
+        val result = db.withTransaction { applyAll(foreign) }
+        if (result.maxForeignStamp > 0) SyncStamp.observe(result.maxForeignStamp)
+        return result
+    }
+
+    private suspend fun applyAll(foreign: Map<String, List<JSONObject>>): Result {
+        // ── Local state, tombstones included ─────────────────────────────
+        val pulses = pulseDao.getAllForBackup()
+        val notes = noteDao.getAllForBackup()
+        val hues = hueDao.getAllForBackup()
+        val audios = audioDao.getAllForBackup()
+        val metrics = metricDao.getAllForBackup()
+        val entries = metricEntryDao.getAllForBackup()
+        val surveys = surveyDao.getAllSurveys()
+        val questions = surveyDao.getAllQuestions()
+        val responses = surveyDao.getAllResponses()
+        val answers = surveyDao.getAllAnswers()
+        val versions = surveyDao.getAllVersions()
+        val rooms = roomDao.getAllRoomsForBackup()
+        val sessions = roomDao.getAllSessionsForBackup()
+        val annotations = annotationDao.getAllForBackup()
+        val goalHist = goalExprHistoryDao.getAllMetricHistoryForBackup()
+
+        fun idx(rows: List<Triple<Long, String, Long>>, keys: List<String>) =
+            rows.mapIndexed { i, (id, uid, upd) ->
+                IngestPlanner.LocalRow(id, uid, upd, keys[i])
+            }
+
+        val local = mapOf(
+            "pulses" to idx(pulses.map { Triple(it.id, it.uid, it.updatedAt) },
+                pulses.map { key(it.id, it.timestamp) }),
+            "notes" to idx(notes.map { Triple(it.id, it.uid, it.updatedAt) },
+                notes.map { key(it.id, it.timestamp) }),
+            "hues" to idx(hues.map { Triple(it.id, it.uid, it.updatedAt) },
+                hues.map { key(it.id, it.timestamp) }),
+            "audioRecordings" to idx(audios.map { Triple(it.id, it.uid, it.updatedAt) },
+                audios.map { key(it.id, it.timestamp) }),
+            "metrics" to idx(metrics.map { Triple(it.id, it.uid, it.updatedAt) },
+                metrics.map { key(it.id, it.createdAt) }),
+            "metricEntries" to idx(entries.map { Triple(it.id, it.uid, it.updatedAt) },
+                entries.map { key(it.id, it.metricId, it.timestamp) }),
+            "surveys" to idx(surveys.map { Triple(it.id, it.uid, it.updatedAt) },
+                surveys.map { key(it.id, it.createdAt) }),
+            "surveyQuestions" to idx(questions.map { Triple(it.id, it.uid, it.updatedAt) },
+                questions.map { key(it.id, it.surveyId, it.prompt) }),
+            "surveyResponses" to idx(responses.map { Triple(it.id, it.uid, it.updatedAt) },
+                responses.map { key(it.id, it.surveyId, it.completedAt) }),
+            "answers" to idx(answers.map { Triple(it.id, it.uid, it.updatedAt) },
+                answers.map { key(it.id, it.responseId, it.questionId) }),
+            "surveyVersions" to idx(versions.map { Triple(it.id, it.uid, it.updatedAt) },
+                versions.map { key(it.id, it.surveyId, it.effectiveFrom) }),
+            "rooms" to idx(rooms.map { Triple(it.id, it.uid, it.updatedAt) },
+                rooms.map { key(it.id, it.createdAt) }),
+            "roomSessions" to idx(sessions.map { Triple(it.id, it.uid, it.updatedAt) },
+                sessions.map { key(it.id, it.roomId, it.startedAt) }),
+            "annotations" to idx(annotations.map { Triple(it.id, it.uid, it.updatedAt) },
+                annotations.map { key(it.id, it.entryKind, it.entryId) }),
+            "goalExprHistory" to idx(goalHist.map { Triple(it.id, it.uid, it.updatedAt) },
+                goalHist.map { key(it.id, it.metricId, it.effectiveFrom) }),
+        )
+
+        val plan = IngestPlanner.plan(foreign, local)
+
+        // uid → local id, per table, growing as inserts land.
+        val uidId: Map<String, MutableMap<String, Long>> = local.mapValues { (_, rows) ->
+            rows.filter { it.uid.isNotBlank() }.associate { it.uid to it.id }.toMutableMap()
+        }
+
+        var inserted = 0
+        var updated = 0
+        var adopted = 0
+        val skipped = mutableListOf<String>()
+        val newRoomIds = mutableListOf<Long>()
+        val ingestedTagCsvs = mutableListOf<String?>()
+
+        fun res(table: String, row: JSONObject, field: String): Long? =
+            (row.opt(field) as? String)?.takeIf { it.isNotBlank() }?.let { uidId[table]?.get(it) }
+
+        fun req(table: String, row: JSONObject, field: String, refTable: String): Long =
+            res(refTable, row, field)
+                ?: throw IllegalArgumentException("$table row: unresolved $field")
+
+        // Entity-by-id maps for history + device-local-field preservation.
+        val pulseById = pulses.associateBy { it.id }
+        val noteById = notes.associateBy { it.id }
+        val hueById = hues.associateBy { it.id }
+        val audioById = audios.associateBy { it.id }
+        val metricById = metrics.associateBy { it.id }
+        val entryById = entries.associateBy { it.id }
+        val surveyById = surveys.associateBy { it.id }
+        val questionById = questions.associateBy { it.id }
+        val responseById = responses.associateBy { it.id }
+        val answerById = answers.associateBy { it.id }
+        val versionById = versions.associateBy { it.id }
+        val roomById = rooms.associateBy { it.id }
+        val sessionById = sessions.associateBy { it.id }
+        val annotationById = annotations.associateBy { it.id }
+        val goalById = goalHist.associateBy { it.id }
+
+        // Metric names are UNIQUE — concurrent creators may collide.
+        val takenMetricNames = metrics.map { it.name.lowercase() }.toMutableSet()
+        fun freeMetricName(wanted: String, ownId: Long?): String {
+            val ownName = ownId?.let { metricById[it]?.name?.lowercase() }
+            if (wanted.lowercase() == ownName || wanted.lowercase() !in takenMetricNames) return wanted
+            var n = 2
+            while ("$wanted ·$n".lowercase() in takenMetricNames) n++
+            return "$wanted ·$n"
+        }
+
+        val annotationByTarget = annotations.associateBy { it.entryKind to it.entryId }.toMutableMap()
+
+        fun minimalSnapshot(uid: String, updatedAtOld: Long): JSONObject = JSONObject()
+            .put("uid", uid)
+            .put("updatedAt", updatedAtOld)
+            .put("note", "pre-LWW version; content retained in snapshot/journal history")
+
+        for (tablePlan in plan.tables) {
+            val t = tablePlan.table
+            // ── adoptions: identity bookkeeping only, stamps untouched ────
+            for (a in tablePlan.adoptions) {
+                runCatching {
+                    when (t) {
+                        "pulses" -> pulseDao.updateRaw(pulseById.getValue(a.localId).copy(uid = a.uid))
+                        "notes" -> noteDao.updateRaw(noteById.getValue(a.localId).copy(uid = a.uid))
+                        "hues" -> hueDao.updateRaw(hueById.getValue(a.localId).copy(uid = a.uid))
+                        "audioRecordings" -> audioDao.updateRaw(audioById.getValue(a.localId).copy(uid = a.uid))
+                        "metrics" -> metricDao.updateRaw(metricById.getValue(a.localId).copy(uid = a.uid))
+                        "metricEntries" -> metricEntryDao.updateRaw(entryById.getValue(a.localId).copy(uid = a.uid))
+                        "surveys" -> surveyDao.updateSurveyRaw(surveyById.getValue(a.localId).copy(uid = a.uid))
+                        "surveyQuestions" -> surveyDao.updateQuestionRaw(questionById.getValue(a.localId).copy(uid = a.uid))
+                        "surveyResponses" -> surveyDao.updateResponseRaw(responseById.getValue(a.localId).copy(uid = a.uid))
+                        "answers" -> surveyDao.updateAnswerRaw(answerById.getValue(a.localId).copy(uid = a.uid))
+                        "surveyVersions" -> surveyDao.updateVersionRaw(versionById.getValue(a.localId).copy(uid = a.uid))
+                        "rooms" -> roomDao.updateRoomRaw(roomById.getValue(a.localId).copy(uid = a.uid))
+                        "roomSessions" -> roomDao.updateSessionRaw(sessionById.getValue(a.localId).copy(uid = a.uid))
+                        "annotations" -> annotationDao.update(annotationById.getValue(a.localId).copy(uid = a.uid))
+                        "goalExprHistory" -> goalExprHistoryDao.updateMetricHistoryRaw(goalById.getValue(a.localId).copy(uid = a.uid))
+                    }
+                    uidId[t]?.put(a.uid, a.localId)
+                    adopted++
+                }.onFailure { skipped += "$t adopt ${a.localId}: ${it.message}" }
+            }
+
+            // ── inserts, then updates, references resolving as we go ──────
+            for (ins in tablePlan.inserts) {
+                runCatching {
+                    val row = ins.row
+                    val newId: Long? = when (t) {
+                        "surveys" -> surveyDao.insertSurvey(SyncRowCodec.survey(row, ins.uid))
+                        "surveyQuestions" -> surveyDao.insertQuestion(
+                            SyncRowCodec.question(row, req(t, row, "surveyUid", "surveys"), ins.uid),
+                        )
+                        "metrics" -> {
+                            val name = freeMetricName(row.optString("name"), ownId = null)
+                            takenMetricNames += name.lowercase()
+                            metricDao.insert(
+                                SyncRowCodec.metric(row, res("surveys", row, "surveyUid"), name, ins.uid),
+                            )
+                        }
+                        "rooms" -> {
+                            val cfg = SyncRowCodec.rewriteEmbeddedId(
+                                row.optString("config", "{}"), "startSurveyId",
+                                res("surveys", row, "startSurveyUid"),
+                            ) ?: "{}"
+                            roomDao.insertRoom(SyncRowCodec.room(row, cfg, ins.uid))
+                                .also { newRoomIds += it }
+                        }
+                        "roomSessions" -> {
+                            val params = SyncRowCodec.rewriteEmbeddedId(
+                                if (row.has("paramsJson") && !row.isNull("paramsJson")) row.optString("paramsJson") else null,
+                                "startSurveyResponseId",
+                                res("surveyResponses", row, "startSurveyResponseUid"),
+                            )
+                            roomDao.insertSession(
+                                SyncRowCodec.roomSession(row, req(t, row, "roomUid", "rooms"), params, ins.uid),
+                            )
+                        }
+                        "surveyResponses" -> surveyDao.insertResponse(
+                            SyncRowCodec.surveyResponse(
+                                row, req(t, row, "surveyUid", "surveys"),
+                                res("metrics", row, "metricUid"), ins.uid,
+                            ),
+                        )
+                        "answers" -> surveyDao.insertAnswer(
+                            SyncRowCodec.answer(
+                                row,
+                                req(t, row, "responseUid", "surveyResponses"),
+                                req(t, row, "questionUid", "surveyQuestions"),
+                                ins.uid,
+                            ),
+                        )
+                        "surveyVersions" -> surveyDao.insertVersion(
+                            SyncRowCodec.surveyVersion(row, req(t, row, "surveyUid", "surveys"), ins.uid),
+                        )
+                        "pulses" -> pulseDao.insert(
+                            SyncRowCodec.pulse(row, res("roomSessions", row, "sessionUid"), res("rooms", row, "roomUid"), ins.uid),
+                        )
+                        "notes" -> noteDao.insert(
+                            SyncRowCodec.note(row, res("roomSessions", row, "sessionUid"), res("rooms", row, "roomUid"), ins.uid),
+                        )
+                        "hues" -> hueDao.insert(
+                            SyncRowCodec.hue(row, res("roomSessions", row, "sessionUid"), res("rooms", row, "roomUid"), ins.uid),
+                        )
+                        "audioRecordings" -> audioDao.insert(
+                            SyncRowCodec.audio(row, res("roomSessions", row, "sessionUid"), res("rooms", row, "roomUid"), ins.uid),
+                        )
+                        "metricEntries" -> metricEntryDao.insert(
+                            SyncRowCodec.metricEntry(
+                                row, req(t, row, "metricUid", "metrics"),
+                                res("roomSessions", row, "sessionUid"), ins.uid,
+                            ),
+                        )
+                        "goalExprHistory" -> {
+                            goalExprHistoryDao.insertMetricHistory(
+                                SyncRowCodec.goalExprHistory(row, req(t, row, "metricUid", "metrics"), ins.uid),
+                            )
+                            null
+                        }
+                        "annotations" -> {
+                            val kind = row.optString("entryKind")
+                            val refTable = ANNOTATION_REF_TABLE[kind]
+                                ?: throw IllegalArgumentException("annotations row: unknown entryKind $kind")
+                            val entryId = req(t, row, "entryUid", refTable)
+                            val clash = annotationByTarget[kind to entryId]
+                            if (clash != null && clash.uid != ins.uid) {
+                                // One annotation per entry: both devices
+                                // annotated the same observation. LWW between
+                                // them under the smaller uid.
+                                val adoptedUid = minOf(ins.uid, clash.uid)
+                                val foreignStamp = (row.opt("updatedAt") as? Number)?.toLong() ?: 0L
+                                if (foreignStamp > clash.updatedAt) {
+                                    syncDao.recordHistory(
+                                        historyRowFor(clash.uid, "annotations", clash.toHistoryJson(), reason = "lww-loss"),
+                                    )
+                                    annotationDao.update(
+                                        SyncRowCodec.annotation(row, entryId, adoptedUid).copy(id = clash.id),
+                                    )
+                                    updated++
+                                } else if (adoptedUid != clash.uid) {
+                                    annotationDao.update(clash.copy(uid = adoptedUid))
+                                    adopted++
+                                }
+                                uidId[t]?.put(adoptedUid, clash.id)
+                                null
+                            } else {
+                                annotationDao.insert(SyncRowCodec.annotation(row, entryId, ins.uid))
+                            }
+                        }
+                        else -> null
+                    }
+                    if (newId != null) {
+                        uidId[t]?.put(ins.uid, newId)
+                        inserted++
+                        ingestedTagCsvs += (row.opt("tags") as? String)
+                    }
+                }.onFailure { skipped += "$t insert ${ins.uid.take(8)}: ${it.message}" }
+            }
+
+            for (u in tablePlan.updates) {
+                runCatching {
+                    val row = u.row
+                    when (t) {
+                        "pulses" -> {
+                            val old = pulseById.getValue(u.localId)
+                            syncDao.recordHistory(historyRowFor(old.uid, t, old.toHistoryJson(), "lww-loss"))
+                            pulseDao.updateRaw(
+                                SyncRowCodec.pulse(row, res("roomSessions", row, "sessionUid"), res("rooms", row, "roomUid"), u.uid)
+                                    .copy(id = u.localId),
+                            )
+                        }
+                        "notes" -> {
+                            val old = noteById.getValue(u.localId)
+                            syncDao.recordHistory(historyRowFor(old.uid, t, old.toHistoryJson(), "lww-loss"))
+                            noteDao.updateRaw(
+                                SyncRowCodec.note(row, res("roomSessions", row, "sessionUid"), res("rooms", row, "roomUid"), u.uid)
+                                    .copy(id = u.localId),
+                            )
+                        }
+                        "hues" -> {
+                            val old = hueById.getValue(u.localId)
+                            syncDao.recordHistory(historyRowFor(old.uid, t, old.toHistoryJson(), "lww-loss"))
+                            hueDao.updateRaw(
+                                SyncRowCodec.hue(row, res("roomSessions", row, "sessionUid"), res("rooms", row, "roomUid"), u.uid)
+                                    .copy(id = u.localId),
+                            )
+                        }
+                        "audioRecordings" -> {
+                            val old = audioById.getValue(u.localId)
+                            syncDao.recordHistory(historyRowFor(old.uid, t, old.toHistoryJson(), "lww-loss"))
+                            audioDao.updateRaw(
+                                SyncRowCodec.audio(row, res("roomSessions", row, "sessionUid"), res("rooms", row, "roomUid"), u.uid)
+                                    // filePath is device-local: keep ours.
+                                    .copy(id = u.localId, filePath = old.filePath),
+                            )
+                        }
+                        "metrics" -> {
+                            val old = metricById.getValue(u.localId)
+                            syncDao.recordHistory(historyRowFor(old.uid, t, old.toHistoryJson(), "lww-loss"))
+                            val name = freeMetricName(row.optString("name"), ownId = u.localId)
+                            takenMetricNames += name.lowercase()
+                            metricDao.updateRaw(
+                                SyncRowCodec.metric(row, res("surveys", row, "surveyUid"), name, u.uid)
+                                    .copy(id = u.localId),
+                            )
+                        }
+                        "metricEntries" -> {
+                            val old = entryById.getValue(u.localId)
+                            syncDao.recordHistory(historyRowFor(old.uid, t, old.toHistoryJson(), "lww-loss"))
+                            metricEntryDao.updateRaw(
+                                SyncRowCodec.metricEntry(
+                                    row, req(t, row, "metricUid", "metrics"),
+                                    res("roomSessions", row, "sessionUid"), u.uid,
+                                ).copy(id = u.localId),
+                            )
+                        }
+                        "surveys" -> surveyDao.updateSurveyRaw(
+                            SyncRowCodec.survey(row, u.uid).copy(id = u.localId),
+                        )
+                        "surveyQuestions" -> surveyDao.updateQuestionRaw(
+                            SyncRowCodec.question(row, req(t, row, "surveyUid", "surveys"), u.uid)
+                                .copy(id = u.localId),
+                        )
+                        "surveyResponses" -> {
+                            val old = responseById.getValue(u.localId)
+                            syncDao.recordHistory(historyRowFor(old.uid, t, minimalSnapshot(old.uid, old.updatedAt), "lww-loss"))
+                            surveyDao.updateResponseRaw(
+                                SyncRowCodec.surveyResponse(
+                                    row, req(t, row, "surveyUid", "surveys"),
+                                    res("metrics", row, "metricUid"), u.uid,
+                                ).copy(id = u.localId),
+                            )
+                        }
+                        "answers" -> surveyDao.updateAnswerRaw(
+                            SyncRowCodec.answer(
+                                row,
+                                req(t, row, "responseUid", "surveyResponses"),
+                                req(t, row, "questionUid", "surveyQuestions"),
+                                u.uid,
+                            ).copy(id = u.localId),
+                        )
+                        "surveyVersions" -> surveyDao.updateVersionRaw(
+                            SyncRowCodec.surveyVersion(row, req(t, row, "surveyUid", "surveys"), u.uid)
+                                .copy(id = u.localId),
+                        )
+                        "rooms" -> {
+                            val old = roomById.getValue(u.localId)
+                            syncDao.recordHistory(historyRowFor(old.uid, t, old.toHistoryJson(), "lww-loss"))
+                            val cfg = SyncRowCodec.rewriteEmbeddedId(
+                                row.optString("config", "{}"), "startSurveyId",
+                                res("surveys", row, "startSurveyUid"),
+                            ) ?: "{}"
+                            roomDao.updateRoomRaw(SyncRowCodec.room(row, cfg, u.uid).copy(id = u.localId))
+                        }
+                        "roomSessions" -> {
+                            val params = SyncRowCodec.rewriteEmbeddedId(
+                                if (row.has("paramsJson") && !row.isNull("paramsJson")) row.optString("paramsJson") else null,
+                                "startSurveyResponseId",
+                                res("surveyResponses", row, "startSurveyResponseUid"),
+                            )
+                            roomDao.updateSessionRaw(
+                                SyncRowCodec.roomSession(row, req(t, row, "roomUid", "rooms"), params, u.uid)
+                                    .copy(id = u.localId),
+                            )
+                        }
+                        "annotations" -> {
+                            val old = annotationById.getValue(u.localId)
+                            syncDao.recordHistory(historyRowFor(old.uid, t, old.toHistoryJson(), "lww-loss"))
+                            annotationDao.update(
+                                SyncRowCodec.annotation(row, old.entryId, u.uid).copy(id = u.localId),
+                            )
+                        }
+                        "goalExprHistory" -> goalExprHistoryDao.updateMetricHistoryRaw(
+                            SyncRowCodec.goalExprHistory(row, req(t, row, "metricUid", "metrics"), u.uid)
+                                .copy(id = u.localId),
+                        )
+                    }
+                    uidId[t]?.put(u.uid, u.localId)
+                    updated++
+                    ingestedTagCsvs += (u.row.opt("tags") as? String)
+                }.onFailure { skipped += "$t update ${u.uid.take(8)}: ${it.message}" }
+            }
+        }
+
+        // ── Tag registry: names arriving on ingested rows become real tags ──
+        runCatching {
+            val known = tagDao.observeAll().first().map { it.name.lowercase() }.toMutableSet()
+            ingestedTagCsvs.filterNotNull().flatMap { it.split(',') }
+                .map { it.trim() }.filter { it.isNotEmpty() }
+                .forEach { name ->
+                    if (known.add(name.lowercase())) tagDao.insert(TagEntity(name = name))
+                }
+        }
+
+        return Result(inserted, updated, adopted, skipped, newRoomIds, plan.maxForeignStamp)
+    }
+
+    companion object {
+        private val ANNOTATION_REF_TABLE = mapOf(
+            "PULSE" to "pulses",
+            "HUE" to "hues",
+            "NOTE" to "notes",
+            "AUDIO" to "audioRecordings",
+            "METRIC_ENTRY" to "metricEntries",
+            "SURVEY_RESPONSE" to "surveyResponses",
+            "ROOM_SESSION" to "roomSessions",
+        )
+    }
+}

@@ -6,6 +6,10 @@ import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
 import com.eumeter.app.data.local.entity.AnnotationEntity
+import com.eumeter.app.data.local.entity.SyncHistoryEntity
+import com.eumeter.app.data.local.entity.historyRowFor
+import com.eumeter.app.data.local.entity.toHistoryJson
+import com.eumeter.app.domain.sync.SyncStamp
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -16,6 +20,9 @@ interface AnnotationDao {
 
     @Update
     suspend fun update(annotation: AnnotationEntity)
+
+    @Insert
+    suspend fun recordHistory(row: SyncHistoryEntity)
 
     @Query("SELECT * FROM annotations WHERE entryKind = :kind AND entryId = :entryId")
     suspend fun getFor(kind: String, entryId: Long): AnnotationEntity?
@@ -44,10 +51,20 @@ interface AnnotationDao {
                     text = trimmed, tags = tags,
                     createdAt = now, updatedAt = now,
                 ))
-            trimmed.isEmpty() && tags == null ->
-                update(existing.copy(deletedAt = now, updatedAt = now))
-            else ->
-                update(existing.copy(text = trimmed, tags = tags, updatedAt = now, deletedAt = null))
+            trimmed.isEmpty() && tags == null -> {
+                recordHistory(historyRowFor(existing.uid, "annotations", existing.toHistoryJson()))
+                update(existing.copy(
+                    deletedAt = now, updatedAt = SyncStamp.now(), writerId = SyncStamp.writerId,
+                ))
+            }
+            existing.text == trimmed && existing.tags == tags && existing.deletedAt == null -> Unit
+            else -> {
+                recordHistory(historyRowFor(existing.uid, "annotations", existing.toHistoryJson()))
+                update(existing.copy(
+                    text = trimmed, tags = tags, deletedAt = null,
+                    updatedAt = SyncStamp.now(), writerId = SyncStamp.writerId,
+                ))
+            }
         }
     }
 }

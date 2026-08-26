@@ -30,4 +30,10 @@ data class SurveyResponseEntity(
     /** IANA zone id at capture ("Asia/Tokyo") — lets displays name the zone
      *  ("JST") exactly instead of showing offset arithmetic. */
     val tzId: String? = com.eumeter.app.domain.currentTzId(),
+    /** Sync (SYNC_ENGINE_SPEC.md §3–4): stable row identity — immutable; every update path carries it from the stored row. */
+    val uid: String = com.eumeter.app.domain.sync.SyncStamp.newUid(),
+    /** Sync: last-edit stamp (HLC-lite) — bumped by the DAO write wrappers on every mutation. */
+    val updatedAt: Long = com.eumeter.app.domain.sync.SyncStamp.now(),
+    /** Sync: install id that produced the current version ("" = pre-sync legacy row). */
+    val writerId: String = com.eumeter.app.domain.sync.SyncStamp.writerId,
 )

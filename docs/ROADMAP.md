@@ -1,135 +1,108 @@
 # eumeter — Roadmap
 
-## Phase 0 — Workspace & Design  ✅ complete
-- [x] Git init, .gitignore, folder structure
-- [x] Gradle build system (AGP 8.5, Compose, Hilt, Room, Vico)
-- [x] Architecture doc
-- [x] Data model doc
-- [x] UI design doc
-- [x] Design system doc (direction confirmed; exact palette TBD)
-- [x] Low-fidelity wireframes (ASCII — home + Pulse gesture confirmed)
-- [ ] Material3 theme tokens (Color.kt, Type.kt, Shape.kt) — placeholder warm-dark values; swap when palette confirmed
+> Refreshed 2026-08-24 (v1.0). The previous revision of this file still
+> described Phase 1 as "current" long after it shipped; it now records what
+> exists and what is actually next. History of the build-out lives in git and
+> the per-feature specs in docs/.
 
 ---
 
-## Phase 1 — Data Collection  ← current
+## Shipped (through v1.0)
 
-### 1a — Core Infrastructure
-- [ ] Room database setup (`EumeterDatabase`, `AppModule`)
-- [ ] All Room entities: `Pulse`, `Metric`, `MetricEntry`, `Panel`, `PanelMetric`
-- [ ] Survey scaffolding entities only (no UI): `Survey`, `Question`, `SurveyResponse`, `Answer`
-- [ ] DAOs for all entities above
-- [ ] Repository interfaces (domain) + implementations (data)
-- [ ] Hilt wiring
-- [ ] Unit tests for DAOs and repositories
-
-### 1b — Navigation Shell
-- [ ] `MainActivity` root scaffold: Pulse overlay layer above `EumeterNavHost`
-- [ ] `EumeterNavHost` wiring (no bottom nav — corner icon → secondary screens)
-- [ ] Screen placeholder composables: Home, Log/History, Manage, Settings
-- [ ] Edge-to-edge + Material3 theme applied globally
-
-### 1c — Pulse Gesture
-- [ ] `PulseButton` composable — always-visible, glowing, bottom centre
-- [ ] Arc overlay — expands full-screen on press, drag-to-value (1–100), arc color shift, large value number
-- [ ] Post-pulse chip — appears near button, persists for grace window, opens note/tag fields on tap
-- [ ] `PulseViewModel` + `LogPulseUseCase`
-- [ ] Grace window enforcement: entries are lazily locked on next app open if window has elapsed
-
-### 1d — Home Screen & Panel Grid
-- [ ] 4-column custom `Layout` composable (supports colSpan + rowSpan, vertically scrolling)
-- [ ] Corner drag resize — panels push neighbours on resize
-- [ ] Long-press edit mode — reposition, resize, remove (spatial; no metric config here)
-- [ ] Empty home state — welcome/prompt to create first panel
-- [ ] `HomeViewModel` observing all panels + their latest Metric state
-
-### 1e — Metrics & Panels (creation flow)
-- [ ] Create Metric + Panel in a single flow (both records saved separately)
-- [ ] Support all implemented types: BOOLEAN, NUMERIC, INTEGER, STRING, MULTIPLE_CHOICE
-- [ ] Per-Metric config: name, type, unit, icon, accent color, tap increment, goal/goalDirection/goalCheckMode, periodMode, editLockMode
-- [ ] Per-Panel config: grid size, show/hide value, value mode (latest/total), boolean colors, satisfactionMode (compound)
-
-### 1f — Panel Input Controls
-- [ ] **BOOLEAN** — tap toggle; split-tap mode (left=false, right=true); state modes (timestamped, daily-reset, persist-until-changed)
-- [ ] **NUMERIC / INTEGER** — tap = configurable increment; hold → slider overlay (expands above grid, no reflow); slider edge = numeric keypad; release = logs
-- [ ] **STRING** — tap → text input overlay
-- [ ] **MULTIPLE_CHOICE** — hold-and-slide; options displayed as vertical list rising from panel; release = logs; manual entry always available
-- [ ] Compound panel — horizontal swipe between Metrics within a panel; explicit `nestedScrollConnection` for gesture conflict with vertical grid scroll
-- [ ] Value visibility: hidden panels illuminate-then-fade on log to confirm
-- [ ] Goal indicator: panel fill/color animates toward goal; `goalCheckMode: latest|total` respected
-
-### 1g — Manage Screen
-- [ ] List of all Metrics (name, type, last logged, archived status)
-- [ ] Tap a Metric to edit its config (name, type settings, goal, period, edit-lock mode)
-- [ ] Archive / unarchive
-- [ ] Add new Metric + Panel from here as alternative to home flow
-
-### 1h — Log / History Screen
-- [ ] Date-grouped list of all Pulses and MetricEntries
-- [ ] Filter by type (Pulse / Metric / specific Metric)
-- [ ] Entry detail view
-- [ ] Edit within grace window; locked edit requires explicit warning confirmation
-- [ ] Delete with confirmation
-
-### 1i — Settings Screen
-- [ ] Pulse grace window duration
-- [ ] Default Metric edit-lock mode
-- [ ] Theme (dark / light / system — dark default)
-- [ ] Notification / reminder model (design TBD)
+- **Capture** — Pulse gesture, hues, quick notes, audio recording (SAF-direct,
+  foreground service), tags, timezone-stamped entries, edit-lock grace windows.
+- **Metrics & panels** — all input types (BOOLEAN, NUMERIC, INTEGER, STRING,
+  MULTIPLE_CHOICE, SURVEY, NOTE, TODO, ROOM, DURATION, ALARM, SPACER),
+  compound panels, goal expressions with history (goal-change honesty),
+  saturation rendering, home grid with resize/reposition, widgets.
+- **Standing notes** — versioned note documents per NOTE/TODO metric with
+  period reset blocks; quick notes as files.
+- **Rooms** — enter-able session homescreens: door panels, sessions
+  (pause/resume), session-linked captures, room-scoped data contexts,
+  shareable room definitions (`.eumeter-room.json`), start surveys.
+- **Surveys** — builder, versioned definitions, fill flow, responses; shareable
+  survey definitions.
+- **Time machinery** — TimeKeeper wall-clock runs (persisted, survive process
+  death), background countdown completion, alarms with entry-method logging.
+- **Backup** — file-first mirror of everything into a user-chosen SAF folder
+  with merge-retention, tombstones, conflict healing, idempotent writes, and
+  per-room mirrors. Contract: [BACKUP_SPEC.md](BACKUP_SPEC.md).
+- **Log / history, Manage, Settings, analysis views** (Vico charts).
 
 ---
 
-## Phase 2 — Analysis & Insights
+## Active — bidirectional sync & shared rooms  ← current major goal
 
-### 2a — Pulse Trends
-- [ ] Line chart of Pulse score over time (Vico)
-- [ ] 7d / 30d / 90d / custom date range picker
-- [ ] Daily average + rolling average overlay
+Design: [SYNC_ENGINE_SPEC.md](SYNC_ENGINE_SPEC.md) (stages summarized):
 
-### 2b — Metric Analysis
-- [ ] Per-Metric charts: bar (BOOLEAN/INTEGER counts), line (NUMERIC over time)
-- [ ] Running totals and rolling averages
-- [ ] Streak display (no gamification pressure)
+- [x] **Stage 0** — spec signed off (2026-08-24); merge core extracted to pure
+      Kotlin (`domain/sync/MergeCore`) with a JVM multi-device test harness
+- [x] **Stage 1** — schema groundwork (DB v32, 2026-08-24): `uid` /
+      `updatedAt` / `writerId` on all synced entities, DAO-boundary write
+      wrappers (uid carry + HLC-lite stamping + `sync_history` edit
+      versions), install-id hardening (allowBackup clone fix), uid refs in
+      the export — code-complete; verify on device before release
+- [x] **Stage 2** — per-writer journals + ingestion (2026-08-24) →
+      **within-account cross-device editing** (offline-first, no server,
+      user's own transport) — code-complete; convergence/no-loss/idempotence
+      proven by 38 JVM tests INCLUDING a two-writer round-trip over real
+      files (desktop TwoWriterSyncTest). Remaining gate: one phone↔desktop
+      exchange over the real folder (see SYNC_ENGINE_SPEC.md §10a)
+- [x] **Stage 3 (partial)** — fork surfacing with device names, sync report
+      lines, three-tier sync cadence (2026-08-24); dedicated history UI still open
+- [x] **Stage 4 — SHARED ROOMS + FULL PHYSICAL SEPARATION** (2026-08-25):
+      every room folder is the SOLE record of its room and a full sync
+      surface (merge + per-writer journals + guarded ingest); main
+      data.json = general record + own room definitions; share/join/leave,
+      user identity (userUid), attribution, view-only detection; unshared
+      rooms may opt into the personal record explicitly (never shared ones)
+- [x] **eusync** (2026-08-25): the transport family — Android app
+      (`:eusync`, Drive share-in-place + invite window/grants + WebDAV,
+      QR/text invites), pure core (`:eusync-core`), desktop tray app
+      (`:eusync-desktop`, background sync, tray status, Drive loopback
+      OAuth). eumeter itself never gains network permission
+- [x] **Desktop rooms** (2026-08-25): create/enter rooms on desktop — data
+      tabs become the room's workspace; link shared room folders; room
+      records written/merged with journals like any participant
+- [ ] **Stage 4** — shared rooms across people (per-room folder as the shared
+      unit; own spec before build)
+- [x] **Stage 5 v1** — desktop app (2026-08-24, pulled forward): Compose
+      Desktop Linux app in `:desktop` — file-first over the SAME folder (the
+      folder IS its database; it is simply another sync writer). Ships: log
+      timeline with edit/delete, quick notes, standing notes (append-only
+      versions), metric capture (BOOLEAN/NUMERIC/INTEGER/STRING/CHOICE),
+      pulse, rooms (read-only), folder watch/auto-refresh. Sync core shared
+      verbatim via `:core-sync`. Run: `:desktop:run`; installer:
+      `:desktop:packageDeb`
+- [x] **Stage 5 v2a** — desktop Home grid + layout adoption (2026-08-24):
+      per-device layout snapshots travel in the folder; the desktop
+      auto-adopts the phone's layout on first run (familiar-by-default),
+      renders the grid (pages, doors, compounds, click-to-log), and
+      re-imports on demand — grids diverge freely after adoption
+- [ ] **Stage 5 v2b** — desktop parity growth: audio playback from the
+      folder, hues capture, charts, drag-editing the desktop grid;
+      phone-side layout adopt (needs panel goal-history re-homing first)
 
-### 2c — Correlation View
-- [ ] Select any two Metrics (or Metric + Pulse) → scatter plot + Pearson r
-- [ ] e.g. "sleep duration vs Pulse score"
-
-### 2d — Export
-- [ ] Export all data as CSV (one file per entity type)
-- [ ] Export as JSON (full structured snapshot)
-- [ ] Share sheet integration
-
-### 2e — Survey System *(separate dedicated phase within Phase 2)*
-- [ ] Survey builder — create/edit/reorder questions (LIKERT, SLIDER, MULTIPLE_CHOICE, TEXT)
-- [ ] Survey fill flow — paginated question progression, partial completion handling, required field validation
-- [ ] `SurveyResponse` + `Answer` storage (entities already scaffolded in 1a)
-- [ ] SURVEY-type Metric fully wired to fill flow
-- [ ] Per-question aggregate charts (Likert distribution, slider histogram, free-response list)
-
----
-
-## Phase 3 — Polish & Release
-
-- [ ] App icon + splash screen
-- [ ] Accessibility audit (TalkBack, font scaling up to 1.5×, contrast)
-- [ ] Performance profiling (Compose recomposition, DB query latency)
-- [ ] ProGuard rules finalized
-- [ ] Play Store listing assets
-- [ ] Signed release build
+Obsidian standing-note write-back ([SYNC_AND_INTERFACES.md](SYNC_AND_INTERFACES.md))
+falls out of Stage 2 as a special case.
 
 ---
 
 ## Future / Stretch
-- Android system overlay (`TYPE_APPLICATION_OVERLAY`) — Pulse invokable from any app, chat-heads model
-- Home screen widgets (4-column grid alignment already anticipates this)
-- Tags on Pulses and MetricEntries (data model Phase 2+ note already exists)
-- Backend sync / multi-device (privacy-preserving; not in current scope)
+
+- System overlay Pulse (invokable from any app)
+- Restore-onto-fresh-install UI (Stage 2 machinery pointed at an empty DB)
+- WebDAV/Dropbox one-tap transport — only if demand is real; must reuse the
+  merge engine (see SYNC_AND_INTERFACES.md)
+- Correlation analysis expansion
 
 ---
 
-## Out of Scope (explicitly deferred)
-- Cloud sync / account system
-- Social / sharing features
+## Out of Scope (explicitly)
+
+- Any server of ours, accounts, or hosted web interface — the security stance
+  in [SYNC_AND_INTERFACES.md](SYNC_AND_INTERFACES.md) is a hard constraint;
+  sync is file-first over the user's own channel
+- Social features beyond shared rooms
 - Apple/iOS version
 - Wearable integration

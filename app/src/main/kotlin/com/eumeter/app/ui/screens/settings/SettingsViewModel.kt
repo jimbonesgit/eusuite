@@ -60,15 +60,46 @@ class SettingsViewModel @Inject constructor(
     fun setBackupSchedule(schedule: String) {
         viewModelScope.launch { settings.setBackupSchedule(schedule) }
         val wm = WorkManager.getInstance(context)
-        if (schedule == "daily") {
-            val request = PeriodicWorkRequestBuilder<BackupWorker>(1, TimeUnit.DAYS).build()
+        // "sync" = multi-device mode: 15 min is WorkManager's periodic floor;
+        // on-open and on-close triggers (MainActivity) cover the foreground.
+        // REPLACE, not KEEP: the user just chose — a leftover request with the
+        // OLD period must not survive the switch.
+        val request = when (schedule) {
+            "daily" -> PeriodicWorkRequestBuilder<BackupWorker>(1, TimeUnit.DAYS).build()
+            "sync" -> PeriodicWorkRequestBuilder<BackupWorker>(15, TimeUnit.MINUTES).build()
+            else -> null
+        }
+        if (request != null) {
             wm.enqueueUniquePeriodicWork(
                 BackupWorker.WORK_NAME,
-                ExistingPeriodicWorkPolicy.KEEP,
+                ExistingPeriodicWorkPolicy.REPLACE,
                 request,
             )
         } else {
             wm.cancelUniqueWork(BackupWorker.WORK_NAME)
+        }
+    }
+
+    val deviceName: StateFlow<String> = settings.deviceName
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
+
+    fun setDeviceName(name: String) {
+        viewModelScope.launch {
+            settings.setDeviceName(
+                name.trim().ifBlank { android.os.Build.MODEL ?: "Phone" },
+                com.eumeter.app.domain.sync.SyncStamp.now(),
+            )
+        }
+    }
+
+    // The PERSON, distinct from the device (SYNC_ENGINE_SPEC.md §10): shown
+    // as the recorder of edits in shared rooms ("Jim · phone").
+    val userName: StateFlow<String> = settings.userName
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
+
+    fun setUserName(name: String) {
+        viewModelScope.launch {
+            settings.setUserName(name.trim(), com.eumeter.app.domain.sync.SyncStamp.now())
         }
     }
 
