@@ -314,6 +314,25 @@ class SettingsDataStore @Inject constructor(
         context.dataStore.edit { it[userUidKey] = uid }
     }
 
+    // ── Per-room display names (set in eusync) ────────────────────────────
+    // Pseudonym here, identity there: the name THIS person goes by in one
+    // specific room, applied to this writer's row when that room's record is
+    // exported — the main record never carries it. JSON map:
+    // "uid:<roomUid>" or "name:<lowercased room name>" → {"name","at"}.
+    private val roomUserNamesKey = stringPreferencesKey("room_user_names")
+
+    val roomUserNames: Flow<String> = context.dataStore.data
+        .map { prefs -> prefs[roomUserNamesKey] ?: "{}" }
+
+    suspend fun setRoomUserName(key: String, name: String, at: Long) {
+        context.dataStore.edit { prefs ->
+            val o = runCatching { org.json.JSONObject(prefs[roomUserNamesKey] ?: "{}") }
+                .getOrDefault(org.json.JSONObject())
+            o.put(key, org.json.JSONObject().put("name", name).put("at", at))
+            prefs[roomUserNamesKey] = o.toString()
+        }
+    }
+
     val userName: Flow<String> = context.dataStore.data
         .map { prefs -> prefs[userNameKey] ?: "" }
 

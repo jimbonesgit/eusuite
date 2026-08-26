@@ -525,16 +525,44 @@ class BackupUseCase @Inject constructor(
      * written; throws when the folder refuses writes — the caller maps that
      * to view-only for linked rooms.
      */
+    /** The name this person chose for one room in eusync ("you in this
+     *  room") — pseudonym here, identity there. Looked up by room uid, then
+     *  by room name (in-place rooms reach eusync only by name). */
+    private suspend fun roomDisplayNameFor(roomUid: String, roomName: String): Pair<String, Long>? {
+        val o = runCatching { JSONObject(settings.roomUserNames.first()) }.getOrNull() ?: return null
+        val e = o.optJSONObject("uid:$roomUid")
+            ?: o.optJSONObject("name:${roomName.trim().lowercase()}")
+            ?: return null
+        val name = e.optString("name").takeIf { it.isNotBlank() } ?: return null
+        return name to e.optLong("at")
+    }
+
     private suspend fun writeRoomRecord(
         cr: android.content.ContentResolver,
         dir: DocumentFile,
         record: JSONObject,
         roomUid: String,
+        roomName: String,
         label: String,
         writerInstallId: String,
         changedPaths: MutableList<String>,
     ): Int {
         var written = 0
+        // Per-room identity: THIS room's writers registry carries the name
+        // chosen for this room — the main record never sees it, and room
+        // harvests never write it back into the global identity.
+        roomDisplayNameFor(roomUid, roomName)?.let { (name, at) ->
+            val arr = record.optJSONArray("writers")
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val row = arr.optJSONObject(i) ?: continue
+                    if (row.optString("writerId") != writerInstallId) continue
+                    row.put("userName", name)
+                    row.put("userNameUpdatedAt", at)
+                    if (at > row.optLong("updatedAt")) row.put("updatedAt", at)
+                }
+            }
+        }
         val listing = dir.listFiles()
         val parsed = listing
             .filter {
@@ -1669,9 +1697,10 @@ class BackupUseCase @Inject constructor(
                 val roomDirForData = roomDirOf(rid) ?: continue
                 val roomUid = roomUidById[rid]?.takeIf { it.isNotBlank() } ?: continue
                 val record = roomRecords[rid] ?: continue
+                val roomName = allRooms.firstOrNull { it.id == rid }?.name ?: label
                 runCatching {
                     filesWritten += writeRoomRecord(
-                        cr, roomDirForData, record, roomUid, "rooms/$label",
+                        cr, roomDirForData, record, roomUid, roomName, "rooms/$label",
                         writerInstallId, changedPaths,
                     )
                 }.onFailure { diag("ROOM-RECORD-FAIL rooms/$label: ${it.message}") }
@@ -1689,7 +1718,8 @@ class BackupUseCase @Inject constructor(
                 val label = "linked-rooms/${link.roomName.ifBlank { link.roomUid.take(8) }}"
                 val res = runCatching {
                     writeRoomRecord(
-                        cr, dir, record, link.roomUid, label, writerInstallId, changedPaths,
+                        cr, dir, record, link.roomUid, link.roomName, label,
+                        writerInstallId, changedPaths,
                     )
                 }
                 if (res.isFailure) {

@@ -32,6 +32,9 @@ class EusyncStore(private val context: Context) {
         /** "room" (a shared room) or "main" (the whole eumeter record —
          *  eusync carries eumeter; rooms are one part of that). */
         val kind: String = "room",
+        /** The name YOU go by in this room — pseudonym here, identity there.
+         *  "" = the default name. eumeter stamps it on this room's edits. */
+        val displayName: String = "",
     ) {
         val mirrored: Boolean get() = localDirUri.isNotBlank()
     }
@@ -64,6 +67,17 @@ class EusyncStore(private val context: Context) {
         get() = load().optString("pendingDriveName").takeIf { it.isNotBlank() }
         set(v) = save(load().put("pendingDriveName", v ?: ""))
 
+    // Identity lives HERE (Jim: names belong in eusync, not eumeter):
+    // the default name people see, and this device's name — handed to
+    // eumeter over the seam, per-room overrides on each Room.
+    var defaultUserName: String?
+        get() = load().optString("defaultUserName").takeIf { it.isNotBlank() }
+        set(v) = save(load().put("defaultUserName", v ?: ""))
+
+    var deviceName: String?
+        get() = load().optString("deviceName").takeIf { it.isNotBlank() }
+        set(v) = save(load().put("deviceName", v ?: ""))
+
     // One-shot move prompt (legacy cloud-hosted eumeter folder): whichever
     // app is opened first offers the transition; "Later" parks it quietly.
     // Key is versioned ("2"): bumping re-arms the prompt for everyone on
@@ -86,6 +100,7 @@ class EusyncStore(private val context: Context) {
                 lastSyncAt = o.optLong("lastSyncAt"),
                 lastSyncNote = o.optString("lastSyncNote"),
                 kind = o.optString("kind", "room"),
+                displayName = o.optString("displayName"),
             )
         }
     }
@@ -103,7 +118,8 @@ class EusyncStore(private val context: Context) {
                     .put("hosting", r.hosting)
                     .put("lastSyncAt", r.lastSyncAt)
                     .put("lastSyncNote", r.lastSyncNote)
-                    .put("kind", r.kind),
+                    .put("kind", r.kind)
+                    .put("displayName", r.displayName),
             )
         }
         save(load().put("rooms", arr))

@@ -133,6 +133,10 @@ object DeskPrefs {
         /** "room" (a shared room) or "main" (the whole eumeter record —
          *  eusync carries eumeter, rooms are one part of that). */
         val kind: String = "room",
+        /** The name YOU go by in this room — pseudonym here, identity
+         *  there. "" = the default name. */
+        val displayName: String = "",
+        val displayNameAt: Long = 0L,
     )
 
     private val roomsFile = File(dir, "rooms.json")
@@ -150,6 +154,8 @@ object DeskPrefs {
                 hosting = o.optBoolean("hosting"),
                 lastSyncNote = o.optString("lastSyncNote"),
                 kind = o.optString("kind", "room"),
+                displayName = o.optString("displayName"),
+                displayNameAt = o.optLong("displayNameAt"),
             )
         }
     }.getOrDefault(emptyList())
@@ -166,17 +172,71 @@ object DeskPrefs {
                     .put("localDir", r.localDir)
                     .put("hosting", r.hosting)
                     .put("lastSyncNote", r.lastSyncNote)
-                    .put("kind", r.kind),
+                    .put("kind", r.kind)
+                    .put("displayName", r.displayName)
+                    .put("displayNameAt", r.displayNameAt),
             )
         }
         roomsFile.writeText(arr.toString())
     }
 
-    fun putRoom(room: Room) = writeRooms(rooms().filter { it.key != room.key } + room)
+    fun putRoom(room: Room) {
+        writeRooms(rooms().filter { it.key != room.key } + room)
+        writeIdentityFile()
+    }
 
     fun removeRoom(key: String) {
         writeRooms(rooms().filter { it.key != key })
         stateFile(key).delete()
+        writeIdentityFile()
+    }
+
+    // ── Identity (Jim: names belong in eusync, not eumeter) ────────────
+    // eusync owns the names; desktop eumeter reads the identity file at
+    // export time — the default person/device names plus each room's own
+    // "you in this room". File-first, like everything between the apps.
+
+    var defaultUserName: String?
+        get() = get("defaultUserName")
+        private set(v) = set("defaultUserName", v)
+
+    var userDeviceName: String?
+        get() = get("deviceName")
+        private set(v) = set("deviceName", v)
+
+    fun setIdentity(userName: String, deviceName: String) {
+        defaultUserName = userName.trim()
+        userDeviceName = deviceName.trim()
+        set("identityAt", System.currentTimeMillis().toString())
+        writeIdentityFile()
+    }
+
+    /** The room's uid, read from its mirror's record (needs one sync). */
+    fun roomUid(room: Room): String? = runCatching {
+        JSONObject(File(room.localDir, "data.json").readText())
+            .optJSONArray("rooms")?.optJSONObject(0)?.optString("uid")
+            ?.takeIf { it.isNotBlank() }
+    }.getOrNull()
+
+    private val identityFile: File
+        get() = File(eumeterConfigFile().parentFile, "eusync-identity.json")
+
+    fun writeIdentityFile() {
+        runCatching {
+            val o = JSONObject()
+            get("defaultUserName")?.let { o.put("userName", it) }
+            get("deviceName")?.let { o.put("deviceName", it) }
+            o.put("at", get("identityAt")?.toLongOrNull() ?: 0L)
+            val roomsO = JSONObject()
+            rooms().filter { it.kind != "main" && it.displayName.isNotBlank() }.forEach { r ->
+                val entry = JSONObject().put("name", r.displayName).put("at", r.displayNameAt)
+                roomUid(r)?.let { roomsO.put("uid:$it", entry) }
+                roomsO.put("name:" + r.name.trim().lowercase(), entry)
+            }
+            o.put("rooms", roomsO)
+            identityFile.parentFile?.mkdirs()
+            identityFile.writeText(o.toString())
+        }
     }
 
     // ── Per-room sync state ──────────────────────────────────────────────

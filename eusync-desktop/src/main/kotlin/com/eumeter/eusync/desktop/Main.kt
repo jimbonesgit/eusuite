@@ -114,6 +114,10 @@ class SyncManager {
     private val syncLock = Any()
 
     fun syncRoom(room: DeskPrefs.Room): String = synchronized(syncLock) {
+        // Shared-in-place rooms have no local mirror — eumeter's own backup
+        // keeps them fresh; a mirror run against "" would write into the
+        // process's working directory.
+        if (room.localDir.isBlank()) return "shared in place"
         val state = DeskPrefs.loadSyncState(room.key)
         val result = MirrorSync(FileTree(File(room.localDir)), endpointFor(room)).sync(state)
         DeskPrefs.saveSyncState(room.key, state)
@@ -125,7 +129,7 @@ class SyncManager {
     /** Owns the tray state: amber while carrying, red if ANY room failed
      *  (a partial failure must never show a calm gold plane). */
     fun syncAll(): String {
-        val list = DeskPrefs.rooms()
+        val list = DeskPrefs.rooms().filter { it.localDir.isNotBlank() }
         if (list.isEmpty()) return "no rooms"
         kind.value = TrayKind.SYNCING
         var ok = 0
@@ -147,7 +151,7 @@ class SyncManager {
         return File(DeskPrefs.roomsDir(), clean).apply { mkdirs() }
     }
 
-    fun join(payload: InviteCodec.Payload) {
+    fun join(payload: InviteCodec.Payload, yourName: String = "") {
         val room = when (payload.recipe) {
             "webdav" -> {
                 val url = payload.url ?: throw IllegalStateException("Invite has no server URL.")
@@ -175,9 +179,16 @@ class SyncManager {
                 )
             }
         }
-        DeskPrefs.putRoom(room)
+        val named = room.copy(
+            displayName = yourName.trim(),
+            displayNameAt = if (yourName.isNotBlank()) System.currentTimeMillis() else 0L,
+        )
+        DeskPrefs.putRoom(named)
         refresh()
-        syncRoom(room)
+        syncRoom(named)
+        // The first sync just filled the mirror — the room's uid is now
+        // readable, so the identity file can carry the choice by uid.
+        DeskPrefs.writeIdentityFile()
     }
 
     /** RECORD SYNC — eusync carries eumeter, not just rooms: mirror the
@@ -185,6 +196,14 @@ class SyncManager {
      *  The merge engine's own conflict handling (per-writer journals,
      *  conflict copies it heals) is what makes a dumb mirror safe here. */
     fun setupMainSync(localDir: String, recipe: String, endpoint: org.json.JSONObject) {
+        // Changing who carries the record keeps the same key — but the
+        // per-file sync state is an agreement with the OLD endpoint. Reused
+        // against a new one, every local file reads as "remotely healed
+        // away" and the mirror would DELETE the local record. Clean slate.
+        val prev = DeskPrefs.rooms().firstOrNull { it.key == "eumeter-record" }
+        if (prev != null && prev.endpoint.toString() != endpoint.toString()) {
+            DeskPrefs.saveSyncState("eumeter-record", emptyMap())
+        }
         DeskPrefs.putRoom(
             DeskPrefs.Room(
                 key = "eumeter-record",
@@ -199,7 +218,38 @@ class SyncManager {
         refresh()
     }
 
-    fun hostWebDav(name: String, url: String, user: String, secret: String) {
+    /** Jim's share flow: the rooms are ALREADY THERE — tap one, get the
+     *  invite. Works when eusync carries the record on Drive: the room's
+     *  folder sits under <record>/rooms/<name>, resolved automatically. */
+    fun shareInPlace(roomName: String, yourName: String): DeskPrefs.Room {
+        val main = DeskPrefs.rooms().firstOrNull { it.kind == "main" && it.recipe == "gdrive" }
+            ?: throw IllegalStateException("Sharing in place needs the record carried on Drive.")
+        val rest = driveRest()
+        val recordId = main.endpoint.optString("folderId")
+        val roomsFolder = rest.listChildren(recordId)
+            .firstOrNull { it.isFolder && it.name == "rooms" }
+            ?: throw IllegalStateException(
+                "No rooms folder on Drive yet — run one record sync first.")
+        val clean = roomName.replace(Regex("[\\/:*?\"<>|]"), " ")
+            .replace(Regex("\\s+"), " ").trim().ifBlank { "room" }
+        val target = rest.listChildren(roomsFolder.id)
+            .firstOrNull { it.isFolder && it.name == clean }
+            ?: throw IllegalStateException(
+                "\u201C$roomName\u201D isn't on Drive yet — sync your record once, then share.")
+        val room = DeskPrefs.Room(
+            key = target.id, name = roomName, recipe = "gdrive",
+            endpoint = JSONObject().put("folderId", target.id),
+            localDir = "", hosting = true,
+            lastSyncNote = "shared in place — eumeter's backup keeps it fresh",
+            displayName = yourName.trim(),
+            displayNameAt = if (yourName.isNotBlank()) System.currentTimeMillis() else 0L,
+        )
+        DeskPrefs.putRoom(room)
+        refresh()
+        return room
+    }
+
+    fun hostWebDav(name: String, url: String, user: String, secret: String, yourName: String = "") {
         val roomUrl = url.trim().trimEnd('/')
         val lastSeg = java.net.URLDecoder.decode(roomUrl.substringAfterLast('/'), "UTF-8")
         val dav = WebDavClient(roomUrl.substringBeforeLast('/'), user, secret)
@@ -213,6 +263,8 @@ class SyncManager {
                 localDir = mirrorDirFor(finalName).absolutePath, hosting = true,
                 lastSyncNote = "now fill the mirror from eumeter: Rooms → link this " +
                     "mirror folder (own room: Share via folder on the phone, or link here)",
+                displayName = yourName.trim(),
+                displayNameAt = if (yourName.isNotBlank()) System.currentTimeMillis() else 0L,
             ),
         )
         refresh()
@@ -476,6 +528,10 @@ private fun EusyncWindow(manager: SyncManager) {
     val error by manager.error.collectAsState()
     var showJoin by remember { mutableStateOf(false) }
     var showHost by remember { mutableStateOf(false) }
+    var showServerForm by remember { mutableStateOf(false) }
+    var davPrefillName by remember { mutableStateOf("") }
+    var davYourName by remember { mutableStateOf("") }
+    var nameFor by remember { mutableStateOf<DeskPrefs.Room?>(null) }
     var inviteFor by remember { mutableStateOf<DeskPrefs.Room?>(null) }
     var skippedWelcome by remember { mutableStateOf(false) }
     var newHomePath by remember { mutableStateOf<String?>(null) }
@@ -602,6 +658,11 @@ private fun EusyncWindow(manager: SyncManager) {
                 wizardLocalDir = DeskPrefs.ensureEumeterHome()
                 recordWizard = 2
             },
+            onChangeCarrier = { main ->
+                wizardLocalDir = main.localDir
+                recordWizard = 2
+            },
+            onSetYourName = { nameFor = it },
             onJoin = { showJoin = true },
             onHost = { showHost = true },
             onInvite = { inviteFor = it },
@@ -725,22 +786,141 @@ private fun EusyncWindow(manager: SyncManager) {
 
     if (showJoin) {
         JoinDialog(
+            defaultYourName = DeskPrefs.defaultUserName ?: "",
             onDismiss = { showJoin = false },
-            onJoin = { text ->
+            onJoin = { text, yourName ->
                 showJoin = false
                 val payload = InviteCodec.decode(text)
                 if (payload == null) manager.error.value = "That doesn't look like an invite."
-                else job("joining…") { manager.join(payload) }
+                else job("joining…") { manager.join(payload, yourName) }
             },
         )
     }
     if (showHost) {
-        HostDialog(
-            onDismiss = { showHost = false },
-            onConfirm = { n, u, us, sec ->
-                showHost = false
-                job("setting up…") { manager.hostWebDav(n, u, us, sec) }
+        // The redesigned share flow (Jim): your rooms are ALREADY THERE —
+        // tap one, get the invite. Server hosting stays as the quiet
+        // secondary path for self-hosters.
+        val candidates = remember {
+            val shared = DeskPrefs.rooms().filter { it.kind != "main" }
+                .map { it.name.lowercase() }.toSet()
+            runCatching {
+                DeskPrefs.roomsDir().listFiles()?.filter { it.isDirectory }
+                    ?.mapNotNull { it.name }?.sorted()
+            }.getOrNull().orEmpty().filter { it.lowercase() !in shared }
+        }
+        var yourName by remember { mutableStateOf(DeskPrefs.defaultUserName ?: "") }
+        val recordOnDrive = DeskPrefs.rooms()
+            .any { it.kind == "main" && it.recipe == "gdrive" }
+        AlertDialog(
+            onDismissRequest = { showHost = false },
+            title = { Text("Share a room") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp2p())) {
+                    if (candidates.isEmpty()) {
+                        Text(
+                            "No unshared rooms in your eumeter folder yet. Make the " +
+                                "room in eumeter first — it appears here by itself.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Eu.OnSurfaceMuted,
+                        )
+                    } else {
+                        Text("Your rooms — click one to share it:",
+                            style = MaterialTheme.typography.labelSmall)
+                        candidates.forEach { rn ->
+                            Surface(
+                                shape = RoundedCornerShape(10.dp2p()),
+                                color = Eu.SurfaceElevated,
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    showHost = false
+                                    if (recordOnDrive) {
+                                        job("sharing $rn…") {
+                                            inviteFor = manager.shareInPlace(rn, yourName.trim())
+                                        }
+                                    } else {
+                                        davPrefillName = rn
+                                        davYourName = yourName.trim()
+                                        showServerForm = true
+                                    }
+                                },
+                            ) {
+                                Text(rn, style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.padding(10.dp2p()))
+                            }
+                        }
+                    }
+                    OutlinedTextField(yourName, { yourName = it },
+                        label = { Text("Your name in this room") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Text(
+                        "Pseudonym here, full name there — each room has its own.",
+                        style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
+                    )
+                    if (!recordOnDrive) {
+                        Text(
+                            "Your record isn't carried on Drive, so rooms are shared " +
+                                "as their own server folders — set one up below.",
+                            style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
+                        )
+                    }
+                    TextButton(onClick = {
+                        showHost = false
+                        davPrefillName = ""
+                        davYourName = yourName.trim()
+                        showServerForm = true
+                    }) {
+                        Text("On a server instead (WebDAV — no accounts for joiners)",
+                            style = MaterialTheme.typography.labelSmall)
+                    }
+                }
             },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showHost = false }) { Text("Cancel") }
+            },
+        )
+    }
+    if (showServerForm) {
+        HostDialog(
+            initialName = davPrefillName,
+            onDismiss = { showServerForm = false },
+            onConfirm = { n, u, us, sec ->
+                showServerForm = false
+                job("setting up…") { manager.hostWebDav(n, u, us, sec, davYourName) }
+            },
+        )
+    }
+    nameFor?.let { room ->
+        var draft by remember(room.key) {
+            mutableStateOf(room.displayName.ifBlank { DeskPrefs.defaultUserName ?: "" })
+        }
+        AlertDialog(
+            onDismissRequest = { nameFor = null },
+            title = { Text("You in “${room.name}”") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp2p())) {
+                    OutlinedTextField(draft, { draft = it },
+                        label = { Text("Your name here") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Text(
+                        "Stamped on what you record in THIS room only — every " +
+                            "room keeps its own name for you.",
+                        style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    DeskPrefs.putRoom(
+                        room.copy(
+                            displayName = draft.trim(),
+                            displayNameAt = System.currentTimeMillis(),
+                        ),
+                    )
+                    manager.refresh()
+                    nameFor = null
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { nameFor = null }) { Text("Cancel") } },
         )
     }
     inviteFor?.let { room ->
@@ -787,6 +967,8 @@ private fun MainView(
     error: String?,
     job: (String, suspend () -> Unit) -> Unit,
     onSetupRecord: () -> Unit,
+    onChangeCarrier: (DeskPrefs.Room) -> Unit,
+    onSetYourName: (DeskPrefs.Room) -> Unit,
     onJoin: () -> Unit,
     onHost: () -> Unit,
     onInvite: (DeskPrefs.Room) -> Unit,
@@ -825,12 +1007,12 @@ private fun MainView(
             )
             TextButton(onClick = onSetupRecord) { Text("Set up record sync…") }
         } else {
-            RoomCard(manager, mainEntry, job, onInvite)
+            RoomCard(manager, mainEntry, job, onInvite, onChangeCarrier, onSetYourName)
         }
 
         Text("Shared rooms", style = MaterialTheme.typography.titleMedium,
             color = Eu.GoldBright)
-        roomEntries.forEach { RoomCard(manager, it, job, onInvite) }
+        roomEntries.forEach { RoomCard(manager, it, job, onInvite, onChangeCarrier, onSetYourName) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp2p())) {
             Button(onClick = onJoin, Modifier.weight(1f)) { Text("Join a room") }
             Button(onClick = onHost, Modifier.weight(1f)) { Text("Share a room") }
@@ -855,7 +1037,10 @@ private fun RoomCard(
     room: DeskPrefs.Room,
     job: (String, suspend () -> Unit) -> Unit,
     onInvite: (DeskPrefs.Room) -> Unit,
+    onChangeCarrier: (DeskPrefs.Room) -> Unit,
+    onSetYourName: (DeskPrefs.Room) -> Unit,
 ) {
+    var confirmRemove by remember(room.key) { mutableStateOf(false) }
     Surface(
         shape = RoundedCornerShape(12.dp2p()), color = Eu.SurfaceDark,
         modifier = Modifier.fillMaxWidth(),
@@ -878,20 +1063,48 @@ private fun RoomCard(
                 Text(room.lastSyncNote, style = MaterialTheme.typography.labelSmall,
                     color = Eu.OnSurfaceMuted)
             }
-            Text(
-                (if (room.kind == "main") "folder: " else "mirror: ") + room.localDir,
-                style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
-            )
+            if (room.localDir.isNotBlank()) {
+                Text(
+                    (if (room.kind == "main") "folder: " else "mirror: ") + room.localDir,
+                    style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
+                )
+            }
+            if (room.kind != "main" && room.displayName.isNotBlank()) {
+                Text("you here: " + room.displayName,
+                    style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted)
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp2p())) {
-                TextButton(onClick = { job("syncing ${room.name}…") { manager.syncRoom(room) } }) {
-                    Text("Sync now")
+                if (room.localDir.isNotBlank()) {
+                    TextButton(onClick = {
+                        job("syncing ${room.name}…") { manager.syncRoom(room) }
+                    }) { Text("Sync now") }
                 }
                 if (room.kind != "main" && (room.recipe == "webdav" || room.hosting)) {
                     TextButton(onClick = { onInvite(room) }) { Text("Invite") }
                 }
-                TextButton(onClick = { DeskPrefs.removeRoom(room.key); manager.refresh() }) {
+                if (room.kind != "main") {
+                    TextButton(onClick = { onSetYourName(room) }) { Text("Your name…") }
+                }
+                if (room.kind == "main") {
+                    TextButton(onClick = { onChangeCarrier(room) }) { Text("Change carrier…") }
+                }
+                TextButton(onClick = {
+                    if (confirmRemove) {
+                        confirmRemove = false
+                        DeskPrefs.removeRoom(room.key)
+                        manager.refresh()
+                    } else {
+                        confirmRemove = true
+                    }
+                }) {
                     Text(
-                        if (room.kind == "main") "Stop carrying" else "Remove",
+                        when {
+                            confirmRemove && room.kind == "main" ->
+                                "Sure? Stops syncing only — your record stays"
+                            confirmRemove -> "Sure? Stops carrying only"
+                            room.kind == "main" -> "Stop carrying"
+                            else -> "Remove"
+                        },
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
@@ -905,6 +1118,29 @@ private fun RoomCard(
 @Composable
 private fun SettingsSection(manager: SyncManager, job: (String, suspend () -> Unit) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp2p())) {
+        Surface(shape = RoundedCornerShape(12.dp2p()), color = Eu.SurfaceDark,
+            modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(14.dp2p()), verticalArrangement = Arrangement.spacedBy(8.dp2p())) {
+                Text("Names & identity", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Names live here in eusync — eumeter itself stays nameless. " +
+                        "The default name is what rooms suggest; every room can " +
+                        "override it with its own.",
+                    style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
+                )
+                var userDraft by remember { mutableStateOf(DeskPrefs.defaultUserName ?: "") }
+                var deviceDraft by remember { mutableStateOf(DeskPrefs.userDeviceName ?: "") }
+                OutlinedTextField(userDraft, { userDraft = it },
+                    label = { Text("Your name (default for rooms)") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(deviceDraft, { deviceDraft = it },
+                    label = { Text("Device name (shown on your other devices)") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth())
+                TextButton(onClick = { DeskPrefs.setIdentity(userDraft, deviceDraft) }) {
+                    Text("Save names")
+                }
+            }
+        }
         Surface(shape = RoundedCornerShape(12.dp2p()), color = Eu.SurfaceDark,
             modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp2p()), verticalArrangement = Arrangement.spacedBy(8.dp2p())) {
@@ -1168,8 +1404,13 @@ fun pickDirNative(): String? {
 private fun Int.dp2p() = androidx.compose.ui.unit.Dp(this.toFloat())
 
 @Composable
-private fun JoinDialog(onDismiss: () -> Unit, onJoin: (String) -> Unit) {
+private fun JoinDialog(
+    defaultYourName: String,
+    onDismiss: () -> Unit,
+    onJoin: (invite: String, yourName: String) -> Unit,
+) {
     var text by remember { mutableStateOf("") }
+    var yourName by remember { mutableStateOf(defaultYourName) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Join a shared room") },
@@ -1182,9 +1423,19 @@ private fun JoinDialog(onDismiss: () -> Unit, onJoin: (String) -> Unit) {
                 )
                 OutlinedTextField(text, { text = it }, label = { Text("Invite") },
                     modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(yourName, { yourName = it },
+                    label = { Text("Your name in this room") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth())
+                Text(
+                    "Pseudonym here, full name there — this room keeps its own " +
+                        "name for you.",
+                    style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
+                )
             }
         },
-        confirmButton = { TextButton(onClick = { onJoin(text) }) { Text("Join") } },
+        confirmButton = {
+            TextButton(onClick = { onJoin(text, yourName.trim()) }) { Text("Join") }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
@@ -1193,6 +1444,7 @@ private fun JoinDialog(onDismiss: () -> Unit, onJoin: (String) -> Unit) {
 private fun HostDialog(
     onDismiss: () -> Unit,
     onConfirm: (String, String, String, String) -> Unit,
+    initialName: String = "",
 ) {
     val existing = remember {
         runCatching {
@@ -1200,7 +1452,7 @@ private fun HostDialog(
                 ?.mapNotNull { it.name }?.sorted()
         }.getOrNull() ?: emptyList()
     }
-    var name by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf(initialName) }
     var url by remember { mutableStateOf("") }
     var user by remember { mutableStateOf("") }
     var secret by remember { mutableStateOf("") }

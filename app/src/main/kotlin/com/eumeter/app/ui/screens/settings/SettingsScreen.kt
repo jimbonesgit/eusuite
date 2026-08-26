@@ -439,16 +439,25 @@ fun SettingsScreen(
         // ends by handing off to eusync automatically, so this area stays
         // the one place users think about backups.
         Text(
-            text  = "Backup & sync — carried by eusync",
+            text  = "eusync — backup & sync",
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
         )
+        Text(
+            text  = "This area is eumeter's control panel for eusync, the " +
+                "companion app that does ALL carrying — backup, sync between " +
+                "your devices, shared rooms. eumeter itself never touches " +
+                "the internet.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(6.dp))
+        val eusyncInstalled = remember {
+            runCatching {
+                context.packageManager.getPackageInfo("com.eumeter.eusync", 0)
+            }.isSuccess
+        }
         run {
-            val eusyncInstalled = remember {
-                runCatching {
-                    context.packageManager.getPackageInfo("com.eumeter.eusync", 0)
-                }.isSuccess
-            }
             // Say what IS true for THIS setup — never imply a carrier that
             // isn't there. One story on every device (Jim): eumeter records,
             // eusync does ALL backup and sync. A folder still living in a
@@ -493,12 +502,25 @@ fun SettingsScreen(
         }
         Spacer(Modifier.height(8.dp))
 
+        // Names live in eusync now (Jim: identity belongs to the carrier,
+        // and each room can override it). The fields below remain only as
+        // the fallback when eusync isn't installed.
+        if (eusyncInstalled) {
+            Text(
+                text  = "Your name and this device's name are set in eusync " +
+                    "(Names & identity) — along with a separate name for " +
+                    "each shared room.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(8.dp))
+        }
         // Device name — how this device is shown wherever a change is
         // attributed across devices ("edited on …"). Committed explicitly so
         // typing doesn't stamp a rename per keystroke.
         val deviceName by viewModel.deviceName.collectAsStateWithLifecycle()
         var deviceNameDraft by remember(deviceName) { mutableStateOf(deviceName) }
-        OutlinedTextField(
+        if (!eusyncInstalled) OutlinedTextField(
             value = deviceNameDraft,
             onValueChange = { deviceNameDraft = it },
             label = { Text("Device name (shown on other devices)") },
@@ -519,7 +541,7 @@ fun SettingsScreen(
         // devices settle on one identity through their own sync folder.
         val userName by viewModel.userName.collectAsStateWithLifecycle()
         var userNameDraft by remember(userName) { mutableStateOf(userName) }
-        OutlinedTextField(
+        if (!eusyncInstalled) OutlinedTextField(
             value = userNameDraft,
             onValueChange = { userNameDraft = it },
             label = { Text("Your name (shown in shared rooms)") },

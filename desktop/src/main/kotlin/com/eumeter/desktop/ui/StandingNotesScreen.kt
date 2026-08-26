@@ -8,8 +8,11 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,7 +27,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.eumeter.desktop.model.T
 import com.eumeter.desktop.model.formatAt
@@ -143,6 +148,73 @@ private fun StandingEditor(store: DesktopStore, metric: JSONObject) {
                 parents = listOfNotNull(analysis.currentUid) + analysis.buriedTipUids,
             )
             Unit
+        }
+        // TODO metrics get a real checklist: ONLY the box ticks (a click on
+        // the words must never flip state — same rule as the phone); each
+        // tick saves a version immediately. The textarea below stays the
+        // full-text escape hatch for edits and reordering.
+        if (metric.optString("inputType") == "TODO") {
+            val taskLine = remember { Regex("""^(\s*)[-*] \[( ?|x|X)]\s?(.*)$""") }
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    Modifier
+                        .padding(10.dp)
+                        .heightIn(max = 260.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    val lines = text.lines()
+                    lines.forEachIndexed { i, line ->
+                        val m = taskLine.matchEntire(line)
+                        when {
+                            m != null -> {
+                                val checked = m.groupValues[2].equals("x", ignoreCase = true)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        if (checked) "☑" else "☐",
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        modifier = Modifier
+                                            .handCursor()
+                                            .clickable {
+                                                val flipped = m.groupValues[1] + "- [" +
+                                                    (if (checked) " " else "x") + "] " +
+                                                    m.groupValues[3]
+                                                text = lines.toMutableList()
+                                                    .also { it[i] = flipped }
+                                                    .joinToString("\n")
+                                                doSave()
+                                            }
+                                            .padding(horizontal = 4.dp),
+                                    )
+                                    Text(
+                                        m.groupValues[3],
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        textDecoration =
+                                            if (checked) TextDecoration.LineThrough else null,
+                                        color = if (checked) {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        } else MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                            }
+                            line.startsWith("#") -> Text(
+                                line.dropWhile { it == '#' }.trim(),
+                                style = MaterialTheme.typography.titleSmall,
+                                modifier = Modifier.padding(top = 6.dp, bottom = 2.dp),
+                            )
+                            line.isNotBlank() -> Text(
+                                line,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
         }
         OutlinedTextField(
             value = text,

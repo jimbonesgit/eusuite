@@ -91,7 +91,15 @@ object RoomSyncSupport {
      * survive the next main-folder harvest (this person's devices), and vice
      * versa. Returns the new JSON, or null when nothing changed.
      */
-    fun mergeWritersRegistry(existingJson: String, sources: List<JSONObject>): String? {
+    fun mergeWritersRegistry(
+        existingJson: String,
+        sources: List<JSONObject>,
+        /** Own userUid when harvesting a ROOM folder: this person's rows are
+         *  skipped there, because a room may carry a per-room pseudonym —
+         *  identity is authored at home (main folder), never learned back
+         *  from a room. */
+        skipUserUid: String? = null,
+    ): String? {
         val out = JSONObject()
         runCatching { JSONObject(existingJson) }.getOrDefault(JSONObject()).let { existing ->
             existing.keys().forEach { k ->
@@ -108,6 +116,7 @@ object RoomSyncSupport {
             for (i in 0 until arr.length()) {
                 val row = arr.optJSONObject(i) ?: continue
                 val id = (row.opt("writerId") as? String)?.takeIf { it.isNotBlank() } ?: continue
+                if (skipUserUid != null && row.optString("userUid") == skipUserUid) continue
                 val stamp = com.eumeter.app.domain.sync.MergeCore.stampOf(row)
                 val candidate = JSONObject().put("updatedAt", stamp)
                 (row.opt("name") as? String)?.takeIf { it.isNotBlank() }?.let { candidate.put("name", it) }

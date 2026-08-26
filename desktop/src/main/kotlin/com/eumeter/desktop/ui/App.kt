@@ -107,10 +107,19 @@ fun Root() {
         })
     } else {
         val store = remember(folderPath) {
+            // Names authored in eusync win when newer — identity lives with
+            // the carrier now; Prefs stays the fallback editing surface.
+            val identUser = com.eumeter.desktop.store.EusyncIdentity.userName()
+                ?.takeIf { it.second > Prefs.userNameStamp() }
+            val identDev = com.eumeter.desktop.store.EusyncIdentity.deviceName()
+                ?.takeIf { it.second > Prefs.deviceNameStamp() }
             DesktopStore(
-                folder, Prefs.writerId, Prefs.deviceName(), Prefs.deviceNameStamp(),
-                userUid = Prefs.userUid, userName = Prefs.userName(),
-                userNameStamp = Prefs.userNameStamp(),
+                folder, Prefs.writerId,
+                identDev?.first ?: Prefs.deviceName(),
+                identDev?.second ?: Prefs.deviceNameStamp(),
+                userUid = Prefs.userUid,
+                userName = identUser?.first ?: Prefs.userName(),
+                userNameStamp = identUser?.second ?: Prefs.userNameStamp(),
                 onUserUidAdopted = { Prefs.setUserUid(it) },
             )
         }
@@ -212,6 +221,14 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
             ).also { s ->
                 s.load()
                 s.roomUid = s.rows("rooms").firstOrNull()?.optString("uid") ?: ""
+                // "You in this room" (set in eusync): this room's edits are
+                // stamped with the room's own name — pseudonym here,
+                // identity there. Never touches the main record's name.
+                com.eumeter.desktop.store.EusyncIdentity.roomName(s.roomUid, name)
+                    ?.let { (n, at) ->
+                        s.userName = n
+                        s.userNameStamp = maxOf(at, s.userNameStamp)
+                    }
                 s.startWatching()
             }
         }

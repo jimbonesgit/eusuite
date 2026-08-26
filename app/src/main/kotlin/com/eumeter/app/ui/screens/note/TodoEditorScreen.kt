@@ -1,6 +1,9 @@
 package com.eumeter.app.ui.screens.note
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +30,7 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -34,6 +38,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -47,6 +52,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
@@ -261,6 +268,55 @@ class TodoEditorViewModel @Inject constructor(
         saveNow()
     }
 
+    // ── Drag reorder ────────────────────────────────────────────────────────
+    // A drag is ONE edit: undo pushed once at the first crossing, the document
+    // reshuffles live under the finger (no saves), one save at drop. Moving
+    // between headings needs nothing special — position IS the structure.
+    private var movePushed = false
+
+    /** Reshuffles [fromLine] to sit at [toLine]; returns the moved line's new
+     *  index (the caller keeps tracking the dragged row by it). */
+    fun previewMove(fromLine: Int, toLine: Int): Int {
+        val list = _lines.value.toMutableList()
+        if (fromLine !in list.indices) return fromLine
+        val to = toLine.coerceIn(0, list.size - 1)
+        if (to == fromLine) return fromLine
+        if (!movePushed) {
+            pushUndo()
+            movePushed = true
+        }
+        val line = list.removeAt(fromLine)
+        list.add(to, line)
+        _lines.value = list
+        return to
+    }
+
+    fun endMove() {
+        // A drag that landed back where it started is not an edit — no save,
+        // and the provisional undo entry comes back off the stack.
+        if (movePushed && doc() == savedContent) {
+            undoStack.removeLastOrNull()
+            _canUndo.value = undoStack.isNotEmpty()
+        }
+        movePushed = false
+        saveNow()
+    }
+
+    /** The metric's own "Completed tasks clear" cadence — the same config the
+     *  metric edit sheet sets, reachable from the list itself so nobody has
+     *  to know it lives in Manage. */
+    fun setTodoCleanup(value: String) {
+        viewModelScope.launch {
+            val m = metricRepository.getMetricById(metricId) ?: return@launch
+            val cfg = runCatching { org.json.JSONObject(m.config ?: "{}") }
+                .getOrDefault(org.json.JSONObject())
+            cfg.put("todoCleanup", value)
+            val updated = m.copy(config = cfg.toString())
+            metricRepository.updateMetric(updated)
+            _metric.value = updated
+        }
+    }
+
     // ── History ─────────────────────────────────────────────────────────────
     // Completions derived from the version trail: a task's check-off moment
     // is the timestamp of the first version where its line turned checked.
@@ -330,11 +386,18 @@ fun TodoEditorScreen(
 
     val rows = parseTodoRows(lines)
 
-    var newTask     by remember { mutableStateOf("") }
-    var editIndex   by remember { mutableStateOf<Int?>(null) }
-    var editText    by remember { mutableStateOf("") }
-    var editRaw     by remember { mutableStateOf(false) }
-    var showHistory by remember { mutableStateOf(false) }
+    var newTask      by remember { mutableStateOf("") }
+    var editIndex    by remember { mutableStateOf<Int?>(null) }
+    var editText     by remember { mutableStateOf("") }
+    var editRaw      by remember { mutableStateOf(false) }
+    var showHistory  by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
+
+    // Drag reorder: the gesture lives on the LIST, not the rows — a row's key
+    // is its line index, which CHANGES as the document reshuffles mid-drag,
+    // and a per-row pointerInput would restart (and drop the drag) each time.
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    var draggingLine by remember { mutableStateOf<Int?>(null) }
 
     fun commitEdit() {
         editIndex?.let { idx ->
@@ -391,6 +454,13 @@ fun TodoEditorScreen(
                         tint               = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                IconButton(onClick = { showSettings = true }) {
+                    Icon(
+                        imageVector        = Icons.Outlined.Settings,
+                        contentDescription = "List settings",
+                        tint               = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
 
             OutlinedTextField(
@@ -413,7 +483,47 @@ fun TodoEditorScreen(
 
             // The document IN ORDER: headings and notes give structure, done
             // tasks stay where they live (struck through) until they clear.
-            LazyColumn(modifier = Modifier.weight(1f)) {
+            // Long-press a task and drag: the document reshuffles live under
+            // the finger — across headings too, position IS the structure.
+            LazyColumn(
+                state    = listState,
+                modifier = Modifier
+                    .weight(1f)
+                    .pointerInput(Unit) {
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = start@{ offset ->
+                                val hit = listState.layoutInfo.visibleItemsInfo.firstOrNull {
+                                    offset.y.toInt() in it.offset until (it.offset + it.size)
+                                } ?: return@start
+                                val line = hit.key as? Int ?: return@start
+                                val raw = viewModel.lines.value.getOrNull(line) ?: return@start
+                                if (TASK_LINE.matchEntire(raw) == null) return@start
+                                commitEdit()
+                                draggingLine = line
+                            },
+                            onDrag = drag@{ change, _ ->
+                                val from = draggingLine ?: return@drag
+                                change.consume()
+                                val y = change.position.y
+                                val info = listState.layoutInfo
+                                // Near an edge the list crawls along with you.
+                                if (y < 72f) {
+                                    scope.launch { listState.scrollBy(-14f) }
+                                } else if (y > info.viewportEndOffset - 72f) {
+                                    scope.launch { listState.scrollBy(14f) }
+                                }
+                                val target = info.visibleItemsInfo.firstOrNull {
+                                    y.toInt() in it.offset until (it.offset + it.size)
+                                }?.key as? Int ?: return@drag
+                                if (target != from) {
+                                    draggingLine = viewModel.previewMove(from, target)
+                                }
+                            },
+                            onDragEnd    = { draggingLine = null; viewModel.endMove() },
+                            onDragCancel = { draggingLine = null; viewModel.endMove() },
+                        )
+                    },
+            ) {
                 items(rows, key = { it.lineIndex }) { row ->
                     when (row) {
                         is TodoHeadingRow -> {
@@ -473,7 +583,14 @@ fun TodoEditorScreen(
 
                         is TodoTaskRow -> Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier          = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                            modifier          = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    if (draggingLine == row.lineIndex)
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
+                                    else Color.Transparent,
+                                )
+                                .padding(vertical = 2.dp),
                         ) {
                             IconButton(
                                 onClick  = { commitEdit(); viewModel.toggle(row.lineIndex) },
@@ -547,6 +664,54 @@ fun TodoEditorScreen(
             }
             Spacer(Modifier.height(96.dp))
         }
+    }
+
+    // ── List settings: the "Completed tasks clear" cadence, reachable from
+    // the list itself (it also lives in the metric's Manage sheet — same
+    // config key, one truth).
+    if (showSettings) {
+        val cleanup = remember(metric?.config) {
+            runCatching {
+                org.json.JSONObject(metric?.config ?: "{}").optString("todoCleanup", "reset")
+            }.getOrDefault("reset").ifBlank { "reset" }
+        }
+        AlertDialog(
+            onDismissRequest = { showSettings = false },
+            title            = { Text("Completed tasks") },
+            text             = {
+                Column {
+                    Text(
+                        text  = "When finished tasks sweep themselves off the list. " +
+                            "Unchecked tasks always stay, and everything remains in history.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    listOf(
+                        "reset" to "With the list's reset",
+                        "daily" to "Daily",
+                        "weekly" to "Weekly",
+                        "monthly" to "Monthly",
+                        "never" to "Never — I remove them myself",
+                    ).forEach { (key, label) ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier          = Modifier
+                                .fillMaxWidth()
+                                .clickable { viewModel.setTodoCleanup(key) }
+                                .padding(vertical = 2.dp),
+                        ) {
+                            RadioButton(
+                                selected = cleanup == key,
+                                onClick  = { viewModel.setTodoCleanup(key) },
+                            )
+                            Text(label, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+            },
+            confirmButton    = { TextButton(onClick = { showSettings = false }) { Text("Done") } },
+        )
     }
 
     // ── History: completions chronologically (when each task was checked

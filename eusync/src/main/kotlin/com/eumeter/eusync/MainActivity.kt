@@ -390,52 +390,6 @@ private fun EusyncApp(store: EusyncStore) {
         }
     }
 
-    fun joinRoomNow(payload: InviteCodec.Payload) {
-        runJob("Joining…", retry = { joinRoomNow(payload) }) {
-            val room: EusyncStore.Room = when (payload.recipe) {
-                "webdav" -> {
-                    val url = payload.url ?: throw IllegalStateException("Invite has no server URL.")
-                    val dav = WebDavClient(url, payload.user, payload.secret)
-                    val name = payload.name.ifBlank {
-                        Uri.decode(url.trimEnd('/').substringAfterLast('/'))
-                    }
-                    dav.stat(url) ?: throw IllegalStateException("Room not reachable at $url")
-                    EusyncStore.Room(
-                        key = url.trimEnd('/'),
-                        name = name,
-                        recipe = "webdav",
-                        endpoint = JSONObject().put("url", url)
-                            .put("user", payload.user ?: "").put("secret", payload.secret ?: ""),
-                        localDirUri = makeMirrorDir(name).uri.toString(),
-                        hosting = false,
-                    )
-                }
-                else -> {
-                    val folderId = payload.folderId
-                        ?: throw IllegalStateException("Invite has no folder id.")
-                    val acct = account ?: throw IllegalStateException(
-                        "This room lives on Google Drive — sign in first.",
-                    )
-                    val meta = DriveClient(context, acct).getMeta(folderId)
-                    val name = payload.name.ifBlank { meta.name }
-                    EusyncStore.Room(
-                        key = folderId,
-                        name = name,
-                        recipe = "gdrive",
-                        endpoint = JSONObject().put("folderId", folderId),
-                        localDirUri = makeMirrorDir(name).uri.toString(),
-                        hosting = false,
-                    )
-                }
-            }
-            store.putRoom(room)
-            val result = RoomSync(context, endpointFor(room), store).sync(room)
-            store.putRoom(
-                room.copy(lastSyncAt = System.currentTimeMillis(), lastSyncNote = result.note()),
-            )
-        }
-    }
-
     /** Where does eumeter's folder actually live? The URI says. Anything
      *  that isn't this phone's storage = the legacy direct-to-cloud setup. */
     fun folderIsCloud(): Boolean = baseFolder != null && baseFolder?.let {
@@ -447,6 +401,16 @@ private fun EusyncApp(store: EusyncStore) {
 
     fun finishRecordSetup(recipe: String, endpoint: JSONObject) {
         val base = baseFolder ?: return
+        val prev = rooms.firstOrNull { it.kind == "main" }
+        // Changing who carries the record keeps the same room key — but the
+        // per-file sync state is an agreement with the OLD endpoint. Reused
+        // against a new one, every local file reads as "remotely healed
+        // away" and the mirror would DELETE the local record. Clean slate:
+        // the first sync with the new carrier pushes everything (or heals
+        // real differences as conflict copies, never by deletion).
+        if (prev != null && prev.endpoint.toString() != endpoint.toString()) {
+            store.saveSyncState(prev.key, mutableMapOf())
+        }
         val room = EusyncStore.Room(
             key = "eumeter-record",
             name = "your eumeter record",
@@ -471,11 +435,13 @@ private fun EusyncApp(store: EusyncStore) {
 
     /** Zero-thought Drive setup: eusync keeps ONE folder it made itself
      *  ("eumeter", at the Drive root) and never sees anything else — that's
-     *  the drive.file scope working as intended. Find ours or create it. */
-    fun setupDriveRecord() {
+     *  the drive.file scope working as intended. Find ours or create it.
+     *  [replaceExisting] is the "change who carries it" path — the same
+     *  setup, allowed to swap the endpoint under the existing record. */
+    fun setupDriveRecord(replaceExisting: Boolean = false) {
         ensureSignedIn {
-            runJob("Setting up your Drive folder…", retry = { setupDriveRecord() }) {
-                if (rooms.any { it.kind == "main" }) return@runJob
+            runJob("Setting up your Drive folder…", retry = { setupDriveRecord(replaceExisting) }) {
+                if (!replaceExisting && rooms.any { it.kind == "main" }) return@runJob
                 val acct = account ?: return@runJob
                 val client = DriveClient(context, acct)
                 val folderId = client.rest.findFoldersByName("eumeter").firstOrNull()?.id
@@ -603,14 +569,135 @@ private fun EusyncApp(store: EusyncStore) {
         }.onFailure { error = "Couldn't reach eumeter — is it installed?" }
     }
 
-    fun joinRoom(payload: InviteCodec.Payload) {
+    /** Identity flows eusync → eumeter as a quiet broadcast (a name save
+     *  must never yank eumeter into the foreground): eumeter stamps these
+     *  names on its edits — the room-scoped ones per room. */
+    fun sendIdentity(extras: Map<String, String>) {
+        runCatching {
+            val i = Intent("com.eumeter.app.action.EUSYNC_IDENTITY")
+                .setPackage("com.eumeter.app")
+                .putExtra("at", System.currentTimeMillis())
+            extras.forEach { (k, v) -> i.putExtra(k, v) }
+            context.sendBroadcast(i)
+        }
+    }
+
+    /** This room's name choice, delivered by room uid when the mirror knows
+     *  it, by room NAME otherwise (in-place rooms have no mirror) — eumeter
+     *  resolves names to its own room at export time. */
+    fun sendRoomIdentity(room: EusyncStore.Room) {
+        if (room.kind == "main") return
+        val name = room.displayName
+        val uid = if (room.mirrored) roomUidOf(room) else null
+        sendIdentity(
+            if (uid != null) mapOf("room_uid" to uid, "room_display_name" to name)
+            else mapOf("room_name" to room.name, "room_display_name" to name),
+        )
+    }
+
+    fun joinRoomNow(payload: InviteCodec.Payload, yourName: String) {
+        runJob("Joining…", retry = { joinRoomNow(payload, yourName) }) {
+            val room: EusyncStore.Room = when (payload.recipe) {
+                "webdav" -> {
+                    val url = payload.url ?: throw IllegalStateException("Invite has no server URL.")
+                    val dav = WebDavClient(url, payload.user, payload.secret)
+                    val name = payload.name.ifBlank {
+                        Uri.decode(url.trimEnd('/').substringAfterLast('/'))
+                    }
+                    dav.stat(url) ?: throw IllegalStateException("Room not reachable at $url")
+                    EusyncStore.Room(
+                        key = url.trimEnd('/'),
+                        name = name,
+                        recipe = "webdav",
+                        endpoint = JSONObject().put("url", url)
+                            .put("user", payload.user ?: "").put("secret", payload.secret ?: ""),
+                        localDirUri = makeMirrorDir(name).uri.toString(),
+                        hosting = false,
+                        displayName = yourName,
+                    )
+                }
+                else -> {
+                    val folderId = payload.folderId
+                        ?: throw IllegalStateException("Invite has no folder id.")
+                    val acct = account ?: throw IllegalStateException(
+                        "This room lives on Google Drive — sign in first.",
+                    )
+                    val meta = DriveClient(context, acct).getMeta(folderId)
+                    val name = payload.name.ifBlank { meta.name }
+                    EusyncStore.Room(
+                        key = folderId,
+                        name = name,
+                        recipe = "gdrive",
+                        endpoint = JSONObject().put("folderId", folderId),
+                        localDirUri = makeMirrorDir(name).uri.toString(),
+                        hosting = false,
+                        displayName = yourName,
+                    )
+                }
+            }
+            store.putRoom(room)
+            val result = RoomSync(context, endpointFor(room), store).sync(room)
+            store.putRoom(
+                room.copy(lastSyncAt = System.currentTimeMillis(), lastSyncNote = result.note()),
+            )
+            // The first sync just wrote the mirror — its record now names the
+            // room, so the name choice can reach eumeter by uid.
+            sendRoomIdentity(room)
+        }
+    }
+
+    fun joinRoom(payload: InviteCodec.Payload, yourName: String) {
         // Everything needed is gathered on the spot: the one-time folder
         // grant, and Google only if the room actually lives on Drive.
         ensureFolder {
             if (payload.recipe != "webdav" && account == null) {
-                ensureSignedIn { joinRoomNow(payload) }
+                ensureSignedIn { joinRoomNow(payload, yourName) }
             } else {
-                joinRoomNow(payload)
+                joinRoomNow(payload, yourName)
+            }
+        }
+    }
+
+    // Share-flow state: after sharing, land INSIDE the room with the invite
+    // already showing — the point of sharing is handing someone the invite.
+    var pendingInviteKey by remember { mutableStateOf<String?>(null) }
+    var changingCarrier by remember { mutableStateOf(false) }
+
+    /** The redesigned share flow: your rooms are ALREADY THERE — tap one,
+     *  get the invite. When eusync carries the record on Drive, the room's
+     *  folder sits under <record>/rooms/<name>; resolve it, share in place,
+     *  done. No browsing, no URLs. */
+    fun shareRoomInPlace(roomName: String, yourName: String) {
+        val main = rooms.firstOrNull { it.kind == "main" && it.recipe == "gdrive" } ?: return
+        ensureSignedIn {
+            runJob("Sharing $roomName…", retry = { shareRoomInPlace(roomName, yourName) }) {
+                val acct = account ?: return@runJob
+                val client = DriveClient(context, acct)
+                val recordId = main.endpoint.optString("folderId")
+                val roomsFolder = client.rest.listChildren(recordId)
+                    .firstOrNull { it.isFolder && it.name == "rooms" }
+                    ?: throw IllegalStateException(
+                        "No rooms folder on Drive yet — run one record sync first.",
+                    )
+                val target = client.rest.listChildren(roomsFolder.id)
+                    .firstOrNull { it.isFolder && it.name == sanitizeDirName(roomName) }
+                    ?: throw IllegalStateException(
+                        "“$roomName” isn't on Drive yet — sync your record once, then share.",
+                    )
+                val room = EusyncStore.Room(
+                    key = target.id,
+                    name = roomName,
+                    recipe = "gdrive",
+                    endpoint = JSONObject().put("folderId", target.id),
+                    localDirUri = "",
+                    hosting = true,
+                    lastSyncNote = "shared in place — eumeter's backup keeps it fresh",
+                    displayName = yourName,
+                )
+                store.putRoom(room)
+                sendRoomIdentity(room)
+                pendingInviteKey = target.id
+                openRoomKey = target.id
             }
         }
     }
@@ -619,12 +706,20 @@ private fun EusyncApp(store: EusyncStore) {
 
     val openRoom = rooms.firstOrNull { it.key == openRoomKey }
     if (openRoom != null) {
-        BackHandler { openRoomKey = null }
+        BackHandler { openRoomKey = null; pendingInviteKey = null }
         RoomScreen(
             room = openRoom,
             busy = busy ?: bgOp.takeIf { it.isNotBlank() }?.let { "background sync — $it" },
             error = error,
-            onBack = { openRoomKey = null },
+            initialShowInvite = pendingInviteKey == openRoom.key,
+            defaultYourName = store.defaultUserName ?: "",
+            onSetYourName = { newName ->
+                val updated = openRoom.copy(displayName = newName.trim())
+                store.putRoom(updated)
+                refresh()
+                sendRoomIdentity(updated)
+            },
+            onBack = { openRoomKey = null; pendingInviteKey = null },
             onSync = { syncRoom(openRoom) },
             onRemove = { store.removeRoom(openRoom.key); openRoomKey = null; refresh() },
             onShowDoor = {
@@ -676,34 +771,39 @@ private fun EusyncApp(store: EusyncStore) {
                     ?.let { context.startActivity(it) }
             },
             onStartMove = { sendToEumeter("eumeter_start_move", "1") },
-            onNeedSignIn = { then -> ensureSignedIn(then) },
-            onNeedFolder = { then -> ensureFolder(then) },
             existingRooms = { existingRoomNames() },
             onSetupRecord = { startRecordSetup() },
-            onOpenRoom = { openRoomKey = it },
-            onJoin = { joinRoom(it) },
-            onError = { error = it },
-            onHostDrive = { folder ->
-                store.putRoom(
-                    EusyncStore.Room(
-                        key = folder.id,
-                        name = folder.name,
-                        recipe = "gdrive",
-                        endpoint = JSONObject().put("folderId", folder.id),
-                        localDirUri = "",
-                        hosting = true,
-                        lastSyncNote = "shared in place — eumeter's backup keeps it fresh",
+            onSyncRecord = { rooms.firstOrNull { it.kind == "main" }?.let { syncRoom(it) } },
+            onStopCarryRecord = {
+                rooms.firstOrNull { it.kind == "main" }?.let {
+                    store.removeRoom(it.key)
+                    refresh()
+                }
+            },
+            onChangeCarrier = { changingCarrier = true; showRecordDest = true },
+            onShareExisting = { name, yourName -> shareRoomInPlace(name, yourName) },
+            defaultYourName = store.defaultUserName ?: "",
+            deviceNameValue = store.deviceName ?: android.os.Build.MODEL ?: "Phone",
+            onSaveIdentity = { userName, deviceName ->
+                store.defaultUserName = userName.trim()
+                store.deviceName = deviceName.trim()
+                sendIdentity(
+                    mapOf(
+                        "user_name" to userName.trim(),
+                        "device_name" to deviceName.trim(),
                     ),
                 )
-                refresh()
             },
+            onOpenRoom = { openRoomKey = it },
+            onJoin = { payload, yourName -> joinRoom(payload, yourName) },
+            onError = { error = it },
             onSyncAll = { syncAll() },
             onChangeBaseFolder = { launchFolderPicker() },
             onConnCheck = { runConnCheck() },
             onSwitchAccount = { switchAccount() },
-            onHostWebDav = { name, url, user, secret ->
+            onHostWebDav = { name, url, user, secret, yourName ->
                 ensureFolder {
-                runJob("Setting up ${name.ifBlank { "room" }}…") {
+                runJob("Setting up ${name.ifBlank { "room" }}\u2026") {
                     val dav = WebDavClient(url.substringBeforeLast('/'), user, secret)
                     val roomUrl = url.trimEnd('/')
                     val lastSeg = java.net.URLDecoder.decode(
@@ -723,13 +823,15 @@ private fun EusyncApp(store: EusyncStore) {
                         hosting = true,
                         lastSyncNote = "now share this room INTO the mirror: eumeter \u2192 " +
                             "Manage \u2192 Rooms \u2192 Share via folder \u2192 pick the mirror",
+                        displayName = yourName,
                     )
                     store.putRoom(room)
+                    sendRoomIdentity(room)
+                    pendingInviteKey = room.key
+                    openRoomKey = room.key
                 }
                 }
             },
-            runJob = ::runJob,
-            driveClient = { account?.let { DriveClient(context, it) } },
         )
     }
 
@@ -771,20 +873,33 @@ private fun EusyncApp(store: EusyncStore) {
 
     if (showRecordDest) {
         AlertDialog(
-            onDismissRequest = { showRecordDest = false },
-            title = { Text("Where does your record sync?") },
+            onDismissRequest = { showRecordDest = false; changingCarrier = false },
+            title = {
+                Text(
+                    if (changingCarrier) "Change who carries your record"
+                    else "Where does your record sync?",
+                )
+            },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        "Already carrying on another device? Pick the same place " +
-                            "(its eusync \u201CYour record\u201D card names it) and your " +
-                            "record meets itself here. First device? Either works.",
+                        if (changingCarrier) {
+                            "Pick the new place. Your record on this phone is never " +
+                                "touched \u2014 the first sync fills the new carrier from it " +
+                                "(differences heal as conflict copies, never by " +
+                                "deletion). The old folder stays as a snapshot."
+                        } else {
+                            "Already carrying on another device? Pick the same place " +
+                                "(its eusync \u201CYour record\u201D card names it) and your " +
+                                "record meets itself here. First device? Either works."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Button(
                         onClick = {
                             showRecordDest = false
-                            setupDriveRecord()
+                            setupDriveRecord(replaceExisting = changingCarrier)
+                            changingCarrier = false
                         },
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("Google Drive") }
@@ -793,7 +908,11 @@ private fun EusyncApp(store: EusyncStore) {
                             "it can never see or touch anything else in your Drive.",
                     )
                     Button(
-                        onClick = { showRecordDest = false; showRecordDav = true },
+                        onClick = {
+                            showRecordDest = false
+                            changingCarrier = false
+                            showRecordDav = true
+                        },
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("My own server (WebDAV)") }
                 }
@@ -965,26 +1084,34 @@ private fun HomeScreen(
     onConnectEumeter: () -> Unit,
     onOpenEumeter: () -> Unit,
     onStartMove: () -> Unit,
-    onNeedSignIn: (then: () -> Unit) -> Unit,
-    onNeedFolder: (then: () -> Unit) -> Unit,
     existingRooms: () -> List<String>,
     onSetupRecord: () -> Unit,
+    onSyncRecord: () -> Unit,
+    onStopCarryRecord: () -> Unit,
+    onChangeCarrier: () -> Unit,
+    onShareExisting: (name: String, yourName: String) -> Unit,
+    defaultYourName: String,
+    deviceNameValue: String,
+    onSaveIdentity: (userName: String, deviceName: String) -> Unit,
     onOpenRoom: (String) -> Unit,
-    onJoin: (InviteCodec.Payload) -> Unit,
+    onJoin: (InviteCodec.Payload, yourName: String) -> Unit,
     onError: (String) -> Unit,
-    onHostDrive: (DriveRest.RemoteFile) -> Unit,
-    onHostWebDav: (name: String, url: String, user: String, secret: String) -> Unit,
+    onHostWebDav: (name: String, url: String, user: String, secret: String, yourName: String) -> Unit,
     onSyncAll: () -> Unit,
     onChangeBaseFolder: () -> Unit,
     onSwitchAccount: () -> Unit,
     onConnCheck: () -> Unit,
-    runJob: (String, () -> Unit, suspend () -> Unit) -> Unit,
-    driveClient: () -> DriveClient?,
 ) {
     var showJoin by remember { mutableStateOf(false) }
-    var showShareChooser by remember { mutableStateOf(false) }
-    var showDriveBrowser by remember { mutableStateOf(false) }
+    var showShare by remember { mutableStateOf(false) }
     var showWebDavSetup by remember { mutableStateOf(false) }
+    var davPrefillName by remember { mutableStateOf("") }
+    var davYourName by remember { mutableStateOf("") }
+    var showIdentity by remember { mutableStateOf(false) }
+    var confirmStopCarry by remember { mutableStateOf(false) }
+
+    val mainEntry = rooms.firstOrNull { it.kind == "main" }
+    val roomEntries = rooms.filter { it.kind != "main" }
 
     if (showWelcome) {
         WelcomeScreen(
@@ -1007,7 +1134,7 @@ private fun HomeScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Spacer(Modifier.height(8.dp))
-        // ── Header ────────────────────────────────────────────────────────
+        // ── Header ──
         Row(verticalAlignment = Alignment.CenterVertically) {
             Image(
                 painterResource(R.drawable.ic_plane),
@@ -1026,25 +1153,18 @@ private fun HomeScreen(
             }
         }
 
-        Text(
-            "eusync does all of eumeter's carrying — backup, sync between your " +
-                "devices, and shared rooms with other people. eumeter itself " +
-                "never touches the internet; eusync is the only thing that does.",
-            style = MaterialTheme.typography.bodySmall,
-            color = EuColors.OnSurfaceMuted,
-        )
-
         StatusLines(busy, error)
 
         if (accountName != null) Hint("Signed in: $accountName")
 
-        // ── Your record ─────────────────────────────────────────────────
-        val mainEntry = rooms.firstOrNull { it.kind == "main" }
-        val roomEntries = rooms.filter { it.kind != "main" }
+        // ── Your record: everything about it RIGHT HERE — no screen to
+        // enter for one button, and NO sharing anywhere near it. The record
+        // is the most personal thing in the system; only your own devices
+        // ever see it.
         Text("Your record", style = MaterialTheme.typography.titleMedium,
             color = EuColors.GoldBright)
         when {
-            mainEntry != null -> Unit  // shown as a card below
+            mainEntry != null -> Unit  // the card below carries everything
             !folderConnected -> {
                 Hint(
                     "Confirm eumeter's storage folder first — then this section " +
@@ -1072,7 +1192,7 @@ private fun HomeScreen(
         }
 
         mainEntry?.let { room ->
-            SectionCard(Modifier.clickable { onOpenRoom(room.key) }) {
+            SectionCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         room.name,
@@ -1081,7 +1201,36 @@ private fun HomeScreen(
                     )
                     Chip(if (room.recipe == "webdav") "server" else "drive")
                 }
-                if (room.lastSyncNote.isNotBlank()) Hint(room.lastSyncNote)
+                Button(onClick = onSyncRecord) { Text("Sync now") }
+                if (room.lastSyncNote.isNotBlank()) Hint("Last sync: " + room.lastSyncNote)
+                Hint(
+                    "Private — carried only between your own devices, never " +
+                        "shared. Every sync carries your latest saves up and " +
+                        "other devices' changes back.",
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = onChangeCarrier) {
+                        Text("Change who carries it…",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = EuColors.OnSurfaceMuted)
+                    }
+                    TextButton(onClick = {
+                        if (confirmStopCarry) {
+                            confirmStopCarry = false
+                            onStopCarryRecord()
+                        } else {
+                            confirmStopCarry = true
+                        }
+                    }) {
+                        Text(
+                            if (confirmStopCarry) {
+                                "Tap again — stops syncing only; your record stays"
+                            } else "Stop carrying…",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
             }
         }
 
@@ -1118,7 +1267,7 @@ private fun HomeScreen(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(
-                onClick = { showShareChooser = true },
+                onClick = { showShare = true },
                 modifier = Modifier.weight(1f),
             ) { Text("Share a room") }
             Button(
@@ -1127,14 +1276,20 @@ private fun HomeScreen(
             ) { Text("Join a room") }
         }
 
-        // ── Quiet maintenance (power users; invisible until needed) ───────
+        // ── Quiet maintenance (power users; invisible until needed) ──
         run {
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = { showIdentity = true }) {
+                    Text("Names & identity", style = MaterialTheme.typography.labelSmall,
+                        color = EuColors.OnSurfaceMuted)
+                }
                 TextButton(onClick = onChangeBaseFolder) {
                     Text("Change eumeter folder", style = MaterialTheme.typography.labelSmall,
                         color = EuColors.OnSurfaceMuted)
                 }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 TextButton(onClick = onSwitchAccount) {
                     Text("Switch Google account", style = MaterialTheme.typography.labelSmall,
                         color = EuColors.OnSurfaceMuted)
@@ -1149,59 +1304,144 @@ private fun HomeScreen(
 
     if (showJoin) {
         JoinDialog(
+            defaultYourName = defaultYourName,
             onDismiss = { showJoin = false },
-            onJoin = { text ->
+            onJoin = { text, yourName ->
                 showJoin = false
                 val payload = InviteCodec.decode(text)
                 if (payload == null) onError("That doesn't look like an invite.")
-                else onJoin(payload)
+                else onJoin(payload, yourName)
             },
         )
     }
-    if (showShareChooser) {
+
+    // ── Share a room: the rooms are ALREADY THERE (Jim) — list them,
+    // tap one, get the invite. No browsing, no URLs, no forms unless the
+    // room is to live on your own server.
+    if (showShare) {
+        val candidates = remember {
+            val shared = roomEntries.map { it.name.lowercase() }.toSet()
+            existingRooms().filter { it.lowercase() !in shared }
+        }
+        var yourName by remember { mutableStateOf(defaultYourName) }
+        val recordOnDrive = mainEntry?.recipe == "gdrive"
         AlertDialog(
-            onDismissRequest = { showShareChooser = false },
-            title = { Text("Where does the room live?") },
+            onDismissRequest = { showShare = false },
+            title = { Text("Share a room") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TextButton(onClick = {
-                        showShareChooser = false
-                        onNeedSignIn { showDriveBrowser = true }
-                    }) { Text("On my Google Drive (share in place)") }
-                    Hint(
-                        "Your eumeter backup already writes the room's folder to Drive — " +
-                            "eusync only manages who can reach it.",
+                Column(
+                    Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (candidates.isEmpty()) {
+                        Hint(
+                            "No unshared rooms in your eumeter folder yet. Make the " +
+                                "room in eumeter first — it appears here by itself.",
+                        )
+                    } else {
+                        Text("Your rooms — tap one to share it:",
+                            style = MaterialTheme.typography.labelSmall)
+                        candidates.forEach { name ->
+                            SectionCard(Modifier.clickable {
+                                showShare = false
+                                if (recordOnDrive) {
+                                    onShareExisting(name, yourName.trim())
+                                } else {
+                                    davPrefillName = name
+                                    davYourName = yourName.trim()
+                                    showWebDavSetup = true
+                                }
+                            }) { Text(name, style = MaterialTheme.typography.bodyMedium) }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = yourName,
+                        onValueChange = { yourName = it },
+                        label = { Text("Your name in this room") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
                     )
-                    TextButton(onClick = {
-                        showShareChooser = false
-                        onNeedFolder { showWebDavSetup = true }
-                    }) { Text("On a server (WebDAV — no accounts for joiners)") }
                     Hint(
-                        "For studies and self-hosters: joiners need nothing but the invite.",
+                        "Pseudonym here, full name there — each room has its own. " +
+                            "Change it any time inside the room.",
                     )
+                    if (!recordOnDrive) {
+                        Hint(
+                            if (mainEntry == null) {
+                                "Tap-to-share needs your record carried on Drive — " +
+                                    "or host the room on a server below."
+                            } else {
+                                "Your record lives on your own server, so a shared " +
+                                    "room gets its OWN server folder and credentials — " +
+                                    "the record's stay yours alone."
+                            },
+                        )
+                    }
+                    TextButton(onClick = {
+                        showShare = false
+                        davPrefillName = ""
+                        davYourName = yourName.trim()
+                        showWebDavSetup = true
+                    }) {
+                        Text("On a server instead (WebDAV — no accounts for joiners)",
+                            style = MaterialTheme.typography.labelSmall)
+                    }
                 }
             },
             confirmButton = {},
             dismissButton = {
-                TextButton(onClick = { showShareChooser = false }) { Text("Cancel") }
+                TextButton(onClick = { showShare = false }) { Text("Cancel") }
             },
-        )
-    }
-    if (showDriveBrowser) {
-        DriveFolderBrowser(
-            runJob = runJob,
-            driveClient = driveClient,
-            onDismiss = { showDriveBrowser = false },
-            onSelect = { showDriveBrowser = false; onHostDrive(it) },
         )
     }
     if (showWebDavSetup) {
         WebDavSetupDialog(
             existingRooms = existingRooms(),
+            initialName = davPrefillName,
             onDismiss = { showWebDavSetup = false },
             onConfirm = { name, url, user, secret ->
                 showWebDavSetup = false
-                onHostWebDav(name, url, user, secret)
+                onHostWebDav(name, url, user, secret, davYourName)
+            },
+        )
+    }
+    if (showIdentity) {
+        var userDraft by remember { mutableStateOf(defaultYourName) }
+        var deviceDraft by remember { mutableStateOf(deviceNameValue) }
+        AlertDialog(
+            onDismissRequest = { showIdentity = false },
+            title = { Text("Names & identity") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Hint(
+                        "Names live here in eusync — eumeter itself stays " +
+                            "nameless. The default name is what rooms suggest; " +
+                            "every room can override it with its own.",
+                    )
+                    OutlinedTextField(
+                        value = userDraft,
+                        onValueChange = { userDraft = it },
+                        label = { Text("Your name (default for rooms)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = deviceDraft,
+                        onValueChange = { deviceDraft = it },
+                        label = { Text("Device name (shown on your other devices)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onSaveIdentity(userDraft, deviceDraft)
+                    showIdentity = false
+                }) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showIdentity = false }) { Text("Cancel") }
             },
         )
     }
@@ -1229,6 +1469,9 @@ private fun RoomScreen(
     room: EusyncStore.Room,
     busy: String?,
     error: String?,
+    initialShowInvite: Boolean,
+    defaultYourName: String,
+    onSetYourName: (String) -> Unit,
     onBack: () -> Unit,
     onSync: () -> Unit,
     onRemove: () -> Unit,
@@ -1241,7 +1484,7 @@ private fun RoomScreen(
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     var confirmRemove by remember(room.key) { mutableStateOf(false) }
-    var showInvite by remember(room.key) { mutableStateOf(false) }
+    var showInvite by remember(room.key) { mutableStateOf(initialShowInvite) }
 
     Column(
         Modifier
@@ -1268,6 +1511,25 @@ private fun RoomScreen(
         }
         Text(room.name, style = MaterialTheme.typography.headlineSmall,
             color = EuColors.GoldBright)
+        if (room.kind != "main") {
+            // Who holds the data — no digging required.
+            Hint(
+                when {
+                    room.recipe == "gdrive" && room.hosting ->
+                        "Lives in YOUR Google Drive — you own the data; members " +
+                            "reach only this room's folder, nothing else."
+                    room.recipe == "gdrive" ->
+                        "Lives in the host's Google Drive — they hold the room's " +
+                            "files; your own copy stays inside your eumeter."
+                    room.hosting ->
+                        "Lives on the server you set up — whoever runs that server " +
+                            "holds the room's files."
+                    else ->
+                        "Lives on the host's server — whoever runs it holds the " +
+                            "room's files; your own copy stays inside your eumeter."
+                },
+            )
+        }
         StatusLines(busy, error)
 
         // ── Carrying ──────────────────────────────────────────────────────
@@ -1305,8 +1567,34 @@ private fun RoomScreen(
             }
         }
 
-        // ── Access (Drive hosting only — Drive holds the permissions) ─────
-        if (room.hosting && room.recipe == "gdrive") {
+        // ── You in this room: pseudonym here, full name there ─────────────
+        if (room.kind != "main") {
+            SectionCard {
+                Text("You in this room", style = MaterialTheme.typography.titleMedium)
+                var nameDraft by remember(room.key) {
+                    mutableStateOf(room.displayName.ifBlank { defaultYourName })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = nameDraft,
+                        onValueChange = { nameDraft = it },
+                        label = { Text("Your name here") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = { onSetYourName(nameDraft) }) { Text("Save") }
+                }
+                Hint(
+                    "Stamped on what you record in THIS room only — every room " +
+                        "keeps its own name for you.",
+                )
+            }
+        }
+
+        // ── Access (Drive hosting only — Drive holds the permissions).
+        // NEVER for the record: it has no members, no invites, no access
+        // story at all — it is the most personal thing in the system.
+        if (room.kind != "main" && room.hosting && room.recipe == "gdrive") {
             DriveAccessCard(room, runJob, driveClient)
         }
         if (room.recipe == "webdav") {
@@ -1490,8 +1778,13 @@ private fun DriveAccessCard(
 // ── Dialogs ──────────────────────────────────────────────────────────────
 
 @Composable
-private fun JoinDialog(onDismiss: () -> Unit, onJoin: (String) -> Unit) {
+private fun JoinDialog(
+    defaultYourName: String,
+    onDismiss: () -> Unit,
+    onJoin: (invite: String, yourName: String) -> Unit,
+) {
     var text by remember { mutableStateOf("") }
+    var yourName by remember { mutableStateOf(defaultYourName) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Join a shared room") },
@@ -1508,9 +1801,22 @@ private fun JoinDialog(onDismiss: () -> Unit, onJoin: (String) -> Unit) {
                     label = { Text("Invite") },
                     modifier = Modifier.fillMaxWidth(),
                 )
+                OutlinedTextField(
+                    value = yourName,
+                    onValueChange = { yourName = it },
+                    label = { Text("Your name in this room") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Hint(
+                    "Pseudonym here, full name there — this room keeps its own " +
+                        "name for you. Change it any time inside the room.",
+                )
             }
         },
-        confirmButton = { TextButton(onClick = { onJoin(text) }) { Text("Join") } },
+        confirmButton = {
+            TextButton(onClick = { onJoin(text, yourName.trim()) }) { Text("Join") }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
@@ -1582,67 +1888,6 @@ private fun WebDavSetupDialog(
             TextButton(
                 onClick = { if (url.isNotBlank()) onConfirm(name.trim(), url.trim(), user.trim(), secret.trim()) },
             ) { Text(confirmLabel) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
-}
-
-/** Minimal Drive folder browser: root → navigate folders → select one. */
-@Composable
-private fun DriveFolderBrowser(
-    runJob: (String, () -> Unit, suspend () -> Unit) -> Unit,
-    driveClient: () -> DriveClient?,
-    onDismiss: () -> Unit,
-    onSelect: (DriveRest.RemoteFile) -> Unit,
-) {
-    var stack by remember { mutableStateOf(listOf("root" to "My Drive")) }
-    var entries by remember { mutableStateOf<List<DriveRest.RemoteFile>?>(null) }
-
-    LaunchedEffect(stack) {
-        val client = driveClient() ?: return@LaunchedEffect
-        val (id, _) = stack.last()
-        entries = null
-        runJob("Listing folders…", {}) {
-            entries = client.listChildren(id).filter { it.isFolder }
-                .sortedBy { it.name.lowercase() }
-        }
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stack.last().second) },
-        text = {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text(
-                    "Navigate to the room's folder (usually eumeter → rooms → the room) " +
-                        "and tap Select here.",
-                    style = MaterialTheme.typography.labelSmall,
-                )
-                if (stack.size > 1) {
-                    TextButton(onClick = { stack = stack.dropLast(1) }) { Text("← Back") }
-                }
-                when (val list = entries) {
-                    null -> CircularProgressIndicator(Modifier.size(20.dp))
-                    else -> list.forEach { f ->
-                        TextButton(onClick = { stack = stack + (f.id to f.name) }) {
-                            Text(f.name)
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    val (id, name) = stack.last()
-                    if (stack.size > 1) onSelect(DriveRest.RemoteFile(id, name, true, null))
-                },
-            ) { Text("Select this folder") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )

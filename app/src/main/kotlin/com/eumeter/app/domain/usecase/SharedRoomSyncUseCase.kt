@@ -243,9 +243,13 @@ class SharedRoomSyncUseCase @Inject constructor(
         }
 
         // Writers registry from the room record — the attribution map for
-        // "who recorded this" (userName · device).
-        RoomSyncSupport.mergeWritersRegistry(settings.knownWriters.first(), copies)
-            ?.let { settings.setKnownWriters(it) }
+        // "who recorded this" (userName · device). Own rows are skipped:
+        // a room may carry this person's per-room pseudonym, which must
+        // never flow back into their global identity.
+        RoomSyncSupport.mergeWritersRegistry(
+            settings.knownWriters.first(), copies,
+            skipUserUid = settings.getOrCreateUserUid(),
+        )?.let { settings.setKnownWriters(it) }
 
         if (r.changedAnything) com.eumeter.app.domain.SyncEvents.bumpIngest()
         return RoomIngestResult(

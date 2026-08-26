@@ -157,17 +157,26 @@ fun TodoPanelContent(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier          = Modifier
                                 .fillMaxWidth()
-                                .clickable { onToggleTask(metric.id, row.lineIndex) }
-                                .padding(vertical = 3.dp),
+                                .padding(vertical = 1.dp),
                         ) {
-                            Icon(
-                                imageVector        = if (row.checked) Icons.Outlined.CheckCircle
-                                                     else Icons.Outlined.Circle,
-                                contentDescription = if (row.checked) "Mark not done" else "Mark done",
-                                tint               = contentColor.copy(alpha = if (row.checked) 0.55f else 0.75f),
-                                modifier           = Modifier.size(16.dp),
-                            )
-                            Spacer(Modifier.size(6.dp))
+                            // ONLY the circle ticks; the label falls through to
+                            // the tile tap (open the editor) like everything
+                            // else — a tap on the words must never flip state.
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier         = Modifier
+                                    .size(24.dp)
+                                    .clickable { onToggleTask(metric.id, row.lineIndex) },
+                            ) {
+                                Icon(
+                                    imageVector        = if (row.checked) Icons.Outlined.CheckCircle
+                                                         else Icons.Outlined.Circle,
+                                    contentDescription = if (row.checked) "Mark not done" else "Mark done",
+                                    tint               = contentColor.copy(alpha = if (row.checked) 0.55f else 0.75f),
+                                    modifier           = Modifier.size(16.dp),
+                                )
+                            }
+                            Spacer(Modifier.size(4.dp))
                             Text(
                                 text           = row.label,
                                 style          = MaterialTheme.typography.bodySmall,

@@ -94,6 +94,16 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
         Spacer(Modifier.height(24.dp))
         Text("This device", style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.primary)
+        if (com.eumeter.desktop.store.EusyncIdentity.exists()) {
+            Text(
+                "Names are managed in eusync (Settings → Names & identity) — " +
+                    "along with a separate name for each shared room. Edits " +
+                    "here still work; the newer save wins.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(6.dp))
+        }
         var nameDraft by remember { mutableStateOf(store.deviceName) }
         OutlinedTextField(
             value = nameDraft,
