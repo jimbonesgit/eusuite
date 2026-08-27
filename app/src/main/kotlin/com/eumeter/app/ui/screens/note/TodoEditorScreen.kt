@@ -153,6 +153,12 @@ class TodoEditorViewModel @Inject constructor(
 
     private var savedContent: String = ""
 
+    /** The version this device's next save descends from — the same
+     *  ancestry the standing-note editor records. Without it a to-do list's
+     *  versions are all chain roots, so concurrent edits can never be seen
+     *  as a fork and never merged. A tick is an edit like any other. */
+    private var headUid: String? = null
+
     // Same durability discipline as the note editor: single-lane background
     // scope, survives the screen being popped, launch order == save order.
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -166,6 +172,8 @@ class TodoEditorViewModel @Inject constructor(
                 ?.takeIf { !it.isReset }?.valueText ?: ""
             savedContent = text
             _lines.value = if (text.isBlank()) emptyList() else text.lines()
+            headUid = metricRepository.getLatestEntry(metricId)
+                ?.takeIf { !it.isReset }?.uid
             _loaded.value = true
         }
     }
@@ -178,7 +186,17 @@ class TodoEditorViewModel @Inject constructor(
         val text = doc()
         if (text == savedContent) return
         savedContent = text
-        saveScope.launch { logMetricEntry(metricId, valueText = text) }
+        val parents = com.eumeter.app.domain.sync.VersionGraph.parentsCsv(listOfNotNull(headUid))
+        val newUid = com.eumeter.app.domain.sync.SyncStamp.newUid()
+        headUid = newUid
+        saveScope.launch {
+            logMetricEntry(
+                metricId = metricId,
+                valueText = text,
+                uid = newUid,
+                basedOnUids = parents,
+            )
+        }
     }
 
     /** Awaits all queued saves — the escape hatch into the markdown editor

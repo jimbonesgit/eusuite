@@ -1309,7 +1309,16 @@ class HomeViewModel @Inject constructor(
             val flipped = lines.getOrNull(lineIndex)
                 ?.let { com.eumeter.app.ui.screens.note.toggleTaskLine(it) } ?: return@launch
             lines[lineIndex] = flipped
-            val entryId = logMetricEntry(metricId = metricId, valueText = lines.joinToString("\n"))
+            // Ancestry, same as any editor save: a tick from the panel is an
+            // edit like any other, and without a parent this version would
+            // be a chain root that no concurrent edit could ever merge with.
+            val entryId = logMetricEntry(
+                metricId = metricId,
+                valueText = lines.joinToString("\n"),
+                uid = com.eumeter.app.domain.sync.SyncStamp.newUid(),
+                basedOnUids = com.eumeter.app.domain.sync.VersionGraph
+                    .parentsCsv(listOfNotNull(latest.uid)),
+            )
             markRecentlyLogged(metricId, entryId)
         }
     }
