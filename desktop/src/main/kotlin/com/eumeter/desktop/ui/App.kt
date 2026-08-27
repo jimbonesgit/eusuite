@@ -1,6 +1,7 @@
 package com.eumeter.desktop.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -410,6 +411,10 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline)
                 }
+                // weight(1f): the tab content takes the space that is left
+                // AFTER the capture strip, rather than filling the window and
+                // pushing the strip off the bottom edge.
+                Box(Modifier.weight(1f)) {
                 // rev is read so every store change recomposes the content.
                 Revisioned(rev + roomRev) {
                     when (tab) {
@@ -438,6 +443,13 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                         Tab.SETTINGS -> SettingsScreen(store, onRelink)
                     }
                 }
+                }
+                // The capture strip lives BELOW the tab content and outside
+                // the tab switch, so pulse/hue/word/note are reachable from
+                // every screen — the phone's root-level overlay, in the shape
+                // a desktop window wants. It records into contentStore, so a
+                // capture made inside a room lands in that room.
+                CaptureBar(contentStore, roomName = if (inRoom) room?.name else null)
             }
         }
     }

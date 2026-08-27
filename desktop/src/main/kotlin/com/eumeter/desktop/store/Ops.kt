@@ -28,6 +28,25 @@ object Ops {
             put("inRoomOnly", false)
         }
 
+    /** A single word, caught as it came — its own note type, not a short note. */
+    fun addWordNote(store: DesktopStore, word: String, tags: String?): JSONObject =
+        store.newRow(T.NOTES) {
+            stampCapture()
+            put("text", word.trim())
+            put("type", "WORD")
+            if (!tags.isNullOrBlank()) put("tags", tags.trim())
+            put("inRoomOnly", false)
+        }
+
+    /** A colour capture. [colorArgb] is the packed ARGB the phone stores. */
+    fun logHue(store: DesktopStore, colorArgb: Int, tags: String?): JSONObject =
+        store.newRow(T.HUES) {
+            stampCapture()
+            put("colorArgb", colorArgb)
+            if (!tags.isNullOrBlank()) put("tags", tags.trim())
+            put("inRoomOnly", false)
+        }
+
     fun addQuickNote(store: DesktopStore, text: String, tags: String?): JSONObject =
         store.newRow(T.NOTES) {
             stampCapture()
