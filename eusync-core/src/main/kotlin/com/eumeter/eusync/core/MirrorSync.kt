@@ -20,6 +20,15 @@ interface LocalTree {
 
     /** Names already present in [relpath]'s directory — conflict naming. */
     fun siblingNames(relpath: String): Set<String>
+
+    /**
+     * Cheap change-detection metadata: "size:lastModified", WITHOUT reading
+     * the file. Hashing every file's contents to decide whether anything
+     * changed costs more than the sync it is trying to avoid — on SAF each
+     * read is an IPC round trip. Implementations that cannot answer cheaply
+     * should return null, and the caller falls back to a full comparison.
+     */
+    fun stat(relpath: String): String? = null
 }
 
 /**
@@ -128,16 +137,26 @@ class MirrorSync(
      * which is the point: the expensive part of a run is the recursive
      * REMOTE listing, one request per folder.
      */
-    private fun localSignature(state: Map<String, FileState>): String {
+    /**
+     * A cheap fingerprint of the local side: every path plus its size and
+     * modification time. METADATA ONLY — reading and hashing every file to
+     * decide whether to skip work costs far more than the work, especially
+     * over SAF where each read is an IPC round trip.
+     *
+     * Returns null when the tree cannot answer cheaply, which disables the
+     * skip rather than guessing.
+     *
+     * Weaker than a content hash: a file rewritten with identical size and
+     * mtime would look unchanged. That is the same trade the whole-record
+     * fast path already makes, and the daily thorough pass is what bounds
+     * it — a missed change costs hours of staleness, never permanent drift.
+     */
+    private fun localSignature(): String? {
         val files = local.files().sorted()
         val sb = StringBuilder()
         files.forEach { path ->
-            // The file's ACTUAL current content, not what the state believes
-            // it to be — the whole question is whether the user changed
-            // something since that agreement was made. Comparing the state to
-            // itself would always say "unchanged" and skip real edits.
-            val actual = local.read(path)?.let { Digest.md5(it) } ?: "?"
-            sb.append(path).append(':').append(actual).append('\n')
+            val meta = local.stat(path) ?: return null
+            sb.append(path).append(':').append(meta).append('\n')
         }
         return Digest.md5(sb.toString().toByteArray())
     }
@@ -156,8 +175,8 @@ class MirrorSync(
         priorSignature: String? = null,
     ): Result {
         // Cheap local check first: no network, no listing.
-        val localSig = localSignature(state)
-        if (priorSignature != null && localSig == priorSignature) {
+        val localSig = localSignature()
+        if (priorSignature != null && localSig != null && localSig == priorSignature) {
             // The local side is untouched. One shallow listing tells us
             // whether the remote moved — far cheaper than the recursive
             // walk, and it is the only way another device's change can
@@ -343,7 +362,7 @@ class MirrorSync(
         return Result(
             pulled, pushed, conflicts, deleted, conflictPaths.toList(),
             skipped = false,
-            signature = localSignature(state),
+            signature = localSignature(),
         )
     }
 
@@ -391,4 +410,9 @@ class FileTree(private val root: java.io.File) : LocalTree {
 
     override fun siblingNames(relpath: String): Set<String> =
         resolve(relpath).parentFile?.listFiles()?.mapNotNull { it.name }?.toSet() ?: emptySet()
+
+    override fun stat(relpath: String): String? = runCatching {
+        val f = resolve(relpath)
+        if (f.isFile) "${f.length()}:${f.lastModified()}" else null
+    }.getOrNull()
 }

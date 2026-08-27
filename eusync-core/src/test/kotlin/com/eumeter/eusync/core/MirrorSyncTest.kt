@@ -177,6 +177,35 @@ class MirrorSyncTest {
     // pin that: a genuinely idle mirror skips, and every kind of real change
     // still runs.
 
+    /**
+     * THE POINT OF THE FAST PATH. An idle check must cost METADATA, not a
+     * read of every file. Hashing the whole mirror to decide whether to
+     * skip work costs more than the work — and over SAF, where each read is
+     * an IPC round trip, it is what made every launch feel heavy.
+     */
+    @Test
+    fun `an unchanged check reads no file contents`() {
+        remote.files["a.md"] = "one".toByteArray()
+        remote.files["b.md"] = "two".toByteArray()
+        val sig = sync().signature
+        var reads = 0
+        val counting = object : LocalTree {
+            private val inner = FileTree(localDir)
+            override fun files() = inner.files()
+            override fun read(relpath: String): ByteArray? {
+                reads++
+                return inner.read(relpath)
+            }
+            override fun write(relpath: String, bytes: ByteArray) = inner.write(relpath, bytes)
+            override fun delete(relpath: String) = inner.delete(relpath)
+            override fun siblingNames(relpath: String) = inner.siblingNames(relpath)
+            override fun stat(relpath: String) = inner.stat(relpath)
+        }
+        val r = MirrorSync(counting, remote).sync(state, priorSignature = sig)
+        assertTrue("nothing changed, so it should skip", r.skipped)
+        assertEquals("an idle check must not read file contents", 0, reads)
+    }
+
     @Test
     fun `an unchanged mirror skips the whole walk`() {
         remote.files["data.json"] = "x".toByteArray()

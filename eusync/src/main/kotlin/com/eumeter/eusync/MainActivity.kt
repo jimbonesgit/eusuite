@@ -1225,6 +1225,7 @@ private fun HomeScreen(
     var davYourName by remember { mutableStateOf("") }
     var showIdentity by remember { mutableStateOf(false) }
     var showSyncLog by remember { mutableStateOf(false) }
+    var openEvent by remember { mutableStateOf<EusyncStore.SyncEvent?>(null) }
     var confirmStopCarry by remember { mutableStateOf(false) }
 
     val mainEntry = rooms.firstOrNull { it.kind == "main" }
@@ -1640,7 +1641,15 @@ private fun HomeScreen(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         events.forEach { e ->
-                            Column {
+                            // Tap for the whole story: the summary line is
+                            // truncated by design, and a failure's real
+                            // message is exactly what a user needs to read.
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable { openEvent = e }
+                                    .padding(vertical = 2.dp),
+                            ) {
                                 Text(
                                     java.text.SimpleDateFormat("MMM d, HH:mm", java.util.Locale.getDefault())
                                         .format(java.util.Date(e.at)) + " · " + e.room,
@@ -1652,6 +1661,8 @@ private fun HomeScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = if (e.ok) EuColors.OnSurfaceWarm
                                     else MaterialTheme.colorScheme.error,
+                                    maxLines = 2,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                 )
                             }
                         }
@@ -1660,6 +1671,43 @@ private fun HomeScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showSyncLog = false }) { Text("Close") }
+            },
+        )
+    }
+
+    openEvent?.let { e ->
+        AlertDialog(
+            onDismissRequest = { openEvent = null },
+            title = { Text(if (e.ok) "Carried" else "Didn't carry") },
+            text = {
+                Column(
+                    Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Hint(
+                        java.text.SimpleDateFormat(
+                            "EEEE d MMMM, HH:mm:ss", java.util.Locale.getDefault(),
+                        ).format(java.util.Date(e.at)),
+                    )
+                    Text(e.room, style = MaterialTheme.typography.bodyMedium)
+                    androidx.compose.foundation.text.selection.SelectionContainer {
+                        Text(
+                            e.note,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (e.ok) EuColors.OnSurfaceWarm
+                            else MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    if (!e.ok) {
+                        Hint(
+                            "eusync keeps trying on its own schedule — nothing " +
+                                "recorded is lost while a carry is owed.",
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { openEvent = null }) { Text("Close") }
             },
         )
     }

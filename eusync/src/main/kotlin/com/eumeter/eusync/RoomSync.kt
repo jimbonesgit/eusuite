@@ -215,4 +215,10 @@ private class SafTree(
     override fun siblingNames(relpath: String): Set<String> =
         dirFor(relpath, create = false)?.listFiles()?.mapNotNull { it.name }?.toSet()
             ?: emptySet()
+
+    /** Size + mtime from the provider's own metadata — no file read, so the
+     *  unchanged-check costs a listing instead of hashing the whole mirror. */
+    override fun stat(relpath: String): String? = runCatching {
+        fileFor(relpath)?.let { "${it.length()}:${it.lastModified()}" }
+    }.getOrNull()
 }
