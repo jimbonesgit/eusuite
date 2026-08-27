@@ -125,7 +125,15 @@ class SyncManager {
             MirrorSync(
                 FileTree(File(room.localDir)), endpointFor(room),
                 onCheckpoint = { DeskPrefs.saveSyncState(room.key, it) },
-            ).sync(state, priorSignature = DeskPrefs.syncSignature(room.key))
+            ).sync(
+                state,
+                // Same backstop as the phone: once a day the room is walked
+                // in full, whatever the cheap metadata check says.
+                priorSignature = DeskPrefs.syncSignature(room.key)?.takeIf {
+                    System.currentTimeMillis() - DeskPrefs.lastFullWalkAt(room.key) <
+                        24 * 60 * 60_000L
+                },
+            )
         } catch (e: Exception) {
             // A failure is history too — recorded here so EVERY caller is
             // covered, not just the ones that happen to catch.
@@ -135,6 +143,7 @@ class SyncManager {
         }
         DeskPrefs.saveSyncState(room.key, state)
         result.signature?.let { DeskPrefs.setSyncSignature(room.key, it) }
+        if (!result.skipped) DeskPrefs.setLastFullWalkAt(room.key, System.currentTimeMillis())
         DeskPrefs.putRoom(room.copy(lastSyncNote = result.note()))
         // Every run recorded, not just the latest — a success must never
         // erase the failure before it.

@@ -258,6 +258,21 @@ class MirrorSyncTest {
         assertEquals(1, r.pulled)
     }
 
+    /**
+     * THE BACKSTOP. Callers withhold the signature when a full walk is due,
+     * which must force a real walk even though nothing looks changed —
+     * catching anything the metadata check could have missed (a rewrite
+     * with identical size and mtime).
+     */
+    @Test
+    fun `withholding the signature forces a full walk`() {
+        remote.files["data.json"] = "x".toByteArray()
+        sync()
+        // Same state, but the caller decided a thorough pass is due.
+        val r = sync(null)
+        assertFalse("a due full walk must not be skipped", r.skipped)
+    }
+
     /** No prior signature — a first run, or an upgrade — always walks. */
     @Test
     fun `no prior signature always runs`() {

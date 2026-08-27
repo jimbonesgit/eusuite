@@ -213,6 +213,17 @@ class EusyncStore(private val context: Context) {
         save(load().put("conflicts-${key.hashCode()}", JSONArray()))
     }
 
+    // When each room last did a FULL walk. The cheap check trusts metadata
+    // (size + mtime), which can miss a same-size same-mtime rewrite — so a
+    // thorough pass runs on a cadence regardless. Bounded staleness, never
+    // permanent drift.
+    fun lastFullWalkAt(key: String): Long =
+        load().optLong("fullwalk-${key.hashCode()}", 0L)
+
+    fun setLastFullWalkAt(key: String, at: Long) {
+        save(load().put("fullwalk-${key.hashCode()}", at))
+    }
+
     // The local signature from the last successful run of each room — the
     // cheap "has anything changed here?" check that lets an untouched
     // mirror skip its recursive listing entirely.

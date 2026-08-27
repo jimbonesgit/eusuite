@@ -34,6 +34,10 @@ class RoomSync(
 
         @Volatile var currentOp: String = ""
             private set
+
+        /** How often every room is walked in full regardless of the cheap
+         *  check — the foolproof backstop behind the fast path. */
+        const val FULL_WALK_EVERY_MS = 24 * 60 * 60_000L
     }
 
     fun sync(
@@ -113,9 +117,21 @@ class RoomSync(
             // the next run sees those files as never-seen and conflicts
             // with itself.
             onCheckpoint = { store.saveSyncState(room.key, it) },
-        ).sync(state, priorSignature = store.syncSignature(room.key))
+        ).sync(
+            state,
+            // Withhold the signature when a full walk is due: the cheap
+            // check trusts size+mtime, which a same-size same-mtime rewrite
+            // can slip past. Once a day every room is walked properly, so a
+            // missed change costs hours at most — never permanent drift.
+            priorSignature = store.syncSignature(room.key)
+                ?.takeIf {
+                    System.currentTimeMillis() - store.lastFullWalkAt(room.key) < FULL_WALK_EVERY_MS
+                },
+        )
         store.saveSyncState(room.key, state)
         result.signature?.let { store.setSyncSignature(room.key, it) }
+        // A run that actually walked is the thorough one — record it.
+        if (!result.skipped) store.setLastFullWalkAt(room.key, System.currentTimeMillis())
         // Remember WHERE the conflict copies went, so the room screen can
         // show them instead of just counting them.
         store.addConflictPaths(room.key, result.conflictPaths)

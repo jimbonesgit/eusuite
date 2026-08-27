@@ -348,6 +348,14 @@ object DeskPrefs {
         }
     }
 
+    /** When this room last did a FULL walk — the cheap check trusts
+     *  metadata, so a thorough pass still runs on a cadence. */
+    fun lastFullWalkAt(key: String): Long =
+        get("fullwalk-${key.hashCode()}")?.toLongOrNull() ?: 0L
+
+    fun setLastFullWalkAt(key: String, at: Long) =
+        set("fullwalk-${key.hashCode()}", at.toString())
+
     /** Last run's local signature — the cheap unchanged-check. */
     fun syncSignature(key: String): String? = get("sig-${key.hashCode()}")
 
