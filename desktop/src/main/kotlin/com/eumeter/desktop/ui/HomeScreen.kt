@@ -294,7 +294,7 @@ fun LayoutGridScreen(
  * device: logging through the desktop's own store.
  */
 @Composable
-private fun HomePanel(
+internal fun HomePanel(
     store: DesktopStore,
     pwm: PanelWithContent,
     doorInfo: Map<Long, com.eumeter.ui.model.RoomDoorInfo>,

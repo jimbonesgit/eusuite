@@ -198,6 +198,51 @@ class HomeAdapter(private val store: DesktopStore) {
             }.toMap()
 
     /**
+     * One panel per metric, for the metrics list.
+     *
+     * The panel already knows the right input for a metric — the user chose
+     * it — and already shows the value that stands. So the metrics screen is
+     * simply those panels in a list rather than a second, worse set of
+     * controls invented alongside them.
+     *
+     * Each metric gets a single-metric panel of its own, enriched by the
+     * same value engine the home grid uses, so the reset rules, goal
+     * saturation and colours are identical in both places.
+     */
+    fun metricPanels(): List<PanelWithContent> {
+        val (metricsByUid, idOf) = metrics()
+        val entries = allEntries(idOf)
+        val live = metricsByUid.values
+            .filter { !it.isArchived }
+            .filter {
+                // Spacers and room doors hold no data; a surveys panel needs
+                // the survey machinery the desktop does not have yet.
+                it.inputType != PanelInputType.SPACER &&
+                    it.inputType != PanelInputType.ROOM
+            }
+            .sortedBy { it.name.lowercase() }
+
+        return enrichPanels(
+            live.mapIndexed { index, metric ->
+                PanelWithContent(
+                    // A 1x1 box: the list gives it its width, so only the
+                    // row position matters.
+                    panel = PanelBox(
+                        id = -(index + 1L),   // synthetic: never written back
+                        gridCol = 0,
+                        gridRow = index,
+                        gridColSpan = 1,
+                        gridRowSpan = 1,
+                    ),
+                    metrics = listOf(metric),
+                    metricPositions = mapOf(metric.id to 0),
+                )
+            },
+            allEntries = entries,
+        )
+    }
+
+    /**
      * Rendering id -> sync uid, both directions of the same mapping used to
      * build the models. The grid speaks ids because the shared renderer
      * does; acting on a panel (entering its room, opening its note) means

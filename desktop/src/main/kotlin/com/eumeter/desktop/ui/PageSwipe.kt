@@ -93,17 +93,21 @@ fun Modifier.pageSwipe(
             while (true) {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
 
-                // X11 delivers a two-finger sideways swipe as BUTTON 6/7
-                // presses, not as a scroll event — which is why watching
-                // scrollDelta.x found nothing however it was filtered. AWT
-                // surfaces them as ordinary buttons, and Compose maps them
-                // to PointerButton(5) and PointerButton(6).
-                if (event.type == PointerEventType.Press) {
-                    val native = event.nativeEvent as? java.awt.event.MouseEvent
-                    when (native?.button) {
-                        X11_SCROLL_LEFT -> { flip(-1); event.changes.forEach { it.consume() } }
-                        X11_SCROLL_RIGHT -> { flip(1); event.changes.forEach { it.consume() } }
+                // X11 delivers a two-finger sideways swipe as BUTTON 6/7,
+                // not as a scroll event — which is why watching scrollDelta.x
+                // found nothing however it was filtered. Compose's `buttons`
+                // mask only enumerates up to button 5, so the raw AWT event
+                // is read instead.
+                //
+                // Each of those buttons fires a PRESS and a RELEASE. Acting
+                // on both would flip two pages per swipe, so only the press
+                // is taken and the release is swallowed.
+                val nativeButton = (event.nativeEvent as? java.awt.event.MouseEvent)?.button
+                if (nativeButton == X11_SCROLL_LEFT || nativeButton == X11_SCROLL_RIGHT) {
+                    if (event.type == PointerEventType.Press) {
+                        flip(if (nativeButton == X11_SCROLL_RIGHT) 1 else -1)
                     }
+                    event.changes.forEach { it.consume() }
                     continue
                 }
 
