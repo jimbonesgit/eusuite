@@ -121,13 +121,25 @@ class SyncManager {
         val state = DeskPrefs.loadSyncState(room.key)
         // Same cheap check as the phone: an untouched mirror whose remote
         // root has not moved skips the recursive listing entirely.
-        val result = MirrorSync(
-            FileTree(File(room.localDir)), endpointFor(room),
-            onCheckpoint = { DeskPrefs.saveSyncState(room.key, it) },
-        ).sync(state, priorSignature = DeskPrefs.syncSignature(room.key))
+        val result = try {
+            MirrorSync(
+                FileTree(File(room.localDir)), endpointFor(room),
+                onCheckpoint = { DeskPrefs.saveSyncState(room.key, it) },
+            ).sync(state, priorSignature = DeskPrefs.syncSignature(room.key))
+        } catch (e: Exception) {
+            // A failure is history too — recorded here so EVERY caller is
+            // covered, not just the ones that happen to catch.
+            DeskPrefs.saveSyncState(room.key, state)
+            DeskPrefs.addSyncEvent(room.name, ok = false, note = e.message ?: "failed")
+            throw e
+        }
         DeskPrefs.saveSyncState(room.key, state)
         result.signature?.let { DeskPrefs.setSyncSignature(room.key, it) }
         DeskPrefs.putRoom(room.copy(lastSyncNote = result.note()))
+        // Every run recorded, not just the latest — a success must never
+        // erase the failure before it.
+        if (!result.skipped) DeskPrefs.addSyncEvent(room.name, ok = true, note = result.note())
+        DeskPrefs.addConflictPaths(room.key, result.conflictPaths)
         refresh()
         return result.note()
     }
@@ -1122,6 +1134,7 @@ private fun MainView(
     onInvite: (DeskPrefs.Room) -> Unit,
 ) {
     var settingsOpen by remember { mutableStateOf(false) }
+    var historyOpen by remember { mutableStateOf(false) }
     val mainEntry = rooms.firstOrNull { it.kind == "main" }
     val roomEntries = rooms.filter { it.kind != "main" }
 
@@ -1170,8 +1183,55 @@ private fun MainView(
             ) { Text("Sync all") }
         }
 
-        TextButton(onClick = { settingsOpen = !settingsOpen }) {
-            Text(if (settingsOpen) "Settings ▾" else "Settings ▸", color = Eu.OnSurfaceMuted)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp2p())) {
+            TextButton(onClick = { settingsOpen = !settingsOpen }) {
+                Text(if (settingsOpen) "Settings ▾" else "Settings ▸", color = Eu.OnSurfaceMuted)
+            }
+            TextButton(onClick = { historyOpen = !historyOpen }) {
+                Text(
+                    if (historyOpen) "Sync history ▾" else "Sync history ▸",
+                    color = Eu.OnSurfaceMuted,
+                )
+            }
+        }
+        // EVERY run, not just the last: a success must never erase the
+        // failure before it, and the user has to be able to catch up.
+        if (historyOpen) {
+            val events = remember(rooms) { DeskPrefs.syncLog() }
+            Surface(
+                shape = RoundedCornerShape(12.dp2p()), color = Eu.SurfaceDark,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    Modifier.padding(14.dp2p()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp2p()),
+                ) {
+                    if (events.isEmpty()) {
+                        Text(
+                            "Nothing carried yet.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Eu.OnSurfaceMuted,
+                        )
+                    }
+                    events.take(40).forEach { e ->
+                        Column {
+                            Text(
+                                java.text.SimpleDateFormat(
+                                    "MMM d, HH:mm", java.util.Locale.getDefault(),
+                                ).format(java.util.Date(e.at)) + " · " + e.room,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Eu.OnSurfaceMuted,
+                            )
+                            Text(
+                                e.note,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (e.ok) Eu.OnSurfaceWarm
+                                else MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+                }
+            }
         }
         if (settingsOpen) {
             SettingsSection(manager, job)
@@ -1221,6 +1281,29 @@ private fun RoomCard(
             if (room.kind != "main" && room.displayName.isNotBlank()) {
                 Text("you here: " + room.displayName,
                     style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted)
+            }
+            // Both versions of a file were kept — say WHICH, or the count
+            // in the status line just hides a change to the user's folder.
+            val conflicts = remember(room.key, room.lastSyncNote) {
+                DeskPrefs.conflictPaths(room.key)
+            }
+            if (conflicts.isNotEmpty()) {
+                Text(
+                    "Both versions kept — open these and keep what you want:",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Eu.AmberGlow,
+                )
+                conflicts.forEach {
+                    Text(it, style = MaterialTheme.typography.labelSmall,
+                        color = Eu.OnSurfaceWarm)
+                }
+                TextButton(onClick = {
+                    DeskPrefs.clearConflictPaths(room.key)
+                    manager.refresh()
+                }) {
+                    Text("Done with these", style = MaterialTheme.typography.labelSmall,
+                        color = Eu.OnSurfaceMuted)
+                }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp2p())) {
                 if (room.localDir.isNotBlank()) {

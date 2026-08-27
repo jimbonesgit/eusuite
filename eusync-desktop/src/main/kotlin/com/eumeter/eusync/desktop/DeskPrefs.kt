@@ -279,6 +279,75 @@ object DeskPrefs {
         return out
     }
 
+    // Conflict copies the mirror kept, per room: BOTH versions of a file
+    // that changed in two places are saved, and the user must be able to
+    // find them. A count in a status line hides what happened.
+    private val conflictsFile = File(dir, "conflicts.json")
+
+    private fun conflictsJson(): JSONObject =
+        runCatching { JSONObject(conflictsFile.readText()) }.getOrDefault(JSONObject())
+
+    fun conflictPaths(key: String): List<String> = runCatching {
+        val arr = conflictsJson().optJSONArray(key) ?: return emptyList()
+        (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { s -> s.isNotBlank() } }
+    }.getOrDefault(emptyList())
+
+    fun addConflictPaths(key: String, paths: List<String>) {
+        if (paths.isEmpty()) return
+        runCatching {
+            val merged = (conflictPaths(key) + paths).distinct().takeLast(50)
+            val o = conflictsJson()
+            o.put(key, JSONArray().also { arr -> merged.forEach { arr.put(it) } })
+            conflictsFile.writeText(o.toString())
+        }
+    }
+
+    fun clearConflictPaths(key: String) {
+        runCatching {
+            conflictsFile.writeText(conflictsJson().put(key, JSONArray()).toString())
+        }
+    }
+
+    // ── Sync history ─────────────────────────────────────────────────────
+    // A single "last note" means the next run ERASES the previous one: a
+    // failure at 2pm is gone the moment a success lands at 2:05, and the
+    // user can never catch up on what actually happened. Rolling log,
+    // newest first, capped so it cannot grow forever.
+
+    data class SyncEvent(val at: Long, val room: String, val ok: Boolean, val note: String)
+
+    private val logFile = File(dir, "sync-log.json")
+
+    fun syncLog(): List<SyncEvent> = runCatching {
+        val arr = JSONArray(logFile.readText())
+        (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            SyncEvent(
+                at = o.optLong("at"),
+                room = o.optString("room"),
+                ok = o.optBoolean("ok", true),
+                note = o.optString("note"),
+            )
+        }
+    }.getOrDefault(emptyList())
+
+    fun addSyncEvent(room: String, ok: Boolean, note: String) {
+        runCatching {
+            val arr = JSONArray()
+            arr.put(
+                JSONObject().put("at", System.currentTimeMillis())
+                    .put("room", room).put("ok", ok).put("note", note),
+            )
+            syncLog().take(99).forEach { e ->
+                arr.put(
+                    JSONObject().put("at", e.at).put("room", e.room)
+                        .put("ok", e.ok).put("note", e.note),
+                )
+            }
+            logFile.writeText(arr.toString())
+        }
+    }
+
     /** Last run's local signature — the cheap unchanged-check. */
     fun syncSignature(key: String): String? = get("sig-${key.hashCode()}")
 
