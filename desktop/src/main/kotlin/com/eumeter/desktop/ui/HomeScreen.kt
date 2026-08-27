@@ -107,6 +107,8 @@ fun LayoutGridScreen(
     onOpenNote: (metricUid: String) -> Unit = {},
     /** Open a room's RECORD (its sessions and entries) rather than entering it. */
     onViewRoomData: (roomUid: String) -> Unit = {},
+    /** Take the survey behind a survey panel. */
+    onTakeSurvey: (surveyId: Long) -> Unit = {},
 ) {
     val inRoom = roomStore != null
     // Hold-to-slide and type-a-value both open over the whole surface, so
@@ -324,6 +326,7 @@ fun LayoutGridScreen(
                                     onManualEntry = { metricId, isInteger, unit, current ->
                                         manualEntry = ManualEntry(metricId, isInteger, unit, current)
                                     },
+                                    onTakeSurvey = onTakeSurvey,
                                 )
                             },
                         )
@@ -484,6 +487,7 @@ internal fun HomePanel(
         { _, _, _, _, _, _ -> },
     onManualEntry: (metricId: Long, isInteger: Boolean, unit: String, current: String) -> Unit =
         { _, _, _, _ -> },
+    onTakeSurvey: (surveyId: Long) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     // The renderer wants live metrics only; archived ones took their panel
@@ -547,6 +551,9 @@ internal fun HomePanel(
         // Double-tap a door opens the room's RECORD rather than entering it —
         // the phone's distinction between visiting a room and reading it.
         onViewRoomData = onViewRoomData,
+        // A survey panel opens its survey to be taken — the whole reason the
+        // panel exists, and inert on this device until now.
+        onTakeSurvey = onTakeSurvey,
         // Standing notes and to-do lists open their editor, as on the phone.
         onOpenNote = onOpenNote,
         // Ticking a task from the panel is a real edit, not a shortcut to the

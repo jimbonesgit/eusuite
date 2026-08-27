@@ -11,9 +11,9 @@ import com.eumeter.app.data.local.entity.RoomEntity
 import com.eumeter.app.data.local.entity.RoomSessionEntity
 import com.eumeter.app.domain.repository.MetricRepository
 import com.eumeter.app.domain.repository.PanelRepository
-import com.eumeter.app.domain.model.Survey
-import com.eumeter.app.domain.model.SurveyAnswer
-import com.eumeter.app.domain.model.SurveyResponse
+import com.eumeter.ui.survey.Survey
+import com.eumeter.ui.survey.SurveyAnswer
+import com.eumeter.ui.survey.SurveyResponse
 import com.eumeter.app.domain.repository.SurveyRepository
 import com.eumeter.app.domain.repository.TagRepository
 import com.eumeter.app.domain.usecase.LogMetricEntryUseCase
@@ -533,7 +533,7 @@ class HomeViewModel @Inject constructor(
                 JSONObject(room.config).optLong("startSurveyId", -1L).takeIf { it > 0 }
             }.getOrNull()
                 ?.let { surveyRepository.getSurvey(it) }
-                ?.let { com.eumeter.app.domain.SurveyCodec.encode(it) }
+                ?.let { com.eumeter.ui.survey.SurveyCodec.encode(it) }
             onText(com.eumeter.app.domain.RoomCodec.encode(room.name, room.config, surveyJson))
         }
     }

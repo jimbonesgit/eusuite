@@ -6,11 +6,11 @@ import com.eumeter.app.data.local.entity.QuestionEntity
 import com.eumeter.app.data.local.entity.SurveyEntity
 import com.eumeter.app.data.local.entity.SurveyResponseEntity
 import com.eumeter.app.data.local.entity.SurveyVersionEntity
-import com.eumeter.app.domain.SurveyCodec
-import com.eumeter.app.domain.model.Survey
-import com.eumeter.app.domain.model.SurveyAnswer
-import com.eumeter.app.domain.model.SurveyQuestion
-import com.eumeter.app.domain.model.SurveyResponse
+import com.eumeter.ui.survey.SurveyCodec
+import com.eumeter.ui.survey.Survey
+import com.eumeter.ui.survey.SurveyAnswer
+import com.eumeter.ui.survey.SurveyQuestion
+import com.eumeter.ui.survey.SurveyResponse
 import com.eumeter.app.domain.repository.SurveyRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map

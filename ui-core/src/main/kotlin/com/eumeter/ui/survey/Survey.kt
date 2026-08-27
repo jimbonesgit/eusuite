@@ -1,11 +1,11 @@
-package com.eumeter.app.domain.model
+package com.eumeter.ui.survey
 
 /**
  * Survey domain model.
  *
  * A survey is an ordered list of questions of the standard entry types (Likert,
  * multiple choice, free response, numeric, date, time). Surveys are designed to be
- * portable: [com.eumeter.app.domain.SurveyCodec] encodes/decodes a survey definition
+ * portable: [com.eumeter.ui.survey.SurveyCodec] encodes/decodes a survey definition
  * to a compact JSON string so validated questionnaires (PHQ-9, GAD-7, …) can be
  * shared and imported directly.
  */

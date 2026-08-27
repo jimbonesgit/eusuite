@@ -3,10 +3,10 @@ package com.eumeter.app.ui.screens.survey
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.eumeter.app.domain.model.Survey
-import com.eumeter.app.domain.model.SurveyAnswer
-import com.eumeter.app.domain.model.SurveyQuestion
-import com.eumeter.app.domain.model.SurveyResponse
+import com.eumeter.ui.survey.Survey
+import com.eumeter.ui.survey.SurveyAnswer
+import com.eumeter.ui.survey.SurveyQuestion
+import com.eumeter.ui.survey.SurveyResponse
 import com.eumeter.app.domain.repository.MetricRepository
 import com.eumeter.app.domain.repository.SurveyRepository
 import com.eumeter.app.domain.usecase.LogMetricEntryUseCase

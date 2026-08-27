@@ -180,7 +180,7 @@ class RoomsManageViewModel @Inject constructor(
                 org.json.JSONObject(room.config).optLong("startSurveyId", -1L).takeIf { it > 0 }
             }.getOrNull()
                 ?.let { surveyRepository.getSurvey(it) }
-                ?.let { com.eumeter.app.domain.SurveyCodec.encode(it) }
+                ?.let { com.eumeter.ui.survey.SurveyCodec.encode(it) }
             onText(RoomCodec.encode(room.name, room.config, surveyJson))
         }
     }
@@ -209,7 +209,7 @@ class RoomsManageViewModel @Inject constructor(
         viewModelScope.launch {
             // An embedded start survey becomes a local survey first.
             val surveyId = portable.startSurveyJson
-                ?.let { com.eumeter.app.domain.SurveyCodec.decode(it) }
+                ?.let { com.eumeter.ui.survey.SurveyCodec.decode(it) }
                 ?.let { surveyRepository.saveSurvey(it) }
             val config = org.json.JSONObject(portable.config)
                 .apply { surveyId?.let { put("startSurveyId", it) } }

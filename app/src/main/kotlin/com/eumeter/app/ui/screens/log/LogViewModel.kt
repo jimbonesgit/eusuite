@@ -18,7 +18,7 @@ import com.eumeter.app.data.local.entity.AnnotationEntity
 import com.eumeter.app.data.local.entity.NoteEntity
 import com.eumeter.app.data.local.entity.RoomSessionEntity
 import com.eumeter.app.data.local.entity.NoteType
-import com.eumeter.app.domain.model.SurveyResponse
+import com.eumeter.ui.survey.SurveyResponse
 import com.eumeter.app.domain.repository.MetricRepository
 import com.eumeter.app.domain.repository.PulseRepository
 import com.eumeter.app.domain.periodAnchorMs

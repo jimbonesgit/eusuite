@@ -55,7 +55,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.eumeter.app.domain.model.SurveyQuestion
+import com.eumeter.ui.survey.SurveyQuestion
 
 /**
  * Basic survey builder: title, description, and an ordered question list.

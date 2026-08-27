@@ -3523,8 +3523,8 @@ private fun RoomModeHeader(
 @Composable
 private fun RoomStartSurveySheet(
     room     : RoomEntity,
-    survey   : com.eumeter.app.domain.model.Survey,
-    onConfirm: (List<com.eumeter.app.domain.model.SurveyAnswer>) -> Unit,
+    survey   : com.eumeter.ui.survey.Survey,
+    onConfirm: (List<com.eumeter.ui.survey.SurveyAnswer>) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val numeric = remember(survey.id) { mutableStateMapOf<Long, Double>() }
@@ -3549,7 +3549,7 @@ private fun RoomStartSurveySheet(
                         )
                         Spacer(Modifier.height(4.dp))
                         when (q.type) {
-                            com.eumeter.app.domain.model.SurveyQuestion.Type.LIKERT -> {
+                            com.eumeter.ui.survey.SurveyQuestion.Type.LIKERT -> {
                                 Row(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                     modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -3569,7 +3569,7 @@ private fun RoomStartSurveySheet(
                                     }
                                 }
                             }
-                            com.eumeter.app.domain.model.SurveyQuestion.Type.MULTIPLE_CHOICE -> {
+                            com.eumeter.ui.survey.SurveyQuestion.Type.MULTIPLE_CHOICE -> {
                                 Row(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                     modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -3589,7 +3589,7 @@ private fun RoomStartSurveySheet(
                                     }
                                 }
                             }
-                            com.eumeter.app.domain.model.SurveyQuestion.Type.NUMERIC -> {
+                            com.eumeter.ui.survey.SurveyQuestion.Type.NUMERIC -> {
                                 OutlinedTextField(
                                     value         = texts[q.id] ?: "",
                                     onValueChange = { t ->
@@ -3619,12 +3619,12 @@ private fun RoomStartSurveySheet(
                 enabled = requiredMet,
                 onClick = {
                     val answers = survey.questions.mapNotNull { q ->
-                        val num = if (q.type == com.eumeter.app.domain.model.SurveyQuestion.Type.LIKERT ||
-                                      q.type == com.eumeter.app.domain.model.SurveyQuestion.Type.NUMERIC)
+                        val num = if (q.type == com.eumeter.ui.survey.SurveyQuestion.Type.LIKERT ||
+                                      q.type == com.eumeter.ui.survey.SurveyQuestion.Type.NUMERIC)
                             numeric[q.id] else null
                         val txt = if (num == null) texts[q.id]?.takeIf { it.isNotBlank() } else null
                         if (num == null && txt == null) null
-                        else com.eumeter.app.domain.model.SurveyAnswer(
+                        else com.eumeter.ui.survey.SurveyAnswer(
                             questionId = q.id, valueNumeric = num, valueText = txt,
                         )
                     }
@@ -3705,7 +3705,7 @@ private fun RoomSettingsDialog(
     onRepaint       : ((String) -> Unit)? = null,
     buildShareText  : ((String) -> Unit) -> Unit = { it("") },
     availableTags   : List<String> = emptyList(),
-    availableSurveys: List<com.eumeter.app.domain.model.Survey> = emptyList(),
+    availableSurveys: List<com.eumeter.ui.survey.Survey> = emptyList(),
     onArchive       : (() -> Unit)? = null,
     onDelete        : (() -> Unit)? = null,
     onCreateTag     : (String) -> Unit = {},

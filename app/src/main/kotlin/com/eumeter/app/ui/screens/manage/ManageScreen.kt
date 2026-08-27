@@ -1658,7 +1658,7 @@ internal fun MetricTypeFields(
     state           : CreateMetricUiState,
     onUpdate        : (CreateMetricUiState.() -> CreateMetricUiState) -> Unit,
     availableTags   : List<String> = emptyList(),
-    availableSurveys: List<com.eumeter.app.domain.model.Survey> = emptyList(),
+    availableSurveys: List<com.eumeter.ui.survey.Survey> = emptyList(),
     /** Non-null on the CREATE screen: enables the survey picker + "new survey" path. */
     onCreateSurvey  : (() -> Unit)? = null,
     /** ROOM start-survey creation: must keep this form's draft alive (no

@@ -9,7 +9,7 @@ import com.eumeter.app.data.local.entity.RoomEntity
 import com.eumeter.app.ui.ActiveRoomStore
 import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.Panel
-import com.eumeter.app.domain.model.Survey
+import com.eumeter.ui.survey.Survey
 import com.eumeter.app.domain.repository.MetricRepository
 import com.eumeter.app.domain.repository.PanelRepository
 import com.eumeter.app.domain.repository.SurveyRepository
@@ -317,7 +317,7 @@ class CreateMetricViewModel @Inject constructor(
                     // A room file can carry its own start survey — create it
                     // locally first so the config can reference the new id.
                     val importedSurveyId = imported?.startSurveyJson
-                        ?.let { com.eumeter.app.domain.SurveyCodec.decode(it) }
+                        ?.let { com.eumeter.ui.survey.SurveyCodec.decode(it) }
                         ?.let { surveyRepository.saveSurvey(it) }
                     val importedConfig = imported?.config?.let { raw ->
                         org.json.JSONObject(raw).apply {

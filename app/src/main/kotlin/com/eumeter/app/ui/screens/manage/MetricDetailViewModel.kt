@@ -8,7 +8,7 @@ import com.eumeter.app.domain.effectiveEntryBehavior
 import com.eumeter.app.domain.effectiveEntrySemantics
 import com.eumeter.app.domain.effectiveResetMode
 import com.eumeter.app.domain.model.Metric
-import com.eumeter.app.domain.model.Survey
+import com.eumeter.ui.survey.Survey
 import com.eumeter.app.domain.repository.MetricRepository
 import com.eumeter.app.domain.repository.SurveyRepository
 import com.eumeter.app.domain.repository.TagRepository

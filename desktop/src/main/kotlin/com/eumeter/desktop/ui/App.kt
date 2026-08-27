@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Assignment
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.GridView
@@ -98,6 +99,7 @@ enum class Tab(val label: String, val icon: ImageVector) {
     QUICK_NOTES("Quick notes", Icons.Outlined.StickyNote2),
     STANDING("Standing notes", Icons.Outlined.Description),
     METRICS("Metrics", Icons.Outlined.Checklist),
+    SURVEYS("Surveys", Icons.Outlined.Assignment),
     PULSE("Pulse", Icons.Outlined.RadioButtonChecked),
     ROOMS("Rooms", Icons.Outlined.MeetingRoom),
     SETTINGS("Settings", Icons.Outlined.Settings),
@@ -270,6 +272,8 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
     // Set when a home panel asks for a specific standing note, so the
     // editor opens on THAT note rather than whatever was last selected.
     var openStandingUid by remember { mutableStateOf<String?>(null) }
+    // A survey panel on the home grid opens that survey to be TAKEN.
+    var openSurveyId by remember { mutableStateOf<Long?>(null) }
     var railExpanded by remember { mutableStateOf(Prefs.railExpanded()) }
     val roomStores = remember { mutableMapOf<String, DesktopStore>() }
     fun openRoomDir(dir: File, name: String) {
@@ -485,6 +489,10 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                                 openStandingUid = metricUid
                                 tab = Tab.STANDING
                             },
+                            onTakeSurvey = { surveyId ->
+                                openSurveyId = surveyId
+                                tab = Tab.SURVEYS
+                            },
                             // Reading a room's record means opening THAT ROOM'S
                             // folder — under full physical separation the room
                             // folder is the sole record of its room, so the main
@@ -509,6 +517,11 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                             onConsumedInitial = { openStandingUid = null },
                         )
                         Tab.METRICS -> MetricsScreen(contentStore)
+                        Tab.SURVEYS -> SurveysScreen(
+                            contentStore,
+                            initialSurveyId = openSurveyId,
+                            onConsumedInitial = { openSurveyId = null },
+                        )
                         Tab.PULSE -> PulseScreen(contentStore)
                         Tab.ROOMS -> RoomsScreen(store, openRoom?.store?.folder?.absolutePath) { dir, name -> openRoomDir(dir, name) }
                         Tab.SETTINGS -> SettingsScreen(store, onRelink)

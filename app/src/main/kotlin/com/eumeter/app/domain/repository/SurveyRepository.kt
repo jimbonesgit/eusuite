@@ -1,7 +1,7 @@
 package com.eumeter.app.domain.repository
 
-import com.eumeter.app.domain.model.Survey
-import com.eumeter.app.domain.model.SurveyResponse
+import com.eumeter.ui.survey.Survey
+import com.eumeter.ui.survey.SurveyResponse
 import kotlinx.coroutines.flow.Flow
 
 interface SurveyRepository {

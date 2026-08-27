@@ -1,7 +1,5 @@
-package com.eumeter.app.domain
+package com.eumeter.ui.survey
 
-import com.eumeter.app.domain.model.Survey
-import com.eumeter.app.domain.model.SurveyQuestion
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject

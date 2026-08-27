@@ -58,4 +58,9 @@ object T {
     const val ROOMS = "rooms"
     const val SESSIONS = "roomSessions"
     const val ANNOTATIONS = "annotations"
+    const val SURVEYS = "surveys"
+    const val QUESTIONS = "surveyQuestions"
+    const val RESPONSES = "surveyResponses"
+    const val ANSWERS = "answers"
+    const val SURVEY_VERSIONS = "surveyVersions"
 }
