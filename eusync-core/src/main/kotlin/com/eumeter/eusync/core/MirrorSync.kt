@@ -42,6 +42,21 @@ class MirrorSync(
     /** Called before each transfer — a big first push must LOOK like work
      *  in progress, never like a hang. */
     private val onProgress: (String) -> Unit = {},
+    /**
+     * What to do when a file exists on BOTH sides but this device has no
+     * record of ever agreeing them — "first sight".
+     *
+     * true (shared rooms): another participant may have been writing here
+     * for weeks, so neither side is presumed stale — keep both.
+     *
+     * false (your own record): the local folder IS the one the app writes
+     * into, so it is authoritative and the remote is an older upload of the
+     * same thing. Without this, adopting an existing folder — or a
+     * reinstall, or re-picking the folder, all of which clear the sync
+     * state — produces "conflict copies" on a single device with nobody to
+     * conflict with.
+     */
+    private val keepBothOnFirstSight: Boolean = true,
 ) {
 
     data class Result(
@@ -223,6 +238,56 @@ class MirrorSync(
                     }
                 }
                 remote != null && localBytes != null -> {
+                    // FIRST SIGHT (known == null): eusync has never recorded
+                    // an agreement for this path, so "changed" is unknowable
+                    // — both sides read as changed and the naive answer is a
+                    // conflict. That is how ONE device, with nobody to
+                    // conflict with, ends up with conflict copies: adopting
+                    // an existing folder, reinstalling, or re-picking the
+                    // folder wipes the state, and every file is first sight.
+                    //
+                    // A conflict must mean TWO WRITERS DISAGREED. With no
+                    // prior agreement there is no disagreement to report:
+                    // compare the actual bytes and take the newer side,
+                    // which is the same thing a human would do.
+                    if (known == null) {
+                        val bytes = endpoint.download(remote.ref)
+                        if (Digest.md5(bytes) == localMd5) {
+                            // Same content on both sides — just record it.
+                            state[path] = FileState(remote.ref, remote.sig ?: "", localMd5!!)
+                        } else if (keepBothOnFirstSight) {
+                            // Two folders with real history being joined for
+                            // the first time (a shared room someone else has
+                            // been writing): neither side can be assumed
+                            // stale, so keep both and let the merge engine
+                            // and the user sort it out.
+                            val dir = path.substringBeforeLast('/', "")
+                            val conflictName = MergeCore.conflictNameFor(
+                                path.substringAfterLast('/'), local.siblingNames(path),
+                            )
+                            val conflictPath =
+                                if (dir.isEmpty()) conflictName else "$dir/$conflictName"
+                            local.write(conflictPath, bytes)
+                            val sig = endpoint.uploadUpdate(remote.ref, localBytes)
+                            state[path] = FileState(remote.ref, sig ?: "", localMd5!!)
+                            conflicts++
+                            conflictPaths += conflictPath
+                        } else {
+                            // THE RECORD, and any mirror of a folder this
+                            // device owns: the local side IS the live folder
+                            // the app writes into, so it is authoritative by
+                            // construction. The remote is simply an older
+                            // upload of the same thing. Push and move on —
+                            // manufacturing a "conflict" here, on a single
+                            // device with nobody to disagree with, is just
+                            // litter in the user's folder.
+                            onProgress("pushing $path")
+                            val sig = endpoint.uploadUpdate(remote.ref, localBytes)
+                            state[path] = FileState(remote.ref, sig ?: "", localMd5!!)
+                            pushed++
+                        }
+                        continue
+                    }
                     when {
                         !remoteChanged && !localChanged ->
                             state[path] = FileState(

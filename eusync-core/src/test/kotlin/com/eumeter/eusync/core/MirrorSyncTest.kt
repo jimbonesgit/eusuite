@@ -94,6 +94,61 @@ class MirrorSyncTest {
     private fun sync(prior: String?) =
         MirrorSync(FileTree(localDir), remote).sync(state, priorSignature = prior)
 
+    // ── First sight: one device must never conflict with itself ──────────
+
+    /**
+     * THE ONE-DEVICE CONFLICT. eusync has no record for a file that exists
+     * both locally and remotely — after adopting an existing folder, a
+     * reinstall, or re-picking the folder, which clears the state. Both
+     * sides read as "changed" because there is nothing to compare against.
+     *
+     * For the RECORD the local folder is the one eumeter writes into, so it
+     * is authoritative: push it. Conflict copies on a single device, with
+     * nobody to disagree with, are litter.
+     */
+    @Test
+    fun `record with no prior state pushes local instead of conflicting`() {
+        File(localDir, "data.json").writeText("what the app has now")
+        remote.files["data.json"] = "an older upload".toByteArray()
+        val r = MirrorSync(
+            FileTree(localDir), remote, keepBothOnFirstSight = false,
+        ).sync(state)
+        assertEquals("must not invent a conflict", 0, r.conflicts)
+        assertTrue(r.conflictPaths.isEmpty())
+        assertEquals(1, r.pushed)
+        assertEquals(
+            "local content wins and reaches the remote",
+            "what the app has now",
+            String(remote.files["data.json"]!!),
+        )
+        // No stray conflict file left in the folder.
+        assertTrue(localDir.listFiles()!!.none { it.name.contains("conflict") })
+    }
+
+    /** A SHARED room is different: another participant may have real history
+     *  there, so neither side is presumed stale. */
+    @Test
+    fun `shared room with no prior state keeps both`() {
+        File(localDir, "data.json").writeText("mine")
+        remote.files["data.json"] = "theirs".toByteArray()
+        val r = MirrorSync(
+            FileTree(localDir), remote, keepBothOnFirstSight = true,
+        ).sync(state)
+        assertEquals(1, r.conflicts)
+        assertEquals(1, r.conflictPaths.size)
+    }
+
+    /** Identical content on both sides is never a conflict, either way. */
+    @Test
+    fun `identical content on first sight is not a conflict`() {
+        File(localDir, "data.json").writeText("same")
+        remote.files["data.json"] = "same".toByteArray()
+        val r = MirrorSync(
+            FileTree(localDir), remote, keepBothOnFirstSight = true,
+        ).sync(state)
+        assertEquals(0, r.conflicts)
+    }
+
     // ── The unchanged fast path ──────────────────────────────────────────
     // Skipping a run is only ever safe when NOTHING observable moved. These
     // pin that: a genuinely idle mirror skips, and every kind of real change

@@ -53,13 +53,18 @@ class RoomSync(
                 currentOp = op
                 onProgress(op)
             }
+            // Every run is recorded, not just the latest — a success must
+            // never erase the failure before it.
+            if (!result.skipped) {
+                store.addSyncEvent(room.name, ok = true, note = result.note())
+            }
             if (room.kind == "main") reportToEumeter(true, result.note())
             return result
         } catch (e: Exception) {
             android.util.Log.e("eusync", "sync failed: ${room.name}", e)
-            if (room.kind == "main") {
-                reportToEumeter(false, Net.describeFailure(context, e, background))
-            }
+            val why = Net.describeFailure(context, e, background)
+            store.addSyncEvent(room.name, ok = false, note = why)
+            if (room.kind == "main") reportToEumeter(false, why)
             throw e
         } finally {
             runningSince = 0L
@@ -81,8 +86,14 @@ class RoomSync(
         val state = store.loadSyncState(room.key)
         // Hand back last run's signature: when nothing local changed and the
         // remote root looks the same, the whole recursive listing is skipped.
-        val result = MirrorSync(SafTree(context, root), endpoint, onProgress)
-            .sync(state, priorSignature = store.syncSignature(room.key))
+        val result = MirrorSync(
+            SafTree(context, root), endpoint, onProgress,
+            // The record's mirror IS eumeter's live folder — on first sight
+            // the local side is authoritative, not a party to a conflict.
+            // A shared room may have another participant's history in it, so
+            // there both sides are kept.
+            keepBothOnFirstSight = room.kind != "main",
+        ).sync(state, priorSignature = store.syncSignature(room.key))
         store.saveSyncState(room.key, state)
         result.signature?.let { store.setSyncSignature(room.key, it) }
         // Remember WHERE the conflict copies went, so the room screen can

@@ -152,6 +152,42 @@ class EusyncStore(private val context: Context) {
         return out
     }
 
+    // ── Sync history ─────────────────────────────────────────────────────
+    // A single "last note" means the next run ERASES the previous one: a
+    // failure at 2pm is gone the moment a success lands at 2:05, and the
+    // user can never catch up on what actually happened. Keep a rolling
+    // log instead — newest first, capped so it cannot grow forever.
+
+    data class SyncEvent(val at: Long, val room: String, val ok: Boolean, val note: String)
+
+    fun syncLog(): List<SyncEvent> = runCatching {
+        val arr = load().optJSONArray("syncLog") ?: return emptyList()
+        (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            SyncEvent(
+                at = o.optLong("at"),
+                room = o.optString("room"),
+                ok = o.optBoolean("ok", true),
+                note = o.optString("note"),
+            )
+        }
+    }.getOrDefault(emptyList())
+
+    fun addSyncEvent(room: String, ok: Boolean, note: String) {
+        val arr = JSONArray()
+        arr.put(
+            JSONObject().put("at", System.currentTimeMillis())
+                .put("room", room).put("ok", ok).put("note", note),
+        )
+        syncLog().take(99).forEach { e ->
+            arr.put(
+                JSONObject().put("at", e.at).put("room", e.room)
+                    .put("ok", e.ok).put("note", e.note),
+            )
+        }
+        save(load().put("syncLog", arr))
+    }
+
     // Conflict copies the mirror kept, per room: BOTH versions of a file
     // that changed on two devices are saved, and the user has to be able to
     // find them. A count in a status line tells someone something happened

@@ -874,6 +874,7 @@ private fun EusyncApp(store: EusyncStore) {
             onStartMove = { sendToEumeter("eumeter_start_move", "1") },
             existingRooms = { existingRoomNames() },
             isRoomPersonal = { roomIsInPersonalRecord(it) },
+            syncLog = { store.syncLog() },
             onSetupRecord = { startRecordSetup() },
             onSyncRecord = { rooms.firstOrNull { it.kind == "main" }?.let { syncRoom(it) } },
             onStopCarryRecord = {
@@ -1194,6 +1195,9 @@ private fun HomeScreen(
     /** Is this room ALSO kept in the personal record? Sharing revokes that,
      *  so the confirm step must say so. */
     isRoomPersonal: (String) -> Boolean,
+    /** Every run this device has made, newest first — a success must never
+     *  erase the failure before it. */
+    syncLog: () -> List<EusyncStore.SyncEvent>,
     onSetupRecord: () -> Unit,
     onSyncRecord: () -> Unit,
     onStopCarryRecord: () -> Unit,
@@ -1220,6 +1224,7 @@ private fun HomeScreen(
     var davPrefillName by remember { mutableStateOf("") }
     var davYourName by remember { mutableStateOf("") }
     var showIdentity by remember { mutableStateOf(false) }
+    var showSyncLog by remember { mutableStateOf(false) }
     var confirmStopCarry by remember { mutableStateOf(false) }
 
     val mainEntry = rooms.firstOrNull { it.kind == "main" }
@@ -1392,6 +1397,10 @@ private fun HomeScreen(
         run {
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = { showSyncLog = true }) {
+                    Text("Sync history", style = MaterialTheme.typography.labelSmall,
+                        color = EuColors.OnSurfaceMuted)
+                }
                 TextButton(onClick = { showIdentity = true }) {
                     Text("Names & identity", style = MaterialTheme.typography.labelSmall,
                         color = EuColors.OnSurfaceMuted)
@@ -1615,6 +1624,46 @@ private fun HomeScreen(
             },
         )
     }
+    // EVERY run, not just the last: a success must never erase the failure
+    // before it, and the user has to be able to catch up on what happened.
+    if (showSyncLog) {
+        AlertDialog(
+            onDismissRequest = { showSyncLog = false },
+            title = { Text("Sync history") },
+            text = {
+                val events = syncLog()
+                if (events.isEmpty()) {
+                    Hint("Nothing carried yet.")
+                } else {
+                    Column(
+                        Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        events.forEach { e ->
+                            Column {
+                                Text(
+                                    java.text.SimpleDateFormat("MMM d, HH:mm", java.util.Locale.getDefault())
+                                        .format(java.util.Date(e.at)) + " · " + e.room,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = EuColors.OnSurfaceMuted,
+                                )
+                                Text(
+                                    e.note,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (e.ok) EuColors.OnSurfaceWarm
+                                    else MaterialTheme.colorScheme.error,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showSyncLog = false }) { Text("Close") }
+            },
+        )
+    }
+
     if (showIdentity) {
         var userDraft by remember { mutableStateOf(defaultYourName) }
         var deviceDraft by remember { mutableStateOf(deviceNameValue) }
