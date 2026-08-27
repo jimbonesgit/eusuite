@@ -48,14 +48,20 @@ class RoomSync(
         }
         try {
             runningSince = System.currentTimeMillis()
-            currentOp = "starting ${room.name}"
-            // Tell eumeter a carry has STARTED. Reporting only on completion
-            // meant eumeter showed the last finished run's timestamp while
-            // eusync was visibly working — two apps stating different facts
-            // about the same thing. What eumeter says about eusync has to be
-            // true right now, not last time.
-            if (room.kind == "main") reportRunning(context, room.name)
-            var lastPing = 0L
+            // A room's name is a NOUN PHRASE ("your eumeter record"), so
+            // any "verb + name" template reads as nonsense — "starting your
+            // eumeter record". Say what is happening, and name the room only
+            // where it fits.
+            currentOp = if (room.kind == "main") "checking your record" else "checking ${room.name}"
+            // Deliberately NOT reporting "started" here: most runs now end
+            // instantly on the fast path, and announcing a carry that never
+            // happens makes eumeter flash "carrying…" on every trigger. The
+            // first real transfer reports instead (below), so the line only
+            // appears when there is actually something to carry.
+            // Start the clock now, so the first ping is a real 2s in. A run
+            // that ends on the fast path finishes long before that and never
+            // announces a carry it did not do.
+            var lastPing = System.currentTimeMillis()
             val result = syncLocked(room) { op ->
                 currentOp = op
                 onProgress(op)
@@ -130,7 +136,7 @@ internal fun reportRunning(context: Context, roomName: String, op: String? = nul
             Intent("com.eumeter.app.action.EUSYNC_STATUS")
                 .setPackage("com.eumeter.app")
                 .putExtra("running", true)
-                .putExtra("note", op ?: "carrying $roomName…")
+                .putExtra("note", op ?: "carrying your record…")
                 .putExtra("at", System.currentTimeMillis()),
         )
     }
