@@ -1,0 +1,94 @@
+package com.eumeter.app.domain.usecase
+
+import com.eumeter.app.data.local.dao.MetricDao
+import com.eumeter.app.data.local.dao.MetricEntryDao
+import com.eumeter.app.domain.model.Metric
+import com.eumeter.app.domain.sync.SyncStamp
+import com.eumeter.app.domain.sync.TextMerge
+import com.eumeter.app.domain.sync.VersionGraph
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * MERGE ON ARRIVAL — the same three-way merge the editor does, run right
+ * after an ingest so a standing note is already merged when you open it,
+ * not merged because you opened it.
+ *
+ * Only touches notes that actually forked: a version whose text the newest
+ * one does not descend from. For each, it merges against the version both
+ * sides came from and saves the result as a normal version listing BOTH
+ * tips as parents — structurally identical to a merge made by hand, so
+ * nothing downstream needs to know it happened automatically.
+ *
+ * Deliberately narrow, because this runs with nobody watching:
+ *  - CLEAN merges only. A conflict is exactly where judgement is needed, so
+ *    it is left for the person, with the banner to explain it.
+ *  - a common ancestor must EXIST. Without a base a merge is a guess, and
+ *    legacy rows predating parent tracking have none.
+ *  - both raw versions stay in history regardless, so even a merge that
+ *    turns out unwanted costs nothing but an extra version row.
+ */
+@Singleton
+class AutoMergeNotesUseCase @Inject constructor(
+    private val metricDao: MetricDao,
+    private val metricEntryDao: MetricEntryDao,
+    private val logMetricEntry: LogMetricEntryUseCase,
+) {
+
+    /** Returns how many notes were merged. */
+    suspend operator fun invoke(): Int {
+        val noteMetrics = metricDao.getAllForBackup().filter {
+            it.deletedAt == null &&
+                (it.inputType == Metric.InputType.NOTE.name ||
+                    it.inputType == Metric.InputType.TODO.name)
+        }
+        if (noteMetrics.isEmpty()) return 0
+        val entriesByMetric = metricEntryDao.getAllForBackup()
+            .filter { it.deletedAt == null && !it.isReset && !it.isSummary && it.uid.isNotBlank() }
+            .groupBy { it.metricId }
+
+        var merged = 0
+        for (metric in noteMetrics) {
+            val versions = entriesByMetric[metric.id].orEmpty()
+            if (versions.size < 2) continue
+            val graph = versions.map {
+                VersionGraph.V(
+                    uid = it.uid,
+                    parents = VersionGraph.parentsOf(it.basedOnUids),
+                    stamp = it.timestamp,
+                    writerId = it.writerId,
+                )
+            }
+            val analysis = VersionGraph.analyze(graph)
+            val currentUid = analysis.currentUid ?: continue
+            val forkUid = analysis.buriedTipUids.firstOrNull() ?: continue
+            val byUid = versions.associateBy { it.uid }
+            val current = byUid[currentUid] ?: continue
+            val fork = byUid[forkUid] ?: continue
+            val baseUid = VersionGraph.commonAncestor(graph, currentUid, forkUid) ?: continue
+            val base = byUid[baseUid] ?: continue
+
+            val result = TextMerge.merge(
+                base = base.valueText ?: "",
+                mine = current.valueText ?: "",
+                theirs = fork.valueText ?: "",
+            )
+            // A conflict belongs to the user; an unchanged merge is a no-op.
+            if (!result.clean) continue
+            if (result.merged == (current.valueText ?: "")) continue
+
+            runCatching {
+                logMetricEntry(
+                    metricId = metric.id,
+                    valueText = result.merged,
+                    uid = SyncStamp.newUid(),
+                    basedOnUids = VersionGraph.parentsCsv(listOf(currentUid, forkUid)),
+                    // The merge inherits the newer side's tags and name: it
+                    // IS that version, with the other side folded in.
+                    tags = current.tags,
+                )
+            }.onSuccess { merged++ }
+        }
+        return merged
+    }
+}

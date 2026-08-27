@@ -56,6 +56,7 @@ sealed class BackupResult {
 }
 
 class BackupUseCase @Inject constructor(
+    private val autoMergeNotes: AutoMergeNotesUseCase,
     @ApplicationContext private val context: Context,
     private val settings: SettingsDataStore,
     private val pulseDao: PulseDao,
@@ -1597,6 +1598,26 @@ class BackupUseCase @Inject constructor(
             .getOrNull()
         mark("shared-rooms")
 
+        // MERGE ON ARRIVAL: both ingests are done, so any note that forked
+        // is merged NOW — before the export below, so this same run writes
+        // the merged version out. A note is then already merged when the
+        // user opens it, rather than merged because they opened it.
+        // Clean merges only; a real conflict waits for the person.
+        val mergeSummary = runCatching { autoMergeNotes() }
+            .onFailure { diag("AUTO-MERGE-FAIL ${it.message}") }
+            .getOrNull()
+            ?.takeIf { it > 0 }
+            ?.also {
+                diag("AUTO-MERGE merged $it standing note(s) after ingest")
+                // The ingest tick fired BEFORE this merge, so an editor open
+                // on a merged note would still be showing the pre-merge text.
+                // Nudge again: a clean editor reloads and sees the merge, a
+                // dirty one keeps the user's text and forks as usual.
+                com.eumeter.app.domain.SyncEvents.bumpIngest()
+            }
+            ?.let { "$it note(s) merged" }
+        mark("auto-merge")
+
         val quickNotesDir = findOrCreateDirectory(cr, root, rootFilesHealed, "quick-notes")
         val audioDir      = findOrCreateDirectory(cr, root, rootFilesHealed, "audio")
 
@@ -2896,6 +2917,7 @@ class BackupUseCase @Inject constructor(
         val finalReport = "$report · via $trigger" +
             (ingestSummary?.let { " · $it" } ?: "") +
             (sharedIngestSummary?.let { " · $it" } ?: "") +
+            (mergeSummary?.let { " · $it" } ?: "") +
             (if (reportNotes.isNotEmpty()) " · " + reportNotes.distinct().joinToString(" · ") else "") +
             (if (healedDuplicates > 0) " · healed $healedDuplicates duplicate(s)" else "") +
             (if (flakesCaught > 0) " · caught $flakesCaught listing flake(s) — duplicates PREVENTED" else "") +
