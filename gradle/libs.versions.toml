@@ -51,6 +51,9 @@ org-json        = "20240303"
 # Desktop (Compose Multiplatform for the Linux app)
 jetbrains-compose = "1.7.3"
 
+# AAC decoding for desktop audio playback (javax.sound.sampled SPI)
+jaad            = "0.8.7"
+
 [libraries]
 # Core
 core-ktx                    = { group = "androidx.core",        name = "core-ktx",              version.ref = "core-ktx" }
@@ -104,6 +107,10 @@ vico-compose-m3             = { group = "com.patrykandpatrick.vico", name = "com
 junit                       = { group = "junit",                name = "junit",                 version.ref = "junit" }
 org-json                    = { group = "org.json",             name = "json",                  version.ref = "org-json" }
 coroutines-swing            = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-swing", version.ref = "coroutines" }
+# Pure-Java AAC/M4A decoder, registered as a javax.sound.sampled provider —
+# the phone records AAC and the JDK reads only WAVE/AU/AIFF, so without this
+# a recording made on the phone cannot be played on the desktop at all.
+jaad                        = { group = "de.sfuhrm", name = "jaad", version.ref = "jaad" }
 androidx-test-ext-junit     = { group = "androidx.test.ext",    name = "junit",                 version.ref = "androidx-test-ext" }
 espresso-core               = { group = "androidx.test.espresso", name = "espresso-core",       version.ref = "espresso" }
 

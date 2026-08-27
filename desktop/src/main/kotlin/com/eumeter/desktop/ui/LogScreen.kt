@@ -24,6 +24,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,9 +38,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.eumeter.desktop.model.T
 import com.eumeter.desktop.model.formatAt
+import com.eumeter.desktop.store.AudioPlayer
 import com.eumeter.desktop.store.DesktopStore
 import com.eumeter.ui.log.BrowseCategory
 import com.eumeter.ui.log.GridPeriodUnit
+import com.eumeter.ui.log.LogAudio
 import com.eumeter.ui.log.LogEntry
 import com.eumeter.ui.log.LogEntryKind
 import com.eumeter.ui.log.LogFilter
@@ -67,6 +70,11 @@ fun LogScreen(store: DesktopStore) {
     var filter by remember { mutableStateOf(LogFilter()) }
     var gridUnit by remember { mutableStateOf(GridPeriodUnit.DAY) }
     var editing by remember { mutableStateOf<LogEntry?>(null) }
+    // One player for the whole screen: playing a second recording stops the
+    // first, which is what pressing play in a list means.
+    val player = remember { AudioPlayer() }
+    var playingUid by remember { mutableStateOf<String?>(null) }
+    DisposableEffect(Unit) { onDispose { player.stop() } }
 
     val source = remember(revision) { adapter.source() }
     val roomOwned = remember(revision) { adapter.roomOwnedMetricIds() }
@@ -131,6 +139,20 @@ fun LogScreen(store: DesktopStore) {
                 filter = filter,
                 onFilter = { filter = it },
                 onEdit = { editing = it },
+                playingUid = playingUid,
+                onTogglePlay = { audio ->
+                    if (playingUid == audio.uid) {
+                        player.stop()
+                        playingUid = null
+                    } else {
+                        val file = java.io.File(store.folder, audio.filePath)
+                        if (player.play(file) { playingUid = null }) playingUid = audio.uid
+                        else playingUid = null
+                    }
+                },
+                canPlay = { audio ->
+                    player.canPlay(java.io.File(store.folder, audio.filePath))
+                },
             )
 
             LogViewMode.GRID -> GridView(
@@ -262,6 +284,9 @@ private fun TimelineView(
     filter: LogFilter,
     onFilter: (LogFilter) -> Unit,
     onEdit: (LogEntry) -> Unit,
+    playingUid: String? = null,
+    onTogglePlay: (LogAudio) -> Unit = {},
+    canPlay: (LogAudio) -> Boolean = { false },
 ) {
     Column(Modifier.fillMaxSize()) {
         OutlinedTextField(
@@ -355,7 +380,7 @@ private fun TimelineView(
                     )
                 }
                 items(day.entries, key = { entryKey(it) }) { entry ->
-                    TimelineRow(entry, onEdit)
+                    TimelineRow(entry, onEdit, playingUid, onTogglePlay, canPlay)
                 }
             }
         }
@@ -374,7 +399,13 @@ private fun entryKey(entry: LogEntry): String = when (entry) {
 }
 
 @Composable
-private fun TimelineRow(entry: LogEntry, onEdit: (LogEntry) -> Unit) {
+private fun TimelineRow(
+    entry: LogEntry,
+    onEdit: (LogEntry) -> Unit,
+    playingUid: String? = null,
+    onTogglePlay: (LogAudio) -> Unit = {},
+    canPlay: (LogAudio) -> Boolean = { false },
+) {
     val editable = entry is LogEntry.PulseLogEntry || entry is LogEntry.NoteLogEntry ||
         entry is LogEntry.AudioLogEntry || entry is LogEntry.MetricLogEntry
     Surface(
@@ -398,6 +429,16 @@ private fun TimelineRow(entry: LogEntry, onEdit: (LogEntry) -> Unit) {
                 tagsOf(entry)?.let {
                     Text(it, style = MaterialTheme.typography.labelSmall, color = AmberGlowDim)
                 }
+            }
+            if (entry is LogEntry.AudioLogEntry) {
+                val playable = remember(entry.audio.uid) { canPlay(entry.audio) }
+                val playing = playingUid == entry.audio.uid
+                TextButton(
+                    // A recording whose file never arrived says so, rather
+                    // than offering a button that cannot work.
+                    enabled = playable,
+                    onClick = { onTogglePlay(entry.audio) },
+                ) { Text(if (playing) "Stop" else if (playable) "Play" else "Missing") }
             }
             Text(
                 formatAt(entry.timestamp, tzOf(entry), "HH:mm"),

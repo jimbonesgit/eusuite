@@ -145,7 +145,13 @@ class LogAdapter(private val store: DesktopStore) {
             LogAudio(
                 id = idOf(row, i),
                 uid = row.optString("uid"),
-                filePath = row.optString("filePath"),
+                // BACKUP_SPEC's portable reference is `audioFile`
+                // ("audio/<name>", relative to the folder). `filePath` is
+                // the phone's own absolute path and means nothing here, so
+                // it is only a last resort for pre-spec rows.
+                filePath = row.strOrNull("audioFile")
+                    ?: row.strOrNull("legacyFilePath")
+                    ?: row.optString("filePath"),
                 durationMs = row.optLong("durationMs"),
                 timestamp = row.timestampMs,
                 text = row.strOrNull("text"),

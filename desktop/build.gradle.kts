@@ -30,6 +30,8 @@ dependencies {
     implementation(compose.material3)
     implementation(compose.materialIconsExtended)
     implementation(libs.coroutines.swing)
+    // Lets javax.sound.sampled open the phone's .m4a recordings.
+    implementation(libs.jaad)
 
     testImplementation(libs.junit)
 }
