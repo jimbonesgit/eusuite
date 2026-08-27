@@ -173,10 +173,12 @@ class NoteEditorViewModel @Inject constructor(
             _contentLoaded.value = true
             refreshForks()
         }
-        // Opening a standing note is a freshness moment: nudge an inbound
-        // check (the fast path makes an unchanged one near-free), and follow
-        // ingests that land while the editor is open.
-        viewModelScope.launch { syncCheck.request("note-open") }
+        // Opening a standing note is THE freshness moment (Jim: pulling a
+        // standing note as soon as it is opened comes above all else): you
+        // opened it to read the latest, so this check jumps the routine
+        // debounce and waits its turn if a sweep is already running, rather
+        // than being dropped. The fast path keeps an unchanged one near-free.
+        viewModelScope.launch { syncCheck.request("note-open", priority = true) }
         viewModelScope.launch {
             com.eumeter.app.domain.SyncEvents.ingestTick.drop(1).collect {
                 onExternalChange()

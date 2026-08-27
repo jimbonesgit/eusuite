@@ -236,6 +236,35 @@ class BackupUseCase @Inject constructor(
      * modified times of data.json copies + journals — no content reads).
      * Matching fingerprints ⇒ a full run would produce byte-identical output.
      */
+    /**
+     * One room folder's metadata digest — the SAME bytes that folder
+     * contributes to the whole-record fingerprint, on its own. Ingesting a
+     * room folder is the expensive, repeated part of a sync run, so a run
+     * can skip a folder whose digest is byte-identical to the one recorded
+     * after it was last ingested.
+     *
+     * Metadata only (name/size/mtime of data.json and the journals), which
+     * is exactly what the existing fast path already trusts to decide
+     * "nothing changed anywhere". Skipping is safe on the same terms: a
+     * folder is only ever skipped when its digest has not moved at all.
+     */
+    private fun roomFolderDigest(dir: DocumentFile): String = runCatching {
+        val sb = StringBuilder()
+        fun meta(f: DocumentFile) =
+            "${f.name}:${runCatching { f.length() }.getOrDefault(-1L)}:" +
+                "${runCatching { f.lastModified() }.getOrDefault(-1L)}"
+        val files = dir.listFiles()
+        files.filter { !it.isDirectory && it.name == "data.json" }
+            .forEach { sb.append(meta(it)).append('\n') }
+        files.firstOrNull { it.isDirectory && it.name == Journal.DIR_NAME }?.let { jd ->
+            jd.listFiles()
+                .filter { !it.isDirectory && it.name?.endsWith(".jsonl") == true }
+                .sortedBy { it.name ?: "" }
+                .forEach { sb.append(meta(it)).append('\n') }
+        }
+        sha(sb.toString())
+    }.getOrDefault("")
+
     private suspend fun computeSyncFingerprint(
         folderUri: Uri,
         rootFiles: Array<DocumentFile>,
@@ -444,7 +473,18 @@ class BackupUseCase @Inject constructor(
     private suspend fun sharedRoomsIngestPass(
         cr: android.content.ContentResolver,
         rootFilesHealed: Array<DocumentFile>,
+        /** A thorough pass re-reads every room folder regardless of digests —
+         *  the periodic guarantee that a missed change vector can never
+         *  strand a room permanently. */
+        thorough: Boolean,
     ): String? {
+        val priorDigests = runCatching {
+            JSONObject(settings.roomIngestDigests.first())
+        }.getOrDefault(JSONObject()).let { o ->
+            o.keys().asSequence().associateWith { k -> o.optString(k) }
+        }
+        val newDigests = mutableMapOf<String, String>()
+        var skipped = 0
         val rooms = roomDao.getAllRoomsForBackup()
         val links = sharedRoomSync.links()
         val roomsRoot = rootFilesHealed.firstOrNull { it.isDirectory && it.name == "rooms" }
@@ -519,13 +559,28 @@ class BackupUseCase @Inject constructor(
                 // back — its resurrection would undo the user's delete. Its
                 // CHILDREN are still walked below: they are separate rooms.
                 if (roomUid != null && roomUid !in deadUids) {
-                    val res = runCatching { sharedRoomSync.ingestRoomFolder(cr, dir, roomUid) }
-                        .onFailure { diag("ROOM-INGEST-FAIL rooms/$path: ${it.message}") }
-                        .getOrNull()
-                    if (res != null) {
-                        applied += res.applied
-                        placed += res.placedInRoom
-                        res.rejected.take(10).forEach { diag("ROOM-GUARD-REJECT $it") }
+                    // TARGETED INGEST: reading and merging a room folder is
+                    // the expensive, repeated part of a run. Skip a folder
+                    // whose metadata digest has not moved since this device
+                    // last ingested it — the same evidence the whole-record
+                    // fast path already trusts, applied per folder. A
+                    // thorough pass ignores this and re-reads everything.
+                    val digest = roomFolderDigest(dir)
+                    if (!thorough && digest.isNotEmpty() && priorDigests[roomUid] == digest) {
+                        skipped++
+                    } else {
+                        val res = runCatching { sharedRoomSync.ingestRoomFolder(cr, dir, roomUid) }
+                            .onFailure { diag("ROOM-INGEST-FAIL rooms/$path: ${it.message}") }
+                            .getOrNull()
+                        if (res != null) {
+                            applied += res.applied
+                            placed += res.placedInRoom
+                            res.rejected.take(10).forEach { diag("ROOM-GUARD-REJECT $it") }
+                            // Recorded only after a SUCCESSFUL ingest: a
+                            // failed read must be retried next run, never
+                            // marked as seen.
+                            if (digest.isNotEmpty()) newDigests[roomUid] = digest
+                        }
                     }
                 }
                 // Descend into rooms nested inside this one.
@@ -545,6 +600,11 @@ class BackupUseCase @Inject constructor(
             val dir = runCatching {
                 DocumentFile.fromTreeUri(context, Uri.parse(link.uri))
             }.getOrNull() ?: continue
+            val linkDigest = roomFolderDigest(dir)
+            if (!thorough && linkDigest.isNotEmpty() && priorDigests[link.roomUid] == linkDigest) {
+                skipped++
+                continue
+            }
             val res = runCatching { sharedRoomSync.ingestRoomFolder(cr, dir, link.roomUid) }
                 .onFailure { diag("ROOM-INGEST-FAIL linked ${link.roomUid.take(8)}: ${it.message}") }
                 .getOrNull() ?: continue
@@ -557,10 +617,20 @@ class BackupUseCase @Inject constructor(
                 sharedRoomSync.updateLink(link.roomUid) { it.copy(joined = true) }
             }
         }
+        // Remember what was successfully read, so the next run can skip it.
+        // A thorough pass rewrites every digest it touched, which also heals
+        // any entry that had drifted from reality.
+        newDigests.forEach { (uid, d) -> settings.setRoomIngestDigest(uid, d) }
         if (applied > 0) {
             diag("SHARED-ROOMS applied $applied change(s), placed $placed metric panel(s) in rooms")
         }
-        return if (applied > 0) "$applied shared-room change(s) pulled" else null
+        if (skipped > 0) diag("SHARED-ROOMS skipped $skipped unchanged folder(s)")
+        return when {
+            applied > 0 && skipped > 0 ->
+                "$applied shared-room change(s) pulled · $skipped unchanged room(s) skipped"
+            applied > 0 -> "$applied shared-room change(s) pulled"
+            else -> null
+        }
     }
 
     /**
@@ -1371,6 +1441,12 @@ class BackupUseCase @Inject constructor(
         // hours, never forever.
         val fullPassDue =
             System.currentTimeMillis() - settings.lastFullSyncAt.first() > 24 * 60 * 60_000L
+        // THOROUGH: re-read every room folder regardless of its digest. The
+        // user asking (manual), a heal, or the daily cadence — so a missed
+        // change vector can cost hours of staleness at worst, never
+        // permanent drift. Everything else may skip folders that have not
+        // moved, which is the common case by far.
+        val thoroughRun = trigger == "manual" || healVerifyRun || fullPassDue || !initialized
         if (trigger != "manual" && initialized && !healVerifyRun && !fullPassDue) {
             val fp = computeSyncFingerprint(folderUri, rootFiles)
             if (fp == settings.syncFingerprint.first()) {
@@ -1465,7 +1541,7 @@ class BackupUseCase @Inject constructor(
         // Runs after the main ingest (parents may have just arrived there) and
         // BEFORE any export, so a locally deleted shared room is severed
         // before its tombstone could ever reach the shared folder.
-        val sharedIngestSummary = runCatching { sharedRoomsIngestPass(cr, rootFilesHealed) }
+        val sharedIngestSummary = runCatching { sharedRoomsIngestPass(cr, rootFilesHealed, thoroughRun) }
             .onFailure { diag("SHARED-ROOMS-FAIL ${it.message}") }
             .getOrNull()
         mark("shared-rooms")

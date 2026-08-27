@@ -34,13 +34,30 @@ class BackupRunner @Inject constructor(
     private val _state = MutableStateFlow<State>(State.Idle)
     val state: StateFlow<State> = _state.asStateFlow()
 
-    fun start(trigger: String) {
-        if (_state.value is State.Running) return
+    /** One pending follow-up run, at most. A check the user is waiting on
+     *  must not be swallowed because a scheduled sweep happened to be in
+     *  flight — it waits its turn instead of vanishing. More than one
+     *  pending request collapses to one: they would do the same work. */
+    @Volatile
+    private var pending: String? = null
+
+    fun start(trigger: String, queueIfBusy: Boolean = false) {
+        if (_state.value is State.Running) {
+            if (queueIfBusy) pending = trigger
+            return
+        }
         _state.value = State.Running(System.currentTimeMillis())
         scope.launch {
             _state.value = when (val result = backupUseCase(trigger = trigger)) {
                 is BackupResult.Success -> State.Done(result.filesWritten, result.filesCopied)
                 is BackupResult.Error   -> State.Failed(result.message)
+            }
+            // The run that was in flight may have started BEFORE the change
+            // the queued request cares about — so it runs, rather than being
+            // assumed redundant. Its own fast path makes that cheap.
+            pending?.let { next ->
+                pending = null
+                start(next)
             }
         }
     }

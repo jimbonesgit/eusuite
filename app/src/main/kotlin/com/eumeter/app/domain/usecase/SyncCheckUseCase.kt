@@ -23,12 +23,28 @@ class SyncCheckUseCase @Inject constructor(
     @Volatile
     private var lastRequestAt = 0L
 
-    suspend fun request(reason: String) {
+    /**
+     * A check the user is WAITING ON — opening a standing note is the case
+     * that matters (Jim): you open it to read the latest, so an inbound
+     * check must not be swallowed by a debounce meant for background ticks.
+     *
+     * Priority requests differ in three ways from routine ones:
+     *  - they use a much shorter debounce (a burst still collapses, but two
+     *    deliberate opens seconds apart both check);
+     *  - they are QUEUED when a run is already going, instead of vanishing —
+     *    the pending check runs the moment the current one finishes;
+     *  - they fire whenever a folder is linked, not only in "sync" mode.
+     *    Freshness on open is about the moment, not the schedule.
+     */
+    suspend fun request(reason: String, priority: Boolean = false) {
         val now = System.currentTimeMillis()
-        if (now - lastRequestAt < 30_000) return
-        if (settings.backupSchedule.first() != "sync") return
+        val window = if (priority) 3_000L else 30_000L
+        if (now - lastRequestAt < window) return
+        // Routine nudges stay opt-in via the sync schedule; a check the user
+        // is waiting on only needs somewhere to read from.
+        if (!priority && settings.backupSchedule.first() != "sync") return
         if (settings.storageFolderUri.first() == null) return
         lastRequestAt = now
-        backupRunner.start("check-$reason")
+        backupRunner.start("check-$reason", queueIfBusy = priority)
     }
 }

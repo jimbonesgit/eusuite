@@ -260,7 +260,7 @@ class HomeViewModel @Inject constructor(
         // Freshness nudge (SYNC_ENGINE_SPEC.md §10.5): entering a room is a
         // moment other participants' changes matter — same cheap fingerprint
         // check as opening a standing note.
-        viewModelScope.launch { syncCheck.request("room-open") }
+        viewModelScope.launch { syncCheck.request("room-open", priority = true) }
     }
 
     /** System back inside a room: return to the frame it was entered from. */

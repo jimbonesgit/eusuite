@@ -405,6 +405,29 @@ class SettingsDataStore @Inject constructor(
     private val layoutSigKey = stringPreferencesKey("layout_snapshot_sig")
     private val layoutStampKey = longPreferencesKey("layout_snapshot_stamp")
 
+    // ── Per-room ingest digests (targeted sync) ──────────────────────────
+    // roomUid → the folder's metadata digest as of the last time this device
+    // INGESTED it. A run skips a room folder whose digest has not moved,
+    // instead of re-reading and re-merging every folder every time. Cleared
+    // by a full pass, which re-reads everything regardless.
+    private val roomIngestDigestsKey = stringPreferencesKey("room_ingest_digests")
+
+    val roomIngestDigests: Flow<String> = context.dataStore.data
+        .map { prefs -> prefs[roomIngestDigestsKey] ?: "{}" }
+
+    suspend fun setRoomIngestDigest(roomUid: String, digest: String) {
+        context.dataStore.edit { prefs ->
+            val o = runCatching { org.json.JSONObject(prefs[roomIngestDigestsKey] ?: "{}") }
+                .getOrDefault(org.json.JSONObject())
+            o.put(roomUid, digest)
+            prefs[roomIngestDigestsKey] = o.toString()
+        }
+    }
+
+    suspend fun clearRoomIngestDigests() {
+        context.dataStore.edit { it[roomIngestDigestsKey] = "{}" }
+    }
+
     val layoutSnapshotSig: Flow<String?> = context.dataStore.data
         .map { prefs -> prefs[layoutSigKey] }
 
