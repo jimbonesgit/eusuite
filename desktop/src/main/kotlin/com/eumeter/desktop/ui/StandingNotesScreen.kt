@@ -114,10 +114,58 @@ private fun StandingEditor(store: DesktopStore, metric: JSONObject) {
     val buried: List<JSONObject> = analysis.buriedTipUids
         .mapNotNull { uid -> versions.firstOrNull { it.strOrNull("uid") == uid } }
 
+    // AUTO-MERGE (same engine as the phone): additions and deletions in
+    // different places combine themselves; only lines both sides rewrote
+    // differently are left for the user. Offered as one click rather than
+    // applied silently — on desktop the text is right there in an editor
+    // the user may be looking at.
+    val autoMerge: Pair<String, JSONObject>? = remember(versions.size, current) {
+        val currentUid = analysis.currentUid
+        val fork = buried.firstOrNull()
+        val forkUid = fork?.strOrNull("uid")
+        if (currentUid == null || fork == null || forkUid == null) return@remember null
+        val graph = versions.filter { it.strOrNull("uid") != null }.map { v ->
+            com.eumeter.app.domain.sync.VersionGraph.V(
+                uid = v.optString("uid"),
+                parents = com.eumeter.app.domain.sync.VersionGraph.parentsOf(v.strOrNull("basedOnUids")),
+                stamp = v.timestampMs,
+                writerId = v.strOrNull("writerId") ?: "",
+            )
+        }
+        val baseUid = com.eumeter.app.domain.sync.VersionGraph
+            .commonAncestor(graph, currentUid, forkUid) ?: return@remember null
+        val base = versions.firstOrNull { it.strOrNull("uid") == baseUid } ?: return@remember null
+        val res = com.eumeter.app.domain.sync.TextMerge.merge(
+            base = base.strOrNull("valueText") ?: "",
+            mine = current,
+            theirs = fork.strOrNull("valueText") ?: "",
+        )
+        if (res.clean && res.merged != current) res.merged to fork else null
+    }
+
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Text(metric.optString("name"), style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.height(8.dp))
+        autoMerge?.let { (mergedText, _) ->
+            Surface(
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            ) {
+                Column(Modifier.padding(12.dp)) {
+                    Text(
+                        "A parallel edit merges cleanly with this one — different " +
+                            "lines changed on each side.",
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                    Button(
+                        onClick = { text = mergedText },
+                        modifier = Modifier.padding(top = 6.dp),
+                    ) { Text("Merge them") }
+                }
+            }
+        }
         buried.forEach { fork ->
             Surface(
                 color = WarmError.copy(alpha = 0.12f),

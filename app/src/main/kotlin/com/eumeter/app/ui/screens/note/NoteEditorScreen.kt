@@ -266,6 +266,37 @@ fun NoteEditorScreen(
             // A parallel version from another device exists that this text
             // does NOT include (VersionGraph). Shown until the next save,
             // which records it as reviewed. Never silent, never blocking.
+            // A merge just happened: say so, briefly. The text changing under
+            // the user with no explanation would be worse than the manual
+            // work it replaced — they should know their note absorbed
+            // someone else's edits, and that both are in the history.
+            val autoMergedAt by viewModel.autoMergedAt.collectAsStateWithLifecycle()
+            var mergeNoticeVisible by remember { mutableStateOf(false) }
+            LaunchedEffect(autoMergedAt) {
+                if (autoMergedAt > 0L) {
+                    mergeNoticeVisible = true
+                    kotlinx.coroutines.delay(6_000)
+                    mergeNoticeVisible = false
+                }
+            }
+            if (mergeNoticeVisible) {
+                androidx.compose.material3.Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = "Merged with another device's edits — both versions " +
+                            "are kept in history.",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(12.dp),
+                    )
+                }
+            }
+
             val forkVersions by viewModel.forks.collectAsStateWithLifecycle()
             forkVersions.forEach { fork ->
                 androidx.compose.material3.Surface(
@@ -277,8 +308,9 @@ fun NoteEditorScreen(
                 ) {
                     Column(Modifier.padding(12.dp)) {
                         Text(
-                            text = "Parallel edit from ${fork.deviceName} — not in the text below. " +
-                                "Merge what you want to keep, then save.",
+                            text = "${fork.deviceName} changed some of the same lines, so " +
+                                "this one needs you. Their version is below — fold in " +
+                                "what you want and save.",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.error,
                         )

@@ -43,6 +43,34 @@ object VersionGraph {
         parents.filter { it.isNotBlank() }.distinct()
             .takeIf { it.isNotEmpty() }?.joinToString(SEPARATOR)
 
+    /**
+     * The nearest version BOTH [a] and [b] descend from — the base a
+     * three-way merge needs to tell "you added this line" apart from "they
+     * deleted it". Walks each side's ancestry and takes the common one with
+     * the highest stamp (nearest, not just any).
+     *
+     * Null when the two share no ancestry at all (legacy rows that predate
+     * parent tracking): with no base there is nothing to reason from, so
+     * the caller must fall back to showing both.
+     */
+    fun commonAncestor(versions: List<V>, a: String, b: String): String? {
+        val byUid = versions.associateBy { it.uid }
+        fun ancestry(start: String): Set<String> {
+            val seen = mutableSetOf<String>()
+            val queue = ArrayDeque(listOf(start))
+            var hops = 0
+            while (queue.isNotEmpty() && hops++ < 100_000) {
+                val uid = queue.removeFirst()
+                if (!seen.add(uid)) continue
+                byUid[uid]?.parents?.forEach { queue.addLast(it) }
+            }
+            return seen
+        }
+        val shared = ancestry(a) intersect ancestry(b)
+        return shared.mapNotNull { byUid[it] }
+            .maxByOrNull { it.stamp }?.uid
+    }
+
     fun analyze(versions: List<V>): Analysis {
         if (versions.isEmpty()) return Analysis(null, emptyList())
         val byUid = versions.associateBy { it.uid }

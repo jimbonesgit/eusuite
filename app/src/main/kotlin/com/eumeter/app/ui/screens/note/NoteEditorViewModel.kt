@@ -199,11 +199,95 @@ class NoteEditorViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Three-way merges any incoming fork into the current text, using the
+     * version both sides descend from as the base. Returns true when it
+     * merged and saved — the caller then has nothing left to surface.
+     *
+     * Deliberately conservative about when it runs:
+     *  - only when the editor is CLEAN. A dirty editor means the user is
+     *    mid-sentence; rewriting their text under the cursor would be worse
+     *    than any merge is good. Their save forks as before, and the merge
+     *    happens then instead.
+     *  - only when a common ancestor exists. Legacy rows predating parent
+     *    tracking have no base, and a merge without one is a guess.
+     *  - only when the merge is CLEAN. A conflict is exactly the case that
+     *    needs judgement, so it falls through to the banner rather than
+     *    writing conflict markers into someone's prose behind their back.
+     *
+     * The merge result is saved as a normal version listing BOTH tips as
+     * parents, so it resolves the fork structurally — the same shape a
+     * manual merge produced, just without the manual part.
+     */
+    private suspend fun tryAutoMerge(): Boolean {
+        if (isDirty) return false
+        val versions = metricRepository
+            .getRawEntriesInRange(metricId, 0, Long.MAX_VALUE)
+            .filter { !it.isReset && !it.isSummary && it.uid != null }
+        val graphVersions = versions.map {
+            com.eumeter.app.domain.sync.VersionGraph.V(
+                uid = it.uid!!,
+                parents = com.eumeter.app.domain.sync.VersionGraph.parentsOf(it.basedOnUids),
+                stamp = it.timestamp,
+                writerId = it.writerId ?: "",
+            )
+        }
+        val analysis = com.eumeter.app.domain.sync.VersionGraph.analyze(graphVersions)
+        val currentUid = analysis.currentUid ?: return false
+        val forkUid = analysis.buriedTipUids.firstOrNull() ?: return false
+        val byUid = versions.associateBy { it.uid }
+        val current = byUid[currentUid] ?: return false
+        val fork = byUid[forkUid] ?: return false
+        val baseUid = com.eumeter.app.domain.sync.VersionGraph
+            .commonAncestor(graphVersions, currentUid, forkUid) ?: return false
+        val base = byUid[baseUid] ?: return false
+
+        val result = com.eumeter.app.domain.sync.TextMerge.merge(
+            base = base.valueText ?: "",
+            mine = current.valueText ?: "",
+            theirs = fork.valueText ?: "",
+        )
+        if (!result.clean) return false
+        // Nothing actually differed — the fork added no content.
+        if (result.merged == (current.valueText ?: "")) return false
+
+        val parents = com.eumeter.app.domain.sync.VersionGraph.parentsCsv(
+            listOf(currentUid, forkUid),
+        )
+        val newUid = com.eumeter.app.domain.sync.SyncStamp.newUid()
+        headUid = newUid
+        savedContent = result.merged
+        _pages.value = parsePages(result.merged)
+        _selectedPageIndex.value = _selectedPageIndex.value.coerceIn(0, _pages.value.lastIndex)
+        _forks.value = emptyList()
+        _autoMergedAt.value = System.currentTimeMillis()
+        saveScope.launch {
+            logMetricEntry(
+                metricId = metricId,
+                valueText = result.merged,
+                uid = newUid,
+                basedOnUids = parents,
+            )
+        }
+        return true
+    }
+
+    /** Set when a merge just happened, so the UI can say so quietly rather
+     *  than letting the text change under the user with no explanation. */
+    private val _autoMergedAt = MutableStateFlow(0L)
+    val autoMergedAt: StateFlow<Long> = _autoMergedAt.asStateFlow()
+
     /** Foreign changes were just ingested. Refresh the fork banner; an
      *  UNTOUCHED editor also follows the world (reload) — a dirty one keeps
      *  the user's text, and their save forks against the newcomer, which the
      *  banner then surfaces. */
     private suspend fun onExternalChange() {
+        // AUTO-MERGE FIRST (Jim: git has done line management well for
+        // ages — don't hand the user two documents and call it a feature).
+        // Most concurrent edits are additions and deletions in different
+        // places; those combine themselves. Only genuinely contradictory
+        // edits — the same line rewritten two ways — still need a person.
+        if (tryAutoMerge()) return
         refreshForks()
         if (isDirty) return
         val latest = metricRepository.getLatestEntry(metricId)?.takeIf { !it.isReset }
