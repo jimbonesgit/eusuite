@@ -1,0 +1,245 @@
+package com.eumeter.desktop.ui
+
+import com.eumeter.desktop.model.T
+import com.eumeter.desktop.model.isLive
+import com.eumeter.desktop.model.intOrNull
+import com.eumeter.desktop.model.lngOrNull
+import com.eumeter.desktop.model.strOrNull
+import com.eumeter.desktop.model.timestampMs
+import com.eumeter.desktop.store.DesktopStore
+import com.eumeter.ui.log.LogAnnotation
+import com.eumeter.ui.log.LogAudio
+import com.eumeter.ui.log.LogHue
+import com.eumeter.ui.log.LogNote
+import com.eumeter.ui.log.LogPulse
+import com.eumeter.ui.log.LogSession
+import com.eumeter.ui.log.LogSource
+import com.eumeter.ui.log.LogSurveyResponse
+import com.eumeter.ui.model.PanelEntry
+import com.eumeter.ui.model.PanelInputType
+import com.eumeter.ui.model.PanelMetric
+import org.json.JSONObject
+
+/**
+ * Builds the shared [LogSource] from the folder's export rows.
+ *
+ * The desktop half of the log, and deliberately nothing more: it reads rows
+ * and shapes them. Which entries belong in the timeline, what Browse counts,
+ * how the grid buckets — all of that is the shared engine's, because the
+ * desktop log answering those questions for itself is how it ended up 191
+ * lines against the phone's 3,594.
+ *
+ * Ids follow the same convention as [HomeAdapter]: the record is uid-keyed,
+ * the shared models are id-keyed, so row ids are used where present with a
+ * stable positional fallback. The mapping is local to rendering and never
+ * written back.
+ */
+class LogAdapter(private val store: DesktopStore) {
+
+    private fun inputTypeOf(raw: String?): PanelInputType =
+        runCatching { PanelInputType.valueOf((raw ?: "").uppercase()) }
+            .getOrDefault(PanelInputType.STRING)
+
+    private fun idOf(row: JSONObject, index: Int): Long =
+        row.lngOrNull("id") ?: (index + 1).toLong()
+
+    private fun metrics(): Pair<List<PanelMetric>, Map<String, Long>> {
+        val idByUid = mutableMapOf<String, Long>()
+        val list = store.rows(T.METRICS).filter { it.isLive }.mapIndexed { i, row ->
+            val id = idOf(row, i)
+            row.strOrNull("uid")?.let { idByUid[it] = id }
+            PanelMetric(
+                id = id,
+                name = row.optString("name"),
+                inputType = inputTypeOf(row.strOrNull("inputType")),
+                surveyId = row.lngOrNull("surveyId"),
+                config = row.strOrNull("config"),
+                unit = row.strOrNull("unit"),
+                icon = row.strOrNull("icon"),
+                completeColorHex = row.strOrNull("completeColorHex"),
+                incompleteColorHex = row.strOrNull("incompleteColorHex"),
+                description = row.strOrNull("description"),
+                groupTag = row.strOrNull("groupTag"),
+                tags = row.strOrNull("tags"),
+                isArchived = row.optBoolean("isArchived"),
+                lifecycleLog = row.strOrNull("lifecycleLog"),
+            )
+        }
+        return list to idByUid
+    }
+
+    /** roomUid -> id, and the names browse folders and session rows show. */
+    private fun rooms(): Pair<Map<String, Long>, Map<Long, String>> {
+        val idByUid = mutableMapOf<String, Long>()
+        val names = mutableMapOf<Long, String>()
+        store.rows(T.ROOMS)
+            .filter { it.isLive && !it.optBoolean("isArchived") }
+            .forEachIndexed { i, row ->
+                val id = idOf(row, i)
+                row.strOrNull("uid")?.let { idByUid[it] = id }
+                names[id] = row.optString("name").ifBlank { "Room" }
+            }
+        return idByUid to names
+    }
+
+    fun source(): LogSource {
+        val (metricList, metricIdByUid) = metrics()
+        val (roomIdByUid, roomNames) = rooms()
+
+        fun roomIdOf(row: JSONObject): Long? =
+            row.strOrNull("roomUid")?.let { roomIdByUid[it] } ?: row.lngOrNull("roomId")
+
+        val entries = store.rows(T.ENTRIES).filter { it.isLive }.mapNotNull { row ->
+            val metricId = metricIdByUid[row.strOrNull("metricUid") ?: return@mapNotNull null]
+                ?: return@mapNotNull null
+            PanelEntry(
+                metricId = metricId,
+                timestamp = row.timestampMs,
+                valueNumeric = row.opt("valueNumeric")?.takeIf { !row.isNull("valueNumeric") }
+                    ?.let { (it as? Number)?.toDouble() },
+                valueInt = row.lngOrNull("valueInt"),
+                valueBool = row.opt("valueBool")?.takeIf { !row.isNull("valueBool") } as? Boolean,
+                valueText = row.strOrNull("valueText"),
+                note = row.strOrNull("note"),
+                isSummary = row.optBoolean("isSummary"),
+                isReset = row.optBoolean("isReset"),
+                isBackfill = row.optBoolean("isBackfill"),
+                tags = row.strOrNull("tags"),
+                sessionId = row.lngOrNull("sessionId"),
+                tzOffsetMin = row.intOrNull("tzOffsetMin"),
+                uid = row.strOrNull("uid"),
+            )
+        }
+
+        val notes = store.rows(T.NOTES).filter { it.isLive }.mapIndexed { i, row ->
+            LogNote(
+                id = idOf(row, i),
+                uid = row.optString("uid"),
+                text = row.optString("text"),
+                timestamp = row.timestampMs,
+                type = row.strOrNull("type") ?: "FREE_NOTE",
+                tags = row.strOrNull("tags"),
+                tzOffsetMin = row.intOrNull("tzOffsetMin"),
+                sessionId = row.lngOrNull("sessionId"),
+                roomId = roomIdOf(row),
+                inRoomOnly = row.optBoolean("inRoomOnly"),
+                periodAnchor = row.strOrNull("periodAnchor"),
+            )
+        }
+
+        val hues = store.rows(T.HUES).filter { it.isLive }.mapIndexed { i, row ->
+            LogHue(
+                id = idOf(row, i),
+                uid = row.optString("uid"),
+                colorArgb = row.optInt("colorArgb"),
+                timestamp = row.timestampMs,
+                tags = row.strOrNull("tags"),
+                tzOffsetMin = row.intOrNull("tzOffsetMin"),
+                sessionId = row.lngOrNull("sessionId"),
+                roomId = roomIdOf(row),
+                inRoomOnly = row.optBoolean("inRoomOnly"),
+            )
+        }
+
+        val audio = store.rows(T.AUDIO).filter { it.isLive }.mapIndexed { i, row ->
+            LogAudio(
+                id = idOf(row, i),
+                uid = row.optString("uid"),
+                filePath = row.optString("filePath"),
+                durationMs = row.optLong("durationMs"),
+                timestamp = row.timestampMs,
+                text = row.strOrNull("text"),
+                tags = row.strOrNull("tags"),
+                tzOffsetMin = row.intOrNull("tzOffsetMin"),
+                sessionId = row.lngOrNull("sessionId"),
+                roomId = roomIdOf(row),
+                inRoomOnly = row.optBoolean("inRoomOnly"),
+            )
+        }
+
+        val pulses = store.rows(T.PULSES).filter { it.isLive }.mapIndexed { i, row ->
+            LogPulse(
+                id = idOf(row, i),
+                uid = row.optString("uid"),
+                timestamp = row.timestampMs,
+                value = row.opt("value")?.takeIf { !row.isNull("value") }
+                    ?.let { (it as? Number)?.toDouble() },
+                note = row.strOrNull("note"),
+                tags = row.strOrNull("tags"),
+                tzOffsetMin = row.intOrNull("tzOffsetMin"),
+                sessionId = row.lngOrNull("sessionId"),
+                roomId = roomIdOf(row),
+                inRoomOnly = row.optBoolean("inRoomOnly"),
+            )
+        }
+
+        val sessions = store.rows(T.SESSIONS).filter { it.isLive }.mapIndexed { i, row ->
+            val roomId = roomIdOf(row) ?: 0L
+            LogSession(
+                id = idOf(row, i),
+                uid = row.optString("uid"),
+                roomId = roomId,
+                roomName = roomNames[roomId] ?: "Room",
+                startedAt = row.lngOrNull("startedAt") ?: row.timestampMs,
+                endedAt = row.lngOrNull("endedAt"),
+                note = row.strOrNull("note"),
+                tzOffsetMin = row.intOrNull("tzOffsetMin"),
+            )
+        }
+
+        val surveyTitles = store.rows("surveys").filter { it.isLive }
+            .mapIndexed { i, row -> idOf(row, i) to row.optString("title") }
+            .toMap()
+        val responses = store.rows("surveyResponses").filter { it.isLive }
+            .mapIndexed { i, row ->
+                val surveyId = row.lngOrNull("surveyId") ?: 0L
+                LogSurveyResponse(
+                    id = idOf(row, i),
+                    uid = row.optString("uid"),
+                    surveyId = surveyId,
+                    surveyTitle = surveyTitles[surveyId] ?: "Survey",
+                    timestamp = row.lngOrNull("completedAt") ?: row.timestampMs,
+                    tzOffsetMin = row.intOrNull("tzOffsetMin"),
+                    roomId = roomIdOf(row),
+                )
+            }
+
+        val annotations = store.rows(T.ANNOTATIONS).filter { it.isLive }.mapIndexed { i, row ->
+            LogAnnotation(
+                id = idOf(row, i),
+                uid = row.optString("uid"),
+                targetKind = row.optString("targetKind"),
+                targetId = row.optLong("targetId"),
+                text = row.optString("text"),
+                timestamp = row.timestampMs,
+            )
+        }
+
+        return LogSource(
+            metrics = metricList,
+            entries = entries,
+            notes = notes,
+            hues = hues,
+            audio = audio,
+            pulses = pulses,
+            sessions = sessions,
+            surveyResponses = responses,
+            annotations = annotations,
+            roomNames = roomNames,
+        )
+    }
+
+    /**
+     * Metrics owned by a room, whose entries belong to that room rather than
+     * the general streams. Mirrors the phone's rule; without it, room data
+     * leaks into the main timeline and breaks the separation the record
+     * itself keeps.
+     */
+    fun roomOwnedMetricIds(): Set<Long> {
+        val (_, metricIdByUid) = metrics()
+        return store.rows(T.METRICS)
+            .filter { it.isLive && it.strOrNull("roomUid") != null }
+            .mapNotNull { metricIdByUid[it.strOrNull("uid") ?: return@mapNotNull null] }
+            .toSet()
+    }
+}

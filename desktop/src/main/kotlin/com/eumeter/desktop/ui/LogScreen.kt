@@ -2,22 +2,29 @@ package com.eumeter.desktop.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,166 +33,550 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.eumeter.desktop.model.T
-import com.eumeter.desktop.model.dayKeyOf
 import com.eumeter.desktop.model.formatAt
-import com.eumeter.desktop.model.intOrNull
-import com.eumeter.desktop.model.isLive
-import com.eumeter.desktop.model.rowUid
-import com.eumeter.desktop.model.strOrNull
-import com.eumeter.desktop.model.timestampMs
 import com.eumeter.desktop.store.DesktopStore
+import com.eumeter.ui.log.BrowseCategory
+import com.eumeter.ui.log.GridPeriodUnit
+import com.eumeter.ui.log.LogEntry
+import com.eumeter.ui.log.LogEntryKind
+import com.eumeter.ui.log.LogFilter
+import com.eumeter.ui.log.LogViewMode
+import com.eumeter.ui.log.MetricScope
+import com.eumeter.ui.log.buildLogState
+import com.eumeter.ui.util.label
 import org.json.JSONObject
 
-private data class LogItem(
-    val table: String,
-    val uid: String,
-    val ts: Long,
-    val tzOffsetMin: Int?,
-    val kindLabel: String,
-    val title: String,
-    val body: String?,
-    val tags: String?,
-    val accent: Color?,
-)
-
+/**
+ * The log — Browse, Timeline and Grid, the same three the phone has.
+ *
+ * Everything that decides WHAT you see comes from :ui-core's log engine.
+ * This file is the desktop rendering of that state plus the desktop-shaped
+ * controls; it holds no filtering or counting rules of its own, because the
+ * previous desktop log holding its own rules is why it had drifted to a
+ * flat list with none of the phone's structure.
+ */
 @Composable
 fun LogScreen(store: DesktopStore) {
-    var filter by remember { mutableStateOf<String?>(null) }
-    var editing by remember { mutableStateOf<LogItem?>(null) }
+    val revision by store.revision.collectAsState()
+    val adapter = remember(store) { LogAdapter(store) }
 
-    val metricNames = store.rows(T.METRICS).associate { it.optLong("id") to it.optString("name") }
-    val items = buildList {
-        store.rows(T.PULSES).filter { it.isLive }.forEach { r ->
-            add(LogItem(T.PULSES, r.rowUid, r.timestampMs, r.intOrNull("tzOffsetMin"),
-                "pulse", "pulse ${r.optInt("score")}", r.strOrNull("note"), r.strOrNull("tags"), AmberGlow))
-        }
-        store.rows(T.NOTES).filter { it.isLive && it.optString("type") != "PERIOD_REPORT" }.forEach { r ->
-            val word = r.optString("type") == "WORD"
-            add(LogItem(T.NOTES, r.rowUid, r.timestampMs, r.intOrNull("tzOffsetMin"),
-                if (word) "word" else "note",
-                if (word) r.optString("text") else "quick note",
-                if (word) null else r.strOrNull("text"), r.strOrNull("tags"), null))
-        }
-        store.rows(T.HUES).filter { it.isLive }.forEach { r ->
-            add(LogItem(T.HUES, r.rowUid, r.timestampMs, r.intOrNull("tzOffsetMin"),
-                "hue", "hue", null, r.strOrNull("tags"), Color(r.optInt("colorArgb"))))
-        }
-        store.rows(T.AUDIO).filter { it.isLive }.forEach { r ->
-            val secs = (r.optLong("durationMs") / 1000)
-            add(LogItem(T.AUDIO, r.rowUid, r.timestampMs, r.intOrNull("tzOffsetMin"),
-                "audio", "recording %d:%02d".format(secs / 60, secs % 60),
-                r.strOrNull("text"), r.strOrNull("tags"), null))
-        }
-        store.rows(T.ENTRIES).filter { it.isLive && !it.optBoolean("isSummary") && !it.optBoolean("isReset") }
-            .forEach { r ->
-                val name = metricNames[r.optLong("metricId")] ?: "metric"
-                val value = r.strOrNull("valueText")
-                    ?: r.opt("valueNumeric")?.takeIf { !r.isNull("valueNumeric") }?.toString()
-                    ?: r.opt("valueInt")?.takeIf { !r.isNull("valueInt") }?.toString()
-                    ?: r.opt("valueBool")?.takeIf { !r.isNull("valueBool") }?.toString()
-                add(LogItem(T.ENTRIES, r.rowUid, r.timestampMs, r.intOrNull("tzOffsetMin"),
-                    "entry", listOfNotNull(name, value).joinToString(" · "),
-                    r.strOrNull("note"), r.strOrNull("tags"), GoldBright))
-            }
+    var mode by remember { mutableStateOf(LogViewMode.BROWSE) }
+    var filter by remember { mutableStateOf(LogFilter()) }
+    var gridUnit by remember { mutableStateOf(GridPeriodUnit.DAY) }
+    var editing by remember { mutableStateOf<LogEntry?>(null) }
+
+    val source = remember(revision) { adapter.source() }
+    val roomOwned = remember(revision) { adapter.roomOwnedMetricIds() }
+    val state = remember(source, filter, mode, gridUnit) {
+        buildLogState(
+            source = source,
+            filter = filter,
+            viewMode = mode,
+            gridUnit = gridUnit,
+            roomOwnedMetricIds = roomOwned,
+        )
     }
-        .filter { filter == null || it.kindLabel == filter }
-        .sortedByDescending { it.ts }
 
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-            listOf(null, "pulse", "note", "word", "hue", "audio", "entry").forEach { f ->
+    Column(Modifier.fillMaxSize().padding(16.dp)) {
+        // ── View toggle ─────────────────────────────────────────────────
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LogViewMode.entries.forEach { m ->
                 FilterChip(
-                    selected = filter == f,
-                    onClick = { filter = f },
-                    label = { Text(f ?: "all") },
-                    modifier = Modifier.padding(end = 8.dp),
+                    selected = mode == m,
+                    onClick = { mode = m },
+                    label = {
+                        Text(
+                            when (m) {
+                                LogViewMode.BROWSE -> "Browse"
+                                LogViewMode.TIMELINE -> "Timeline"
+                                LogViewMode.GRID -> "Grid"
+                            },
+                        )
+                    },
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            if (state.annotationCount > 0) {
+                Text(
+                    "${state.annotationCount} annotations",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.align(Alignment.CenterVertically),
                 )
             }
         }
-        if (items.isEmpty()) {
-            EmptyHint("Nothing here yet.")
-            return@Column
+        Spacer(Modifier.height(12.dp))
+
+        when (mode) {
+            LogViewMode.BROWSE -> BrowseView(
+                state = state,
+                onOpenKind = { kind ->
+                    filter = filter.copy(kinds = setOf(kind), metricIdNarrow = emptySet())
+                    mode = LogViewMode.TIMELINE
+                },
+                onOpenMetric = { metricId ->
+                    filter = filter.copy(
+                        kinds = setOf(LogEntryKind.METRIC),
+                        metricIdNarrow = setOf(metricId),
+                    )
+                    mode = LogViewMode.TIMELINE
+                },
+            )
+
+            LogViewMode.TIMELINE -> TimelineView(
+                state = state,
+                filter = filter,
+                onFilter = { filter = it },
+                onEdit = { editing = it },
+            )
+
+            LogViewMode.GRID -> GridView(
+                state = state,
+                gridUnit = gridUnit,
+                onUnit = { gridUnit = it },
+            )
         }
-        ScrollableList(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-            var lastDay: String? = null
-            items.forEach { item ->
-                val day = dayKeyOf(item.ts, item.tzOffsetMin)
-                if (day != lastDay) {
-                    lastDay = day
-                    item(key = "day-$day-${item.uid}") {
-                        Text(day, style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(top = 16.dp, bottom = 4.dp))
+    }
+
+    editing?.let { entry -> EditEntryDialog(store, entry) { editing = null } }
+}
+
+// ── Browse ──────────────────────────────────────────────────────────────────
+
+/** "What data do I have, and where is it?" — the index, not the stream. */
+@Composable
+private fun BrowseView(
+    state: com.eumeter.ui.log.LogState,
+    onOpenKind: (LogEntryKind) -> Unit,
+    onOpenMetric: (Long) -> Unit,
+) {
+    ScrollableList(Modifier.fillMaxSize()) {
+        if (state.browseRooms.isNotEmpty()) {
+            item {
+                Text("Rooms", style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.height(6.dp))
+            }
+            items(state.browseRooms, key = { "room-${it.id}" }) { room ->
+                Surface(
+                    color = SurfaceOverlay,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                ) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text(room.name, style = MaterialTheme.typography.bodyMedium,
+                            color = AmberGlow)
+                        Text(
+                            "${room.sessionCount} sessions" +
+                                (room.latestTs?.let { " · latest ${formatAt(it, null)}" } ?: ""),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
-                item(key = "${item.table}-${item.uid}") {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surface,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
-                            .handCursor()
-                            .clickable { editing = item },
+            }
+            item { Spacer(Modifier.height(12.dp)) }
+        }
+
+        items(state.browse, key = { it.title }) { cat -> BrowseCard(cat, onOpenKind, onOpenMetric) }
+    }
+}
+
+@Composable
+private fun BrowseCard(
+    cat: BrowseCategory,
+    onOpenKind: (LogEntryKind) -> Unit,
+    onOpenMetric: (Long) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(cat.title, style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        cat.description,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "${cat.count}",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = GoldBright,
+                )
+            }
+            cat.latestTs?.let {
+                Text(
+                    "latest ${formatAt(it, null)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Row {
+                cat.kind?.let { kind ->
+                    TextButton(onClick = { onOpenKind(kind) }) { Text("Open") }
+                }
+                if (cat.metrics.isNotEmpty()) {
+                    TextButton(onClick = { expanded = !expanded }) {
+                        Text(if (expanded) "Hide metrics" else "By metric (${cat.metrics.size})")
+                    }
+                }
+            }
+            if (expanded) {
+                cat.metrics.forEach { m ->
+                    Row(
+                        Modifier.fillMaxWidth().handCursor()
+                            .clickable { onOpenMetric(m.id) }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            item.accent?.let {
-                                Spacer(Modifier.size(10.dp).clip(CircleShape).background(it))
-                                Spacer(Modifier.width(10.dp))
-                            }
-                            Column(Modifier.weight(1f)) {
-                                Text(item.title, style = MaterialTheme.typography.bodyLarge)
-                                item.body?.takeIf { it.isNotBlank() }?.let {
-                                    Text(it, style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                item.tags?.takeIf { it.isNotBlank() }?.let {
-                                    Text(it, style = MaterialTheme.typography.bodySmall,
-                                        color = AmberGlowDim)
-                                }
-                            }
-                            Text(
-                                "${formatAt(item.ts, item.tzOffsetMin, "HH:mm")} · ${item.kindLabel}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        Text(m.label, Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(m.typeName, style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.width(8.dp))
+                        Text("${m.count}", style = MaterialTheme.typography.labelSmall,
+                            color = GoldBright)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ── Timeline ────────────────────────────────────────────────────────────────
+
+@Composable
+private fun TimelineView(
+    state: com.eumeter.ui.log.LogState,
+    filter: LogFilter,
+    onFilter: (LogFilter) -> Unit,
+    onEdit: (LogEntry) -> Unit,
+) {
+    Column(Modifier.fillMaxSize()) {
+        OutlinedTextField(
+            value = filter.query,
+            onValueChange = { onFilter(filter.copy(query = it)) },
+            label = { Text("search") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(8.dp))
+
+        // Kinds — the streams, multi-select as on the phone.
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            item {
+                FilterChip(
+                    selected = filter.kinds.size == LogEntryKind.entries.size,
+                    onClick = { onFilter(filter.copy(kinds = LogEntryKind.entries.toSet(), metricIdNarrow = emptySet())) },
+                    label = { Text("All") },
+                )
+            }
+            items(LogEntryKind.entries.toList(), key = { it.name }) { kind ->
+                FilterChip(
+                    selected = filter.kinds == setOf(kind),
+                    onClick = { onFilter(filter.copy(kinds = setOf(kind))) },
+                    label = { Text(kind.name.lowercase().replace('_', ' ')) },
+                )
+            }
+        }
+
+        if (state.allTags.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(state.allTags, key = { it }) { tag ->
+                    FilterChip(
+                        selected = tag in filter.tags,
+                        onClick = {
+                            onFilter(
+                                filter.copy(
+                                    tags = if (tag in filter.tags) filter.tags - tag
+                                    else filter.tags + tag,
+                                ),
                             )
+                        },
+                        label = { Text(tag) },
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            FilterChip(
+                selected = filter.showSystemEntries,
+                onClick = { onFilter(filter.copy(showSystemEntries = !filter.showSystemEntries)) },
+                label = { Text("System entries") },
+            )
+            Spacer(Modifier.width(6.dp))
+            listOf(
+                "Active" to MetricScope.Active,
+                "Archived" to MetricScope.Archived,
+                "All" to MetricScope.All,
+            ).forEach { (label, scope) ->
+                FilterChip(
+                    selected = filter.metricScope == scope,
+                    onClick = { onFilter(filter.copy(metricScope = scope)) },
+                    label = { Text(label) },
+                    modifier = Modifier.padding(end = 4.dp),
+                )
+            }
+            if (filter.metricIdNarrow.isNotEmpty()) {
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = { onFilter(filter.copy(metricIdNarrow = emptySet())) }) {
+                    Text("Clear metric")
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+
+        if (state.days.isEmpty()) {
+            EmptyHint("Nothing matches — widen the filters, or capture something.")
+            return@Column
+        }
+        ScrollableList(Modifier.fillMaxSize()) {
+            state.days.forEach { day ->
+                item(key = "day-${day.dateLabel}") {
+                    Text(
+                        day.dateLabel,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(top = 10.dp, bottom = 4.dp),
+                    )
+                }
+                items(day.entries, key = { entryKey(it) }) { entry ->
+                    TimelineRow(entry, onEdit)
+                }
+            }
+        }
+    }
+}
+
+private fun entryKey(entry: LogEntry): String = when (entry) {
+    is LogEntry.PulseLogEntry -> "pulse-${entry.pulse.uid}"
+    is LogEntry.NoteLogEntry -> "note-${entry.note.uid}"
+    is LogEntry.HueLogEntry -> "hue-${entry.hue.uid}"
+    is LogEntry.AudioLogEntry -> "audio-${entry.audio.uid}"
+    is LogEntry.SessionLogEntry -> "session-${entry.session.uid}"
+    is LogEntry.SurveyLogEntry -> "survey-${entry.response.uid}"
+    is LogEntry.MetricLogEntry -> "entry-${entry.entry.uid ?: entry.entry.timestamp}"
+    is LogEntry.LifecycleLogEntry -> "life-${entry.metricId}-${entry.timestamp}-${entry.event}"
+}
+
+@Composable
+private fun TimelineRow(entry: LogEntry, onEdit: (LogEntry) -> Unit) {
+    val editable = entry is LogEntry.PulseLogEntry || entry is LogEntry.NoteLogEntry ||
+        entry is LogEntry.AudioLogEntry || entry is LogEntry.MetricLogEntry
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
+            .then(if (editable) Modifier.handCursor().clickable { onEdit(entry) } else Modifier),
+    ) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            accentOf(entry)?.let { accent ->
+                Box(Modifier.size(10.dp).clip(CircleShape).background(accent))
+                Spacer(Modifier.width(8.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                Text(titleOf(entry), style = MaterialTheme.typography.bodyMedium)
+                bodyOf(entry)?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 3, overflow = TextOverflow.Ellipsis)
+                }
+                tagsOf(entry)?.let {
+                    Text(it, style = MaterialTheme.typography.labelSmall, color = AmberGlowDim)
+                }
+            }
+            Text(
+                formatAt(entry.timestamp, tzOf(entry), "HH:mm"),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+private fun titleOf(entry: LogEntry): String = when (entry) {
+    is LogEntry.PulseLogEntry -> "pulse" + (entry.pulse.value?.let { " ${it.toInt()}" } ?: "")
+    is LogEntry.NoteLogEntry -> when (entry.note.type.uppercase()) {
+        "WORD" -> entry.note.text
+        "PERIOD_REPORT" -> "period report"
+        else -> "quick note"
+    }
+    is LogEntry.HueLogEntry -> "hue"
+    is LogEntry.AudioLogEntry -> {
+        val secs = entry.audio.durationMs / 1000
+        "recording %d:%02d".format(secs / 60, secs % 60)
+    }
+    is LogEntry.SessionLogEntry -> "${entry.session.roomName} — session"
+    is LogEntry.SurveyLogEntry -> entry.response.surveyTitle
+    is LogEntry.LifecycleLogEntry ->
+        "${entry.metricName} — ${entry.event.lowercase().replace('_', ' ')}"
+    is LogEntry.MetricLogEntry -> {
+        val value = entry.entry.valueText
+            ?: entry.entry.valueNumeric?.toString()
+            ?: entry.entry.valueInt?.toString()
+            ?: entry.entry.valueBool?.let { if (it) "✓" else "✗" }
+        listOfNotNull(entry.metric.label(), value).joinToString(" · ")
+    }
+}
+
+private fun bodyOf(entry: LogEntry): String? = when (entry) {
+    is LogEntry.NoteLogEntry -> entry.note.text.takeIf { entry.note.type.uppercase() != "WORD" }
+    is LogEntry.AudioLogEntry -> entry.audio.text
+    is LogEntry.PulseLogEntry -> entry.pulse.note
+    is LogEntry.MetricLogEntry -> entry.entry.note
+    is LogEntry.SessionLogEntry -> entry.session.note
+    is LogEntry.LifecycleLogEntry -> entry.detail
+    else -> null
+}
+
+private fun tagsOf(entry: LogEntry): String? = when (entry) {
+    is LogEntry.NoteLogEntry -> entry.note.tags
+    is LogEntry.AudioLogEntry -> entry.audio.tags
+    is LogEntry.PulseLogEntry -> entry.pulse.tags
+    is LogEntry.HueLogEntry -> entry.hue.tags
+    is LogEntry.MetricLogEntry -> entry.entry.tags
+    else -> null
+}
+
+private fun tzOf(entry: LogEntry): Int? = when (entry) {
+    is LogEntry.NoteLogEntry -> entry.note.tzOffsetMin
+    is LogEntry.AudioLogEntry -> entry.audio.tzOffsetMin
+    is LogEntry.PulseLogEntry -> entry.pulse.tzOffsetMin
+    is LogEntry.HueLogEntry -> entry.hue.tzOffsetMin
+    is LogEntry.MetricLogEntry -> entry.entry.tzOffsetMin
+    is LogEntry.SessionLogEntry -> entry.session.tzOffsetMin
+    is LogEntry.SurveyLogEntry -> entry.response.tzOffsetMin
+    else -> null
+}
+
+private fun accentOf(entry: LogEntry): Color? = when (entry) {
+    is LogEntry.PulseLogEntry -> AmberGlow
+    is LogEntry.MetricLogEntry -> GoldBright
+    is LogEntry.HueLogEntry -> Color(entry.hue.colorArgb)
+    is LogEntry.SessionLogEntry -> AmberGlowDim
+    else -> null
+}
+
+// ── Grid ────────────────────────────────────────────────────────────────────
+
+/** Metrics × periods. Columns are positional: this period, −1, −2… */
+@Composable
+private fun GridView(
+    state: com.eumeter.ui.log.LogState,
+    gridUnit: GridPeriodUnit,
+    onUnit: (GridPeriodUnit) -> Unit,
+) {
+    Column(Modifier.fillMaxSize()) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            GridPeriodUnit.entries.forEach { u ->
+                FilterChip(
+                    selected = gridUnit == u,
+                    onClick = { onUnit(u) },
+                    label = { Text(u.name.lowercase().replaceFirstChar { it.uppercase() }) },
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+
+        if (state.grid.rows.isEmpty()) {
+            EmptyHint("No metrics to chart yet.")
+            return@Column
+        }
+        ScrollableList(Modifier.fillMaxSize()) {
+            items(state.grid.rows, key = { it.metric.id }) { row ->
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        row.metric.label(),
+                        Modifier.width(160.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    // Newest on the right, so time reads left-to-right.
+                    row.cells.reversed().forEach { cell ->
+                        Box(
+                            Modifier
+                                .padding(horizontal = 2.dp)
+                                .size(width = 26.dp, height = 22.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(
+                                    if (cell.hasData) AmberGlow.copy(alpha = 0.85f)
+                                    else SurfaceOverlay,
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (cell.hasData) {
+                                Text(
+                                    cell.display,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = BackgroundDeep,
+                                    maxLines = 1,
+                                )
+                            }
                         }
                     }
                 }
             }
         }
     }
+}
 
-    editing?.let { item ->
-        val textField = when (item.table) {
-            T.PULSES, T.ENTRIES -> "note"
-            T.NOTES, T.AUDIO -> "text"
-            else -> null
-        }
-        EditCaptureDialog(
-            title = item.title,
-            textLabel = textField?.let { "note" },
-            initialText = item.body ?: "",
-            initialTags = item.tags ?: "",
-            onDismiss = { editing = null },
-            onDelete = {
-                store.tombstone(item.table, item.uid)
-                editing = null
-            },
-            onSave = { text, tags ->
-                store.editRow(item.table, item.uid) {
-                    if (textField != null) {
-                        when {
-                            text.isNotBlank() -> put(textField, text)
-                            // notes.text is REQUIRED (a blank note is a delete,
-                            // not an empty field) — leave it untouched.
-                            item.table != T.NOTES -> put(textField, JSONObject.NULL)
-                        }
-                    }
-                    if (tags.isBlank()) put("tags", JSONObject.NULL) else put("tags", tags)
-                }
-                editing = null
-            },
-        )
+// ── Editing ─────────────────────────────────────────────────────────────────
+
+/** Which export table and row a timeline entry came from, for edits. */
+private fun tableAndUidOf(entry: LogEntry): Pair<String, String>? = when (entry) {
+    is LogEntry.PulseLogEntry -> T.PULSES to entry.pulse.uid
+    is LogEntry.NoteLogEntry -> T.NOTES to entry.note.uid
+    is LogEntry.AudioLogEntry -> T.AUDIO to entry.audio.uid
+    is LogEntry.MetricLogEntry -> entry.entry.uid?.let { T.ENTRIES to it }
+    else -> null
+}
+
+@Composable
+private fun EditEntryDialog(store: DesktopStore, entry: LogEntry, onClose: () -> Unit) {
+    val target = tableAndUidOf(entry) ?: return onClose()
+    val (table, uid) = target
+    val textField = when (table) {
+        T.PULSES, T.ENTRIES -> "note"
+        T.NOTES, T.AUDIO -> "text"
+        else -> null
     }
+    EditCaptureDialog(
+        title = titleOf(entry),
+        textLabel = textField?.let { "note" },
+        initialText = bodyOf(entry) ?: "",
+        initialTags = tagsOf(entry) ?: "",
+        onDismiss = onClose,
+        onDelete = { store.tombstone(table, uid); onClose() },
+        onSave = { text, tags ->
+            store.editRow(table, uid) {
+                if (textField != null) {
+                    when {
+                        text.isNotBlank() -> put(textField, text)
+                        // notes.text is REQUIRED (a blank note is a delete,
+                        // not an empty field) — leave it untouched.
+                        table != T.NOTES -> put(textField, JSONObject.NULL)
+                    }
+                }
+                if (tags.isBlank()) put("tags", JSONObject.NULL) else put("tags", tags)
+            }
+            onClose()
+        },
+    )
 }

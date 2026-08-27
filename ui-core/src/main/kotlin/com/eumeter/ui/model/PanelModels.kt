@@ -41,6 +41,10 @@ data class PanelMetric(
     val groupTag: String? = null,
     val tags: String? = null,
     val isArchived: Boolean = false,
+    /** JSON array of {event, timestamp, from?, to?} — the metric's own
+     *  history of being created, archived, unarchived or retyped. The log
+     *  renders these as lifecycle rows. */
+    val lifecycleLog: String? = null,
 )
 
 /** One recorded value. */
