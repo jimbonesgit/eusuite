@@ -1,16 +1,13 @@
 package com.eumeter.desktop.ui
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
@@ -37,7 +34,8 @@ import com.eumeter.ui.model.onSurface
 import com.eumeter.ui.model.pagesOf
 import com.eumeter.ui.model.resolvePage
 import com.eumeter.ui.panel.PanelCard
-import com.eumeter.ui.grid.GRID_COLUMNS
+import com.eumeter.ui.grid.PanelGridItem
+import com.eumeter.ui.grid.PanelGridLayout
 import org.json.JSONObject
 
 /**
@@ -167,28 +165,28 @@ fun LayoutGridScreen(store: DesktopStore, roomStore: DesktopStore?) {
 
         val gridScroll = rememberScrollState()
         Box(Modifier.fillMaxSize()) {
-            BoxWithConstraints(
+            Box(
                 Modifier.fillMaxSize().verticalScroll(gridScroll).padding(end = 12.dp),
             ) {
-                val cell = maxWidth / GRID_COLUMNS
-                val pagePanels = surfacePanels.onPage(page)
-                val gridRows = pagePanels.maxOfOrNull { it.panel.gridRow + it.panel.gridRowSpan } ?: 0
-                Box(Modifier.fillMaxWidth().height(cell * gridRows)) {
-                    pagePanels.forEach { pwm ->
-                        HomePanel(
-                            store = roomStore ?: store,
-                            pwm = pwm,
-                            doorInfo = doorInfo,
-                            modifier = Modifier
-                                .offset(x = cell * pwm.panel.gridCol, y = cell * pwm.panel.gridRow)
-                                .size(
-                                    width = cell * pwm.panel.gridColSpan,
-                                    height = cell * pwm.panel.gridRowSpan,
+                // PanelGridLayout is the phone's own grid: 8 columns, 36dp
+                // rows, 8dp gaps, spans measured in cells. Positioning panels
+                // by hand here — square cells, no gaps — is what made the
+                // grid look nothing like the phone's.
+                PanelGridLayout(
+                    items = surfacePanels.onPage(page).map { pwm ->
+                        PanelGridItem(
+                            panel = pwm.panel,
+                            content = {
+                                HomePanel(
+                                    store = roomStore ?: store,
+                                    pwm = pwm,
+                                    doorInfo = doorInfo,
                                 )
-                                .padding(4.dp),
+                            },
                         )
-                    }
-                }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
             androidx.compose.foundation.VerticalScrollbar(
                 androidx.compose.foundation.rememberScrollbarAdapter(gridScroll),

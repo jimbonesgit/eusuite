@@ -11,6 +11,7 @@ import com.eumeter.ui.model.PanelEntry
 import com.eumeter.ui.model.PanelInputType
 import com.eumeter.ui.model.PanelMetric
 import com.eumeter.ui.model.PanelWithContent
+import com.eumeter.ui.model.enrichPanels
 import com.eumeter.ui.model.RoomDoorInfo
 import org.json.JSONObject
 
@@ -66,20 +67,21 @@ class HomeAdapter(private val store: DesktopStore) {
     }
 
     /**
-     * The genuine latest entry per metric — RESETS INCLUDED.
+     * EVERY entry, resets and summaries included.
      *
-     * Resets are kept deliberately: a reset is the current state, and the
-     * decision to display nothing for it belongs to the shared rule, not
-     * here. Dropping them at this layer is what made a cleared metric show
-     * its stale pre-reset value.
+     * The value engine needs history, not just the newest row: whether a
+     * daily-reset metric has anything to show depends on which PERIOD its
+     * last entry falls in, and goal saturation depends on the entries across
+     * the goal window. Narrowing this to the latest row per metric is what
+     * left cleared metrics presenting yesterday's content as current.
      */
-    private fun latestEntries(idOf: Map<String, Long>): Map<Long, PanelEntry?> =
+    private fun allEntries(idOf: Map<String, Long>): List<PanelEntry> =
         store.rows(T.ENTRIES)
-            .filter { it.isLive && !it.optBoolean("isSummary") }
+            .filter { it.isLive }
             .mapNotNull { row ->
                 val id = idOf[row.strOrNull("metricUid") ?: return@mapNotNull null]
                     ?: return@mapNotNull null
-                id to PanelEntry(
+                PanelEntry(
                     metricId = id,
                     timestamp = row.timestampMs,
                     valueNumeric = row.opt("valueNumeric")?.takeIf { !row.isNull("valueNumeric") }
@@ -88,6 +90,7 @@ class HomeAdapter(private val store: DesktopStore) {
                     valueBool = row.opt("valueBool")?.takeIf { !row.isNull("valueBool") } as? Boolean,
                     valueText = row.strOrNull("valueText"),
                     note = row.strOrNull("note"),
+                    isSummary = row.optBoolean("isSummary"),
                     isReset = row.optBoolean("isReset"),
                     isBackfill = row.optBoolean("isBackfill"),
                     tags = row.strOrNull("tags"),
@@ -96,8 +99,6 @@ class HomeAdapter(private val store: DesktopStore) {
                     uid = row.strOrNull("uid"),
                 )
             }
-            .groupBy({ it.first }, { it.second })
-            .mapValues { (_, entries) -> entries.maxByOrNull { it.timestamp } }
 
     /**
      * Re-point a door panel at THIS record's room row.
@@ -143,7 +144,7 @@ class HomeAdapter(private val store: DesktopStore) {
     fun panels(layout: JSONObject?): List<PanelWithContent> {
         if (layout == null) return emptyList()
         val (metricsByUid, idOf) = metrics()
-        val entries = latestEntries(idOf)
+        val entries = allEntries(idOf)
 
         val roomIdOf = roomIds()
         val boxes = buildList {
@@ -170,7 +171,6 @@ class HomeAdapter(private val store: DesktopStore) {
             return PanelWithContent(
                 panel = b,
                 metrics = mine,
-                latestEntries = mine.associate { it.id to entries[it.id] },
                 metricPositions = ordered.associate { (position, metric) -> metric.id to position },
                 childPanels = childrenOf[b.id].orEmpty()
                     .sortedBy { it.positionInParent }
@@ -178,7 +178,14 @@ class HomeAdapter(private val store: DesktopStore) {
             )
         }
 
-        return boxes.filter { it.parentPanelId == null }.map { build(it) }
+        // Displayable values, goal satisfaction, saturation and
+        // active-this-period all come from the SHARED engine — the same
+        // computation the phone runs. Leaving these at their defaults is
+        // what made every compound panel render as unsatisfied grey.
+        return enrichPanels(
+            boxes.filter { it.parentPanelId == null }.map { build(it) },
+            allEntries = entries,
+        )
     }
 
     /** roomUid -> the id that room renders under. */
