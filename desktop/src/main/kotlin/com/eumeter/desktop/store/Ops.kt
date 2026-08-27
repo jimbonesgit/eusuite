@@ -38,6 +38,28 @@ object Ops {
             put("inRoomOnly", false)
         }
 
+    /**
+     * A recording that already exists in the folder's `audio/` directory.
+     *
+     * [fileName] is the bare name; the row stores `audio/<name>` exactly as
+     * BACKUP_SPEC requires, so the JSON stays self-contained and the phone
+     * resolves the file without guessing.
+     */
+    fun addAudio(
+        store: DesktopStore,
+        fileName: String,
+        durationMs: Long,
+        text: String?,
+        tags: String?,
+    ): JSONObject = store.newRow(T.AUDIO) {
+        stampCapture()
+        put("audioFile", "audio/$fileName")
+        put("durationMs", durationMs)
+        if (!text.isNullOrBlank()) put("text", text.trim())
+        if (!tags.isNullOrBlank()) put("tags", tags.trim())
+        put("inRoomOnly", false)
+    }
+
     /** A colour capture. [colorArgb] is the packed ARGB the phone stores. */
     fun logHue(store: DesktopStore, colorArgb: Int, tags: String?): JSONObject =
         store.newRow(T.HUES) {

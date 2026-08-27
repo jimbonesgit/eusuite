@@ -17,7 +17,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,7 +32,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import com.eumeter.desktop.store.DesktopStore
+import com.eumeter.desktop.store.AudioRecorder
 import com.eumeter.desktop.store.Ops
+import com.eumeter.ui.capture.HueWheel
+import com.eumeter.ui.capture.PulseScale
+import com.eumeter.ui.theme.ArcLow
 
 /**
  * The capture strip: pulse, hue, word and quick note, always within reach.
@@ -62,6 +65,7 @@ fun CaptureBar(store: DesktopStore, roomName: String? = null) {
     var hueOpen by remember { mutableStateOf(false) }
     var wordOpen by remember { mutableStateOf(false) }
     var noteOpen by remember { mutableStateOf(false) }
+    var audioOpen by remember { mutableStateOf(false) }
 
     Surface(
         color = MaterialTheme.colorScheme.surface,
@@ -77,6 +81,7 @@ fun CaptureBar(store: DesktopStore, roomName: String? = null) {
             CaptureChip("hue", ArcMid) { hueOpen = true }
             CaptureChip("word", GoldBright) { wordOpen = true }
             CaptureChip("note", OnSurfaceMuted) { noteOpen = true }
+            CaptureChip("audio", ArcLow) { audioOpen = true }
             Spacer(Modifier.weight(1f))
             Text(
                 // Where a capture will land is the one thing worth saying
@@ -92,6 +97,7 @@ fun CaptureBar(store: DesktopStore, roomName: String? = null) {
 
     if (pulseOpen) PulseDialog(store) { pulseOpen = false }
     if (hueOpen) HueDialog(store) { hueOpen = false }
+    if (audioOpen) AudioDialog(store) { audioOpen = false }
     if (wordOpen) {
         TextCaptureDialog(
             title = "Word",
@@ -134,7 +140,7 @@ private fun CaptureChip(label: String, accent: Color, onClick: () -> Unit) {
 /** Pulse: a 1–100 score, the same range the phone's arc covers. */
 @Composable
 private fun PulseDialog(store: DesktopStore, onClose: () -> Unit) {
-    var score by remember { mutableStateOf(50f) }
+    var score by remember { mutableStateOf(50) }
     var note by remember { mutableStateOf("") }
     var tags by remember { mutableStateOf("") }
     AlertDialog(
@@ -143,15 +149,15 @@ private fun PulseDialog(store: DesktopStore, onClose: () -> Unit) {
         text = {
             Column {
                 Text(
-                    "${score.toInt()}",
+                    "$score",
                     style = MaterialTheme.typography.headlineMedium,
                     color = AmberGlow,
                 )
-                Slider(
-                    value = score,
-                    onValueChange = { score = it },
-                    valueRange = 1f..100f,
-                )
+                Spacer(Modifier.height(6.dp))
+                // The phone's own precise-entry control, ported: click
+                // anywhere to jump, drag to sweep.
+                PulseScale(value = score, onValueChange = { score = it })
+                Spacer(Modifier.height(10.dp))
                 OutlinedTextField(
                     value = note, onValueChange = { note = it },
                     label = { Text("note (optional)") },
@@ -167,7 +173,7 @@ private fun PulseDialog(store: DesktopStore, onClose: () -> Unit) {
         },
         confirmButton = {
             TextButton(onClick = {
-                Ops.logPulse(store, score.toInt(), note.ifBlank { null }, tags.ifBlank { null })
+                Ops.logPulse(store, score, note.ifBlank { null }, tags.ifBlank { null })
                 onClose()
             }) { Text("Log pulse") }
         },
@@ -186,23 +192,26 @@ private fun PulseDialog(store: DesktopStore, onClose: () -> Unit) {
 private fun HueDialog(store: DesktopStore, onClose: () -> Unit) {
     var picked by remember { mutableStateOf<Color?>(null) }
     var tags by remember { mutableStateOf("") }
-    // The phone's arc runs hue 270° → 0°; these sample the same sweep.
-    val swatches = remember {
-        (0..11).map { i -> com.eumeter.ui.capture.hueColor(270f * (1f - i / 11f)) }
-    }
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text("Hue") },
         text = {
             Column {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    swatches.take(6).forEach { c -> Swatch(c, picked == c) { picked = c } }
+                // Hue by angle, saturation and value by distance from the
+                // centre — the phone's arc mapping, on the full disc a
+                // cursor can reach.
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    HueWheel(onPick = { picked = it }, selected = picked)
                 }
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    swatches.drop(6).forEach { c -> Swatch(c, picked == c) { picked = c } }
+                Spacer(Modifier.height(8.dp))
+                picked?.let { c ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(22.dp).clip(CircleShape).background(c))
+                        Spacer(Modifier.width(8.dp))
+                        Text("picked", style = MaterialTheme.typography.labelMedium)
+                    }
+                    Spacer(Modifier.height(8.dp))
                 }
-                Spacer(Modifier.height(10.dp))
                 OutlinedTextField(
                     value = tags, onValueChange = { tags = it },
                     label = { Text("tags (optional)") },
@@ -220,18 +229,6 @@ private fun HueDialog(store: DesktopStore, onClose: () -> Unit) {
             ) { Text("Log hue") }
         },
         dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
-    )
-}
-
-@Composable
-private fun Swatch(color: Color, selected: Boolean, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .size(if (selected) 40.dp else 34.dp)
-            .clip(CircleShape)
-            .background(color)
-            .handCursor()
-            .clickable { onClick() },
     )
 }
 
@@ -273,5 +270,127 @@ private fun TextCaptureDialog(
             ) { Text(confirm) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+/**
+ * Voice capture.
+ *
+ * A microphone is not a phone-only device, so audio is a first-class
+ * capture here. Recording writes straight into the folder's `audio/`
+ * directory and the row references it as `audio/<name>` exactly as
+ * BACKUP_SPEC requires, so the phone picks the recording up as its own.
+ *
+ * A note can be typed while recording, the way it can on the phone — the
+ * thought that prompted the recording is usually worth keeping next to it.
+ */
+@Composable
+private fun AudioDialog(store: DesktopStore, onClose: () -> Unit) {
+    val recorder = remember { AudioRecorder() }
+    val supported = remember { recorder.isSupported() }
+    var recording by remember { mutableStateOf(false) }
+    var elapsed by remember { mutableStateOf(0L) }
+    var savedFile by remember { mutableStateOf<java.io.File?>(null) }
+    var savedMs by remember { mutableStateOf(0L) }
+    var text by remember { mutableStateOf("") }
+    var tags by remember { mutableStateOf("") }
+
+    // Tick while recording so the duration is visibly live.
+    androidx.compose.runtime.LaunchedEffect(recording) {
+        while (recording) {
+            elapsed = recorder.elapsedMs()
+            kotlinx.coroutines.delay(200)
+        }
+    }
+    // A dialog dismissed mid-take must not leave the line open.
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { if (recorder.isRecording) recorder.stop() }
+    }
+
+    fun durationLabel(ms: Long): String {
+        val secs = ms / 1000
+        return "%d:%02d".format(secs / 60, secs % 60)
+    }
+
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Audio") },
+        text = {
+            Column {
+                if (!supported) {
+                    Text(
+                        "No microphone available on this machine.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier.size(14.dp).clip(CircleShape)
+                                .background(if (recording) ArcLow else OnSurfaceMuted),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            when {
+                                recording -> "recording  ${durationLabel(elapsed)}"
+                                savedFile != null -> "recorded  ${durationLabel(savedMs)}"
+                                else -> "ready"
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Spacer(Modifier.weight(1f))
+                        TextButton(
+                            onClick = {
+                                if (recording) {
+                                    savedMs = recorder.stop() ?: 0L
+                                    recording = false
+                                } else {
+                                    val name = "desktop-%d.wav".format(System.currentTimeMillis())
+                                    val target = java.io.File(java.io.File(store.folder, "audio"), name)
+                                    if (recorder.start(target)) {
+                                        savedFile = target
+                                        recording = true
+                                    }
+                                }
+                            },
+                        ) { Text(if (recording) "Stop" else "Record") }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                }
+                OutlinedTextField(
+                    value = text, onValueChange = { text = it },
+                    label = { Text("note (optional)") },
+                    modifier = Modifier.fillMaxWidth(), minLines = 2,
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = tags, onValueChange = { tags = it },
+                    label = { Text("tags (optional)") },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                // Only offer to save once there is a finished recording —
+                // a row pointing at a file still being written would be a
+                // reference to nothing.
+                enabled = savedFile != null && !recording,
+                onClick = {
+                    savedFile?.let { f ->
+                        Ops.addAudio(store, f.name, savedMs, text.ifBlank { null }, tags.ifBlank { null })
+                    }
+                    onClose()
+                },
+            ) { Text("Save recording") }
+        },
+        dismissButton = {
+            TextButton(onClick = {
+                if (recorder.isRecording) recorder.stop()
+                // Nothing was kept, so don't leave the file behind either.
+                if (savedFile != null) runCatching { savedFile?.delete() }
+                onClose()
+            }) { Text("Cancel") }
+        },
     )
 }
