@@ -19,6 +19,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.outlined.DataObject
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.text.input.TextFieldValue
 import com.eumeter.ui.note.NoteEditHistory
@@ -136,6 +142,9 @@ private fun StandingEditor(store: DesktopStore, metric: JSONObject) {
         mutableStateOf(TextFieldValue(current))
     }
     val history = remember(metric.rowUid, latestUid) { NoteEditHistory() }
+    var showHistory by remember(metric.rowUid) { mutableStateOf(false) }
+    var showSource by remember(metric.rowUid) { mutableStateOf(false) }
+    var showSubmit by remember(metric.rowUid) { mutableStateOf(false) }
     // The editor's text, read straight off the field — never mirrored into a
     // second state. A mirror updated by LaunchedEffect lags composition by a
     // frame, and a save in the same breath as an edit (Ctrl+S, a checklist
@@ -338,6 +347,43 @@ private fun StandingEditor(store: DesktopStore, metric: JSONObject) {
             }
             Spacer(Modifier.height(8.dp))
         }
+        // ── Top row: the phone's own actions, same order ────────────────
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Text(
+                metric.optString("name"),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+            )
+            // It's all logged anyway — let the user see it from here.
+            IconButton(onClick = { showHistory = !showHistory }) {
+                Icon(
+                    Icons.Outlined.History,
+                    contentDescription = "History",
+                    tint = if (showHistory) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            IconButton(onClick = { showSource = !showSource }) {
+                Icon(
+                    Icons.Outlined.DataObject,
+                    contentDescription = if (showSource) "Rendered view" else "View source",
+                    tint = if (showSource) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            // Submit: a quiet icon in this row — an occasional act that must
+            // not shout over the writing.
+            if (metric.optString("inputType") == "NOTE") {
+                IconButton(onClick = { showSubmit = true }) {
+                    Icon(
+                        Icons.AutoMirrored.Outlined.Send,
+                        contentDescription = "Submit",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
         NoteFormattingToolbar(
             value = field,
             onValueChange = { field = it },
@@ -353,7 +399,12 @@ private fun StandingEditor(store: DesktopStore, metric: JSONObject) {
             },
             modifier = Modifier.fillMaxWidth().weight(1f)
                 .onCommitKey(enabled = canSave, saveStyle = true) { doSave() },
-            label = { Text("current  ·  Ctrl+S saves a new version") },
+            label = {
+                Text(
+                    if (showSource) "source  ·  Ctrl+S saves a new version"
+                    else "current  ·  Ctrl+S saves a new version",
+                )
+            },
         )
         Spacer(Modifier.height(8.dp))
         Row {
@@ -369,6 +420,22 @@ private fun StandingEditor(store: DesktopStore, metric: JSONObject) {
                 modifier = Modifier.padding(top = 12.dp),
             )
         }
+        if (showSubmit) {
+            SubmitDialog(
+                onSubmit = {
+                    Ops.submitStandingNote(
+                        store, metric, text,
+                        parents = listOfNotNull(analysis.currentUid) + analysis.buriedTipUids,
+                    )
+                    showSubmit = false
+                },
+                onDismiss = { showSubmit = false },
+            )
+        }
+        // History is asked for, not forced — the writing surface is the
+        // point of this screen, and the phone keeps versions behind the
+        // History button for exactly that reason.
+        if (!showHistory) return@Column
         Spacer(Modifier.height(12.dp))
         Text("versions", style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -389,4 +456,22 @@ private fun StandingEditor(store: DesktopStore, metric: JSONObject) {
             }
         }
     }
+}
+
+/**
+ * Submit: log what stands and clear the note for the next entry.
+ *
+ * The phone's wording, because the phone's wording is what the user has
+ * learned. Submitting is an append plus a reset boundary — nothing is
+ * lost, it just moves into history.
+ */
+@Composable
+private fun SubmitDialog(onSubmit: () -> Unit, onDismiss: () -> Unit) {
+    ConfirmDialog(
+        title = "Submit",
+        body = "Logs the note to history and clears it, ready for the next entry.",
+        confirmLabel = "Submit",
+        onDismiss = onDismiss,
+        onConfirm = onSubmit,
+    )
 }

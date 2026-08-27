@@ -41,6 +41,34 @@ class AudioPlayer {
     var isPlaying: Boolean = false
         private set
 
+    /** Total length of the take being played, 0 when unknown. */
+    @Volatile
+    var durationMs: Long = 0L
+        private set
+
+    /**
+     * How far in we are.
+     *
+     * Read from the line's own frame position rather than a wall clock, so
+     * it reflects what has actually been HEARD — a clock keeps running while
+     * the buffer drains or the device stalls, and a progress bar that
+     * outruns the sound is worse than none.
+     */
+    fun positionMs(): Long {
+        val l = line ?: return 0L
+        val f = l.format
+        if (f.frameRate <= 0f) return 0L
+        return (l.longFramePosition * 1000L / f.frameRate.toLong())
+            .coerceAtMost(if (durationMs > 0) durationMs else Long.MAX_VALUE)
+    }
+
+    /** 0..1 through the take, for a progress bar. */
+    fun progress(): Float {
+        val total = durationMs
+        if (total <= 0L) return 0f
+        return (positionMs().toFloat() / total).coerceIn(0f, 1f)
+    }
+
     /** Whether this file can be played at all, without starting playback. */
     fun canPlay(file: File): Boolean = when {
         !file.isFile -> false
@@ -65,6 +93,7 @@ class AudioPlayer {
 
     fun stop() {
         isPlaying = false
+        durationMs = 0L
         runCatching { line?.stop() }
         runCatching { line?.flush() }
         runCatching { line?.close() }
@@ -91,6 +120,9 @@ class AudioPlayer {
 
         val out = AudioSystem.getSourceDataLine(pcm.format).apply { open(pcm.format); start() }
         line = out
+        durationMs = if (pcm.frameLength > 0 && pcm.format.frameRate > 0f) {
+            (pcm.frameLength * 1000L / pcm.format.frameRate.toLong())
+        } else 0L
         isPlaying = true
         worker = thread(name = "eumeter-playback", isDaemon = true) {
             runCatching {
@@ -113,8 +145,8 @@ class AudioPlayer {
     private fun playAac(file: File, onFinished: () -> Unit): Boolean {
         if (!file.hasMp4Signature()) return false
         val raf = RandomAccessFile(file, "r")
-        val track = MP4Container(raf).movie?.tracks
-            ?.filterIsInstance<AudioTrack>()?.firstOrNull()
+        val movie = MP4Container(raf).movie ?: run { raf.close(); return false }
+        val track = movie.tracks?.filterIsInstance<AudioTrack>()?.firstOrNull()
             ?: run { raf.close(); return false }
 
         val decoder = Decoder(track.decoderSpecificInfo)
@@ -130,6 +162,8 @@ class AudioPlayer {
         )
         val out = AudioSystem.getSourceDataLine(format).apply { open(format); start() }
         line = out
+        // The movie header carries the length; the track does not.
+        durationMs = runCatching { (movie.duration * 1000.0).toLong() }.getOrDefault(0L)
         isPlaying = true
         worker = thread(name = "eumeter-playback", isDaemon = true) {
             runCatching {

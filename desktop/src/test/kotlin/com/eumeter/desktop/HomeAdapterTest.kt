@@ -2,6 +2,7 @@ package com.eumeter.desktop
 
 import com.eumeter.desktop.store.DesktopStore
 import com.eumeter.desktop.ui.HomeAdapter
+import com.eumeter.desktop.ui.LogAdapter
 import com.eumeter.ui.model.doorRoomId
 import com.eumeter.ui.model.isSpacer
 import com.eumeter.ui.model.liveEntryOf
@@ -316,6 +317,57 @@ class HomeAdapterTest {
             ),
         )
         assertEquals(1, panels.size)
+    }
+
+    // ── Sessions live in room folders, not the main record ──────────────
+
+    @Test
+    fun `sessions are read from the room's own folder`() {
+        // SYMPTOM: rooms with visits showed no sessions at all. A room
+        // folder is the sole machine record of that room (separation is
+        // physical), so the main record holds NONE — reading only the main
+        // record finds nothing no matter how many visits happened.
+        seed {
+            put("rooms", JSONArray().put(JSONObject().apply {
+                put("id", 3L); put("uid", "room-a"); put("name", "Study")
+                put("updatedAt", 5L); put("writerId", "phone"); put("createdAt", 1L)
+            }))
+        }
+        val roomDir = File(File(folder, "rooms"), "study").apply { mkdirs() }
+        File(roomDir, "data.json").writeText(
+            JSONObject().apply {
+                put("version", 2)
+                put("kind", "eumeter-room-data")
+                put("rooms", JSONArray().put(JSONObject().apply {
+                    put("id", 3L); put("uid", "room-a"); put("name", "Study")
+                    put("updatedAt", 5L); put("writerId", "phone"); put("createdAt", 1L)
+                }))
+                put("roomSessions", JSONArray()
+                    .put(JSONObject().apply {
+                        put("id", 1L); put("uid", "s1"); put("roomUid", "room-a")
+                        put("startedAt", 1000L); put("endedAt", 2000L)
+                        put("updatedAt", 5L); put("writerId", "phone"); put("createdAt", 1L)
+                    })
+                    .put(JSONObject().apply {
+                        put("id", 2L); put("uid", "s2"); put("roomUid", "room-a")
+                        put("startedAt", 3000L)
+                        put("deletedAt", 4000L)   // tombstoned: must not show
+                        put("updatedAt", 5L); put("writerId", "phone"); put("createdAt", 1L)
+                    }))
+            }.toString(),
+        )
+
+        val sessions = LogAdapter(store).source().sessions
+        assertEquals("only the live session is listed", 1, sessions.size)
+        assertEquals("s1", sessions[0].uid)
+        assertEquals("and it knows which room it belongs to", "Study", sessions[0].roomName)
+    }
+
+    @Test
+    fun `a room folder with no record is skipped rather than failing`() {
+        seed { put("rooms", JSONArray()) }
+        File(File(folder, "rooms"), "empty").mkdirs()
+        LogAdapter(store).source()   // must not throw
     }
 
     @Test

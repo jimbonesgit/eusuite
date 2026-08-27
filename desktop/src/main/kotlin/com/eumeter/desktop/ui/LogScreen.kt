@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -25,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -74,7 +76,21 @@ fun LogScreen(store: DesktopStore) {
     // first, which is what pressing play in a list means.
     val player = remember { AudioPlayer() }
     var playingUid by remember { mutableStateOf<String?>(null) }
+    var progress by remember { mutableStateOf(0f) }
+    var positionMs by remember { mutableStateOf(0L) }
     DisposableEffect(Unit) { onDispose { player.stop() } }
+    // Poll the line while something is playing — the position comes from
+    // frames actually rendered, so this follows the sound rather than a
+    // clock that keeps running when the audio does not.
+    LaunchedEffect(playingUid) {
+        while (playingUid != null) {
+            progress = player.progress()
+            positionMs = player.positionMs()
+            kotlinx.coroutines.delay(100)
+        }
+        progress = 0f
+        positionMs = 0L
+    }
 
     val source = remember(revision) { adapter.source() }
     val roomOwned = remember(revision) { adapter.roomOwnedMetricIds() }
@@ -140,6 +156,8 @@ fun LogScreen(store: DesktopStore) {
                 onFilter = { filter = it },
                 onEdit = { editing = it },
                 playingUid = playingUid,
+                progress = progress,
+                positionMs = positionMs,
                 onTogglePlay = { audio ->
                     if (playingUid == audio.uid) {
                         player.stop()
@@ -285,6 +303,8 @@ private fun TimelineView(
     onFilter: (LogFilter) -> Unit,
     onEdit: (LogEntry) -> Unit,
     playingUid: String? = null,
+    progress: Float = 0f,
+    positionMs: Long = 0L,
     onTogglePlay: (LogAudio) -> Unit = {},
     canPlay: (LogAudio) -> Boolean = { false },
 ) {
@@ -380,7 +400,7 @@ private fun TimelineView(
                     )
                 }
                 items(day.entries, key = { entryKey(it) }) { entry ->
-                    TimelineRow(entry, onEdit, playingUid, onTogglePlay, canPlay)
+                    TimelineRow(entry, onEdit, playingUid, progress, positionMs, onTogglePlay, canPlay)
                 }
             }
         }
@@ -403,6 +423,8 @@ private fun TimelineRow(
     entry: LogEntry,
     onEdit: (LogEntry) -> Unit,
     playingUid: String? = null,
+    progress: Float = 0f,
+    positionMs: Long = 0L,
     onTogglePlay: (LogAudio) -> Unit = {},
     canPlay: (LogAudio) -> Boolean = { false },
 ) {
@@ -428,6 +450,20 @@ private fun TimelineRow(
                 }
                 tagsOf(entry)?.let {
                     Text(it, style = MaterialTheme.typography.labelSmall, color = AmberGlowDim)
+                }
+                if (entry is LogEntry.AudioLogEntry && playingUid == entry.audio.uid) {
+                    Spacer(Modifier.height(4.dp))
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier.fillMaxWidth().height(3.dp),
+                        color = AmberGlow,
+                        trackColor = SurfaceOverlay,
+                    )
+                    Text(
+                        "${durationLabel(positionMs)} / ${durationLabel(entry.audio.durationMs)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
             if (entry is LogEntry.AudioLogEntry) {
@@ -620,4 +656,10 @@ private fun EditEntryDialog(store: DesktopStore, entry: LogEntry, onClose: () ->
             onClose()
         },
     )
+}
+
+/** "0:07" — the one duration shape used across the log. */
+private fun durationLabel(ms: Long): String {
+    val secs = (ms / 1000).coerceAtLeast(0)
+    return "%d:%02d".format(secs / 60, secs % 60)
 }

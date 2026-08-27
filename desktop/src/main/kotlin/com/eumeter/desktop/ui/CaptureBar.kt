@@ -14,7 +14,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Notes
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -34,7 +39,10 @@ import androidx.compose.ui.unit.dp
 import com.eumeter.desktop.store.DesktopStore
 import com.eumeter.desktop.store.AudioRecorder
 import com.eumeter.desktop.store.Ops
+import com.eumeter.ui.capture.HueButton
 import com.eumeter.ui.capture.HueWheel
+import com.eumeter.ui.capture.NoteButton
+import com.eumeter.ui.capture.PulseButton
 import com.eumeter.ui.capture.PulseScale
 import com.eumeter.ui.theme.ArcLow
 
@@ -66,33 +74,69 @@ fun CaptureBar(store: DesktopStore, roomName: String? = null) {
     var wordOpen by remember { mutableStateOf(false) }
     var noteOpen by remember { mutableStateOf(false) }
     var audioOpen by remember { mutableStateOf(false) }
+    var noteMenuOpen by remember { mutableStateOf(false) }
 
     Surface(
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 3.dp,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            CaptureChip("pulse", AmberGlow) { pulseOpen = true }
-            CaptureChip("hue", ArcMid) { hueOpen = true }
-            CaptureChip("word", GoldBright) { wordOpen = true }
-            CaptureChip("note", OnSurfaceMuted) { noteOpen = true }
-            CaptureChip("audio", ArcLow) { audioOpen = true }
-            Spacer(Modifier.weight(1f))
+        Box(Modifier.fillMaxWidth()) {
+            // The phone's own button row: note, pulse, hue — three real
+            // buttons spaced apart, not a strip of chips. Same components
+            // (NoteButton / PulseButton / HueButton), same order, same
+            // spacing rule.
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                NoteButton(
+                    hasRecentPulse = false,
+                    onTap = { noteMenuOpen = !noteMenuOpen },
+                    onDragMenuReveal = { noteMenuOpen = true },
+                    onDragReleaseAt = { _, _ -> },
+                )
+                PulseButton(
+                    isActive = false,
+                    onButtonPositioned = {},
+                    onGestureStart = {},
+                    onDrag = {},
+                    onGestureEnd = {},
+                    onSingleTap = { pulseOpen = true },
+                    onDoubleTap = { pulseOpen = true },
+                )
+                HueButton(
+                    isActive = false,
+                    onTap = { hueOpen = true },
+                    onButtonPositioned = {},
+                    onGestureStart = {},
+                    onDrag = {},
+                    onGestureEnd = {},
+                )
+            }
+            // Where a capture will land is the one thing worth saying here —
+            // recording into the wrong surface is unrecoverable by any means
+            // the user has.
             Text(
-                // Where a capture will land is the one thing worth saying
-                // here — recording into the wrong surface is unrecoverable
-                // by any means the user has.
                 roomName?.let { "recording into $it" } ?: "recording to your record",
                 style = MaterialTheme.typography.labelSmall,
                 color = if (roomName != null) AmberGlow
                 else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 12.dp),
             )
         }
+    }
+
+    // The note button's radial menu: quick note, word, audio — the phone's
+    // three note kinds, in the phone's order.
+    if (noteMenuOpen) {
+        NoteMenuDialog(
+            onQuickNote = { noteMenuOpen = false; noteOpen = true },
+            onWord = { noteMenuOpen = false; wordOpen = true },
+            onAudio = { noteMenuOpen = false; audioOpen = true },
+            onDismiss = { noteMenuOpen = false },
+        )
     }
 
     if (pulseOpen) PulseDialog(store) { pulseOpen = false }
@@ -116,24 +160,6 @@ fun CaptureBar(store: DesktopStore, roomName: String? = null) {
             onDismiss = { noteOpen = false },
             onSave = { text, tags -> Ops.addQuickNote(store, text, tags); noteOpen = false },
         )
-    }
-}
-
-@Composable
-private fun CaptureChip(label: String, accent: Color, onClick: () -> Unit) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        shape = RoundedCornerShape(999.dp),
-        modifier = Modifier.handCursor().clickable { onClick() },
-    ) {
-        Row(
-            Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.size(8.dp).clip(CircleShape).background(accent))
-            Spacer(Modifier.width(6.dp))
-            Text(label, style = MaterialTheme.typography.labelMedium)
-        }
     }
 }
 
@@ -393,4 +419,57 @@ private fun AudioDialog(store: DesktopStore, onClose: () -> Unit) {
             }) { Text("Cancel") }
         },
     )
+}
+
+/**
+ * The note button's three kinds: quick note, word, audio.
+ *
+ * On the phone these fan out radially around the thumb, chosen by dragging
+ * toward one. A cursor does not need to be told where its own options are,
+ * so they are listed here — same three kinds, same order, same icons.
+ */
+@Composable
+private fun NoteMenuDialog(
+    onQuickNote: () -> Unit,
+    onWord: () -> Unit,
+    onAudio: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Note") },
+        text = {
+            Column {
+                NoteMenuRow(Icons.Outlined.Notes, "Quick note", "Loose thoughts, searchable later", onQuickNote)
+                NoteMenuRow(Icons.Outlined.Edit, "Word", "A single word, caught as it came", onWord)
+                NoteMenuRow(Icons.Outlined.Mic, "Audio", "A recording, with a note beside it", onAudio)
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun NoteMenuRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    description: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().handCursor().clickable { onClick() }.padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = label, tint = AmberGlow)
+        Spacer(Modifier.width(12.dp))
+        Column {
+            Text(label, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                description,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
 }

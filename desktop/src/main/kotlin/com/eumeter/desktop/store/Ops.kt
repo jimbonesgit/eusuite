@@ -121,4 +121,30 @@ object Ops {
         put("isReset", false)
         put("isBackfill", false)
     }
+
+    /**
+     * Submit a standing note: log what stands, then clear it.
+     *
+     * Two rows, in order — the version being submitted (so the text is in
+     * history under its own uid), then a reset boundary that clears the
+     * note for the next entry. That is exactly what a period reset does
+     * automatically; submitting is the manual form of the same act, which
+     * is why the same isReset row marks it.
+     */
+    fun submitStandingNote(
+        store: DesktopStore,
+        metric: JSONObject,
+        text: String,
+        parents: List<String> = emptyList(),
+    ) {
+        if (text.isNotBlank()) appendStandingVersion(store, metric, text, parents)
+        store.newRow(T.ENTRIES) {
+            stampCapture()
+            put("metricId", metric.optLong("id"))
+            put("metricUid", metric.optString("uid"))
+            put("isSummary", false)
+            put("isReset", true)
+            put("isBackfill", false)
+        }
+    }
 }

@@ -7,6 +7,8 @@ import com.eumeter.desktop.model.lngOrNull
 import com.eumeter.desktop.model.strOrNull
 import com.eumeter.desktop.model.timestampMs
 import com.eumeter.desktop.store.DesktopStore
+import com.eumeter.desktop.store.Prefs
+import java.io.File
 import com.eumeter.ui.log.LogAnnotation
 import com.eumeter.ui.log.LogAudio
 import com.eumeter.ui.log.LogHue
@@ -179,18 +181,18 @@ class LogAdapter(private val store: DesktopStore) {
             )
         }
 
-        val sessions = store.rows(T.SESSIONS).filter { it.isLive }.mapIndexed { i, row ->
-            val roomId = roomIdOf(row) ?: 0L
-            LogSession(
-                id = idOf(row, i),
-                uid = row.optString("uid"),
-                roomId = roomId,
-                roomName = roomNames[roomId] ?: "Room",
-                startedAt = row.lngOrNull("startedAt") ?: row.timestampMs,
-                endedAt = row.lngOrNull("endedAt"),
-                note = row.strOrNull("note"),
-                tzOffsetMin = row.intOrNull("tzOffsetMin"),
-            )
+        // Sessions live in the ROOM'S OWN FOLDER, never in the main record —
+        // a room folder is the sole machine record of that room. Reading only
+        // the main record therefore found zero sessions no matter how many
+        // visits had been made, which is exactly what it did.
+        val sessions = if (store.roomUid.isNotBlank()) {
+            // Already inside a room's record: its sessions are right here.
+            store.rows(T.SESSIONS).filter { it.isLive }.mapIndexed { i, row ->
+                val roomId = roomIdOf(row) ?: 0L
+                sessionOf(row, i, roomId, roomNames[roomId] ?: "Room")
+            }
+        } else {
+            roomSessionsFromFolders(roomIdByUid, roomNames)
         }
 
         val surveyTitles = store.rows("surveys").filter { it.isLive }
@@ -233,6 +235,61 @@ class LogAdapter(private val store: DesktopStore) {
             annotations = annotations,
             roomNames = roomNames,
         )
+    }
+
+    private fun sessionOf(row: JSONObject, index: Int, roomId: Long, roomName: String) =
+        LogSession(
+            id = idOf(row, index),
+            uid = row.optString("uid"),
+            roomId = roomId,
+            roomName = roomName,
+            startedAt = row.lngOrNull("startedAt") ?: row.timestampMs,
+            endedAt = row.lngOrNull("endedAt"),
+            note = row.strOrNull("note"),
+            tzOffsetMin = row.intOrNull("tzOffsetMin"),
+        )
+
+    /**
+     * Every room's sessions, read from the room folders themselves.
+     *
+     * Walks the record's rooms/ tree (rooms can contain rooms) and any
+     * linked directories, reading each folder's own data.json. Rooms are
+     * matched by their record uid, so a folder that has been renamed still
+     * lines up with its row.
+     */
+    private fun roomSessionsFromFolders(
+        roomIdByUid: Map<String, Long>,
+        roomNames: Map<Long, String>,
+    ): List<LogSession> = buildList {
+        fun readFolder(dir: File) {
+            val record = File(dir, "data.json").takeIf { it.isFile } ?: return
+            val json = runCatching { JSONObject(record.readText()) }.getOrNull() ?: return
+            if (json.optString("kind") != "eumeter-room-data") return
+
+            // The folder names its own room; that uid maps to the row the
+            // main record holds, and so to the id the log renders under.
+            val roomUid = json.optJSONArray("rooms")?.optJSONObject(0)?.optString("uid").orEmpty()
+            val roomId = roomIdByUid[roomUid] ?: return
+            val name = roomNames[roomId] ?: "Room"
+
+            val arr = json.optJSONArray(T.SESSIONS) ?: return
+            for (i in 0 until arr.length()) {
+                val row = arr.optJSONObject(i) ?: continue
+                if (!row.isNull("deletedAt")) continue
+                add(sessionOf(row, i, roomId, name))
+            }
+        }
+        fun walk(dir: File, depth: Int) {
+            if (depth > 4 || !dir.isDirectory) return
+            readFolder(dir)
+            File(dir, "rooms").takeIf { it.isDirectory }
+                ?.listFiles()?.filter { it.isDirectory }
+                ?.forEach { walk(it, depth + 1) }
+        }
+        (File(store.folder, "rooms").listFiles() ?: emptyArray())
+            .filter { it.isDirectory }
+            .forEach { walk(it, 1) }
+        Prefs.linkedRoomDirs().map { File(it) }.forEach { walk(it, 1) }
     }
 
     /**

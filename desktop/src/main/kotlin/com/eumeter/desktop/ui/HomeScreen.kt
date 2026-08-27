@@ -188,7 +188,11 @@ fun LayoutGridScreen(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .verticalScroll(gridScroll)
+                    // pageSwipe FIRST: modifier order is outside-in, so this
+                    // node wraps the scroll container rather than sitting
+                    // inside it. Listening on the Initial pass is not enough
+                    // on its own — an inner node never gets the event before
+                    // the scroller that encloses it.
                     .pageSwipe(
                         enabled = pages.size > 1,
                         onFlip = { direction ->
@@ -196,6 +200,7 @@ fun LayoutGridScreen(
                             pages.getOrNull(i + direction)?.let { preferredPage = it }
                         },
                     )
+                    .verticalScroll(gridScroll)
                     .padding(end = 12.dp),
             ) {
                 // PanelGridLayout is the phone's own grid: 8 columns, 36dp
