@@ -43,6 +43,10 @@ data class LogFilter(
     val tags: Set<String> = emptySet(),
     /** Machine-written rows (resets, summaries) are hidden unless asked for. */
     val showSystemEntries: Boolean = false,
+    /** Narrow to ONE room's record. Null = whatever the record already shows. */
+    val roomIdNarrow: Long? = null,
+    /** Narrow to one visit. Null = not narrowed to a session. */
+    val sessionIdNarrow: Long? = null,
 )
 
 // ── Captures ────────────────────────────────────────────────────────────────

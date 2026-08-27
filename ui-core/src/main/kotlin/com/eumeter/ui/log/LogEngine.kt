@@ -58,6 +58,40 @@ private fun LogEntry.searchText(): String = when (this) {
         "$metricName ${entry.valueText.orEmpty()} ${entry.note.orEmpty()} ${entry.tags.orEmpty()}"
 }
 
+/**
+ * The room an entry belongs to, or null for general data.
+ *
+ * A session names its own room; everything else carries the roomId stamp it
+ * was captured under. Getting this wrong in either direction breaks the
+ * separation rule — general data appearing inside a room, or a room's data
+ * leaking into the general log.
+ */
+fun LogEntry.roomIdOrNull(): Long? = when (this) {
+    is LogEntry.SessionLogEntry -> session.roomId
+    is LogEntry.NoteLogEntry -> note.roomId
+    is LogEntry.AudioLogEntry -> audio.roomId
+    is LogEntry.PulseLogEntry -> pulse.roomId
+    is LogEntry.HueLogEntry -> hue.roomId
+    is LogEntry.SurveyLogEntry -> response.roomId
+    // A metric entry carries no room of its own: it belongs to a room only
+    // by way of the SESSION it was recorded during, so callers resolve it
+    // through [sessionIdOrNull]. Answering with a room here would have to
+    // guess, and guessing is how room data leaks into the general log.
+    is LogEntry.MetricLogEntry -> null
+    is LogEntry.LifecycleLogEntry -> null
+}
+
+/** The session an entry was recorded during, if any. */
+fun LogEntry.sessionIdOrNull(): Long? = when (this) {
+    is LogEntry.SessionLogEntry -> session.id
+    is LogEntry.NoteLogEntry -> note.sessionId
+    is LogEntry.AudioLogEntry -> audio.sessionId
+    is LogEntry.PulseLogEntry -> pulse.sessionId
+    is LogEntry.HueLogEntry -> hue.sessionId
+    is LogEntry.MetricLogEntry -> entry.sessionId
+    else -> null
+}
+
 /** Tags carried by an entry, for the tag filter. */
 private fun LogEntry.tags(): List<String> = when (this) {
     is LogEntry.NoteLogEntry -> tagsOf(note.tags)
@@ -92,6 +126,9 @@ private fun LogEntry.kind(): LogEntryKind = when (this) {
 private fun LogSource.allEntries(
     roomOwnedMetricIds: Set<Long>,
     showSystemEntries: Boolean,
+    /** True when the view has been narrowed to something that legitimately
+     *  reaches inside rooms: one metric's full history, one room's record, or
+     *  one visit. Room entries are hidden from the GENERAL timeline only. */
     metricNarrowed: Boolean,
 ): List<LogEntry> {
     val metricsById = metrics.associateBy { it.id }
@@ -167,11 +204,19 @@ fun buildLogState(
     val all = source.allEntries(
         roomOwnedMetricIds = roomOwnedMetricIds,
         showSystemEntries = filter.showSystemEntries,
-        metricNarrowed = filter.metricIdNarrow.isNotEmpty(),
+        // Narrowing to a room or a visit is asking to look inside it, exactly
+        // as narrowing to a metric asks for that metric's full history. Without
+        // this a room drill-in would build from a timeline its own entries had
+        // already been removed from, and come back empty.
+        metricNarrowed = filter.metricIdNarrow.isNotEmpty() ||
+            filter.roomIdNarrow != null || filter.sessionIdNarrow != null,
     )
     val metricsById = source.metrics.associateBy { it.id }
 
     val query = filter.query.trim()
+    // A metric entry reaches its room only through its session (see
+    // roomIdOrNull), so narrowing needs that lookup.
+    val sessionRoomOf = source.sessions.associate { it.id to it.roomId }
     val filtered = all.filter { entry ->
         val kind = entry.kind()
         if (kind !in filter.kinds) return@filter false
@@ -189,6 +234,17 @@ fun buildLogState(
             if (filter.metricIdNarrow.isNotEmpty() &&
                 entry.entry.metricId !in filter.metricIdNarrow
             ) return@filter false
+        }
+
+        // Room / session narrowing: drilling into a room shows that room's
+        // record, and drilling into a visit shows what that visit recorded.
+        filter.roomIdNarrow?.let { room ->
+            val entryRoom = entry.roomIdOrNull()
+                ?: entry.sessionIdOrNull()?.let { sessionRoomOf[it] }
+            if (entryRoom != room) return@filter false
+        }
+        filter.sessionIdNarrow?.let { session ->
+            if (entry.sessionIdOrNull() != session) return@filter false
         }
 
         if (query.isNotEmpty() && !entry.searchText().contains(query, ignoreCase = true)) {

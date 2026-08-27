@@ -53,6 +53,8 @@ fun RoomsScreen(
     var linkError by remember { mutableStateOf<String?>(null) }
     var linkedDirs by remember { mutableStateOf(Prefs.linkedRoomDirs()) }
     var showCreate by remember { mutableStateOf(false) }
+    // (folder, room uid, current name) while a rename dialog is open.
+    var renaming by remember { mutableStateOf<Triple<File, String, String>?>(null) }
 
     // Creating a room on desktop (parity with the phone's create flow, name
     // first): one definition row in the MAIN record — the phone ingests it
@@ -87,6 +89,30 @@ fun RoomsScreen(
             )
         }
         onOpenRoom(dir, dir.name)
+    }
+
+    /**
+     * Rename a room.
+     *
+     * The name lives in TWO records — the main one (where the door panel
+     * reads it) and the room's own folder (the sole record of the room). Both
+     * are updated, and the FOLDER IS NOT RENAMED: the folder path is what
+     * every other device's link points at, and moving it would break their
+     * link to a room that merely changed its label.
+     */
+    fun renameRoom(dir: File, uid: String, rawName: String) {
+        val name = rawName.trim().ifBlank { return }
+        store.rows(T.ROOMS).firstOrNull { it.strOrNull("uid") == uid }?.let {
+            store.editRow(T.ROOMS, uid) { put("name", name) }
+        }
+        // The room's own record is authoritative for anyone who only has the
+        // room folder, so it has to carry the new name too.
+        val roomStore = DesktopStore(dir, store.writerId, store.deviceName, roomMode = true)
+        roomStore.load()
+        roomStore.roomUid = uid
+        if (roomStore.row(T.ROOMS, uid) != null) {
+            roomStore.editRow(T.ROOMS, uid) { put("name", name) }
+        }
     }
 
     // Tombstoned rooms' folders stay frozen and are never offered.
@@ -146,15 +172,24 @@ fun RoomsScreen(
                 )
             }
         }
-        items(ownRooms, key = { it.first.absolutePath }) { (dir, path, _) ->
+        items(ownRooms, key = { it.first.absolutePath }) { (dir, path, uid) ->
             val leaf = path.substringAfterLast('/')
             val parent = path.substringBeforeLast('/', "")
+            val roomName = store.rows(T.ROOMS)
+                .firstOrNull { it.strOrNull("uid") == uid }?.optString("name")
+                ?.takeIf { it.isNotBlank() } ?: leaf
             RoomRow(
-                name = leaf,
-                subtitle = parent.takeIf { it.isNotEmpty() }
-                    ?.let { "inside $it — shared with it" },
+                name = roomName,
+                subtitle = listOfNotNull(
+                    parent.takeIf { it.isNotEmpty() }?.let { "inside $it — shared with it" },
+                    // The folder keeps its original name after a rename, and
+                    // it is what other devices link to — so say so rather than
+                    // leaving the two looking inconsistent.
+                    "folder: $leaf".takeIf { roomName != leaf },
+                ).joinToString(" · ").takeIf { it.isNotEmpty() },
                 isOpen = dir.absolutePath == openPath,
-                onOpen = { onOpenRoom(dir, leaf) },
+                onOpen = { onOpenRoom(dir, roomName) },
+                onRename = { renaming = Triple(dir, uid, roomName) },
             )
         }
 
@@ -206,6 +241,40 @@ fun RoomsScreen(
             )
         }
     }
+    renaming?.let { (dir, uid, current) ->
+        var name by remember(uid) { mutableStateOf(current) }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { renaming = null },
+            title = { Text("Rename room") },
+            text = {
+                Column {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        singleLine = true,
+                        label = { Text("Room name") },
+                    )
+                    Spacer(Modifier.padding(4.dp))
+                    Text(
+                        "The folder keeps its current name — other devices link to " +
+                            "that path, and moving it would break their link.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { renameRoom(dir, uid, name); renaming = null },
+                    enabled = name.isNotBlank() && name.trim() != current,
+                ) { Text("Rename") }
+            },
+            dismissButton = {
+                TextButton(onClick = { renaming = null }) { Text("Cancel") }
+            },
+        )
+    }
+
     if (showCreate) {
         var name by remember { mutableStateOf("") }
         androidx.compose.material3.AlertDialog(
@@ -282,6 +351,7 @@ private fun RoomRow(
     isOpen: Boolean,
     onOpen: () -> Unit,
     onUnlink: (() -> Unit)? = null,
+    onRename: (() -> Unit)? = null,
 ) {
     Surface(
         shape = RoundedCornerShape(10.dp),
@@ -305,6 +375,9 @@ private fun RoomRow(
                 Text("open", style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.width(8.dp))
+            }
+            onRename?.let {
+                TextButton(onClick = it) { Text("Rename") }
             }
             TextButton(onClick = onOpen) { Text(if (isOpen) "Re-enter" else "Enter") }
             onUnlink?.let {

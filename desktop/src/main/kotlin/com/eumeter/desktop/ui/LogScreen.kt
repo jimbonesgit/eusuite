@@ -148,6 +148,13 @@ fun LogScreen(store: DesktopStore) {
                     )
                     mode = LogViewMode.TIMELINE
                 },
+                // Opening a room shows THAT room's record — its visits and
+                // everything recorded during them. Rooms are hidden from the
+                // general timeline, so this narrowing is the door in.
+                onOpenRoom = { roomId ->
+                    filter = LogFilter(roomIdNarrow = roomId)
+                    mode = LogViewMode.TIMELINE
+                },
             )
 
             LogViewMode.TIMELINE -> TimelineView(
@@ -171,6 +178,16 @@ fun LogScreen(store: DesktopStore) {
                 canPlay = { audio ->
                     player.canPlay(java.io.File(store.folder, audio.filePath))
                 },
+                roomNameOf = { id -> state.browseRooms.firstOrNull { it.id == id }?.name },
+                sessionLabelOf = { id ->
+                    state.days.flatMap { it.entries }
+                        .filterIsInstance<LogEntry.SessionLogEntry>()
+                        .firstOrNull { it.session.id == id }
+                        ?.let { "${it.session.roomName} · ${formatAt(it.session.startedAt, it.session.tzOffsetMin)}" }
+                },
+                onNarrowSession = { sessionId ->
+                    filter = filter.copy(sessionIdNarrow = sessionId)
+                },
             )
 
             LogViewMode.GRID -> GridView(
@@ -192,6 +209,7 @@ private fun BrowseView(
     state: com.eumeter.ui.log.LogState,
     onOpenKind: (LogEntryKind) -> Unit,
     onOpenMetric: (Long) -> Unit,
+    onOpenRoom: (Long) -> Unit,
 ) {
     ScrollableList(Modifier.fillMaxSize()) {
         if (state.browseRooms.isNotEmpty()) {
@@ -204,7 +222,8 @@ private fun BrowseView(
                 Surface(
                     color = SurfaceOverlay,
                     shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
+                        .clickable { onOpenRoom(room.id) }.handCursor(),
                 ) {
                     Column(Modifier.padding(12.dp)) {
                         Text(room.name, style = MaterialTheme.typography.bodyMedium,
@@ -307,8 +326,43 @@ private fun TimelineView(
     positionMs: Long = 0L,
     onTogglePlay: (LogAudio) -> Unit = {},
     canPlay: (LogAudio) -> Boolean = { false },
+    /** Names for the scope banner: which room / visit is being read. */
+    roomNameOf: (Long) -> String? = { null },
+    sessionLabelOf: (Long) -> String? = { null },
+    onNarrowSession: (Long?) -> Unit = {},
 ) {
     Column(Modifier.fillMaxSize()) {
+        // A narrowed view must SAY it is narrowed. Room content is hidden from
+        // the general log, so a room's record shown without a banner reads as
+        // "this is everything" when it is deliberately a slice.
+        val scope = when {
+            filter.sessionIdNarrow != null ->
+                sessionLabelOf(filter.sessionIdNarrow!!) ?: "one visit"
+            filter.roomIdNarrow != null ->
+                roomNameOf(filter.roomIdNarrow!!) ?: "one room"
+            else -> null
+        }
+        if (scope != null) {
+            Surface(
+                color = SurfaceOverlay,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(scope, style = MaterialTheme.typography.bodyMedium, color = AmberGlow)
+                    Spacer(Modifier.weight(1f))
+                    // Stepping OUT of a visit lands in its room, not all the
+                    // way out — the record is nested, so leaving should be too.
+                    if (filter.sessionIdNarrow != null) {
+                        TextButton(onClick = { onNarrowSession(null) }) { Text("All visits") }
+                    }
+                    TextButton(onClick = { onFilter(LogFilter()) }) { Text("Leave") }
+                }
+            }
+        }
         OutlinedTextField(
             value = filter.query,
             onValueChange = { onFilter(filter.copy(query = it)) },
@@ -400,7 +454,13 @@ private fun TimelineView(
                     )
                 }
                 items(day.entries, key = { entryKey(it) }) { entry ->
-                    TimelineRow(entry, onEdit, playingUid, progress, positionMs, onTogglePlay, canPlay)
+                    TimelineRow(
+                        entry, onEdit, playingUid, progress, positionMs, onTogglePlay, canPlay,
+                        // Only offer the door when not already inside that visit.
+                        onOpenSession = if (filter.sessionIdNarrow == null) {
+                            { id -> onNarrowSession(id) }
+                        } else null,
+                    )
                 }
             }
         }
@@ -427,14 +487,26 @@ private fun TimelineRow(
     positionMs: Long = 0L,
     onTogglePlay: (LogAudio) -> Unit = {},
     canPlay: (LogAudio) -> Boolean = { false },
+    onOpenSession: ((Long) -> Unit)? = null,
 ) {
     val editable = entry is LogEntry.PulseLogEntry || entry is LogEntry.NoteLogEntry ||
         entry is LogEntry.AudioLogEntry || entry is LogEntry.MetricLogEntry
+    // A session row is not editable, but it IS a door: one visit is a data
+    // point, and opening it shows what was recorded during it.
+    val openable = entry is LogEntry.SessionLogEntry && onOpenSession != null
     Surface(
         color = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(10.dp),
         modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
-            .then(if (editable) Modifier.handCursor().clickable { onEdit(entry) } else Modifier),
+            .then(
+                when {
+                    editable -> Modifier.handCursor().clickable { onEdit(entry) }
+                    openable -> Modifier.handCursor().clickable {
+                        onOpenSession!!((entry as LogEntry.SessionLogEntry).session.id)
+                    }
+                    else -> Modifier
+                },
+            ),
     ) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             accentOf(entry)?.let { accent ->
@@ -635,6 +707,7 @@ private fun EditEntryDialog(store: DesktopStore, entry: LogEntry, onClose: () ->
         else -> null
     }
     EditCaptureDialog(
+        knownTags = store.allTags(),
         title = titleOf(entry),
         textLabel = textField?.let { "note" },
         initialText = bodyOf(entry) ?: "",
