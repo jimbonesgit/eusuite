@@ -88,11 +88,11 @@ class RoomSync(
         // remote root looks the same, the whole recursive listing is skipped.
         val result = MirrorSync(
             SafTree(context, root), endpoint, onProgress,
-            // The record's mirror IS eumeter's live folder — on first sight
-            // the local side is authoritative, not a party to a conflict.
-            // A shared room may have another participant's history in it, so
-            // there both sides are kept.
-            keepBothOnFirstSight = room.kind != "main",
+            // Persist agreements AS THEY ARE MADE: a run that dies partway
+            // through must not throw away what it already reconciled, or
+            // the next run sees those files as never-seen and conflicts
+            // with itself.
+            onCheckpoint = { store.saveSyncState(room.key, it) },
         ).sync(state, priorSignature = store.syncSignature(room.key))
         store.saveSyncState(room.key, state)
         result.signature?.let { store.setSyncSignature(room.key, it) }

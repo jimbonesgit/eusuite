@@ -94,58 +94,81 @@ class MirrorSyncTest {
     private fun sync(prior: String?) =
         MirrorSync(FileTree(localDir), remote).sync(state, priorSignature = prior)
 
-    // ── First sight: one device must never conflict with itself ──────────
+    // ── One device must never conflict with itself ───────────────────────
 
     /**
-     * THE ONE-DEVICE CONFLICT. eusync has no record for a file that exists
-     * both locally and remotely — after adopting an existing folder, a
-     * reinstall, or re-picking the folder, which clears the state. Both
-     * sides read as "changed" because there is nothing to compare against.
+     * THE REAL BUG. A run that dies partway through used to discard every
+     * agreement it had already made — including for files that transferred
+     * perfectly. The next run then had no record for them, so they were
+     * "first sight": both sides read as changed, and the mirror wrote
+     * conflict copies. One device, no second writer, conflicting with
+     * itself.
      *
-     * For the RECORD the local folder is the one eumeter writes into, so it
-     * is authoritative: push it. Conflict copies on a single device, with
-     * nobody to disagree with, are litter.
+     * State is now persisted as each transfer completes, so a failed run
+     * costs only the transfer that failed.
      */
     @Test
-    fun `record with no prior state pushes local instead of conflicting`() {
-        File(localDir, "data.json").writeText("what the app has now")
-        remote.files["data.json"] = "an older upload".toByteArray()
-        val r = MirrorSync(
-            FileTree(localDir), remote, keepBothOnFirstSight = false,
-        ).sync(state)
-        assertEquals("must not invent a conflict", 0, r.conflicts)
-        assertTrue(r.conflictPaths.isEmpty())
-        assertEquals(1, r.pushed)
-        assertEquals(
-            "local content wins and reaches the remote",
-            "what the app has now",
-            String(remote.files["data.json"]!!),
+    fun `state survives a run that fails partway`() {
+        remote.files["a.md"] = "one".toByteArray()
+        remote.files["b.md"] = "two".toByteArray()
+        val checkpointed = mutableMapOf<String, FileState>()
+        val failing = object : Endpoint by remote {
+            var downloads = 0
+            override fun download(ref: String): ByteArray {
+                if (++downloads > 1) throw java.io.IOException("connection dropped")
+                return remote.download(ref)
+            }
+        }
+        runCatching {
+            MirrorSync(
+                FileTree(localDir), failing,
+                onCheckpoint = { checkpointed.clear(); checkpointed.putAll(it) },
+            ).sync(state)
+        }
+        // The first file DID transfer — its agreement must be on record.
+        assertTrue(
+            "a completed transfer must be remembered even though the run died",
+            checkpointed.keys.any { it == "a.md" || it == "b.md" },
         )
-        // No stray conflict file left in the folder.
-        assertTrue(localDir.listFiles()!!.none { it.name.contains("conflict") })
     }
 
-    /** A SHARED room is different: another participant may have real history
-     *  there, so neither side is presumed stale. */
+    /**
+     * And the consequence: with that state kept, the next run treats the
+     * already-synced file as known and does NOT invent a conflict.
+     */
     @Test
-    fun `shared room with no prior state keeps both`() {
-        File(localDir, "data.json").writeText("mine")
-        remote.files["data.json"] = "theirs".toByteArray()
-        val r = MirrorSync(
-            FileTree(localDir), remote, keepBothOnFirstSight = true,
-        ).sync(state)
+    fun `a remembered file is not first sight on the next run`() {
+        remote.files["data.json"] = "shared".toByteArray()
+        sync()
+        assertTrue(state.containsKey("data.json"))
+        // Same content on both sides, state intact: nothing to do, no conflict.
+        val again = sync()
+        assertEquals(0, again.conflicts)
+    }
+
+    /**
+     * GENUINE first sight — no state, and the two sides really differ —
+     * still keeps BOTH. This is a real second device's edit, and dropping
+     * either version would be data loss. It is the one case where conflict
+     * copies are correct.
+     */
+    @Test
+    fun `genuine first sight with different content keeps both`() {
+        File(localDir, "data.json").writeText("this device")
+        remote.files["data.json"] = "another device".toByteArray()
+        val r = MirrorSync(FileTree(localDir), remote).sync(state)
         assertEquals(1, r.conflicts)
         assertEquals(1, r.conflictPaths.size)
+        // Neither version is lost.
+        assertEquals("this device", String(remote.files["data.json"]!!))
+        assertTrue(localDir.listFiles()!!.any { it.readText() == "another device" })
     }
 
-    /** Identical content on both sides is never a conflict, either way. */
     @Test
     fun `identical content on first sight is not a conflict`() {
         File(localDir, "data.json").writeText("same")
         remote.files["data.json"] = "same".toByteArray()
-        val r = MirrorSync(
-            FileTree(localDir), remote, keepBothOnFirstSight = true,
-        ).sync(state)
+        val r = MirrorSync(FileTree(localDir), remote).sync(state)
         assertEquals(0, r.conflicts)
     }
 

@@ -123,7 +123,7 @@ class SyncManager {
         // root has not moved skips the recursive listing entirely.
         val result = MirrorSync(
             FileTree(File(room.localDir)), endpointFor(room),
-            keepBothOnFirstSight = room.kind != "main",
+            onCheckpoint = { DeskPrefs.saveSyncState(room.key, it) },
         ).sync(state, priorSignature = DeskPrefs.syncSignature(room.key))
         DeskPrefs.saveSyncState(room.key, state)
         result.signature?.let { DeskPrefs.setSyncSignature(room.key, it) }

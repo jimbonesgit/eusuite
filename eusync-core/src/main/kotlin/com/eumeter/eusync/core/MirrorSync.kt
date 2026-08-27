@@ -43,20 +43,18 @@ class MirrorSync(
      *  in progress, never like a hang. */
     private val onProgress: (String) -> Unit = {},
     /**
-     * What to do when a file exists on BOTH sides but this device has no
-     * record of ever agreeing them — "first sight".
+     * Persists the sync state MID-RUN. Without this, a run that throws
+     * partway — one failed upload, a dropped connection — discards every
+     * agreement it had already made, including for files that transferred
+     * perfectly. The next run then has no record for those files, so they
+     * are "first sight": both sides read as changed and the mirror writes
+     * conflict copies. That is how ONE device, with no second writer
+     * anywhere, ends up conflicting with itself.
      *
-     * true (shared rooms): another participant may have been writing here
-     * for weeks, so neither side is presumed stale — keep both.
-     *
-     * false (your own record): the local folder IS the one the app writes
-     * into, so it is authoritative and the remote is an older upload of the
-     * same thing. Without this, adopting an existing folder — or a
-     * reinstall, or re-picking the folder, all of which clear the sync
-     * state — produces "conflict copies" on a single device with nobody to
-     * conflict with.
+     * Called after each transfer. Cheap (a small local write) next to the
+     * network round trip it follows.
      */
-    private val keepBothOnFirstSight: Boolean = true,
+    private val onCheckpoint: (Map<String, FileState>) -> Unit = {},
 ) {
 
     data class Result(
@@ -214,11 +212,13 @@ class MirrorSync(
                         local.write(path, bytes)
                         state[path] = FileState(remote.ref, remote.sig ?: "", Digest.md5(bytes))
                         pulled++
+                        onCheckpoint(state)
                     } else {
                         // Locally healed away, remote unchanged — propagate.
                         endpoint.delete(remote.ref)
                         state.remove(path)
                         deleted++
+                        onCheckpoint(state)
                     }
                 }
                 remote == null && localBytes != null -> {
@@ -230,11 +230,13 @@ class MirrorSync(
                         )
                         state[path] = FileState(ref, sig ?: "", localMd5!!)
                         pushed++
+                        onCheckpoint(state)
                     } else {
                         // Remotely healed away, local unchanged — follow.
                         local.delete(path)
                         state.remove(path)
                         deleted++
+                        onCheckpoint(state)
                     }
                 }
                 remote != null && localBytes != null -> {
@@ -255,12 +257,13 @@ class MirrorSync(
                         if (Digest.md5(bytes) == localMd5) {
                             // Same content on both sides — just record it.
                             state[path] = FileState(remote.ref, remote.sig ?: "", localMd5!!)
-                        } else if (keepBothOnFirstSight) {
-                            // Two folders with real history being joined for
-                            // the first time (a shared room someone else has
-                            // been writing): neither side can be assumed
-                            // stale, so keep both and let the merge engine
-                            // and the user sort it out.
+                        } else {
+                            // No agreement on record and the bytes differ, so
+                            // this device genuinely cannot tell which side is
+                            // newer — another of the user's own devices may
+                            // have written the remote copy. Keep BOTH. The
+                            // one thing that must never happen here is
+                            // silently dropping a version.
                             val dir = path.substringBeforeLast('/', "")
                             val conflictName = MergeCore.conflictNameFor(
                                 path.substringAfterLast('/'), local.siblingNames(path),
@@ -272,19 +275,7 @@ class MirrorSync(
                             state[path] = FileState(remote.ref, sig ?: "", localMd5!!)
                             conflicts++
                             conflictPaths += conflictPath
-                        } else {
-                            // THE RECORD, and any mirror of a folder this
-                            // device owns: the local side IS the live folder
-                            // the app writes into, so it is authoritative by
-                            // construction. The remote is simply an older
-                            // upload of the same thing. Push and move on —
-                            // manufacturing a "conflict" here, on a single
-                            // device with nobody to disagree with, is just
-                            // litter in the user's folder.
-                            onProgress("pushing $path")
-                            val sig = endpoint.uploadUpdate(remote.ref, localBytes)
-                            state[path] = FileState(remote.ref, sig ?: "", localMd5!!)
-                            pushed++
+                            onCheckpoint(state)
                         }
                         continue
                     }
@@ -300,12 +291,14 @@ class MirrorSync(
                             local.write(path, bytes)
                             state[path] = FileState(remote.ref, remote.sig ?: "", Digest.md5(bytes))
                             pulled++
+                            onCheckpoint(state)
                         }
                         !remoteChanged && localChanged -> {
                             onProgress("pushing $path")
                             val sig = endpoint.uploadUpdate(remote.ref, localBytes)
                             state[path] = FileState(remote.ref, sig ?: "", localMd5!!)
                             pushed++
+                            onCheckpoint(state)
                         }
                         else -> {
                             val bytes = endpoint.download(remote.ref)
@@ -327,6 +320,7 @@ class MirrorSync(
                                 state[path] = FileState(remote.ref, sig ?: "", localMd5!!)
                                 conflicts++
                                 conflictPaths += conflictPath
+                                onCheckpoint(state)
                             }
                         }
                     }
