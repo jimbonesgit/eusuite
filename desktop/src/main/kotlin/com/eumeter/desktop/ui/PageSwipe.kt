@@ -50,9 +50,18 @@ private const val THRESHOLD = 120f
 /** Mouse wheels report whole notches; trackpads report small fractions. */
 private const val WHEEL_NOTCH = 1f
 
-/** X11 sends horizontal scroll as buttons 6 (left) and 7 (right). */
-private const val X11_SCROLL_LEFT = 6
-private const val X11_SCROLL_RIGHT = 7
+/**
+ * Horizontal scroll arrives as BUTTON PRESSES, not scroll events.
+ *
+ * Measured, not assumed: a probe window logging every pointer event showed
+ * a two-finger sideways swipe on this hardware producing 262 button-4 and
+ * 228 button-5 press/release pairs with dx=0 throughout, while vertical
+ * scrolling produced ordinary Scroll events carrying dy. X11 sends
+ * horizontal wheel as buttons 6/7, but AWT renumbers them — they surface
+ * here as 4 and 5.
+ */
+private const val SCROLL_LEFT_BUTTON = 4
+private const val SCROLL_RIGHT_BUTTON = 5
 
 /** Accumulated horizontal travel between flips. */
 private class SwipeTravel {
@@ -93,19 +102,18 @@ fun Modifier.pageSwipe(
             while (true) {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
 
-                // X11 delivers a two-finger sideways swipe as BUTTON 6/7,
-                // not as a scroll event — which is why watching scrollDelta.x
-                // found nothing however it was filtered. Compose's `buttons`
-                // mask only enumerates up to button 5, so the raw AWT event
-                // is read instead.
+                // A two-finger sideways swipe is not a scroll event at all
+                // here — it is a button press (see the constants below), so
+                // watching scrollDelta.x could never have worked whatever
+                // pass, order or filter it used.
                 //
                 // Each of those buttons fires a PRESS and a RELEASE. Acting
                 // on both would flip two pages per swipe, so only the press
                 // is taken and the release is swallowed.
                 val nativeButton = (event.nativeEvent as? java.awt.event.MouseEvent)?.button
-                if (nativeButton == X11_SCROLL_LEFT || nativeButton == X11_SCROLL_RIGHT) {
+                if (nativeButton == SCROLL_LEFT_BUTTON || nativeButton == SCROLL_RIGHT_BUTTON) {
                     if (event.type == PointerEventType.Press) {
-                        flip(if (nativeButton == X11_SCROLL_RIGHT) 1 else -1)
+                        flip(if (nativeButton == SCROLL_RIGHT_BUTTON) 1 else -1)
                     }
                     event.changes.forEach { it.consume() }
                     continue

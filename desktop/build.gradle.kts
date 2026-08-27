@@ -109,3 +109,4 @@ compose.desktop {
         }
     }
 }
+
