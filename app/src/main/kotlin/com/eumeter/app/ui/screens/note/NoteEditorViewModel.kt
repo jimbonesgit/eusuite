@@ -87,6 +87,62 @@ class NoteEditorViewModel @Inject constructor(
         }
     }
 
+    /**
+     * CONFLICT RESOLUTION, the ordinary kind: two people wrote over each
+     * other on the same lines, and only a person can say which reading is
+     * right. These are the three normal answers — take theirs, keep mine,
+     * or see both side by side and edit — none of which is an error state.
+     *
+     * Every option saves a version listing BOTH tips as parents, so the
+     * fork resolves structurally whichever way it goes, and both original
+     * versions remain in history regardless.
+     */
+    fun resolveForkTakeTheirs(fork: ForkVersion) {
+        applyResolution(fork, fork.text)
+    }
+
+    fun resolveForkKeepMine(fork: ForkVersion) {
+        applyResolution(fork, buildDoc(_pages.value))
+    }
+
+    /**
+     * Both readings, inline, marked the way git marks them — for when the
+     * answer is "some of each" and the user wants to edit it down. Not an
+     * error, just the raw material.
+     */
+    fun resolveForkShowBoth(fork: ForkVersion) {
+        val mineText = buildDoc(_pages.value)
+        val combined = buildString {
+            append(com.eumeter.app.domain.sync.TextMerge.MINE_START).append('\n')
+            append(mineText).append('\n')
+            append(com.eumeter.app.domain.sync.TextMerge.SEPARATOR).append('\n')
+            append(fork.text).append('\n')
+            append(com.eumeter.app.domain.sync.TextMerge.THEIRS_END)
+        }
+        applyResolution(fork, combined)
+    }
+
+    private fun applyResolution(fork: ForkVersion, text: String) {
+        val parents = com.eumeter.app.domain.sync.VersionGraph.parentsCsv(
+            listOfNotNull(headUid) + listOf(fork.uid),
+        )
+        val newUid = com.eumeter.app.domain.sync.SyncStamp.newUid()
+        headUid = newUid
+        savedContent = text
+        _pages.value = parsePages(text)
+        _selectedPageIndex.value = _selectedPageIndex.value.coerceIn(0, _pages.value.lastIndex)
+        _forks.value = _forks.value.filterNot { it.uid == fork.uid }
+        saveScope.launch {
+            logMetricEntry(
+                metricId = metricId,
+                valueText = text,
+                uid = newUid,
+                basedOnUids = parents,
+                tags = _periodTags.value,
+            )
+        }
+    }
+
     fun addTag(name: String) {
         viewModelScope.launch { tagRepository.insert(name) }
     }

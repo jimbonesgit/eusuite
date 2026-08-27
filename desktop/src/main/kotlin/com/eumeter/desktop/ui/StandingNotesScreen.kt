@@ -166,26 +166,47 @@ private fun StandingEditor(store: DesktopStore, metric: JSONObject) {
                 }
             }
         }
+        // Two readings of the same lines — a normal decision, not an error,
+        // so it wears the same neutral surface as everything else and offers
+        // the ordinary answers directly.
         buried.forEach { fork ->
+            val forkText = fork.strOrNull("valueText") ?: ""
             Surface(
-                color = WarmError.copy(alpha = 0.12f),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
             ) {
                 Column(Modifier.padding(12.dp)) {
                     Text(
-                        "Parallel edit from ${store.displayNameFor(fork.strOrNull("writerId"))} " +
-                            "(${formatAt(fork.timestampMs, fork.intOrNull("tzOffsetMin"))}) — " +
-                            "not in the text below. Merge what you want to keep, then save.",
+                        "${store.displayNameFor(fork.strOrNull("writerId"))} edited some of " +
+                            "the same lines " +
+                            "(${formatAt(fork.timestampMs, fork.intOrNull("tzOffsetMin"))}). " +
+                            "Both versions are saved — pick one, or combine them.",
                         style = MaterialTheme.typography.labelMedium,
-                        color = WarmError,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        (fork.strOrNull("valueText") ?: "").take(600),
+                        forkText.take(600),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 6.dp),
                     )
+                    Row(
+                        Modifier.padding(top = 6.dp),
+                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement
+                            .spacedBy(6.dp),
+                    ) {
+                        Button(onClick = { text = forkText }) { Text("Use theirs") }
+                        Button(onClick = {
+                            text = buildString {
+                                append(com.eumeter.app.domain.sync.TextMerge.MINE_START).append('\n')
+                                append(text).append('\n')
+                                append(com.eumeter.app.domain.sync.TextMerge.SEPARATOR).append('\n')
+                                append(forkText).append('\n')
+                                append(com.eumeter.app.domain.sync.TextMerge.THEIRS_END)
+                            }
+                        }) { Text("Combine") }
+                    }
                 }
             }
         }

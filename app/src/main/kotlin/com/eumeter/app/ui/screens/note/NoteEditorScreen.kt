@@ -280,8 +280,10 @@ fun NoteEditorScreen(
                 }
             }
             if (mergeNoticeVisible) {
+                // Quiet by design: a merge that worked is not an event to
+                // celebrate, just something the user should know happened.
                 androidx.compose.material3.Surface(
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -290,17 +292,23 @@ fun NoteEditorScreen(
                     Text(
                         text = "Merged with another device's edits — both versions " +
                             "are kept in history.",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(12.dp),
                     )
                 }
             }
 
+            // ── Two readings of the same lines ───────────────────────────────
+            // NOT an error: someone else wrote where you wrote, and only a
+            // person can say which reading is right. Styled like every other
+            // informational surface in the app — a normal decision, not an
+            // alarm — with the three ordinary answers offered directly.
             val forkVersions by viewModel.forks.collectAsStateWithLifecycle()
             forkVersions.forEach { fork ->
+                var expanded by remember(fork.uid) { mutableStateOf(false) }
                 androidx.compose.material3.Surface(
-                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.25f),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                     shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -308,20 +316,36 @@ fun NoteEditorScreen(
                 ) {
                     Column(Modifier.padding(12.dp)) {
                         Text(
-                            text = "${fork.deviceName} changed some of the same lines, so " +
-                                "this one needs you. Their version is below — fold in " +
-                                "what you want and save.",
+                            text = "${fork.deviceName} edited some of the same lines. " +
+                                "Both versions are saved — pick the one you want, or " +
+                                "combine them.",
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.error,
+                            color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
                             text = fork.text,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 8,
+                            maxLines = if (expanded) Int.MAX_VALUE else 4,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 6.dp),
+                            modifier = Modifier
+                                .padding(top = 6.dp)
+                                .clickable { expanded = !expanded },
                         )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(top = 4.dp),
+                        ) {
+                            TextButton(onClick = { viewModel.resolveForkTakeTheirs(fork) }) {
+                                Text("Use theirs", style = MaterialTheme.typography.labelMedium)
+                            }
+                            TextButton(onClick = { viewModel.resolveForkKeepMine(fork) }) {
+                                Text("Keep mine", style = MaterialTheme.typography.labelMedium)
+                            }
+                            TextButton(onClick = { viewModel.resolveForkShowBoth(fork) }) {
+                                Text("Combine", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
                     }
                 }
             }
