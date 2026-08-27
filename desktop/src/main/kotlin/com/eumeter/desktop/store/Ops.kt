@@ -111,11 +111,14 @@ object Ops {
         metric: JSONObject,
         text: String,
         parents: List<String> = emptyList(),
+        /** The entry's own title, logged with the version that carries it. */
+        note: String? = null,
     ): JSONObject = store.newRow(T.ENTRIES) {
         stampCapture()
         put("metricId", metric.optLong("id"))
         put("metricUid", metric.optString("uid"))
         put("valueText", text)
+        if (!note.isNullOrBlank()) put("note", note.trim())
         com.eumeter.app.domain.sync.VersionGraph.parentsCsv(parents)?.let { put("basedOnUids", it) }
         put("isSummary", false)
         put("isReset", false)
@@ -136,8 +139,9 @@ object Ops {
         metric: JSONObject,
         text: String,
         parents: List<String> = emptyList(),
+        note: String? = null,
     ) {
-        if (text.isNotBlank()) appendStandingVersion(store, metric, text, parents)
+        if (text.isNotBlank()) appendStandingVersion(store, metric, text, parents, note)
         store.newRow(T.ENTRIES) {
             stampCapture()
             put("metricId", metric.optLong("id"))

@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -19,7 +18,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Notes
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
+import com.eumeter.ui.OnDismissRequest
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -83,29 +85,29 @@ fun CaptureBar(store: DesktopStore, roomName: String? = null) {
         modifier = Modifier.fillMaxWidth(),
     ) {
         Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
-            // Note at the LEFT, pulse and hue after it — the phone's own
-            // arrangement. Tapping note fans its three little icons out
-            // above it; tapping one of those captures. Nothing is centred,
-            // nothing is invented.
+            // Centred as a group, like the phone's BottomCenter row:
+            // note, pulse, hue, in that order, spaced apart.
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(24.dp),
-                modifier = Modifier.align(Alignment.CenterStart),
+                horizontalArrangement = Arrangement.spacedBy(40.dp),
+                modifier = Modifier.align(Alignment.Center),
             ) {
-                Box {
-                    NoteButton(
-                        hasRecentPulse = false,
-                        onTap = { noteMenuOpen = !noteMenuOpen },
-                        onDragMenuReveal = { noteMenuOpen = true },
-                        onDragReleaseAt = { _, _ -> },
+                NoteButton(
+                    hasRecentPulse = false,
+                    onTap = { noteMenuOpen = !noteMenuOpen },
+                    onDragMenuReveal = { noteMenuOpen = true },
+                    onDragReleaseAt = { _, _ -> },
+                )
+                // The three kinds appear IN the bar, beside the button. An
+                // earlier attempt offset them ABOVE it — but the bar is a
+                // Surface, which clips its children, so they drew outside
+                // and were invisible.
+                if (noteMenuOpen) {
+                    NoteMenuIcons(
+                        onQuickNote = { noteMenuOpen = false; noteOpen = true },
+                        onWord = { noteMenuOpen = false; wordOpen = true },
+                        onAudio = { noteMenuOpen = false; audioOpen = true },
                     )
-                    if (noteMenuOpen) {
-                        NoteMenuIcons(
-                            onQuickNote = { noteMenuOpen = false; noteOpen = true },
-                            onWord = { noteMenuOpen = false; wordOpen = true },
-                            onAudio = { noteMenuOpen = false; audioOpen = true },
-                        )
-                    }
                 }
                 PulseButton(
                     isActive = false,
@@ -167,11 +169,17 @@ private fun PulseDialog(store: DesktopStore, onClose: () -> Unit) {
     var score by remember { mutableStateOf(50) }
     var note by remember { mutableStateOf("") }
     var tags by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text("Pulse") },
-        text = {
-            Column {
+    CaptureSheet(
+        title = "Pulse",
+        onDismiss = onClose,
+        confirm = {
+            TextButton(onClick = {
+                Ops.logPulse(store, score, note.ifBlank { null }, tags.ifBlank { null })
+                onClose()
+            }) { Text("Log pulse") }
+        },
+    ) {
+        Column {
                 Text(
                     "$score",
                     style = MaterialTheme.typography.headlineMedium,
@@ -193,16 +201,8 @@ private fun PulseDialog(store: DesktopStore, onClose: () -> Unit) {
                     label = { Text("tags (optional)") },
                     modifier = Modifier.fillMaxWidth(), singleLine = true,
                 )
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                Ops.logPulse(store, score, note.ifBlank { null }, tags.ifBlank { null })
-                onClose()
-            }) { Text("Log pulse") }
-        },
-        dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
-    )
+        }
+    }
 }
 
 /**
@@ -216,11 +216,20 @@ private fun PulseDialog(store: DesktopStore, onClose: () -> Unit) {
 private fun HueDialog(store: DesktopStore, onClose: () -> Unit) {
     var picked by remember { mutableStateOf<Color?>(null) }
     var tags by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text("Hue") },
-        text = {
-            Column {
+    CaptureSheet(
+        title = "Hue",
+        onDismiss = onClose,
+        confirm = {
+            TextButton(
+                enabled = picked != null,
+                onClick = {
+                    picked?.let { Ops.logHue(store, it.toArgb(), tags.ifBlank { null }) }
+                    onClose()
+                },
+            ) { Text("Log hue") }
+        },
+    ) {
+        Column {
                 // Hue by angle, saturation and value by distance from the
                 // centre — the phone's arc mapping, on the full disc a
                 // cursor can reach.
@@ -241,19 +250,8 @@ private fun HueDialog(store: DesktopStore, onClose: () -> Unit) {
                     label = { Text("tags (optional)") },
                     modifier = Modifier.fillMaxWidth(), singleLine = true,
                 )
-            }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = picked != null,
-                onClick = {
-                    picked?.let { Ops.logHue(store, it.toArgb(), tags.ifBlank { null }) }
-                    onClose()
-                },
-            ) { Text("Log hue") }
-        },
-        dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
-    )
+        }
+    }
 }
 
 @Composable
@@ -267,11 +265,17 @@ private fun TextCaptureDialog(
 ) {
     var text by remember { mutableStateOf("") }
     var tags by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Column {
+    CaptureSheet(
+        title = title,
+        onDismiss = onDismiss,
+        confirm = {
+            TextButton(
+                enabled = text.isNotBlank(),
+                onClick = { onSave(text.trim(), tags.ifBlank { null }) },
+            ) { Text(confirm) }
+        },
+    ) {
+        Column {
                 OutlinedTextField(
                     value = text, onValueChange = { text = it },
                     label = { Text(label) },
@@ -285,16 +289,8 @@ private fun TextCaptureDialog(
                     label = { Text("tags (optional)") },
                     modifier = Modifier.fillMaxWidth(), singleLine = true,
                 )
-            }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = text.isNotBlank(),
-                onClick = { onSave(text.trim(), tags.ifBlank { null }) },
-            ) { Text(confirm) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+        }
+    }
 }
 
 /**
@@ -336,11 +332,30 @@ private fun AudioDialog(store: DesktopStore, onClose: () -> Unit) {
         return "%d:%02d".format(secs / 60, secs % 60)
     }
 
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text("Audio") },
-        text = {
-            Column {
+    CaptureSheet(
+        title = "Audio",
+        onDismiss = {
+            if (recorder.isRecording) recorder.stop()
+            // Nothing was kept, so don't leave the file behind either.
+            if (savedFile != null) runCatching { savedFile?.delete() }
+            onClose()
+        },
+        confirm = {
+            TextButton(
+                // Only offer to save once there is a finished recording —
+                // a row pointing at a file still being written would be a
+                // reference to nothing.
+                enabled = savedFile != null && !recording,
+                onClick = {
+                    savedFile?.let { f ->
+                        Ops.addAudio(store, f.name, savedMs, text.ifBlank { null }, tags.ifBlank { null })
+                    }
+                    onClose()
+                },
+            ) { Text("Save recording") }
+        },
+    ) {
+        Column {
                 if (!supported) {
                     Text(
                         "No microphone available on this machine.",
@@ -392,31 +407,8 @@ private fun AudioDialog(store: DesktopStore, onClose: () -> Unit) {
                     label = { Text("tags (optional)") },
                     modifier = Modifier.fillMaxWidth(), singleLine = true,
                 )
-            }
-        },
-        confirmButton = {
-            TextButton(
-                // Only offer to save once there is a finished recording —
-                // a row pointing at a file still being written would be a
-                // reference to nothing.
-                enabled = savedFile != null && !recording,
-                onClick = {
-                    savedFile?.let { f ->
-                        Ops.addAudio(store, f.name, savedMs, text.ifBlank { null }, tags.ifBlank { null })
-                    }
-                    onClose()
-                },
-            ) { Text("Save recording") }
-        },
-        dismissButton = {
-            TextButton(onClick = {
-                if (recorder.isRecording) recorder.stop()
-                // Nothing was kept, so don't leave the file behind either.
-                if (savedFile != null) runCatching { savedFile?.delete() }
-                onClose()
-            }) { Text("Cancel") }
-        },
-    )
+        }
+    }
 }
 
 /**
@@ -435,7 +427,6 @@ private fun NoteMenuIcons(
     Row(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.offset(y = (-52).dp),
     ) {
         NoteMenuIcon(Icons.Outlined.Notes, "Quick note", onQuickNote)
         NoteMenuIcon(Icons.Outlined.Edit, "Word", onWord)
@@ -457,6 +448,53 @@ private fun NoteMenuIcon(
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(icon, contentDescription = label, tint = AmberGlow)
+        }
+    }
+}
+
+/**
+ * A capture surface that rises from the BOTTOM, where its button is.
+ *
+ * The phone opens these as bottom sheets: the button you pressed sits at
+ * the bottom of the screen, so what it opens comes up from there. A
+ * centred dialog throws that away and makes every capture feel like it
+ * jumped to the middle of the window — which is what it did.
+ */
+@Composable
+private fun CaptureSheet(
+    title: String,
+    onDismiss: () -> Unit,
+    confirm: @Composable () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    // Escape closes it, like every other dismissible surface here.
+    OnDismissRequest { onDismiss() }
+    Popup(
+        alignment = Alignment.BottomCenter,
+        onDismissRequest = onDismiss,
+        properties = PopupProperties(focusable = true),
+    ) {
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 8.dp,
+            shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(Modifier.padding(20.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, color = AmberGlow)
+                Spacer(Modifier.height(12.dp))
+                content()
+                Spacer(Modifier.height(16.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = onDismiss) { Text("Cancel") }
+                    Spacer(Modifier.width(8.dp))
+                    confirm()
+                }
+            }
         }
     }
 }

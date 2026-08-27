@@ -25,7 +25,10 @@ import androidx.compose.material.icons.outlined.DataObject
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import com.eumeter.ui.note.NoteEditHistory
 import com.eumeter.ui.note.NoteFormattingToolbar
@@ -146,6 +149,12 @@ private fun StandingEditor(store: DesktopStore, metric: JSONObject) {
     var showHistory by remember(metric.rowUid) { mutableStateOf(false) }
     var showSource by remember(metric.rowUid) { mutableStateOf(false) }
     var showSubmit by remember(metric.rowUid) { mutableStateOf(false) }
+    // The entry's own name, carried on its `note` field — and blank again
+    // once the period has lapsed, since the name belongs to the piece that
+    // stood, not to the next one.
+    var title by remember(metric.rowUid, latestUid) {
+        mutableStateOf(if (headIsCurrent) head?.strOrNull("note") ?: "" else "")
+    }
     // The editor's text, read straight off the field — never mirrored into a
     // second state. A mirror updated by LaunchedEffect lags composition by a
     // frame, and a save in the same breath as an edit (Ctrl+S, a checklist
@@ -267,11 +276,13 @@ private fun StandingEditor(store: DesktopStore, metric: JSONObject) {
                 }
             }
         }
-        val canSave = text != current || buried.isNotEmpty()
+        val savedTitle = if (headIsCurrent) head?.strOrNull("note") ?: "" else ""
+        val canSave = text != current || title.trim() != savedTitle.trim() || buried.isNotEmpty()
         val doSave = {
             Ops.appendStandingVersion(
                 store, metric, text,
                 parents = listOfNotNull(analysis.currentUid) + analysis.buriedTipUids,
+                note = title.trim().takeIf { it.isNotBlank() },
             )
             Unit
         }
@@ -382,6 +393,22 @@ private fun StandingEditor(store: DesktopStore, metric: JSONObject) {
                 }
             }
         }
+        // A per-entry TITLE, exactly as on the phone: names THIS period's
+        // piece, is logged with every version, and starts fresh after a
+        // reset or submit. Deliberately no placeholder — the metric name in
+        // the row above already reads as the heading; this quiet line is
+        // there for whoever wants a name for the entry itself.
+        BasicTextField(
+            value = title,
+            onValueChange = { title = it },
+            singleLine = true,
+            textStyle = MaterialTheme.typography.titleLarge.copy(
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.SemiBold,
+            ),
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        )
         NoteFormattingToolbar(
             value = field,
             onValueChange = { field = it },
@@ -424,7 +451,9 @@ private fun StandingEditor(store: DesktopStore, metric: JSONObject) {
                     Ops.submitStandingNote(
                         store, metric, text,
                         parents = listOfNotNull(analysis.currentUid) + analysis.buriedTipUids,
+                        note = title.trim().takeIf { it.isNotBlank() },
                     )
+                    title = ""
                     showSubmit = false
                 },
                 onDismiss = { showSubmit = false },
