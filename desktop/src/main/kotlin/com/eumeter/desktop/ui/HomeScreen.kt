@@ -1,5 +1,10 @@
 package com.eumeter.desktop.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,17 +14,21 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -41,6 +50,19 @@ import com.eumeter.ui.model.onSurface
 import com.eumeter.ui.model.pagesOf
 import com.eumeter.ui.model.resolvePage
 import com.eumeter.ui.panel.PanelCard
+import com.eumeter.ui.panel.SliderOverlay
+import com.eumeter.ui.model.SliderState
+import com.eumeter.ui.model.latestEntryOf
+import com.eumeter.ui.note.toggleTaskLine
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.AlertDialog
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.material3.Button
 import com.eumeter.ui.grid.PageIndicatorDots
 import com.eumeter.ui.grid.PanelGridItem
 import com.eumeter.ui.grid.PanelGridLayout
@@ -83,8 +105,15 @@ fun LayoutGridScreen(
     onEnterRoom: (roomUid: String, name: String) -> Unit = { _, _ -> },
     /** Open a standing note / to-do in its editor. */
     onOpenNote: (metricUid: String) -> Unit = {},
+    /** Open a room's RECORD (its sessions and entries) rather than entering it. */
+    onViewRoomData: (roomUid: String) -> Unit = {},
 ) {
     val inRoom = roomStore != null
+    // Hold-to-slide and type-a-value both open over the whole surface, so
+    // their state lives here rather than inside a panel: a panel that owned
+    // it would be unmounted by the very recomposition its own capture causes.
+    var slider by remember { mutableStateOf<SliderState?>(null) }
+    var manualEntry by remember { mutableStateOf<ManualEntry?>(null) }
     val own = if (inRoom) roomStore!!.ownRoomLayout() else store.ownLayout()
     val others = if (inRoom) roomStore!!.otherRoomLayouts() else store.otherLayouts()
     // Only auto-adopt when every offer is one of YOUR OWN devices.
@@ -149,14 +178,18 @@ fun LayoutGridScreen(
     var preferredPage by remember(own.optLong("updatedAt")) { mutableStateOf(0) }
     val page = resolvePage(pages, preferredPage)
     var layoutMenu by remember { mutableStateOf(false) }
+    var creating by remember { mutableStateOf(false) }
     var confirmAdopt by remember { mutableStateOf<JSONObject?>(null) }
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
+    Column(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
         // ONE thin header line. Page dots centre it; the layout control is a
         // small icon at the end, because it is reached rarely and a labelled
         // button in its own row was a band of dead space above every panel.
         // (The dots were also being drawn twice — once here, once below.)
-        Box(Modifier.fillMaxWidth().height(28.dp)) {
+        // Only as tall as it needs to be: with one page there are no dots,
+        // so the row shrinks to the icon rather than holding a fixed band
+        // of empty space above every panel.
+        Box(Modifier.fillMaxWidth().height(if (pages.size > 1) 30.dp else 26.dp)) {
             if (pages.size > 1) {
                 PageIndicatorDots(
                     pages = pages,
@@ -165,7 +198,18 @@ fun LayoutGridScreen(
                     modifier = Modifier.align(Alignment.Center),
                 )
             }
-            Box(Modifier.align(Alignment.CenterEnd)) {
+            Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
+                // Where a new metric comes from. Without this the desktop
+                // could only ever show what the phone had made, with no
+                // indication that was the case.
+                IconButton(onClick = { creating = true }, modifier = Modifier.size(28.dp)) {
+                    Icon(
+                        Icons.Outlined.Add,
+                        contentDescription = "New metric",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Box {
                 IconButton(
                     onClick = { layoutMenu = true },
                     modifier = Modifier.size(28.dp),
@@ -200,7 +244,17 @@ fun LayoutGridScreen(
                         )
                     }
                 }
+                }
             }
+        }
+        if (creating) {
+            NewMetricDialog(
+                onDismiss = { creating = false },
+                onCreate = { name, type, unit ->
+                    Ops.createMetric(contentStore, name, type, unit)
+                    creating = false
+                },
+            )
         }
 
         PageArrowKeys(enabled = pages.size > 1) { direction ->
@@ -232,8 +286,21 @@ fun LayoutGridScreen(
                 // rows, 8dp gaps, spans measured in cells. Positioning panels
                 // by hand here — square cells, no gaps — is what made the
                 // grid look nothing like the phone's.
+                // The page CHANGES, so it should be seen to change: a cut
+                // between two arrangements reads as a redraw glitch, a slide
+                // reads as the same grid moving. Direction follows the flip.
+                AnimatedContent(
+                    targetState = page,
+                    transitionSpec = {
+                        val forward = targetState > initialState
+                        val enter = slideInHorizontally(tween(220)) { w -> if (forward) w else -w }
+                        val exit = slideOutHorizontally(tween(220)) { w -> if (forward) -w else w }
+                        enter togetherWith exit
+                    },
+                    label = "homePage",
+                ) { shownPage ->
                 PanelGridLayout(
-                    items = surfacePanels.onPage(page).map { pwm ->
+                    items = surfacePanels.onPage(shownPage).map { pwm ->
                         PanelGridItem(
                             panel = pwm.panel,
                             content = {
@@ -248,12 +315,22 @@ fun LayoutGridScreen(
                                     onOpenNote = { metricId ->
                                         metricUidById[metricId]?.let(onOpenNote)
                                     },
+                                    onViewRoomData = { roomId ->
+                                        roomUidById[roomId]?.let(onViewRoomData)
+                                    },
+                                    onSliderActivate = { metricId, value, min, max, isInteger, unit ->
+                                        slider = SliderState(metricId, value, min, max, isInteger, unit)
+                                    },
+                                    onManualEntry = { metricId, isInteger, unit, current ->
+                                        manualEntry = ManualEntry(metricId, isInteger, unit, current)
+                                    },
                                 )
                             },
                         )
                     },
                     modifier = Modifier.fillMaxWidth(),
                 )
+                }
             }
             androidx.compose.foundation.VerticalScrollbar(
                 androidx.compose.foundation.rememberScrollbarAdapter(gridScroll),
@@ -283,6 +360,108 @@ fun LayoutGridScreen(
             },
         )
     }
+
+    /** Metric row for an id — the capture is stamped against its uid. */
+    fun metricRow(metricId: Long): JSONObject? =
+        contentStore.rows(com.eumeter.desktop.model.T.METRICS)
+            .firstOrNull { it.optLong("id") == metricId }
+
+    // The SAME overlay the phone opens on a hold. Releasing commits; Escape
+    // (LocalDismissHandler) cancels without logging, matching back on mobile.
+    slider?.let { s ->
+        SliderOverlay(
+            state = s,
+            onChange = { v -> slider = s.copy(value = v) },
+            onCancel = { slider = null },
+            onCommit = {
+                metricRow(s.metricId)?.let { row ->
+                    if (s.isInteger) Ops.logEntry(contentStore, row, valueInt = s.value.toLong())
+                    else Ops.logEntry(contentStore, row, valueNumeric = s.value.toDouble())
+                }
+                slider = null
+            },
+        )
+    }
+
+    manualEntry?.let { m ->
+        ManualEntryDialog(
+            entry = m,
+            onDismiss = { manualEntry = null },
+            onCommit = { text ->
+                val row = metricRow(m.metricId)
+                if (row != null) {
+                    if (m.isInteger) text.trim().toLongOrNull()
+                        ?.let { Ops.logEntry(contentStore, row, valueInt = it) }
+                    else text.trim().toDoubleOrNull()
+                        ?.let { Ops.logEntry(contentStore, row, valueNumeric = it) }
+                }
+                manualEntry = null
+            },
+        )
+    }
+}
+
+/** A pending "type the value in" capture, opened from a numeric panel. */
+internal data class ManualEntry(
+    val metricId: Long,
+    val isInteger: Boolean,
+    val unit: String,
+    val current: String,
+)
+
+/**
+ * Type a value straight in.
+ *
+ * The phone offers this behind a hold because typing on glass is a chore;
+ * on a machine with a keyboard it is often the fastest capture there is, so
+ * the field takes focus immediately and Enter commits.
+ */
+@Composable
+private fun ManualEntryDialog(
+    entry: ManualEntry,
+    onDismiss: () -> Unit,
+    onCommit: (String) -> Unit,
+) {
+    var text by remember(entry) { mutableStateOf(entry.current) }
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(entry) { runCatching { focus.requestFocus() } }
+
+    // Only a value this metric can actually store may be committed — an
+    // integer metric silently storing 2.7 would be a data bug, not a typo.
+    val valid = text.isBlank() || (
+        if (entry.isInteger) text.trim().toLongOrNull() != null
+        else text.trim().toDoubleOrNull() != null
+    )
+    val canCommit = text.isNotBlank() && valid
+
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Enter value") },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                singleLine = true,
+                isError = !valid,
+                supportingText = if (!valid) {
+                    { Text(if (entry.isInteger) "Whole number" else "Number") }
+                } else if (entry.unit.isNotBlank()) {
+                    { Text(entry.unit) }
+                } else null,
+                modifier = Modifier
+                    .focusRequester(focus)
+                    .onPreviewKeyEvent { e ->
+                        if (e.type == KeyEventType.KeyDown && e.key == Key.Enter && canCommit) {
+                            onCommit(text); true
+                        } else false
+                    },
+            )
+        },
+        confirmButton = {
+            Button(onClick = { onCommit(text) }, enabled = canCommit) { Text("Log") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 /**
@@ -300,6 +479,11 @@ internal fun HomePanel(
     doorInfo: Map<Long, com.eumeter.ui.model.RoomDoorInfo>,
     onEnterRoom: (roomId: Long) -> Unit = {},
     onOpenNote: (metricId: Long) -> Unit = {},
+    onViewRoomData: (roomId: Long) -> Unit = {},
+    onSliderActivate: (metricId: Long, value: Float, min: Float, max: Float, isInteger: Boolean, unit: String) -> Unit =
+        { _, _, _, _, _, _ -> },
+    onManualEntry: (metricId: Long, isInteger: Boolean, unit: String, current: String) -> Unit =
+        { _, _, _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     // The renderer wants live metrics only; archived ones took their panel
@@ -338,10 +522,17 @@ internal fun HomePanel(
         onSliderReleaseInt = { metricId, value ->
             rowOf(metricId)?.let { Ops.logEntry(store, it, valueInt = value) }
         },
-        // Editing the grid stays on the phone for now: this build renders and
-        // records, it does not rearrange. Wiring these to no-ops is honest —
-        // a half-working drag would be worse than none.
-        onSliderActivate = { _, _, _, _, _, _ -> },
+        // Hold a numeric panel to open the value slider — the same gesture the
+        // phone uses, reaching the same overlay. The dialect makes the timings
+        // suit a mouse (PointerDialect.Mouse); the meaning is identical.
+        onSliderActivate = onSliderActivate,
+        // Typing a value straight in. On a machine with a keyboard this is
+        // often the FASTEST capture there is, so leaving it unwired cost the
+        // desktop its most natural input.
+        onManualEntry = onManualEntry,
+        // Rearranging the grid stays on the phone for now: this build renders
+        // and records, it does not rearrange. Wiring these to no-ops is honest
+        // — a half-working drag would be worse than none.
         onSizeChange = { _, _ -> },
         onMetricsChange = {},
         onDisplayConfigChange = {},
@@ -353,10 +544,32 @@ internal fun HomePanel(
         // made doors inert, and routing it at the app level to the log is
         // what made them open a history instead of a room.
         onOpenRoom = onEnterRoom,
-        onViewRoomData = { },
+        // Double-tap a door opens the room's RECORD rather than entering it —
+        // the phone's distinction between visiting a room and reading it.
+        onViewRoomData = onViewRoomData,
         // Standing notes and to-do lists open their editor, as on the phone.
         onOpenNote = onOpenNote,
-        onToggleTodo = { metricId, _ -> onOpenNote(metricId) },
+        // Ticking a task from the panel is a real edit, not a shortcut to the
+        // editor: flip the line in place and append the result as a new
+        // version. Ancestry matters — without a parent this version would be a
+        // chain root that no concurrent edit from the phone could merge with.
+        onToggleTodo = { metricId, lineIndex ->
+            val metric = rowOf(metricId)
+            val latest = visible.latestEntryOf(metricId)?.takeIf { !it.isReset }
+            if (metric != null && latest != null) {
+                val lines = latest.valueText.orEmpty().lines().toMutableList()
+                val flipped = lines.getOrNull(lineIndex)?.let { toggleTaskLine(it) }
+                if (flipped != null) {
+                    lines[lineIndex] = flipped
+                    Ops.appendStandingVersion(
+                        store   = store,
+                        metric  = metric,
+                        text    = lines.joinToString("\n"),
+                        parents = listOfNotNull(latest.uid),
+                    )
+                }
+            }
+        },
         roomDoorInfo = { roomId -> doorInfo[roomId] },
         modifier = modifier,
     )
@@ -395,4 +608,110 @@ private fun RoomLayoutOffers(
             onConfirm = { roomStore.adoptRoomLayout(source); confirm = null },
         )
     }
+}
+
+/**
+ * The greeting follows the app's LOGICAL day: before the day-change time it
+ * is still last night, so it never says "Good morning" at 2am.
+ *
+ * Ported from the phone verbatim, including that rule — the two should
+ * greet you the same way at the same moment.
+ */
+internal fun timeAwareGreeting(dayChangeTime: String = "04:00"): String {
+    val cal = java.util.Calendar.getInstance()
+    val nowMin = cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE)
+    val resetMin = dayChangeTime.split(":").let {
+        (it.getOrNull(0)?.trim()?.toIntOrNull() ?: 4) * 60 +
+            (it.getOrNull(1)?.trim()?.toIntOrNull() ?: 0)
+    }
+    val hour = nowMin / 60
+    return when {
+        nowMin < resetMin -> "Good night"
+        hour < 12 -> "Good morning"
+        hour < 17 -> "Good afternoon"
+        hour < 21 -> "Good evening"
+        else -> "Good night"
+    }
+}
+
+internal fun todayDateString(): String =
+    java.text.SimpleDateFormat("EEEE d MMMM", java.util.Locale.getDefault())
+        .format(java.util.Date())
+
+/**
+ * Make a metric: a name and how it is captured.
+ *
+ * Only the two things a metric cannot exist without. Everything else —
+ * goals, colours, periods, panels — is configured where it is explained,
+ * rather than turned into a wizard here that would be a second, diverging
+ * way to define the same thing.
+ */
+@Composable
+private fun NewMetricDialog(
+    onDismiss: () -> Unit,
+    onCreate: (name: String, inputType: String, unit: String?) -> Unit,
+) {
+    var name by remember { mutableStateOf("") }
+    var unit by remember { mutableStateOf("") }
+    var type by remember { mutableStateOf("NUMERIC") }
+    val types = listOf(
+        "NUMERIC" to "Number",
+        "INTEGER" to "Whole number",
+        "BOOLEAN" to "Yes / No",
+        "STRING" to "Text",
+        "MULTIPLE_CHOICE" to "Multiple choice",
+        "NOTE" to "Standing note",
+        "TODO" to "To-do list",
+        "DURATION" to "Duration",
+    )
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("New metric") },
+        text = {
+            Column {
+                androidx.compose.material3.OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "how it is captured",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(4.dp))
+                androidx.compose.foundation.lazy.LazyRow(
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
+                ) {
+                    items(types, key = { it.first }) { (value, label) ->
+                        FilterChip(
+                            selected = type == value,
+                            onClick = { type = value },
+                            label = { Text(label) },
+                        )
+                    }
+                }
+                if (type == "NUMERIC" || type == "INTEGER" || type == "DURATION") {
+                    Spacer(Modifier.height(10.dp))
+                    androidx.compose.material3.OutlinedTextField(
+                        value = unit,
+                        onValueChange = { unit = it },
+                        label = { Text("unit (optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = name.isNotBlank(),
+                onClick = { onCreate(name.trim(), type, unit.ifBlank { null }) },
+            ) { Text("Create") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }

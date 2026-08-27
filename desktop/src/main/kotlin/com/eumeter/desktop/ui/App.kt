@@ -5,6 +5,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -17,11 +20,12 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.MeetingRoom
 import androidx.compose.material.icons.outlined.RadioButtonChecked
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.ChevronLeft
+import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.StickyNote2
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -266,6 +270,7 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
     // Set when a home panel asks for a specific standing note, so the
     // editor opens on THAT note rather than whatever was last selected.
     var openStandingUid by remember { mutableStateOf<String?>(null) }
+    var railExpanded by remember { mutableStateOf(Prefs.railExpanded()) }
     val roomStores = remember { mutableMapOf<String, DesktopStore>() }
     fun openRoomDir(dir: File, name: String) {
         val rs = roomStores.getOrPut(dir.absolutePath) {
@@ -337,48 +342,112 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
     }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Row(Modifier.fillMaxSize()) {
-            NavigationRail(containerColor = MaterialTheme.colorScheme.surface) {
-                Spacer(Modifier.padding(6.dp))
-                Tab.entries.forEach { t ->
-                    NavigationRailItem(
-                        selected = tab == t,
-                        onClick = { tab = t },
-                        icon = { Icon(t.icon, contentDescription = t.label) },
-                        label = { Text(t.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    )
+            // Hidden means HIDDEN. An icon-only rail is barely narrower
+            // than a labelled one, so it gave back almost none of the
+            // window — the point of collapsing is to leave the record
+            // alone, so the rail goes away entirely and one small button
+            // brings it back.
+            if (railExpanded) {
+                NavigationRail(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    // Scrolls: on a short window the lower tabs were simply
+                    // unreachable, with nothing indicating they existed.
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                ) {
+                    IconButton(
+                        onClick = { Prefs.setRailExpanded(false); railExpanded = false },
+                        modifier = Modifier.padding(top = 6.dp).size(36.dp),
+                    ) {
+                        Icon(
+                            Icons.Outlined.ChevronLeft,
+                            contentDescription = "Hide menu",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Tab.entries.forEach { t ->
+                        NavigationRailItem(
+                            selected = tab == t,
+                            onClick = { tab = t },
+                            icon = { Icon(t.icon, contentDescription = t.label) },
+                            label = { Text(t.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        )
+                    }
+                    Spacer(Modifier.padding(bottom = 6.dp))
                 }
             }
             Column(Modifier.fillMaxSize()) {
+                // A LIGHT top strip. It carries the greeting — the app's
+                // gentle way in belongs at the very top, not wedged above
+                // the panels — plus the sync control. No divider and no
+                // surface of its own: a heavy bar sitting over the grid as
+                // it scrolls makes the chrome feel primary, when the record
+                // underneath is the thing that matters.
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    // Some air, but not a toolbar's worth: the strip should
+                    // read as the page beginning, not as chrome sitting on
+                    // top of it.
+                    Modifier.fillMaxWidth().padding(
+                        start = if (railExpanded) 16.dp else 8.dp,
+                        end = 8.dp, top = 8.dp, bottom = 4.dp,
+                    ),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        store.folder.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Text(
-                        "read ${formatAt(store.lastLoadedAt, null, "HH:mm:ss")}" +
-                            (if (store.lastSavedAt > 0) " · saved ${formatAt(store.lastSavedAt, null, "HH:mm:ss")}" else ""),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    if (store.uidlessRows > 0) {
-                        Spacer(Modifier.width(12.dp))
+                    if (!railExpanded) {
+                        IconButton(
+                            onClick = { Prefs.setRailExpanded(true); railExpanded = true },
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Icon(
+                                Icons.Outlined.Menu,
+                                contentDescription = "Show menu",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    // The phone's greeting, verbatim: date BELOW the
+                    // message, titleLarge over bodyMedium, same colours. I
+                    // had reflowed it onto one line at smaller sizes to save
+                    // height — which is the reinvention Jim keeps having
+                    // to point out. The phone's version is the design.
+                    Column(Modifier.weight(1f)) {
                         Text(
-                            "${store.uidlessRows} pre-sync rows hidden — run a backup on the phone with the current app",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = WarmError,
+                            timeAwareGreeting(),
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onBackground,
+                        )
+                        Text(
+                            todayDateString(),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    Spacer(Modifier.weight(1f))
-                    IconButton(onClick = {
-                        scope.launch { withContext(Dispatchers.IO) { store.load() } }
-                    }) { Icon(Icons.Outlined.Refresh, contentDescription = "Refresh") }
+                    // No last-read time here. When the sync worked there is
+                    // nothing to say, and Settings already reports it for
+                    // the times you actually want to check — the phone does
+                    // the same.
+                    IconButton(
+                        onClick = { scope.launch { withContext(Dispatchers.IO) { store.load() } } },
+                        modifier = Modifier.size(32.dp),
+                    ) {
+                        Icon(
+                            Icons.Outlined.Refresh,
+                            contentDescription = "Refresh",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                // A pre-sync warning is real and must not be silent, but it
+                // only appears when there IS one.
+                if (store.uidlessRows > 0) {
+                    Text(
+                        "${store.uidlessRows} pre-sync rows hidden — run a backup on the phone with the current app",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = WarmError,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                    )
+                }
                 // Data tabs speak the OPEN ROOM's store when one is active —
                 // the room folder is the room's sole record (spec §10);
                 // Home/Rooms/Settings always speak the main record.
@@ -392,24 +461,11 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                 val contentStore = if (inRoom) room!!.store else store
                 val roomRev = openRoom?.store?.revision?.collectAsState()?.value ?: 0L
                 if (inRoom) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            Icons.Outlined.MeetingRoom, contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            "in room: ${room!!.name} — everything on these tabs records here",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        Spacer(Modifier.weight(1f))
-                        Button(onClick = { openRoom = null }) { Text("Exit room") }
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                    RoomModeHeader(
+                        store = room!!.store,
+                        roomName = room.name,
+                        onExit = { openRoom = null },
+                    )
                 }
                 // weight(1f): the tab content takes the space that is left
                 // AFTER the capture strip, rather than filling the window and
@@ -428,6 +484,21 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                             onOpenNote = { metricUid ->
                                 openStandingUid = metricUid
                                 tab = Tab.STANDING
+                            },
+                            // Reading a room's record means opening THAT ROOM'S
+                            // folder — under full physical separation the room
+                            // folder is the sole record of its room, so the main
+                            // record has nothing about it to show. Entering and
+                            // reading therefore start the same way; they differ
+                            // in where they land, which is the Log.
+                            onViewRoomData = { roomUid ->
+                                roomFolderFor(contentStore, roomUid)?.let { dir ->
+                                    val name = contentStore.rows(com.eumeter.desktop.model.T.ROOMS)
+                                        .firstOrNull { it.optString("uid") == roomUid }
+                                        ?.optString("name").orEmpty().ifBlank { "room" }
+                                    openRoomDir(dir, name)
+                                    tab = Tab.LOG
+                                }
                             },
                         )
                         Tab.LOG -> LogScreen(contentStore)
@@ -449,7 +520,17 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                 // every screen — the phone's root-level overlay, in the shape
                 // a desktop window wants. It records into contentStore, so a
                 // capture made inside a room lands in that room.
-                CaptureBar(contentStore, roomName = if (inRoom) room?.name else null)
+                CaptureBar(
+                    contentStore,
+                    roomName = if (inRoom) room?.name else null,
+                    // HOME means the record's home, not the room's. Inside
+                    // a room the logo leaves the room as well as returning
+                    // to the grid — "take me home" should not strand you
+                    // one level in.
+                    onGoHome = if (tab != Tab.HOME || inRoom) {
+                        { openRoom = null; tab = Tab.HOME }
+                    } else null,
+                )
             }
         }
     }
