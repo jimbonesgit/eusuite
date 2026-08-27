@@ -13,10 +13,16 @@ import android.content.Intent
  */
 class EusyncStatusReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        context.getSharedPreferences("eusync_status", Context.MODE_PRIVATE).edit()
-            .putBoolean("ok", intent.getBooleanExtra("ok", true))
+        val running = intent.getBooleanExtra("running", false)
+        val editor = context.getSharedPreferences("eusync_status", Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean("running", running)
             .putString("note", intent.getStringExtra("note") ?: "")
             .putLong("at", intent.getLongExtra("at", System.currentTimeMillis()))
-            .apply()
+        // A "started" report carries no outcome — leave the last real one
+        // alone rather than overwriting it with a default. Only a finished
+        // run states ok/failed.
+        if (!running) editor.putBoolean("ok", intent.getBooleanExtra("ok", true))
+        editor.apply()
     }
 }

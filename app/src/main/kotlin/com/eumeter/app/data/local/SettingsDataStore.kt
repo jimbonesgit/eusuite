@@ -390,6 +390,18 @@ class SettingsDataStore @Inject constructor(
     /** When the last FULL (non-fast-path) run completed — the fast path
      *  yields to a thorough pass at least once a day, so a change vector the
      *  fingerprint ever missed could hide for hours, not forever. */
+    // When eumeter last WROTE the record. eusync carries after that, so if
+    // this is newer than eusync's last report, the carry is still owed —
+    // and eumeter must say so instead of quoting a stale "carried it".
+    private val lastRecordWriteAtKey = longPreferencesKey("last_record_write_at")
+
+    val lastRecordWriteAt: Flow<Long> = context.dataStore.data
+        .map { prefs -> prefs[lastRecordWriteAtKey] ?: 0L }
+
+    suspend fun setLastRecordWriteAt(at: Long) {
+        context.dataStore.edit { it[lastRecordWriteAtKey] = at }
+    }
+
     private val lastFullSyncAtKey = longPreferencesKey("last_full_sync_at")
 
     val lastFullSyncAt: Flow<Long> = context.dataStore.data

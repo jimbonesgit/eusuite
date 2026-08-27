@@ -97,6 +97,11 @@ class SettingsViewModel @Inject constructor(
     val userName: StateFlow<String> = settings.userName
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
 
+    /** When eumeter last wrote the record — compared against eusync's
+     *  report so the UI can tell "carried" from "carry still owed". */
+    val lastBackupAt: StateFlow<Long> = settings.lastRecordWriteAt
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0L)
+
     fun setUserName(name: String) {
         viewModelScope.launch {
             settings.setUserName(name.trim(), com.eumeter.app.domain.sync.SyncStamp.now())

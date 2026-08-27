@@ -2940,6 +2940,10 @@ class BackupUseCase @Inject constructor(
         // Hand the finished record to eusync (Jim: eumeter writes, eusync
         // carries): an explicit broadcast — cheap, silent, and a no-op when
         // eusync isn't installed. This is the whole seam between the apps.
+        // Stamp WHEN the record was written, then hand off. eumeter compares
+        // this against eusync's last report: newer here means the carry is
+        // still owed, and saying "carried it" would be false.
+        runCatching { settings.setLastRecordWriteAt(System.currentTimeMillis()) }
         runCatching {
             context.sendBroadcast(
                 android.content.Intent("com.eumeter.eusync.action.SYNC_NOW")

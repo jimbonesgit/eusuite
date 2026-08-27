@@ -49,9 +49,23 @@ class RoomSync(
         try {
             runningSince = System.currentTimeMillis()
             currentOp = "starting ${room.name}"
+            // Tell eumeter a carry has STARTED. Reporting only on completion
+            // meant eumeter showed the last finished run's timestamp while
+            // eusync was visibly working — two apps stating different facts
+            // about the same thing. What eumeter says about eusync has to be
+            // true right now, not last time.
+            if (room.kind == "main") reportRunning(context, room.name)
+            var lastPing = 0L
             val result = syncLocked(room) { op ->
                 currentOp = op
                 onProgress(op)
+                // Keep eumeter's line current during a long carry, without
+                // a broadcast per file.
+                val now = System.currentTimeMillis()
+                if (room.kind == "main" && now - lastPing > 2_000) {
+                    lastPing = now
+                    reportRunning(context, room.name, op)
+                }
             }
             // Every run is recorded, not just the latest — a success must
             // never erase the failure before it.
@@ -108,12 +122,27 @@ class RoomSync(
  *  reported back so eumeter can show what ACTUALLY happened. That includes
  *  "couldn't even start" (no usable network): silence there reads as a
  *  backup that never arrived. */
+/** "A carry is happening right now" — so eumeter can say so instead of
+ *  quoting a timestamp from the last one that finished. */
+internal fun reportRunning(context: Context, roomName: String, op: String? = null) {
+    runCatching {
+        context.sendBroadcast(
+            Intent("com.eumeter.app.action.EUSYNC_STATUS")
+                .setPackage("com.eumeter.app")
+                .putExtra("running", true)
+                .putExtra("note", op ?: "carrying $roomName…")
+                .putExtra("at", System.currentTimeMillis()),
+        )
+    }
+}
+
 internal fun reportToEumeter(context: Context, ok: Boolean, note: String) {
     runCatching {
         context.sendBroadcast(
             Intent("com.eumeter.app.action.EUSYNC_STATUS")
                 .setPackage("com.eumeter.app")
                 .putExtra("ok", ok)
+                .putExtra("running", false)
                 .putExtra("note", note)
                 .putExtra("at", System.currentTimeMillis()),
         )

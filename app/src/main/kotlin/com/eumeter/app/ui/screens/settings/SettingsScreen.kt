@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -53,6 +54,16 @@ import androidx.documentfile.provider.DocumentFile
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.roundToInt
+
+/** What eusync last told us: the outcome of the finished run, plus whether
+ *  one is happening right this second. eumeter must never quote a stale
+ *  timestamp while eusync is visibly working. */
+private data class CarryStatus(
+    val ok: Boolean,
+    val note: String,
+    val at: Long,
+    val running: Boolean,
+)
 
 @Composable
 fun SettingsScreen(
@@ -626,8 +637,9 @@ fun SettingsScreen(
         // half of "Back up now": eumeter writes, eusync carries, and THIS
         // line is eusync answering. Polled while the screen is open.
         run {
+            // ok · note · at · running
             var carry by remember {
-                mutableStateOf<Triple<Boolean, String, Long>?>(null)
+                mutableStateOf<CarryStatus?>(null)
             }
             LaunchedEffect(Unit) {
                 while (true) {
@@ -635,16 +647,49 @@ fun SettingsScreen(
                         "eusync_status", android.content.Context.MODE_PRIVATE,
                     )
                     carry = if (p.contains("at")) {
-                        Triple(
-                            p.getBoolean("ok", true),
-                            p.getString("note", "") ?: "",
-                            p.getLong("at", 0L),
+                        CarryStatus(
+                            ok = p.getBoolean("ok", true),
+                            note = p.getString("note", "") ?: "",
+                            at = p.getLong("at", 0L),
+                            // A "running" flag left behind by a process that
+                            // died would say "carrying…" forever. Trust it
+                            // only while it is fresh; after that fall back to
+                            // the last completed outcome.
+                            running = p.getBoolean("running", false) &&
+                                System.currentTimeMillis() - p.getLong("at", 0L) < 60_000,
                         )
                     } else null
-                    kotlinx.coroutines.delay(2_000)
+                    kotlinx.coroutines.delay(1_000)
                 }
             }
-            carry?.let { (ok, note, at) ->
+            carry?.takeIf { it.running }?.let { status ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(14.dp),
+                        strokeWidth = 2.dp,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text  = "eusync is carrying it now — ${status.note}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+            // VERIFY, don't just relay: if eumeter wrote the record after
+            // eusync's last report, that report is about an OLDER record and
+            // saying "carried it" would be a lie. Say what is actually true —
+            // the carry is still owed.
+            val lastWriteAt by viewModel.lastBackupAt.collectAsStateWithLifecycle()
+            carry?.takeIf { !it.running && lastWriteAt > it.at + 5_000 }?.let {
+                Text(
+                    text  = "eumeter has written since eusync last carried — " +
+                        "waiting for the next carry.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            carry?.takeIf { !it.running && lastWriteAt <= it.at + 5_000 }?.let { (ok, note, at) ->
                 val mins = ((System.currentTimeMillis() - at) / 60_000L)
                 val whenText = when {
                     mins < 1 -> "just now"
