@@ -90,12 +90,14 @@ object MergeCore {
      * edit sitting in the folder must not be clobbered by our older copy —
      * ingestion normally applies it to the DB first, so fresh usually already
      * carries it; this rule keeps the FILE correct even when ingestion
-     * couldn't run). A uid-less old row whose legacy key matches a fresh row
+     * couldn't run). A UID-LESS old row whose legacy key matches a fresh row
      * is the same row from before the uid upgrade — fresh wins, so pre-uid
-     * duplicates converge away. Everything else is retained: no entry that
-     * was ever backed up disappears. Arrays without a [MERGE_IDENTITY] entry
-     * (panels, panelMetrics — pure layout) are left as the fresh export
-     * produced them.
+     * duplicates converge away; a row that HAS a uid is never legacy-deduped,
+     * because two writers who have not yet seen each other mint the same next
+     * id and can collide on that compound key while being different rows.
+     * Everything else is retained: no entry that was ever backed up
+     * disappears. Arrays without a [MERGE_IDENTITY] entry (panels,
+     * panelMetrics — pure layout) are left as the fresh export produced them.
      */
     fun mergeRetainedEntries(fresh: JSONObject, olds: List<JSONObject>) {
         if (olds.isEmpty()) return
@@ -123,10 +125,18 @@ object MergeCore {
                             }
                             continue
                         }
-                        val legacy = identityKey(entry, keyFields)
-                        if (legacy in seenLegacy) continue
+                        // A row WITH a uid is a distinct row, full stop. It is
+                        // deliberately not legacy-deduped: the legacy key is a
+                        // compound of local fields (notes key on id+timestamp),
+                        // and two writers who have not yet seen each other mint
+                        // the same next id independently. Two such rows made in
+                        // the same millisecond collide on that key while being
+                        // genuinely different captures — dropping one here lost
+                        // a note that had already been written to the folder.
+                        // Uid-less rows still dedupe by legacy key below, which
+                        // is the case that rule was written for.
                         byUid[uid] = freshArr.length()
-                        seenLegacy += legacy
+                        seenLegacy += identityKey(entry, keyFields)
                         freshArr.put(entry)
                     } else {
                         val key = identityKey(entry, keyFields)
