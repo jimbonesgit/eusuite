@@ -33,16 +33,15 @@ class SyncCheckUseCase @Inject constructor(
      *    deliberate opens seconds apart both check);
      *  - they are QUEUED when a run is already going, instead of vanishing —
      *    the pending check runs the moment the current one finishes;
-     *  - they fire whenever a folder is linked, not only in "sync" mode.
-     *    Freshness on open is about the moment, not the schedule.
+     * Manual means manual: on that schedule NOTHING automatic runs, priority
+     * or not (Jim) — the clearest promise to a user who chose it. Priority
+     * only changes urgency within the schedules that already sync.
      */
     suspend fun request(reason: String, priority: Boolean = false) {
         val now = System.currentTimeMillis()
         val window = if (priority) 3_000L else 30_000L
         if (now - lastRequestAt < window) return
-        // Routine nudges stay opt-in via the sync schedule; a check the user
-        // is waiting on only needs somewhere to read from.
-        if (!priority && settings.backupSchedule.first() != "sync") return
+        if (settings.backupSchedule.first() != "sync") return
         if (settings.storageFolderUri.first() == null) return
         lastRequestAt = now
         backupRunner.start("check-$reason", queueIfBusy = priority)
