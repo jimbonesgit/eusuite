@@ -11,6 +11,8 @@ import androidx.compose.ui.graphics.Color
 import com.eumeter.ui.DismissHandler
 import com.eumeter.ui.LocalDismissHandler
 import com.eumeter.ui.gesture.LocalPointerDialect
+import androidx.compose.ui.res.painterResource
+import com.eumeter.ui.capture.LocalEumeterLogo
 import com.eumeter.ui.gesture.PointerDialect
 
 // Mirrors app/src/main/kotlin/com/eumeter/app/ui/theme/Color.kt exactly —
@@ -93,6 +95,11 @@ fun EumeterTheme(content: @Composable () -> Unit) {
             // This is a mouse, not a thumb: same gesture meanings, timings
             // and slop suited to the device (see PointerDialect).
             LocalPointerDialect provides PointerDialect.Mouse,
+            // The pulse button draws the brand logo. Android resolves it
+            // from R.drawable; desktop must hand over its own painter, and
+            // until it did the button rendered nothing at all — an
+            // invisible pulse button, which is what happened.
+            LocalEumeterLogo provides painterResource("eumeter-icon.png"),
             LocalDismissHandler provides EscapeDismissHandler,
             content = content,
         )

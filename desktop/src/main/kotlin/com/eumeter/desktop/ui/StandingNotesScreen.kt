@@ -40,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import com.eumeter.desktop.model.metricLabel
 import com.eumeter.desktop.model.T
 import com.eumeter.desktop.model.formatAt
 import com.eumeter.desktop.model.intOrNull
@@ -68,7 +69,7 @@ fun StandingNotesScreen(
 ) {
     val standing = store.rows(T.METRICS)
         .filter { it.isLive && it.optString("inputType") in setOf("NOTE", "TODO") && !it.optBoolean("isArchived") }
-        .sortedBy { it.optString("name").lowercase() }
+        .sortedBy { it.metricLabel().lowercase() }
     var selectedUid by remember { mutableStateOf<String?>(null) }
     androidx.compose.runtime.LaunchedEffect(initialUid) {
         if (initialUid != null) { selectedUid = initialUid; onConsumedInitial() }
@@ -92,7 +93,7 @@ fun StandingNotesScreen(
                             .clickable { selectedUid = m.rowUid },
                     ) {
                         Text(
-                            m.optString("name"),
+                            m.metricLabel(),
                             style = MaterialTheme.typography.bodyLarge,
                             modifier = Modifier.padding(10.dp),
                         )
@@ -196,9 +197,6 @@ private fun StandingEditor(store: DesktopStore, metric: JSONObject) {
     }
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
-        Text(metric.optString("name"), style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.height(8.dp))
         autoMerge?.let { (mergedText, _) ->
             Surface(
                 color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
@@ -350,7 +348,7 @@ private fun StandingEditor(store: DesktopStore, metric: JSONObject) {
         // ── Top row: the phone's own actions, same order ────────────────
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Text(
-                metric.optString("name"),
+                metric.metricLabel(),
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.weight(1f),
                 maxLines = 1,

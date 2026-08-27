@@ -13,6 +13,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -25,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.eumeter.desktop.model.formatAt
+import com.eumeter.desktop.model.lngOrNull
 import com.eumeter.desktop.store.DesktopStore
 import com.eumeter.desktop.store.Ops
 import com.eumeter.ui.model.PanelWithContent
@@ -128,7 +130,15 @@ fun LayoutGridScreen(
 
     // Surface, visibility and pages are the SHARED rules' answers — asking
     // them again here is exactly how this screen drifted from the phone.
-    val surfacePanels = allPanels.onSurface(roomId = null)
+    // Inside a room, the panels come from THAT ROOM'S record, where they
+    // carry the room's own id — filtering for roomId == null there found
+    // nothing, which is why using a room arrangement did nothing at all.
+    val surfaceRoomId = if (inRoom) {
+        roomStore!!.rows(com.eumeter.desktop.model.T.ROOMS)
+            .firstOrNull { it.optString("uid") == roomStore.roomUid }
+            ?.lngOrNull("id")
+    } else null
+    val surfacePanels = allPanels.onSurface(roomId = surfaceRoomId)
     val pages = pagesOf(surfacePanels)
 
     var preferredPage by remember(own.optLong("updatedAt")) { mutableStateOf(0) }
@@ -137,10 +147,21 @@ fun LayoutGridScreen(
     var confirmAdopt by remember { mutableStateOf<JSONObject?>(null) }
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
+        // Dots and the layout control share ONE thin row. A whole row for a
+        // button reached once in a while was dead space above every panel.
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Spacer(Modifier.weight(1f))
+            if (pages.size > 1) {
+                PageIndicatorDots(
+                    pages = pages,
+                    currentPage = page,
+                    onSelect = { preferredPage = it },
+                    modifier = Modifier.weight(1f),
+                )
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
             Box {
-                OutlinedButton(onClick = { layoutMenu = true }) { Text("Layout ▾") }
+                TextButton(onClick = { layoutMenu = true }) { Text("Layout ▾") }
                 DropdownMenu(expanded = layoutMenu, onDismissRequest = { layoutMenu = false }) {
                     others.forEach { other ->
                         DropdownMenuItem(

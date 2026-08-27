@@ -89,8 +89,7 @@ fun Modifier.pageSwipe(
             while (true) {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
                 if (event.type != PointerEventType.Scroll) continue
-                val dx = event.changes.fold(0f) { sum, c -> sum + c.scrollDelta.x }
-                if (dx == 0f) continue   // vertical scroll belongs to the grid
+                val dx = event.horizontalScroll() ?: continue   // vertical: the grid's
 
                 val step = travel.feed(dx)
                 if (step != 0) {
@@ -133,4 +132,32 @@ fun PageArrowKeys(enabled: Boolean, onFlip: (Int) -> Unit) {
         }
         onDispose { Hotkeys.handler = previous }
     }
+}
+
+/**
+ * The horizontal component of a scroll, or null when this was a vertical one.
+ *
+ * Compose's own scrollDelta cannot answer this (see above), so the native
+ * AWT event is consulted: a sideways gesture arrives either as a
+ * shift-modified wheel or as a horizontal-axis wheel, depending on the
+ * device and desktop environment. Falling back to Compose's x keeps this
+ * working if a future version starts populating it.
+ */
+private fun androidx.compose.ui.input.pointer.PointerEvent.horizontalScroll(): Float? {
+    val native = nativeEvent as? java.awt.event.MouseWheelEvent
+    if (native != null) {
+        val rotation = native.preciseWheelRotation.toFloat()
+        if (rotation == 0f) return null
+        // Shift+wheel is the conventional "scroll sideways" on a mouse, and
+        // is also how a trackpad's horizontal axis reaches AWT on X11.
+        if (native.isShiftDown) return rotation
+        // A bare two-finger sideways swipe cannot be distinguished here:
+        // X11 delivers it to AWT as buttons 6/7, which Java never surfaces
+        // as a MouseWheelEvent at all. Shift+scroll is the gesture that
+        // does arrive, and the arrow keys and page dots cover the rest —
+        // better a route that always works than one that silently doesn't.
+        return null
+    }
+    val x = changes.fold(0f) { sum, c -> sum + c.scrollDelta.x }
+    return x.takeIf { it != 0f }
 }

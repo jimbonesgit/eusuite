@@ -1,5 +1,6 @@
 package com.eumeter.desktop.ui
 
+import com.eumeter.desktop.model.metricLabel
 import com.eumeter.desktop.model.T
 import com.eumeter.desktop.model.isLive
 import com.eumeter.desktop.model.lngOrNull
@@ -49,7 +50,7 @@ class HomeAdapter(private val store: DesktopStore) {
             idOf[uid] = id
             byUid[uid] = PanelMetric(
                 id = id,
-                name = row.optString("name"),
+                name = row.metricLabel(),
                 inputType = inputTypeOf(row.strOrNull("inputType")),
                 surveyId = row.lngOrNull("surveyId"),
                 config = row.strOrNull("config"),
@@ -217,7 +218,7 @@ class HomeAdapter(private val store: DesktopStore) {
             .mapIndexedNotNull { index, row ->
                 val id = row.lngOrNull("id") ?: (index + 1).toLong()
                 id to RoomDoorInfo(
-                    name = row.optString("name"),
+                    name = row.metricLabel(),
                     bannerColorHex = row.strOrNull("bannerColorHex")
                         ?: row.strOrNull("colorHex"),
                     sessionActive = row.optString("uid") in sessions,

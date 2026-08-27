@@ -1,5 +1,6 @@
 package com.eumeter.desktop.ui
 
+import com.eumeter.desktop.model.metricLabel
 import com.eumeter.desktop.model.T
 import com.eumeter.desktop.model.isLive
 import com.eumeter.desktop.model.intOrNull
@@ -52,7 +53,7 @@ class LogAdapter(private val store: DesktopStore) {
             row.strOrNull("uid")?.let { idByUid[it] = id }
             PanelMetric(
                 id = id,
-                name = row.optString("name"),
+                name = row.metricLabel(),
                 inputType = inputTypeOf(row.strOrNull("inputType")),
                 surveyId = row.lngOrNull("surveyId"),
                 config = row.strOrNull("config"),

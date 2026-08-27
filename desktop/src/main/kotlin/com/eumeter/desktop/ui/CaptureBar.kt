@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -81,22 +82,31 @@ fun CaptureBar(store: DesktopStore, roomName: String? = null) {
         tonalElevation = 3.dp,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Box(Modifier.fillMaxWidth()) {
-            // The phone's own button row: note, pulse, hue — three real
-            // buttons spaced apart, not a strip of chips. Same components
-            // (NoteButton / PulseButton / HueButton), same order, same
-            // spacing rule.
+        Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+            // Note at the LEFT, pulse and hue after it — the phone's own
+            // arrangement. Tapping note fans its three little icons out
+            // above it; tapping one of those captures. Nothing is centred,
+            // nothing is invented.
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(24.dp),
+                modifier = Modifier.align(Alignment.CenterStart),
             ) {
-                NoteButton(
-                    hasRecentPulse = false,
-                    onTap = { noteMenuOpen = !noteMenuOpen },
-                    onDragMenuReveal = { noteMenuOpen = true },
-                    onDragReleaseAt = { _, _ -> },
-                )
+                Box {
+                    NoteButton(
+                        hasRecentPulse = false,
+                        onTap = { noteMenuOpen = !noteMenuOpen },
+                        onDragMenuReveal = { noteMenuOpen = true },
+                        onDragReleaseAt = { _, _ -> },
+                    )
+                    if (noteMenuOpen) {
+                        NoteMenuIcons(
+                            onQuickNote = { noteMenuOpen = false; noteOpen = true },
+                            onWord = { noteMenuOpen = false; wordOpen = true },
+                            onAudio = { noteMenuOpen = false; audioOpen = true },
+                        )
+                    }
+                }
                 PulseButton(
                     isActive = false,
                     onButtonPositioned = {},
@@ -111,32 +121,20 @@ fun CaptureBar(store: DesktopStore, roomName: String? = null) {
                     onTap = { hueOpen = true },
                     onButtonPositioned = {},
                     onGestureStart = {},
-                    onDrag = {},
                     onGestureEnd = {},
+                    onDrag = {},
                 )
             }
-            // Where a capture will land is the one thing worth saying here —
-            // recording into the wrong surface is unrecoverable by any means
-            // the user has.
+            // Where a capture lands is the one thing worth saying here —
+            // recording into the wrong surface is unrecoverable.
             Text(
                 roomName?.let { "recording into $it" } ?: "recording to your record",
                 style = MaterialTheme.typography.labelSmall,
                 color = if (roomName != null) AmberGlow
                 else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 12.dp),
+                modifier = Modifier.align(Alignment.CenterEnd),
             )
         }
-    }
-
-    // The note button's radial menu: quick note, word, audio — the phone's
-    // three note kinds, in the phone's order.
-    if (noteMenuOpen) {
-        NoteMenuDialog(
-            onQuickNote = { noteMenuOpen = false; noteOpen = true },
-            onWord = { noteMenuOpen = false; wordOpen = true },
-            onAudio = { noteMenuOpen = false; audioOpen = true },
-            onDismiss = { noteMenuOpen = false },
-        )
     }
 
     if (pulseOpen) PulseDialog(store) { pulseOpen = false }
@@ -422,54 +420,43 @@ private fun AudioDialog(store: DesktopStore, onClose: () -> Unit) {
 }
 
 /**
- * The note button's three kinds: quick note, word, audio.
+ * The note button's three kinds, as three little icons.
  *
- * On the phone these fan out radially around the thumb, chosen by dragging
- * toward one. A cursor does not need to be told where its own options are,
- * so they are listed here — same three kinds, same order, same icons.
+ * On the phone they fan out around the button when you tap it, and you tap
+ * the one you want. Same here: they appear directly above the note button,
+ * in the phone's order — quick note, word, audio.
  */
 @Composable
-private fun NoteMenuDialog(
+private fun NoteMenuIcons(
     onQuickNote: () -> Unit,
     onWord: () -> Unit,
     onAudio: () -> Unit,
-    onDismiss: () -> Unit,
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Note") },
-        text = {
-            Column {
-                NoteMenuRow(Icons.Outlined.Notes, "Quick note", "Loose thoughts, searchable later", onQuickNote)
-                NoteMenuRow(Icons.Outlined.Edit, "Word", "A single word, caught as it came", onWord)
-                NoteMenuRow(Icons.Outlined.Mic, "Audio", "A recording, with a note beside it", onAudio)
-            }
-        },
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.offset(y = (-52).dp),
+    ) {
+        NoteMenuIcon(Icons.Outlined.Notes, "Quick note", onQuickNote)
+        NoteMenuIcon(Icons.Outlined.Edit, "Word", onWord)
+        NoteMenuIcon(Icons.Outlined.Mic, "Audio", onAudio)
+    }
 }
 
 @Composable
-private fun NoteMenuRow(
+private fun NoteMenuIcon(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
-    description: String,
     onClick: () -> Unit,
 ) {
-    Row(
-        Modifier.fillMaxWidth().handCursor().clickable { onClick() }.padding(vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = CircleShape,
+        tonalElevation = 4.dp,
+        modifier = Modifier.size(40.dp).handCursor().clickable { onClick() },
     ) {
-        Icon(icon, contentDescription = label, tint = AmberGlow)
-        Spacer(Modifier.width(12.dp))
-        Column {
-            Text(label, style = MaterialTheme.typography.bodyMedium)
-            Text(
-                description,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        Box(contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = label, tint = AmberGlow)
         }
     }
 }
