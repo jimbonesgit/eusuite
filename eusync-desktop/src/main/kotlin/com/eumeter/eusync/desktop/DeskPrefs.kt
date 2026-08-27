@@ -21,6 +21,12 @@ object DeskPrefs {
 
     private val propsFile = File(dir, "desktop.properties")
 
+    // One file, several read-modify-writes per sync run (signature,
+    // full-walk stamp, …). Without a lock, a later write built on an
+    // earlier snapshot erases what came between — the phone had exactly
+    // that bug and it made every launch re-walk the whole mirror.
+    private val lock = Any()
+
     private fun load(): Properties = Properties().apply {
         runCatching { propsFile.inputStream().use { load(it) } }
     }
@@ -29,10 +35,11 @@ object DeskPrefs {
         propsFile.outputStream().use { p.store(it, "eusync desktop") }
     }
 
-    private fun get(key: String): String? =
+    private fun get(key: String): String? = synchronized(lock) {
         load().getProperty(key)?.takeIf { it.isNotBlank() }
+    }
 
-    private fun set(key: String, value: String?) {
+    private fun set(key: String, value: String?) = synchronized(lock) {
         val p = load()
         if (value.isNullOrBlank()) p.remove(key) else p.setProperty(key, value)
         store(p)

@@ -41,42 +41,59 @@ class EusyncStore(private val context: Context) {
 
     private val file = File(context.filesDir, "eusync.json")
 
-    private fun load(): JSONObject =
-        runCatching { JSONObject(file.readText()) }.getOrDefault(JSONObject())
+    // EVERY write here is read-modify-write on ONE file, and a sync run
+    // does several in a row (signature, full-walk stamp, conflicts, the
+    // history entry). Without a lock and a fresh read inside it, a later
+    // write built on an earlier snapshot silently ERASES what came between
+    // — which is how the sync signature kept vanishing and every launch
+    // walked the whole mirror again.
+    private val lock = Any()
 
-    private fun save(o: JSONObject) {
+    private fun load(): JSONObject = synchronized(lock) {
+        runCatching { JSONObject(file.readText()) }.getOrDefault(JSONObject())
+    }
+
+    private fun save(o: JSONObject) = synchronized(lock) {
+        file.writeText(o.toString())
+    }
+
+    /** Read-modify-write as ONE atomic step. Anything that changes a field
+     *  must go through this, never load() then save() separately. */
+    private fun edit(block: (JSONObject) -> Unit) = synchronized(lock) {
+        val o = runCatching { JSONObject(file.readText()) }.getOrDefault(JSONObject())
+        block(o)
         file.writeText(o.toString())
     }
 
     var accountName: String?
         get() = load().optString("account").takeIf { it.isNotBlank() }
-        set(v) = save(load().put("account", v ?: ""))
+        set(v) = edit { it.put("account", v ?: "") }
 
     var baseFolderUri: String?
         get() = load().optString("baseFolder").takeIf { it.isNotBlank() }
-        set(v) = save(load().put("baseFolder", v ?: ""))
+        set(v) = edit { it.put("baseFolder", v ?: "") }
 
     // Handoff from eumeter's "Move record to this phone": where the record
     // landed (the folder picker opens right on it) and the cloud folder's
     // name (auto-found in Drive so nobody browses or types anything).
     var pendingFolderHint: String?
         get() = load().optString("pendingFolderHint").takeIf { it.isNotBlank() }
-        set(v) = save(load().put("pendingFolderHint", v ?: ""))
+        set(v) = edit { it.put("pendingFolderHint", v ?: "") }
 
     var pendingDriveName: String?
         get() = load().optString("pendingDriveName").takeIf { it.isNotBlank() }
-        set(v) = save(load().put("pendingDriveName", v ?: ""))
+        set(v) = edit { it.put("pendingDriveName", v ?: "") }
 
     // Identity lives HERE (Jim: names belong in eusync, not eumeter):
     // the default name people see, and this device's name — handed to
     // eumeter over the seam, per-room overrides on each Room.
     var defaultUserName: String?
         get() = load().optString("defaultUserName").takeIf { it.isNotBlank() }
-        set(v) = save(load().put("defaultUserName", v ?: ""))
+        set(v) = edit { it.put("defaultUserName", v ?: "") }
 
     var deviceName: String?
         get() = load().optString("deviceName").takeIf { it.isNotBlank() }
-        set(v) = save(load().put("deviceName", v ?: ""))
+        set(v) = edit { it.put("deviceName", v ?: "") }
 
     // One-shot move prompt (legacy cloud-hosted eumeter folder): whichever
     // app is opened first offers the transition; "Later" parks it quietly.
@@ -84,10 +101,12 @@ class EusyncStore(private val context: Context) {
     // update, so a reworked flow gets a fresh showing.
     var movePromptDismissed: Boolean
         get() = load().optBoolean("movePromptDismissed2", false)
-        set(v) = save(load().put("movePromptDismissed2", v))
+        set(v) = edit { it.put("movePromptDismissed2", v) }
 
-    fun rooms(): List<Room> {
-        val arr = load().optJSONArray("rooms") ?: return emptyList()
+    fun rooms(): List<Room> = parseRooms(load())
+
+    private fun parseRooms(root: JSONObject): List<Room> {
+        val arr = root.optJSONArray("rooms") ?: return emptyList()
         return (0 until arr.length()).mapNotNull { i ->
             val o = arr.optJSONObject(i) ?: return@mapNotNull null
             Room(
@@ -105,31 +124,35 @@ class EusyncStore(private val context: Context) {
         }
     }
 
-    private fun writeRooms(rooms: List<Room>) {
-        val arr = JSONArray()
-        rooms.forEach { r ->
-            arr.put(
-                JSONObject()
-                    .put("key", r.key)
-                    .put("name", r.name)
-                    .put("recipe", r.recipe)
-                    .put("endpoint", r.endpoint)
-                    .put("localDirUri", r.localDirUri)
-                    .put("hosting", r.hosting)
-                    .put("lastSyncAt", r.lastSyncAt)
-                    .put("lastSyncNote", r.lastSyncNote)
-                    .put("kind", r.kind)
-                    .put("displayName", r.displayName),
-            )
-        }
-        save(load().put("rooms", arr))
+    private fun roomJson(r: Room): JSONObject = JSONObject()
+        .put("key", r.key)
+        .put("name", r.name)
+        .put("recipe", r.recipe)
+        .put("endpoint", r.endpoint)
+        .put("localDirUri", r.localDirUri)
+        .put("hosting", r.hosting)
+        .put("lastSyncAt", r.lastSyncAt)
+        .put("lastSyncNote", r.lastSyncNote)
+        .put("kind", r.kind)
+        .put("displayName", r.displayName)
+
+    // putRoom/removeRoom also read-then-write: a room's lastSyncNote is
+    // saved DURING a sync, alongside the signature and history writes, so
+    // it needs the same atomicity or it clobbers them.
+    fun putRoom(room: Room) = editRooms { current ->
+        current.filter { it.key != room.key } + room
     }
 
-    fun putRoom(room: Room) = writeRooms(rooms().filter { it.key != room.key } + room)
-
     fun removeRoom(key: String) {
-        writeRooms(rooms().filter { it.key != key })
+        editRooms { current -> current.filter { it.key != key } }
         syncStateFile(key).delete()
+    }
+
+    private fun editRooms(transform: (List<Room>) -> List<Room>) = edit { o ->
+        val current = parseRooms(o)
+        val arr = JSONArray()
+        transform(current).forEach { r -> arr.put(roomJson(r)) }
+        o.put("rooms", arr)
     }
 
     // ── Per-room file sync state: relpath → FileState ────────────────────
@@ -173,8 +196,10 @@ class EusyncStore(private val context: Context) {
         val tookMs: Long = 0L,
     )
 
-    fun syncLog(): List<SyncEvent> = runCatching {
-        val arr = load().optJSONArray("syncLog") ?: return emptyList()
+    fun syncLog(): List<SyncEvent> = parseLog(load())
+
+    private fun parseLog(root: JSONObject): List<SyncEvent> = runCatching {
+        val arr = root.optJSONArray("syncLog") ?: return emptyList()
         (0 until arr.length()).mapNotNull { i ->
             val o = arr.optJSONObject(i) ?: return@mapNotNull null
             fun list(k: String): List<String> = runCatching {
@@ -225,8 +250,12 @@ class EusyncStore(private val context: Context) {
                 ),
             ),
         )
-        syncLog().take(99).forEach { arr.put(obj(it)) }
-        save(load().put("syncLog", arr))
+        // Read the existing log from the SAME snapshot being written — a
+        // separate read could miss a write made moments ago and overwrite it.
+        edit { o ->
+            parseLog(o).take(99).forEach { arr.put(obj(it)) }
+            o.put("syncLog", arr)
+        }
     }
 
     // Conflict copies the mirror kept, per room: BOTH versions of a file
@@ -240,18 +269,22 @@ class EusyncStore(private val context: Context) {
 
     fun addConflictPaths(key: String, paths: List<String>) {
         if (paths.isEmpty()) return
-        val existing = conflictPaths(key)
-        val merged = (existing + paths).distinct().takeLast(50)
-        save(
-            load().put(
+        edit { o ->
+            val existing = runCatching {
+                val a = o.optJSONArray("conflicts-${key.hashCode()}")
+                    ?: return@runCatching emptyList<String>()
+                (0 until a.length()).mapNotNull { a.optString(it).takeIf { s -> s.isNotBlank() } }
+            }.getOrDefault(emptyList())
+            val merged = (existing + paths).distinct().takeLast(50)
+            o.put(
                 "conflicts-${key.hashCode()}",
                 JSONArray().also { arr -> merged.forEach { arr.put(it) } },
-            ),
-        )
+            )
+        }
     }
 
     fun clearConflictPaths(key: String) {
-        save(load().put("conflicts-${key.hashCode()}", JSONArray()))
+        edit { it.put("conflicts-${key.hashCode()}", JSONArray()) }
     }
 
     // When each room last did a FULL walk. The cheap check trusts metadata
@@ -262,7 +295,7 @@ class EusyncStore(private val context: Context) {
         load().optLong("fullwalk-${key.hashCode()}", 0L)
 
     fun setLastFullWalkAt(key: String, at: Long) {
-        save(load().put("fullwalk-${key.hashCode()}", at))
+        edit { it.put("fullwalk-${key.hashCode()}", at) }
     }
 
     // The local signature from the last successful run of each room — the
@@ -272,7 +305,7 @@ class EusyncStore(private val context: Context) {
         load().optString("sig-${key.hashCode()}").takeIf { it.isNotBlank() }
 
     fun setSyncSignature(key: String, sig: String?) {
-        save(load().put("sig-${key.hashCode()}", sig ?: ""))
+        edit { it.put("sig-${key.hashCode()}", sig ?: "") }
     }
 
     fun saveSyncState(key: String, state: Map<String, FileState>) {
