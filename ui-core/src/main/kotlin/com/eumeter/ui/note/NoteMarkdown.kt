@@ -1,0 +1,629 @@
+package com.eumeter.ui.note
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.sp
+
+/**
+ * Markdown machinery for the live note editor.
+ *
+ * Two rendering modes, both driven by [VisualTransformation] so the document
+ * is ALWAYS editable:
+ *  - [LiveMarkdownTransformation] — Obsidian-style live preview: markdown
+ *    "snaps" into its rendered form (checkbox glyphs, big headings, hidden
+ *    ** delimiters); only the line the cursor is on reveals its raw syntax.
+ *  - [MarkdownTransformation] — plain source with syntax highlighting
+ *    (the optional "view source" mode).
+ *
+ * Task lines are parsed forgivingly — "- []", "* [ ]" and "[X]" all count —
+ * but are always written back in canonical "- [ ] " / "- [x] " form.
+ */
+
+val TASK_LINE     = Regex("""^(\s*)[-*] \[( ?|x|X)]\s?(.*)$""")
+val BULLET_LINE   = Regex("""^(\s*)[-*] (.*)$""")
+val NUMBERED_LINE = Regex("""^(\s*)(\d+)\. (.*)$""")
+val QUOTE_LINE    = Regex("""^>\s*(.*)$""")
+val HR_LINE       = Regex("""^[-_*]{3,}\s*$""")
+val INLINE_FMT    = Regex("""\*\*(.+?)\*\*|`(.+?)`|\*(.+?)\*""")
+
+fun MatchResult.isTaskChecked() = groupValues[2].equals("x", ignoreCase = true)
+
+/** Flips a task line between checked/unchecked; null if [line] is not a task. */
+fun toggleTaskLine(line: String): String? {
+    val m = TASK_LINE.matchEntire(line) ?: return null
+    val box = if (m.isTaskChecked()) "- [ ]" else "- [x]"
+    return "${m.groupValues[1]}$box ${m.groupValues[3]}"
+}
+
+// ── Live preview rendering ────────────────────────────────────────────────────
+
+/** A rendered document plus everything needed to interact with it. */
+class RenderedMarkdown(
+    val text: AnnotatedString,
+    val mapping: OffsetMapping,
+    /** Tappable checkbox glyphs, in transformed offsets, with their source line. */
+    val checkboxes: List<CheckboxHit>,
+)
+
+class CheckboxHit(
+    val transStart: Int,
+    val transEnd: Int,
+    val origLineStart: Int,
+    val origLine: String,
+)
+
+/** Plain mutable holder — written from filter() during layout, read by gesture handlers. */
+class RenderedMarkdownRef {
+    var value: RenderedMarkdown? = null
+}
+
+class LiveMarkdownTransformation(
+    private val accent: Color,
+    private val onSurface: Color,
+    private val codeBackground: Color,
+    /** Original-text range of the cursor's line(s); shown as raw source. Null = render everything. */
+    private val revealRange: IntRange?,
+    private val onRendered: (RenderedMarkdown) -> Unit,
+) : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        val rendered = renderLiveMarkdown(text.text, accent, onSurface, codeBackground, revealRange)
+        onRendered(rendered)
+        return TransformedText(rendered.text, rendered.mapping)
+    }
+}
+
+class MarkdownTransformation(
+    private val accent: Color,
+    private val onSurface: Color,
+    private val codeBackground: Color,
+) : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText = TransformedText(
+        highlightMarkdown(text.text, accent, onSurface, codeBackground),
+        OffsetMapping.Identity,
+    )
+}
+
+/** Builds the transformed document: replaced markers, hidden delimiters, styles. */
+private class LiveRenderBuilder(val source: String) {
+    class Op(val origStart: Int, val origLen: Int, val newLen: Int, val transStart: Int)
+    class Style(val style: SpanStyle, val start: Int, val end: Int)
+
+    val sb = StringBuilder()
+    val ops = mutableListOf<Op>()
+    val styles = mutableListOf<Style>()
+    val checkboxes = mutableListOf<CheckboxHit>()
+
+    fun emit(from: Int, to: Int) {
+        sb.append(source, from, to)
+    }
+
+    fun replace(from: Int, to: Int, new: String) {
+        ops += Op(from, to - from, new.length, sb.length)
+        sb.append(new)
+    }
+
+    fun style(s: SpanStyle, from: Int, to: Int) {
+        if (to > from) styles += Style(s, from, to)
+    }
+
+    /** Emits [from]..[to] of the source, hiding inline delimiters and styling their content. */
+    fun emitInline(from: Int, to: Int, codeBackground: Color) {
+        var pos = from
+        for (m in INLINE_FMT.findAll(source.subSequence(from, to))) {
+            val s = from + m.range.first
+            val e = from + m.range.last + 1
+            emit(pos, s)
+            when {
+                m.groupValues[1].isNotEmpty() -> {
+                    replace(s, s + 2, "")
+                    val base = sb.length
+                    emit(s + 2, e - 2)
+                    style(SpanStyle(fontWeight = FontWeight.Bold), base, sb.length)
+                    replace(e - 2, e, "")
+                }
+                m.groupValues[2].isNotEmpty() -> {
+                    replace(s, s + 1, "")
+                    val base = sb.length
+                    emit(s + 1, e - 1)
+                    style(SpanStyle(fontFamily = FontFamily.Monospace, background = codeBackground), base, sb.length)
+                    replace(e - 1, e, "")
+                }
+                else -> {
+                    replace(s, s + 1, "")
+                    val base = sb.length
+                    emit(s + 1, e - 1)
+                    style(SpanStyle(fontStyle = FontStyle.Italic), base, sb.length)
+                    replace(e - 1, e, "")
+                }
+            }
+            pos = e
+        }
+        emit(pos, to)
+    }
+}
+
+fun renderLiveMarkdown(
+    source: String,
+    accent: Color,
+    onSurface: Color,
+    codeBackground: Color,
+    revealRange: IntRange?,
+): RenderedMarkdown {
+    val b = LiveRenderBuilder(source)
+    val subtle = onSurface.copy(alpha = 0.35f)
+
+    var lineStart = 0
+    val lines = source.split("\n")
+    for ((index, line) in lines.withIndex()) {
+        val lineEnd = lineStart + line.length
+        val revealed = revealRange != null && lineStart <= revealRange.last && lineEnd >= revealRange.first
+
+        if (revealed) {
+            val base = b.sb.length
+            b.emit(lineStart, lineEnd)
+            highlightSourceLine(line, base, accent, onSurface, codeBackground) { s, from, to ->
+                b.style(s, from, to)
+            }
+        } else {
+            renderPrettyLine(b, line, lineStart, lineEnd, accent, onSurface, codeBackground, subtle)
+        }
+
+        if (index < lines.lastIndex) b.emit(lineEnd, lineEnd + 1) // the newline itself
+        lineStart = lineEnd + 1
+    }
+
+    val annotated = buildAnnotatedString {
+        append(b.sb.toString())
+        b.styles.forEach { addStyle(it.style, it.start, it.end) }
+    }
+    return RenderedMarkdown(
+        text       = annotated,
+        mapping    = OpsOffsetMapping(b.ops, source.length, b.sb.length),
+        checkboxes = b.checkboxes,
+    )
+}
+
+private fun renderPrettyLine(
+    b: LiveRenderBuilder,
+    line: String,
+    lineStart: Int,
+    lineEnd: Int,
+    accent: Color,
+    onSurface: Color,
+    codeBackground: Color,
+    subtle: Color,
+) {
+    val headingPrefix = when {
+        line.startsWith("# ")   -> 2
+        line.startsWith("## ")  -> 3
+        line.startsWith("### ") -> 4
+        else                    -> 0
+    }
+    val task = if (headingPrefix == 0) TASK_LINE.matchEntire(line) else null
+
+    when {
+        headingPrefix > 0 -> {
+            b.replace(lineStart, lineStart + headingPrefix, "")
+            val base = b.sb.length
+            b.emitInline(lineStart + headingPrefix, lineEnd, codeBackground)
+            val (size, weight) = when (headingPrefix) {
+                2    -> 26.sp to FontWeight.Bold
+                3    -> 21.sp to FontWeight.Bold
+                else -> 17.sp to FontWeight.SemiBold
+            }
+            b.style(SpanStyle(fontSize = size, fontWeight = weight), base, b.sb.length)
+        }
+
+        task != null -> {
+            val indentLen = task.groupValues[1].length
+            b.emit(lineStart, lineStart + indentLen)
+            val bracketEnd = line.indexOf(']') + 1
+            val contentStart = bracketEnd + if (line.getOrNull(bracketEnd) == ' ') 1 else 0
+            val checked = task.isTaskChecked()
+            val glyphStart = b.sb.length
+            b.replace(lineStart + indentLen, lineStart + contentStart, if (checked) "☑ " else "☐ ")
+            b.style(SpanStyle(color = accent, fontSize = 19.sp), glyphStart, glyphStart + 1)
+            b.checkboxes += CheckboxHit(glyphStart, b.sb.length, lineStart, line)
+            val contentBase = b.sb.length
+            b.emitInline(lineStart + contentStart, lineEnd, codeBackground)
+            if (checked) b.style(
+                SpanStyle(color = onSurface.copy(alpha = 0.45f), textDecoration = TextDecoration.LineThrough),
+                contentBase, b.sb.length,
+            )
+        }
+
+        BULLET_LINE.matches(line) -> {
+            val indentLen = line.indexOfFirst { it != ' ' }.coerceAtLeast(0)
+            b.emit(lineStart, lineStart + indentLen)
+            val bulletStart = b.sb.length
+            b.replace(lineStart + indentLen, lineStart + indentLen + 2, "•  ")
+            b.style(SpanStyle(color = accent, fontWeight = FontWeight.Bold), bulletStart, bulletStart + 1)
+            b.emitInline(lineStart + indentLen + 2, lineEnd, codeBackground)
+        }
+
+        NUMBERED_LINE.matches(line) -> {
+            val m = NUMBERED_LINE.matchEntire(line)!!
+            val numEnd = lineStart + m.groupValues[1].length + m.groupValues[2].length + 1
+            val base = b.sb.length
+            b.emit(lineStart, numEnd)
+            b.style(SpanStyle(color = accent), base, b.sb.length)
+            b.emitInline(numEnd, lineEnd, codeBackground)
+        }
+
+        QUOTE_LINE.matches(line) -> {
+            val m = QUOTE_LINE.matchEntire(line)!!
+            val contentStart = lineStart + (line.length - m.groupValues[1].length)
+            val barStart = b.sb.length
+            b.replace(lineStart, contentStart, "▍ ")
+            b.style(SpanStyle(color = accent), barStart, barStart + 1)
+            val base = b.sb.length
+            b.emitInline(contentStart, lineEnd, codeBackground)
+            b.style(SpanStyle(color = onSurface.copy(alpha = 0.65f), fontStyle = FontStyle.Italic), base, b.sb.length)
+        }
+
+        HR_LINE.matches(line) -> {
+            val base = b.sb.length
+            b.emit(lineStart, lineEnd)
+            b.style(SpanStyle(color = subtle), base, b.sb.length)
+        }
+
+        else -> b.emitInline(lineStart, lineEnd, codeBackground)
+    }
+}
+
+/**
+ * Maps between original and transformed offsets across the builder's edit list.
+ * Offsets inside a replaced region clamp into that region — monotonic in both
+ * directions, total over [0, length], as CoreTextField requires.
+ */
+private class OpsOffsetMapping(
+    private val ops: List<LiveRenderBuilder.Op>,
+    private val origLen: Int,
+    private val transLen: Int,
+) : OffsetMapping {
+
+    override fun originalToTransformed(offset: Int): Int {
+        val o = offset.coerceIn(0, origLen)
+        var delta = 0
+        for (op in ops) {
+            if (o < op.origStart) break
+            if (o >= op.origStart + op.origLen) {
+                delta += op.newLen - op.origLen
+                continue
+            }
+            return (op.transStart + (o - op.origStart).coerceAtMost(op.newLen)).coerceIn(0, transLen)
+        }
+        return (o + delta).coerceIn(0, transLen)
+    }
+
+    override fun transformedToOriginal(offset: Int): Int {
+        val t = offset.coerceIn(0, transLen)
+        var delta = 0
+        for (op in ops) {
+            if (t < op.transStart) break
+            if (t >= op.transStart + op.newLen) {
+                delta += op.origLen - op.newLen
+                continue
+            }
+            return (op.origStart + (t - op.transStart).coerceAtMost(op.origLen)).coerceIn(0, origLen)
+        }
+        return (t + delta).coerceIn(0, origLen)
+    }
+}
+
+// ── Source-mode highlighting ──────────────────────────────────────────────────
+
+fun highlightMarkdown(
+    text: String,
+    accent: Color,
+    onSurface: Color,
+    codeBackground: Color,
+): AnnotatedString = buildAnnotatedString {
+    append(text)
+    var start = 0
+    for (line in text.split("\n")) {
+        highlightSourceLine(line, start, accent, onSurface, codeBackground) { s, from, to ->
+            if (to > from) addStyle(s, from, to)
+        }
+        start += line.length + 1
+    }
+}
+
+/** Styles one raw source line (offsets relative to [base]) without altering text. */
+private fun highlightSourceLine(
+    line: String,
+    base: Int,
+    accent: Color,
+    onSurface: Color,
+    codeBackground: Color,
+    add: (SpanStyle, Int, Int) -> Unit,
+) {
+    val marker = onSurface.copy(alpha = 0.35f)
+    val end = base + line.length
+    val headingPrefix = when {
+        line.startsWith("# ")   -> 2
+        line.startsWith("## ")  -> 3
+        line.startsWith("### ") -> 4
+        else                    -> 0
+    }
+    if (headingPrefix > 0) {
+        val (size, weight) = when (headingPrefix) {
+            2    -> 26.sp to FontWeight.Bold
+            3    -> 21.sp to FontWeight.Bold
+            else -> 17.sp to FontWeight.SemiBold
+        }
+        add(SpanStyle(fontSize = size, fontWeight = weight), base, end)
+        add(SpanStyle(color = marker), base, base + headingPrefix)
+        return
+    }
+    val task = TASK_LINE.matchEntire(line)
+    when {
+        task != null -> {
+            val boxEnd = base + line.indexOf(']') + 1
+            add(SpanStyle(color = accent, fontWeight = FontWeight.Medium), base, boxEnd)
+            if (task.isTaskChecked()) add(
+                SpanStyle(color = onSurface.copy(alpha = 0.45f), textDecoration = TextDecoration.LineThrough),
+                boxEnd, end,
+            )
+        }
+        BULLET_LINE.matches(line) -> {
+            val i = line.indexOfFirst { it != ' ' }.coerceAtLeast(0)
+            add(SpanStyle(color = accent, fontWeight = FontWeight.Bold), base + i, base + i + 1)
+        }
+        NUMBERED_LINE.matches(line) -> {
+            add(SpanStyle(color = accent), base, base + line.indexOf('.') + 1)
+        }
+        QUOTE_LINE.matches(line) -> {
+            add(SpanStyle(color = onSurface.copy(alpha = 0.65f), fontStyle = FontStyle.Italic), base, end)
+        }
+        HR_LINE.matches(line) -> add(SpanStyle(color = marker), base, end)
+    }
+    for (m in INLINE_FMT.findAll(line)) {
+        val s = base + m.range.first
+        val e = base + m.range.last + 1
+        when {
+            m.groupValues[1].isNotEmpty() -> {
+                add(SpanStyle(fontWeight = FontWeight.Bold), s, e)
+                add(SpanStyle(color = marker), s, s + 2)
+                add(SpanStyle(color = marker), e - 2, e)
+            }
+            m.groupValues[2].isNotEmpty() -> add(
+                SpanStyle(fontFamily = FontFamily.Monospace, background = codeBackground), s, e,
+            )
+            else -> {
+                add(SpanStyle(fontStyle = FontStyle.Italic), s, e)
+                add(SpanStyle(color = marker), s, s + 1)
+                add(SpanStyle(color = marker), e - 1, e)
+            }
+        }
+    }
+}
+
+/**
+ * Inline spans with delimiters hidden and NO colour spans — for previews whose
+ * container picks the text colour (e.g. home panels with contrast-computed
+ * content colours).
+ */
+fun renderInlineSpans(text: String): AnnotatedString = buildAnnotatedString {
+    var lastEnd = 0
+    for (m in INLINE_FMT.findAll(text)) {
+        if (m.range.first > lastEnd) append(text.substring(lastEnd, m.range.first))
+        when {
+            m.groupValues[1].isNotEmpty() -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+                append(m.groupValues[1])
+            }
+            m.groupValues[2].isNotEmpty() -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace)) {
+                append(m.groupValues[2])
+            }
+            else -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) {
+                append(m.groupValues[3])
+            }
+        }
+        lastEnd = m.range.last + 1
+    }
+    if (lastEnd < text.length) append(text.substring(lastEnd))
+}
+
+// ── Toolbar text operations ───────────────────────────────────────────────────
+
+/** Marks the cursor's line as a to-do, or strips an existing task marker. */
+fun toggleTaskPrefix(value: TextFieldValue): TextFieldValue {
+    val (lineStart, line) = currentLineOf(value)
+    val task = TASK_LINE.matchEntire(line)
+    val replacement = when {
+        task != null -> task.groupValues[1] + task.groupValues[3]
+        else -> {
+            val bullet = BULLET_LINE.matchEntire(line)
+            if (bullet != null) "${bullet.groupValues[1]}- [ ] ${bullet.groupValues[2]}"
+            else {
+                val indent = line.takeWhile { it == ' ' }
+                "$indent- [ ] ${line.drop(indent.length)}"
+            }
+        }
+    }
+    return replaceLine(value, lineStart, line, replacement)
+}
+
+/** Marks the cursor's line as a bullet, or strips an existing bullet/task marker. */
+fun toggleBulletPrefix(value: TextFieldValue): TextFieldValue {
+    val (lineStart, line) = currentLineOf(value)
+    val task   = TASK_LINE.matchEntire(line)
+    val bullet = if (task == null) BULLET_LINE.matchEntire(line) else null
+    val replacement = when {
+        task != null   -> "${task.groupValues[1]}- ${task.groupValues[3]}"
+        bullet != null -> bullet.groupValues[1] + bullet.groupValues[2]
+        else -> {
+            val indent = line.takeWhile { it == ' ' }
+            "$indent- ${line.drop(indent.length)}"
+        }
+    }
+    return replaceLine(value, lineStart, line, replacement)
+}
+
+/**
+ * Cycles the cursor's line: plain → # heading → ### subheading → plain.
+ * "## " is deliberately skipped — that prefix is the page separator in the
+ * stored document (see [parsePages]); an existing "## " line is nudged to "### ".
+ */
+fun cycleHeadingPrefix(value: TextFieldValue): TextFieldValue {
+    val (lineStart, line) = currentLineOf(value)
+    val replacement = when {
+        line.startsWith("# ")   -> "### " + line.removePrefix("# ")
+        line.startsWith("### ") -> line.removePrefix("### ")
+        line.startsWith("## ")  -> "### " + line.removePrefix("## ")
+        else                    -> "# $line"
+    }
+    return replaceLine(value, lineStart, line, replacement)
+}
+
+/**
+ * Toggle-style inline wrap (e.g. "**") — organic for people who don't know
+ * markdown: the same button opens AND closes the formatting.
+ *  - no selection, nothing typed yet ("**|**") → remove the pair (undo)
+ *  - no selection, cursor before the closing delimiter ("**abc|**") → hop past it (finish)
+ *  - no selection otherwise → insert a pair, cursor inside
+ *  - selection exactly wrapped → unwrap it
+ *  - selection otherwise → wrap it
+ */
+fun wrapSelection(value: TextFieldValue, wrap: String): TextFieldValue {
+    val text = value.text
+    val min = value.selection.min
+    val max = value.selection.max
+    val w = wrap.length
+
+    if (min == max) {
+        val pairBefore = min >= w && text.regionMatches(min - w, wrap, 0, w)
+        val pairAfter  = min + w <= text.length && text.regionMatches(min, wrap, 0, w)
+        return when {
+            pairBefore && pairAfter -> TextFieldValue(
+                text.removeRange(min - w, min + w),
+                TextRange(min - w),
+            )
+            pairAfter -> TextFieldValue(text, TextRange(min + w))
+            else -> TextFieldValue(
+                text.substring(0, min) + wrap + wrap + text.substring(min),
+                TextRange(min + w),
+            )
+        }
+    }
+
+    val selectionWrapped = min >= w && text.regionMatches(min - w, wrap, 0, w) &&
+        max + w <= text.length && text.regionMatches(max, wrap, 0, w)
+    return if (selectionWrapped) {
+        TextFieldValue(
+            text.removeRange(max, max + w).removeRange(min - w, min),
+            TextRange(min - w, max - w),
+        )
+    } else {
+        TextFieldValue(
+            text.substring(0, min) + wrap + text.substring(min, max) + wrap + text.substring(max),
+            TextRange(max + 2 * w),
+        )
+    }
+}
+
+/**
+ * List continuation on Enter: a newline typed on a task/bullet/numbered line
+ * carries the marker onto the new line; Enter on an EMPTY marker line clears
+ * the marker instead (ends the list) — the behaviour every notes app trains
+ * your thumbs to expect. Call from onValueChange with the previous and new
+ * field values; returns [new] untouched when the change wasn't a single Enter.
+ */
+fun autoContinueList(old: TextFieldValue, new: TextFieldValue): TextFieldValue {
+    if (!new.selection.collapsed) return new
+    val pos = new.selection.start - 1
+    if (pos < 0 || pos >= new.text.length || new.text[pos] != '\n') return new
+    // Exactly one newline was added…
+    if (new.text.count { it == '\n' } != old.text.count { it == '\n' } + 1) return new
+    // …at (roughly) the caret. The IME may autocorrect the final word in the
+    // SAME update that commits the Enter, so the text BEFORE the newline can
+    // differ from [old] — but everything after the caret must be untouched and
+    // the newline must sit near the old caret (rules out multi-line pastes).
+    val oldCursor = old.selection.start.coerceIn(0, old.text.length)
+    if (new.text.substring(new.selection.start) != old.text.substring(oldCursor)) return new
+    if (kotlin.math.abs(pos - oldCursor) > 24) return new
+
+    val lineStart = if (pos == 0) 0 else new.text.lastIndexOf('\n', pos - 1) + 1
+    val prevLine = new.text.substring(lineStart, pos)
+    val task     = TASK_LINE.matchEntire(prevLine)
+    val bullet   = if (task == null) BULLET_LINE.matchEntire(prevLine) else null
+    val numbered = if (task == null && bullet == null) NUMBERED_LINE.matchEntire(prevLine) else null
+
+    fun continueWith(markerText: String): TextFieldValue {
+        val t = StringBuilder(new.text).insert(pos + 1, markerText).toString()
+        return TextFieldValue(t, TextRange(pos + 1 + markerText.length))
+    }
+    // Enter on an empty marker line: remove the marker and the fresh newline.
+    fun endList(): TextFieldValue =
+        TextFieldValue(new.text.removeRange(lineStart, pos + 1), TextRange(lineStart))
+
+    return when {
+        task != null ->
+            if (task.groupValues[3].isBlank()) endList()
+            else continueWith("${task.groupValues[1]}- [ ] ")
+        bullet != null ->
+            if (bullet.groupValues[2].isBlank()) endList()
+            else continueWith("${bullet.groupValues[1]}- ")
+        numbered != null ->
+            if (numbered.groupValues[3].isBlank()) endList()
+            else continueWith("${numbered.groupValues[1]}${(numbered.groupValues[2].toIntOrNull() ?: 0) + 1}. ")
+        else -> new
+    }
+}
+
+private fun currentLineOf(value: TextFieldValue): Pair<Int, String> {
+    val cursor = value.selection.start.coerceIn(0, value.text.length)
+    val lineStart = if (cursor == 0) 0 else value.text.lastIndexOf('\n', cursor - 1) + 1
+    val lineEnd = value.text.indexOf('\n', cursor).let { if (it == -1) value.text.length else it }
+    return lineStart to value.text.substring(lineStart, lineEnd)
+}
+
+private fun replaceLine(
+    value: TextFieldValue,
+    lineStart: Int,
+    line: String,
+    replacement: String,
+): TextFieldValue {
+    val newText = value.text.replaceRange(lineStart, lineStart + line.length, replacement)
+    val cursor = (value.selection.max + (replacement.length - line.length))
+        .coerceIn(lineStart, lineStart + replacement.length)
+    return TextFieldValue(newText, TextRange(cursor))
+}
+
+// ── Document rows: the editor AND the home panel render the WHOLE document
+// in order — tasks, headings, notes between them — so a list has structure.
+//
+// These moved here from TodoEditorScreen when the home surface became
+// shared: the panel and the editor had always been two readers of one
+// document model, and the model belongs with the rest of the markdown
+// parsing rather than inside one of its readers.
+sealed interface TodoDocRow { val lineIndex: Int }
+data class TodoTaskRow(override val lineIndex: Int, val checked: Boolean, val label: String) : TodoDocRow
+data class TodoHeadingRow(override val lineIndex: Int, val level: Int, val text: String) : TodoDocRow
+data class TodoTextRow(override val lineIndex: Int, val text: String) : TodoDocRow
+
+fun parseTodoRows(lines: List<String>): List<TodoDocRow> = lines.mapIndexedNotNull { i, line ->
+    val m = TASK_LINE.matchEntire(line)
+    when {
+        m != null      -> TodoTaskRow(i, m.isTaskChecked(), m.groupValues[3])
+        line.isBlank() -> null
+        line.startsWith("#") -> TodoHeadingRow(
+            i,
+            line.takeWhile { it == '#' }.length.coerceAtMost(3),
+            line.dropWhile { it == '#' }.trim(),
+        )
+        else -> TodoTextRow(i, line)
+    }
+}

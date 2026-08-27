@@ -87,21 +87,69 @@ data class PanelBox(
     val roomId: Long? = null,
 )
 
+/**
+ * Goal evaluation for one metric or panel (see docs/SATURATION_SPEC.md).
+ */
+data class GoalResult(
+    val saturation: Float,
+    val met: Boolean,
+    val dimState: Boolean,
+) {
+    companion object {
+        val UNMET = GoalResult(saturation = 0f, met = false, dimState = false)
+        val MET   = GoalResult(saturation = 1f, met = true,  dimState = false)
+        val DIM   = GoalResult(saturation = 0.85f, met = true, dimState = true)
+    }
+}
+
 /** A panel together with everything drawn inside it. */
 data class PanelWithContent(
     val panel: PanelBox,
     val metrics: List<PanelMetric> = emptyList(),
-    val childPanels: List<PanelWithContent> = emptyList(),
     /** Genuine latest entry per metric — resets INCLUDED. Consumers must go
      *  through [liveEntry] rather than pre-filtering resets away, or a cleared
      *  period redisplays its stale pre-reset value. */
-    val latestEntries: Map<Long, PanelEntry> = emptyMap(),
+    val latestEntries: Map<Long, PanelEntry?> = emptyMap(),
     val periodTotals: Map<Long, Double> = emptyMap(),
+    /** Entry count within the period for STRING / MULTIPLE_CHOICE satisfaction. */
     val periodCounts: Map<Long, Int> = emptyMap(),
+    /** Per-metric goal satisfaction. */
     val metricSatisfied: Map<Long, Boolean> = emptyMap(),
+    /** Aggregate goal satisfaction for multi-metric panels. */
+    val compoundSatisfied: Boolean = false,
+    /**
+     * Per-metric goal saturation in [0.0, 1.0]. Absent key means the metric
+     * has no goal configured — renderers fall back to activity-based colour.
+     */
     val metricSaturation: Map<Long, Float> = emptyMap(),
+    /** Aggregate saturation for multi-metric panels. 0f when there are none. */
+    val compoundSaturation: Float = 0f,
+    /** True when each metric has >=1 user entry in its current reset period.
+     *  Drives dimmed-vs-full colour. */
     val metricActiveThisPeriod: Map<Long, Boolean> = emptyMap(),
+    /** Compound "active this period" — mirrors [compoundSatisfied] for activity. */
+    val compoundActiveThisPeriod: Boolean = true,
+    /** Child panels nested inside this compound panel, by positionInParent. */
+    val childPanels: List<PanelWithContent> = emptyList(),
+    /** Display positions for this panel's direct metrics (metricId -> position). */
+    val metricPositions: Map<Long, Int> = emptyMap(),
+    /**
+     * Per-metric dim signal: the goal is met over its window but no qualifying
+     * entry exists in the current reset period. UI-only — never persisted,
+     * never an analytic signal.
+     */
+    val metricDimState: Map<Long, Boolean> = emptyMap(),
+    /** Layer-2 panel goal, when displayConfig carries a `panelGoalExpr`. */
+    val panelGoalResult: GoalResult? = null,
 )
+
+/** All metric IDs in this panel and recursively in all nested child panels. */
+fun PanelWithContent.allMetricIds(): Set<Long> =
+    metrics.map { it.id }.toSet() + childPanels.flatMap { it.allMetricIds() }
+
+/** All metric IDs across top-level panels, including all nested children. */
+fun List<PanelWithContent>.allMetricIds(): Set<Long> =
+    flatMap { it.allMetricIds() }.toHashSet()
 
 /** Room identity for a door panel. */
 data class RoomDoorInfo(
