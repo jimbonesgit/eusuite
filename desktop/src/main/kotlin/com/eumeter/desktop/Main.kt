@@ -1,6 +1,10 @@
 package com.eumeter.desktop
 
 import androidx.compose.runtime.remember
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
@@ -83,7 +87,12 @@ fun main() {
             icon = painterResource("eumeter-icon.png"),
             state = rememberWindowState(width = 1240.dp, height = 840.dp),
             onPreviewKeyEvent = { event ->
-                com.eumeter.desktop.ui.Hotkeys.handler?.invoke(event) ?: false
+                // Escape first: it belongs to whatever overlay is open, and
+                // only reaches the app's own hotkeys when nothing claims it.
+                val escaped = event.type == KeyEventType.KeyDown &&
+                    event.key == Key.Escape &&
+                    com.eumeter.desktop.ui.dispatchEscape()
+                escaped || com.eumeter.desktop.ui.Hotkeys.handler?.invoke(event) ?: false
             },
         ) {
             EumeterTheme { Root() }

@@ -1,8 +1,5 @@
 package com.eumeter.desktop.ui
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -14,19 +11,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -35,33 +26,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.eumeter.desktop.model.T
 import com.eumeter.desktop.model.formatAt
-import com.eumeter.desktop.model.isLive
-import com.eumeter.desktop.model.lngOrNull
-import com.eumeter.desktop.model.strOrNull
-import com.eumeter.desktop.model.timestampMs
 import com.eumeter.desktop.store.DesktopStore
+import com.eumeter.desktop.store.Ops
+import com.eumeter.ui.model.PanelWithContent
+import com.eumeter.ui.model.liveMetrics
+import com.eumeter.ui.model.onPage
+import com.eumeter.ui.model.onSurface
+import com.eumeter.ui.model.pagesOf
+import com.eumeter.ui.model.resolvePage
+import com.eumeter.ui.panel.PanelCard
+import com.eumeter.ui.grid.GRID_COLUMNS
 import org.json.JSONObject
-
-private const val GRID_COLUMNS = 8
-
-private data class PanelInfo(
-    val id: Long,
-    val col: Int,
-    val row: Int,
-    val colSpan: Int,
-    val rowSpan: Int,
-    val page: Int,
-    val parentId: Long?,
-    val name: String?,
-    val isSpacer: Boolean,
-    val doorRoomUid: String?,
-    val roomUid: String?,
-)
 
 /**
  * The desktop home grid (SYNC_ENGINE_SPEC.md §7): renders THIS device's
@@ -79,6 +56,10 @@ fun HomeGridScreen(store: DesktopStore) = LayoutGridScreen(store, roomStore = nu
  * when given, is the open room's own store: its layout rows come from that
  * room's folder, where every participant's arrangement lives.
  *
+ * The PANELS themselves are drawn by :ui-core's PanelCard — the same code
+ * the phone runs. This screen's job is only the part that is genuinely
+ * desktop's: which layout to adopt, and desktop-shaped paging controls.
+ *
  * Adoption differs in exactly one way, and only because of who the
  * candidates are. On the main record the only layouts present are your own
  * devices', so the first one is adopted automatically — there is no
@@ -90,7 +71,6 @@ fun HomeGridScreen(store: DesktopStore) = LayoutGridScreen(store, roomStore = nu
  */
 @Composable
 fun LayoutGridScreen(store: DesktopStore, roomStore: DesktopStore?) {
-    val layoutStore = roomStore ?: store
     val inRoom = roomStore != null
     val own = if (inRoom) roomStore!!.ownRoomLayout() else store.ownLayout()
     val others = if (inRoom) roomStore!!.otherRoomLayouts() else store.otherLayouts()
@@ -128,64 +108,17 @@ fun LayoutGridScreen(store: DesktopStore, roomStore: DesktopStore?) {
         return
     }
 
-    val metricsByUid = store.rows(T.METRICS).associateBy { it.optString("uid") }
-    val roomsByUid = store.rows(T.ROOMS).filter { it.isLive }.associateBy { it.optString("uid") }
-    val latestByMetricUid = store.rows(T.ENTRIES)
-        .filter { it.isLive && !it.optBoolean("isSummary") && !it.optBoolean("isReset") }
-        .groupBy { it.strOrNull("metricUid") ?: "" }
-        .mapValues { (_, rows) -> rows.maxByOrNull { it.timestampMs } }
+    val adapter = remember(store, roomStore) { HomeAdapter(roomStore ?: store) }
+    val allPanels = adapter.panels(own)
+    val doorInfo = adapter.roomDoorInfo()
 
-    val panels = buildList {
-        val arr = own.optJSONArray("panels") ?: return@buildList
-        for (i in 0 until arr.length()) {
-            val p = arr.optJSONObject(i) ?: continue
-            add(
-                PanelInfo(
-                    id = p.optLong("id"),
-                    col = p.optInt("gridCol"),
-                    row = p.optInt("gridRow"),
-                    colSpan = p.optInt("gridColSpan", 1).coerceAtLeast(1),
-                    rowSpan = p.optInt("gridRowSpan", 1).coerceAtLeast(1),
-                    page = p.optInt("gridPage"),
-                    parentId = p.lngOrNull("parentPanelId"),
-                    name = runCatching {
-                        JSONObject(p.optString("displayConfig", "{}"))
-                            .optString("panelName").takeIf { it.isNotBlank() }
-                    }.getOrNull(),
-                    isSpacer = runCatching {
-                        JSONObject(p.optString("displayConfig", "{}")).optBoolean("spacer")
-                    }.getOrDefault(false),
-                    doorRoomUid = p.strOrNull("doorRoomUid"),
-                    roomUid = p.strOrNull("roomUid"),
-                ),
-            )
-        }
-    }
-    // metricUids per panel, position-ordered.
-    val panelMetricUids: Map<Long, List<String>> = buildMap {
-        val arr = own.optJSONArray("panelMetrics") ?: return@buildMap
-        val grouped = mutableMapOf<Long, MutableList<Pair<Int, String>>>()
-        for (i in 0 until arr.length()) {
-            val pm = arr.optJSONObject(i) ?: continue
-            val uid = pm.strOrNull("metricUid") ?: continue
-            grouped.getOrPut(pm.optLong("panelId")) { mutableListOf() }
-                .add(pm.optInt("position") to uid)
-        }
-        grouped.forEach { (pid, list) -> put(pid, list.sortedBy { it.first }.map { it.second }) }
-    }
-    val childrenOf: Map<Long, List<PanelInfo>> = panels.filter { it.parentId != null }
-        .groupBy { it.parentId!! }
+    // Surface, visibility and pages are the SHARED rules' answers — asking
+    // them again here is exactly how this screen drifted from the phone.
+    val surfacePanels = allPanels.onSurface(roomId = null)
+    val pages = pagesOf(surfacePanels)
 
-    // In a room: that room's interior. On home: the main grid only (a
-    // room's panels never bleed into the home surface).
-    val homePanels = if (inRoom) {
-        panels.filter { it.parentId == null }
-    } else {
-        panels.filter { it.parentId == null && it.roomUid == null }
-    }
-    val pages = homePanels.map { it.page }.distinct().sorted()
-    var page by remember(own.optLong("updatedAt")) { mutableStateOf(pages.firstOrNull() ?: 0) }
-    var capturePanel by remember { mutableStateOf<PanelInfo?>(null) }
+    var preferredPage by remember(own.optLong("updatedAt")) { mutableStateOf(0) }
+    val page = resolvePage(pages, preferredPage)
     var layoutMenu by remember { mutableStateOf(false) }
     var confirmAdopt by remember { mutableStateOf<JSONObject?>(null) }
 
@@ -195,7 +128,7 @@ fun LayoutGridScreen(store: DesktopStore, roomStore: DesktopStore?) {
                 pages.forEach { p ->
                     FilterChip(
                         selected = page == p,
-                        onClick = { page = p },
+                        onClick = { preferredPage = p },
                         label = { Text("Page ${p + 1}") },
                         modifier = Modifier.padding(end = 8.dp),
                     )
@@ -238,22 +171,21 @@ fun LayoutGridScreen(store: DesktopStore, roomStore: DesktopStore?) {
                 Modifier.fillMaxSize().verticalScroll(gridScroll).padding(end = 12.dp),
             ) {
                 val cell = maxWidth / GRID_COLUMNS
-                val pagePanels = homePanels.filter { it.page == page && !it.isSpacer }
-                val gridRows = (pagePanels.maxOfOrNull { it.row + it.rowSpan } ?: 0)
+                val pagePanels = surfacePanels.onPage(page)
+                val gridRows = pagePanels.maxOfOrNull { it.panel.gridRow + it.panel.gridRowSpan } ?: 0
                 Box(Modifier.fillMaxWidth().height(cell * gridRows)) {
-                    pagePanels.forEach { panel ->
-                        PanelCard(
-                            panel = panel,
-                            metricNames = collectPanelMetricNames(panel, panelMetricUids, childrenOf, metricsByUid),
-                            latestLabel = panelMetricUids[panel.id]?.firstOrNull()
-                                ?.let { latestByMetricUid[it] }?.let { latestValueOf(it) },
-                            room = panel.doorRoomUid?.let { roomsByUid[it] },
+                    pagePanels.forEach { pwm ->
+                        HomePanel(
+                            store = roomStore ?: store,
+                            pwm = pwm,
+                            doorInfo = doorInfo,
                             modifier = Modifier
-                                .offset(x = cell * panel.col, y = cell * panel.row)
-                                .size(width = cell * panel.colSpan, height = cell * panel.rowSpan)
-                                .padding(4.dp)
-                                .then(if (panel.doorRoomUid == null) Modifier.handCursor() else Modifier)
-                                .clickable(enabled = panel.doorRoomUid == null) { capturePanel = panel },
+                                .offset(x = cell * pwm.panel.gridCol, y = cell * pwm.panel.gridRow)
+                                .size(
+                                    width = cell * pwm.panel.gridColSpan,
+                                    height = cell * pwm.panel.gridRowSpan,
+                                )
+                                .padding(4.dp),
                         )
                     }
                 }
@@ -263,36 +195,6 @@ fun LayoutGridScreen(store: DesktopStore, roomStore: DesktopStore?) {
                 Modifier.align(Alignment.CenterEnd),
             )
         }
-    }
-
-    capturePanel?.let { panel ->
-        val metricRows = collectPanelMetricUids(panel, panelMetricUids, childrenOf)
-            .mapNotNull { metricsByUid[it] }
-            .filter { it.isLive && !it.optBoolean("isArchived") }
-        AlertDialog(
-            onDismissRequest = { capturePanel = null },
-            title = { Text(panel.name ?: metricRows.firstOrNull()?.optString("name") ?: "Panel") },
-            text = {
-                Column {
-                    if (metricRows.isEmpty()) Text("Nothing loggable on this panel.")
-                    metricRows.forEach { metric ->
-                        Row(
-                            Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                metric.optString("name"),
-                                modifier = Modifier.width(160.dp),
-                                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            CaptureControl(store, metric)
-                        }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { capturePanel = null }) { Text("Done") } },
-        )
     }
 
     confirmAdopt?.let { source ->
@@ -316,6 +218,73 @@ fun LayoutGridScreen(store: DesktopStore, roomStore: DesktopStore?) {
             },
         )
     }
+}
+
+/**
+ * One panel, drawn by the SHARED renderer.
+ *
+ * Everything the phone shows on a panel — its type's own control, the
+ * two-slot colour, goal saturation, spacer fill, room banner — comes from
+ * PanelCard. What is wired here is only what a capture MEANS on this
+ * device: logging through the desktop's own store.
+ */
+@Composable
+private fun HomePanel(
+    store: DesktopStore,
+    pwm: PanelWithContent,
+    doorInfo: Map<Long, com.eumeter.ui.model.RoomDoorInfo>,
+    modifier: Modifier = Modifier,
+) {
+    // The renderer wants live metrics only; archived ones took their panel
+    // off the screen already (shared rule), and a partly-archived panel
+    // shows just what is still live.
+    val visible = remember(pwm) { pwm.copy(metrics = pwm.liveMetrics()) }
+
+    /** Row for a metric id, so a capture can be stamped against its uid. */
+    fun rowOf(metricId: Long): JSONObject? =
+        store.rows(com.eumeter.desktop.model.T.METRICS)
+            .firstOrNull { it.optLong("id") == metricId }
+
+    PanelCard(
+        panelWithMetrics = visible,
+        allMetrics = visible.metrics,
+        onTapBoolean = { metricId, current ->
+            rowOf(metricId)?.let { Ops.logEntry(store, it, valueBool = !(current ?: false)) }
+        },
+        onTapIncrement = { metricId, current, increment ->
+            rowOf(metricId)?.let {
+                Ops.logEntry(store, it, valueNumeric = (current ?: 0.0) + increment)
+            }
+        },
+        onTapIncrementInt = { metricId, current, increment ->
+            rowOf(metricId)?.let { Ops.logEntry(store, it, valueInt = (current ?: 0L) + increment) }
+        },
+        onLogString = { metricId, text ->
+            rowOf(metricId)?.let { Ops.logEntry(store, it, valueText = text) }
+        },
+        onLogChoice = { metricId, choice ->
+            rowOf(metricId)?.let { Ops.logEntry(store, it, valueText = choice) }
+        },
+        onSliderRelease = { metricId, value ->
+            rowOf(metricId)?.let { Ops.logEntry(store, it, valueNumeric = value) }
+        },
+        onSliderReleaseInt = { metricId, value ->
+            rowOf(metricId)?.let { Ops.logEntry(store, it, valueInt = value) }
+        },
+        // Editing the grid stays on the phone for now: this build renders and
+        // records, it does not rearrange. Wiring these to no-ops is honest —
+        // a half-working drag would be worse than none.
+        onSliderActivate = { _, _, _, _, _, _ -> },
+        onSizeChange = { _, _ -> },
+        onMetricsChange = {},
+        onDisplayConfigChange = {},
+        onDelete = {},
+        onLogDuration = { metricId, secs ->
+            rowOf(metricId)?.let { Ops.logEntry(store, it, valueNumeric = secs.toDouble()) }
+        },
+        roomDoorInfo = { roomId -> doorInfo[roomId] },
+        modifier = modifier,
+    )
 }
 
 /** The offers list shown when a room has other people's arrangements but
@@ -350,73 +319,5 @@ private fun RoomLayoutOffers(
             onDismiss = { confirm = null },
             onConfirm = { roomStore.adoptRoomLayout(source); confirm = null },
         )
-    }
-}
-
-private fun collectPanelMetricUids(
-    panel: PanelInfo,
-    panelMetricUids: Map<Long, List<String>>,
-    childrenOf: Map<Long, List<PanelInfo>>,
-): List<String> =
-    (panelMetricUids[panel.id].orEmpty() +
-        childrenOf[panel.id].orEmpty().flatMap { panelMetricUids[it.id].orEmpty() }).distinct()
-
-private fun collectPanelMetricNames(
-    panel: PanelInfo,
-    panelMetricUids: Map<Long, List<String>>,
-    childrenOf: Map<Long, List<PanelInfo>>,
-    metricsByUid: Map<String, JSONObject>,
-): List<String> =
-    collectPanelMetricUids(panel, panelMetricUids, childrenOf)
-        .mapNotNull { metricsByUid[it]?.optString("name")?.takeIf { n -> n.isNotBlank() } }
-
-private fun latestValueOf(entry: JSONObject): String? =
-    entry.strOrNull("valueText")
-        ?: entry.opt("valueNumeric")?.takeIf { !entry.isNull("valueNumeric") }?.toString()
-        ?: entry.opt("valueInt")?.takeIf { !entry.isNull("valueInt") }?.toString()
-        ?: entry.opt("valueBool")?.takeIf { !entry.isNull("valueBool") }?.let {
-            if (it == true) "✓" else "✗"
-        }?.toString()
-
-@Composable
-private fun PanelCard(
-    panel: PanelInfo,
-    metricNames: List<String>,
-    latestLabel: String?,
-    room: JSONObject?,
-    modifier: Modifier = Modifier,
-) {
-    val isDoor = panel.doorRoomUid != null
-    Surface(
-        color = if (isDoor) SurfaceOverlay else MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(12.dp),
-        border = if (isDoor) BorderStroke(1.dp, AmberGlowDim) else null,
-        modifier = modifier,
-    ) {
-        Column(Modifier.padding(8.dp)) {
-            Text(
-                panel.name ?: room?.optString("name") ?: metricNames.firstOrNull() ?: "—",
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (isDoor) AmberGlow else MaterialTheme.colorScheme.onSurface,
-                maxLines = 2, overflow = TextOverflow.Ellipsis,
-            )
-            if (isDoor) {
-                Text("room", style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else {
-                latestLabel?.let {
-                    Text(it, style = MaterialTheme.typography.titleMedium, color = GoldBright,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                if (metricNames.size > 1) {
-                    Text(
-                        metricNames.drop(1).joinToString(" · "),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
     }
 }

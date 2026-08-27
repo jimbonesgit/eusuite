@@ -1,5 +1,7 @@
 package com.eumeter.ui.gesture
 
+import androidx.compose.runtime.ProvidableCompositionLocal
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -97,3 +99,15 @@ data class PointerDialect(
         const val SECONDARY_CLICK_OPENS_EDIT = true
     }
 }
+
+/**
+ * The dialect in force for this part of the UI.
+ *
+ * Ambient rather than threaded through every panel: which pointing device
+ * the user has is a property of the platform, not of any one panel, and a
+ * parameter on ~10 call sites would be forgotten on the eleventh. :app
+ * leaves the default; :desktop provides [PointerDialect.Mouse] once at the
+ * root and every panel beneath it speaks mouse.
+ */
+val LocalPointerDialect: ProvidableCompositionLocal<PointerDialect> =
+    compositionLocalOf { PointerDialect.Touch }

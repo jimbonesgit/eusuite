@@ -23,6 +23,8 @@ val packagingJdk = javaToolchains.launcherFor {
 
 dependencies {
     implementation(project(":core-sync"))
+    // The shared home surface — the SAME panel rendering the phone uses.
+    implementation(project(":ui-core"))
     implementation(libs.org.json)
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)

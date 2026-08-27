@@ -6,7 +6,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.graphics.Color
+import com.eumeter.ui.DismissHandler
+import com.eumeter.ui.LocalDismissHandler
+import com.eumeter.ui.gesture.LocalPointerDialect
+import com.eumeter.ui.gesture.PointerDialect
 
 // Mirrors app/src/main/kotlin/com/eumeter/app/ui/theme/Color.kt exactly —
 // the desktop should feel like the same instrument, not a port.
@@ -45,6 +50,38 @@ private val EumeterColors = darkColorScheme(
     outlineVariant = OutlineSubtle,
 )
 
+/**
+ * Escape is the desktop's "back out of this without committing".
+ *
+ * The shared surface asks for the gesture by meaning, not by key
+ * (com.eumeter.ui.OnDismissRequest); this supplies the desktop's answer.
+ * Registered on the window's key handler in Main.kt, which owns the only
+ * place a key event can be observed globally.
+ */
+private object EscapeDismissHandler : DismissHandler {
+    /** Innermost-first: the newest overlay owns Escape. */
+    private val stack = ArrayDeque<() -> Unit>()
+
+    /** True when something consumed the key. Called from the window handler. */
+    fun dismissTopmost(): Boolean {
+        val top = stack.lastOrNull() ?: return false
+        top()
+        return true
+    }
+
+    @Composable
+    override fun Register(enabled: Boolean, onDismiss: () -> Unit) {
+        DisposableEffect(enabled, onDismiss) {
+            if (enabled) stack.addLast(onDismiss)
+            onDispose { if (enabled) stack.remove(onDismiss) }
+        }
+    }
+}
+
+/** Route an Escape key press to the innermost dismissible surface.
+ *  Returns true when something handled it. */
+fun dispatchEscape(): Boolean = EscapeDismissHandler.dismissTopmost()
+
 @Composable
 fun EumeterTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = EumeterColors) {
@@ -53,6 +90,10 @@ fun EumeterTheme(content: @Composable () -> Unit) {
                 unhoverColor = OutlineSubtle.copy(alpha = 0.9f),
                 hoverColor = AmberGlowDim,
             ),
+            // This is a mouse, not a thumb: same gesture meanings, timings
+            // and slop suited to the device (see PointerDialect).
+            LocalPointerDialect provides PointerDialect.Mouse,
+            LocalDismissHandler provides EscapeDismissHandler,
             content = content,
         )
     }

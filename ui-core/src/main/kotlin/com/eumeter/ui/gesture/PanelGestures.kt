@@ -1,6 +1,7 @@
 package com.eumeter.ui.gesture
 
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.runtime.Composable
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -22,9 +23,10 @@ import kotlinx.coroutines.withTimeout
  * only in timing and slop. [PointerDialect.Touch] is the mobile reference
  * feel, and is the default — passing nothing preserves it exactly.
  */
+@Composable
 fun Modifier.panelGestures(
     key: Any? = Unit,
-    dialect: PointerDialect = PointerDialect.Touch,
+    dialect: PointerDialect = LocalPointerDialect.current,
     onEvent: (PanelGestureEvent) -> Unit,
 ): Modifier = this.pointerInput(key, dialect) {
     val density: Density = this

@@ -1,0 +1,209 @@
+package com.eumeter.desktop.ui
+
+import com.eumeter.desktop.model.T
+import com.eumeter.desktop.model.isLive
+import com.eumeter.desktop.model.lngOrNull
+import com.eumeter.desktop.model.strOrNull
+import com.eumeter.desktop.model.timestampMs
+import com.eumeter.desktop.store.DesktopStore
+import com.eumeter.ui.model.PanelBox
+import com.eumeter.ui.model.PanelEntry
+import com.eumeter.ui.model.PanelInputType
+import com.eumeter.ui.model.PanelMetric
+import com.eumeter.ui.model.PanelWithContent
+import com.eumeter.ui.model.RoomDoorInfo
+import org.json.JSONObject
+
+/**
+ * Builds the shared home models from the folder's export rows.
+ *
+ * This is the whole desktop side of the home surface: read the rows,
+ * produce [PanelWithContent], hand it to the SAME renderer the phone uses.
+ * The desktop deliberately owns no display rules of its own — every
+ * question of what to show (resets, archived panels, spacers, pages) is
+ * answered in :ui-core, because answering them here a second time is
+ * precisely how the two screens drifted apart.
+ *
+ * Ids: the shared models are id-keyed (Long) while the sync record is
+ * uid-keyed (String). Layout rows already carry the phone's numeric panel
+ * and metric ids, so those are used directly and metric uids are mapped
+ * onto their row ids — the mapping is local to rendering and never written
+ * back, so nothing here can disturb sync identity.
+ */
+class HomeAdapter(private val store: DesktopStore) {
+
+    private fun inputTypeOf(raw: String?): PanelInputType =
+        runCatching { PanelInputType.valueOf((raw ?: "").uppercase()) }
+            .getOrDefault(PanelInputType.STRING)
+
+    /** Live metric rows by uid, and the id each uid renders under. */
+    private fun metrics(): Pair<Map<String, PanelMetric>, Map<String, Long>> {
+        val byUid = mutableMapOf<String, PanelMetric>()
+        val idOf = mutableMapOf<String, Long>()
+        store.rows(T.METRICS).filter { it.isLive }.forEachIndexed { index, row ->
+            val uid = row.optString("uid").ifBlank { return@forEachIndexed }
+            // Prefer the record's own id; fall back to a stable synthetic one
+            // so a row that predates ids still renders.
+            val id = row.lngOrNull("id") ?: (index + 1).toLong()
+            idOf[uid] = id
+            byUid[uid] = PanelMetric(
+                id = id,
+                name = row.optString("name"),
+                inputType = inputTypeOf(row.strOrNull("inputType")),
+                surveyId = row.lngOrNull("surveyId"),
+                config = row.strOrNull("config"),
+                unit = row.strOrNull("unit"),
+                icon = row.strOrNull("icon"),
+                completeColorHex = row.strOrNull("completeColorHex"),
+                incompleteColorHex = row.strOrNull("incompleteColorHex"),
+                description = row.strOrNull("description"),
+                groupTag = row.strOrNull("groupTag"),
+                tags = row.strOrNull("tags"),
+                isArchived = row.optBoolean("isArchived"),
+            )
+        }
+        return byUid to idOf
+    }
+
+    /**
+     * The genuine latest entry per metric — RESETS INCLUDED.
+     *
+     * Resets are kept deliberately: a reset is the current state, and the
+     * decision to display nothing for it belongs to the shared rule, not
+     * here. Dropping them at this layer is what made a cleared metric show
+     * its stale pre-reset value.
+     */
+    private fun latestEntries(idOf: Map<String, Long>): Map<Long, PanelEntry?> =
+        store.rows(T.ENTRIES)
+            .filter { it.isLive && !it.optBoolean("isSummary") }
+            .mapNotNull { row ->
+                val id = idOf[row.strOrNull("metricUid") ?: return@mapNotNull null]
+                    ?: return@mapNotNull null
+                id to PanelEntry(
+                    metricId = id,
+                    timestamp = row.timestampMs,
+                    valueNumeric = row.opt("valueNumeric")?.takeIf { !row.isNull("valueNumeric") }
+                        ?.let { (it as? Number)?.toDouble() },
+                    valueInt = row.lngOrNull("valueInt"),
+                    valueBool = row.opt("valueBool")?.takeIf { !row.isNull("valueBool") } as? Boolean,
+                    valueText = row.strOrNull("valueText"),
+                    note = row.strOrNull("note"),
+                    isReset = row.optBoolean("isReset"),
+                    isBackfill = row.optBoolean("isBackfill"),
+                    tags = row.strOrNull("tags"),
+                    sessionId = row.lngOrNull("sessionId"),
+                    tzOffsetMin = row.optInt("tzOffsetMin").takeIf { !row.isNull("tzOffsetMin") },
+                    uid = row.strOrNull("uid"),
+                )
+            }
+            .groupBy({ it.first }, { it.second })
+            .mapValues { (_, entries) -> entries.maxByOrNull { it.timestamp } }
+
+    /**
+     * Re-point a door panel at THIS record's room row.
+     *
+     * The export deliberately rewrites `roomDoorFor` (a device-local id)
+     * into `doorRoomUid` (portable) so layouts survive the trip between
+     * devices. The shared renderer reads `roomDoorFor`, so the trip back
+     * has to happen here — mirroring the phone's own import (RoomLayoutUseCase
+     * .remapDoor), including its final rule: a door to a room this install
+     * cannot reach is DROPPED rather than drawn as a dead panel.
+     */
+    private fun remapDoor(displayConfig: String, panel: JSONObject, roomIdOf: Map<String, Long>): String {
+        val doorUid = panel.strOrNull("doorRoomUid") ?: return displayConfig
+        val cfg = runCatching { JSONObject(displayConfig) }.getOrDefault(JSONObject())
+        val local = roomIdOf[doorUid]
+        if (local == null) cfg.remove("roomDoorFor") else cfg.put("roomDoorFor", local)
+        return cfg.toString()
+    }
+
+    private fun box(p: JSONObject, roomIdOf: Map<String, Long>): PanelBox = PanelBox(
+        id = p.optLong("id"),
+        gridCol = p.optInt("gridCol"),
+        gridRow = p.optInt("gridRow"),
+        gridColSpan = p.optInt("gridColSpan", 1).coerceAtLeast(1),
+        gridRowSpan = p.optInt("gridRowSpan", 1).coerceAtLeast(1),
+        gridPage = p.optInt("gridPage"),
+        displayConfig = remapDoor(p.optString("displayConfig", "{}"), p, roomIdOf),
+        sortOrder = p.optInt("sortOrder"),
+        parentPanelId = p.lngOrNull("parentPanelId"),
+        positionInParent = p.optInt("positionInParent"),
+        // Same story as the door: the record carries roomUid, the renderer
+        // wants the local id, so a room panel lands on the right surface.
+        roomId = p.strOrNull("roomUid")?.let { roomIdOf[it] } ?: p.lngOrNull("roomId"),
+    )
+
+    /**
+     * Every panel in [layout], assembled with its metrics and children.
+     *
+     * Returns TOP-LEVEL panels only; children hang off their parents. Which
+     * of these actually reach the screen — surface, archive state, page — is
+     * the shared rules' call, not this adapter's.
+     */
+    fun panels(layout: JSONObject?): List<PanelWithContent> {
+        if (layout == null) return emptyList()
+        val (metricsByUid, idOf) = metrics()
+        val entries = latestEntries(idOf)
+
+        val roomIdOf = roomIds()
+        val boxes = buildList {
+            val arr = layout.optJSONArray("panels") ?: return@buildList
+            for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { add(box(it, roomIdOf)) }
+        }
+
+        // panelId -> its metrics, in the order the phone placed them.
+        val metricsFor = mutableMapOf<Long, MutableList<Pair<Int, PanelMetric>>>()
+        layout.optJSONArray("panelMetrics")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val pm = arr.optJSONObject(i) ?: continue
+                val metric = metricsByUid[pm.strOrNull("metricUid") ?: continue] ?: continue
+                metricsFor.getOrPut(pm.optLong("panelId")) { mutableListOf() }
+                    .add(pm.optInt("position") to metric)
+            }
+        }
+
+        val childrenOf = boxes.filter { it.parentPanelId != null }.groupBy { it.parentPanelId!! }
+
+        fun build(b: PanelBox): PanelWithContent {
+            val ordered = metricsFor[b.id].orEmpty().sortedBy { it.first }
+            val mine = ordered.map { it.second }
+            return PanelWithContent(
+                panel = b,
+                metrics = mine,
+                latestEntries = mine.associate { it.id to entries[it.id] },
+                metricPositions = ordered.associate { (position, metric) -> metric.id to position },
+                childPanels = childrenOf[b.id].orEmpty()
+                    .sortedBy { it.positionInParent }
+                    .map { build(it) },
+            )
+        }
+
+        return boxes.filter { it.parentPanelId == null }.map { build(it) }
+    }
+
+    /** roomUid -> the id that room renders under. */
+    private fun roomIds(): Map<String, Long> =
+        store.rows(T.ROOMS).filter { it.isLive }
+            .mapIndexedNotNull { index, row ->
+                val uid = row.optString("uid").ifBlank { return@mapIndexedNotNull null }
+                uid to (row.lngOrNull("id") ?: (index + 1).toLong())
+            }.toMap()
+
+    /** Door-panel identity, for rooms the record still holds. */
+    fun roomDoorInfo(): Map<Long, RoomDoorInfo> {
+        val sessions = store.rows(T.SESSIONS).filter { it.isLive && it.isNull("endedAt") }
+            .mapNotNull { it.strOrNull("roomUid") }.toSet()
+        return store.rows(T.ROOMS)
+            .filter { it.isLive && !it.optBoolean("isArchived") }
+            .mapIndexedNotNull { index, row ->
+                val id = row.lngOrNull("id") ?: (index + 1).toLong()
+                id to RoomDoorInfo(
+                    name = row.optString("name"),
+                    bannerColorHex = row.strOrNull("bannerColorHex")
+                        ?: row.strOrNull("colorHex"),
+                    sessionActive = row.optString("uid") in sessions,
+                    sessionPaused = false,
+                )
+            }.toMap()
+    }
+}
