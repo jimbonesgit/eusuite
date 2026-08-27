@@ -69,6 +69,7 @@ class HomeViewModel @Inject constructor(
     private val syncCheck: com.eumeter.app.domain.usecase.SyncCheckUseCase,
     private val settingsDataStore: com.eumeter.app.data.local.SettingsDataStore,
     private val roomLayouts: com.eumeter.app.domain.usecase.RoomLayoutUseCase,
+    private val quickPush: com.eumeter.app.domain.usecase.QuickPushUseCase,
 ) : ViewModel() {
 
     /** True while the record still writes straight into a cloud folder (the
@@ -265,6 +266,8 @@ class HomeViewModel @Inject constructor(
 
     /** System back inside a room: return to the frame it was entered from. */
     fun backRoomView() {
+        // Leaving a room commits what was recorded in it, whichever way out.
+        quickPush.request("room-back")
         activeRoomStore.back()
     }
 
@@ -410,6 +413,19 @@ class HomeViewModel @Inject constructor(
      *  This is the HOME-button path: straight to the main home. */
     fun exitRoomView() {
         activeRoomStore.exitToHome()
+        onReturnedHome()
+    }
+
+    /**
+     * Back on the main home: commit whatever was just recorded, and take a
+     * cheap look for anything new (Jim: a quick pull on returning home so
+     * the visual indicators are right). The push writes one journal file;
+     * the check is the metadata fingerprint, which ends in a few queries
+     * when nothing moved.
+     */
+    private fun onReturnedHome() {
+        quickPush.request("room-exit")
+        viewModelScope.launch { syncCheck.request("home-return", priority = true) }
     }
 
     fun pauseSession(roomId: Long) {

@@ -27,6 +27,7 @@ class NoteEditorViewModel @Inject constructor(
     private val tagRepository: com.eumeter.app.domain.repository.TagRepository,
     private val settings: com.eumeter.app.data.local.SettingsDataStore,
     private val syncCheck: com.eumeter.app.domain.usecase.SyncCheckUseCase,
+    private val quickPush: com.eumeter.app.domain.usecase.QuickPushUseCase,
 ) : ViewModel() {
 
     /** A version of this note that arrived from another device and is NOT in
@@ -158,6 +159,18 @@ class NoteEditorViewModel @Inject constructor(
         CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
 
     val isDirty: Boolean get() = buildDoc(_pages.value) != savedContent || tagsDirty
+
+    /**
+     * Leaving the editor commits what you wrote (Jim: every change
+     * committed, push/pull regularly). Queued on the SAVE lane, not fired
+     * directly: the last save often lands from onDispose moments before
+     * this runs, and pushing first would journal the document as it was
+     * BEFORE that save. Single-lane ordering makes "after every save" free.
+     */
+    override fun onCleared() {
+        super.onCleared()
+        saveScope.launch { quickPush.request("note-close") }
+    }
 
     init {
         viewModelScope.launch {

@@ -129,7 +129,15 @@ class TodoEditorViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val metricRepository: MetricRepository,
     private val logMetricEntry: LogMetricEntryUseCase,
+    private val quickPush: com.eumeter.app.domain.usecase.QuickPushUseCase,
 ) : ViewModel() {
+
+    /** Leaving the list commits the ticks you just made — queued on the
+     *  save lane so it always follows the final save, never precedes it. */
+    override fun onCleared() {
+        super.onCleared()
+        saveScope.launch { quickPush.request("todo-close") }
+    }
 
     val metricId: Long = checkNotNull(savedStateHandle["metricId"])
 

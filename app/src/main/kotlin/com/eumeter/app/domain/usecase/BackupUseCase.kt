@@ -265,6 +265,57 @@ class BackupUseCase @Inject constructor(
         sha(sb.toString())
     }.getOrDefault("")
 
+    /**
+     * QUICK PUSH (Jim: commit each change, push/pull regularly) — this
+     * writer's rows newer than [watermark], as journal lines, WITHOUT any
+     * folder work. Lives here so it uses the same export builder as the
+     * full pass: one definition of "what a journal line is", so a quick
+     * push and a thorough run can never disagree about what was committed.
+     *
+     * Pure database reads. Audio display names are skipped (they cost
+     * filesystem lookups and only decorate the audio array) — the full
+     * pass fills them in when it next runs.
+     */
+    suspend fun journalRowsNewerThan(
+        watermark: Long,
+    ): List<Pair<String, org.json.JSONObject>> {
+        val writerInstallId = settings.getOrCreateInstallId()
+        val json = buildExportJson(
+            writerInstallId = writerInstallId,
+            pulses = pulseDao.getAllForBackup(),
+            notes = noteDao.getAllForBackup(),
+            audios = audioDao.getAllForBackup(),
+            hues = hueDao.getAllForBackup(),
+            metrics = metricDao.getAllForBackup(),
+            entries = metricEntryDao.getAllForBackup(),
+            tags = tagDao.observeAll().first(),
+            annotations = annotationDao.getAllForBackup(),
+            goalHistoryM = goalExprHistoryDao.getAllMetricHistoryForBackup(),
+            goalHistoryP = goalExprHistoryDao.getAllPanelHistoryForBackup(),
+            allRooms = roomDao.getAllRoomsForBackup(),
+            roomSessions = roomDao.getAllSessionsForBackup(),
+            panels = panelDao.getAllPanelsSuspend(),
+            panelMetrics = panelDao.getAllPanelMetricsSuspend(),
+            surveys = surveyDao.getAllSurveys(),
+            questions = surveyDao.getAllQuestions(),
+            responses = surveyDao.getAllResponses(),
+            answers = surveyDao.getAllAnswers(),
+            surveyVersions = surveyDao.getAllVersions(),
+            displayNames = emptyMap(),
+        )
+        val out = mutableListOf<Pair<String, org.json.JSONObject>>()
+        for (table in MergeCore.MERGE_IDENTITY.keys) {
+            val arr = json.optJSONArray(table) ?: continue
+            for (i in 0 until arr.length()) {
+                val row = arr.optJSONObject(i) ?: continue
+                if ((row.opt("writerId") as? String) != writerInstallId) continue
+                if (MergeCore.stampOf(row) <= watermark) continue
+                out += table to row
+            }
+        }
+        return out
+    }
+
     private suspend fun computeSyncFingerprint(
         folderUri: Uri,
         rootFiles: Array<DocumentFile>,
