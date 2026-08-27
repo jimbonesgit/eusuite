@@ -119,8 +119,12 @@ class SyncManager {
         // process's working directory.
         if (room.localDir.isBlank()) return "shared in place"
         val state = DeskPrefs.loadSyncState(room.key)
-        val result = MirrorSync(FileTree(File(room.localDir)), endpointFor(room)).sync(state)
+        // Same cheap check as the phone: an untouched mirror whose remote
+        // root has not moved skips the recursive listing entirely.
+        val result = MirrorSync(FileTree(File(room.localDir)), endpointFor(room))
+            .sync(state, priorSignature = DeskPrefs.syncSignature(room.key))
         DeskPrefs.saveSyncState(room.key, state)
+        result.signature?.let { DeskPrefs.setSyncSignature(room.key, it) }
         DeskPrefs.putRoom(room.copy(lastSyncNote = result.note()))
         refresh()
         return result.note()

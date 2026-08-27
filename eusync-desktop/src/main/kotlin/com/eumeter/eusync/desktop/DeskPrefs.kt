@@ -279,6 +279,11 @@ object DeskPrefs {
         return out
     }
 
+    /** Last run's local signature — the cheap unchanged-check. */
+    fun syncSignature(key: String): String? = get("sig-${key.hashCode()}")
+
+    fun setSyncSignature(key: String, sig: String?) = set("sig-${key.hashCode()}", sig)
+
     fun saveSyncState(key: String, state: Map<String, FileState>) {
         val o = JSONObject()
         state.forEach { (path, v) ->

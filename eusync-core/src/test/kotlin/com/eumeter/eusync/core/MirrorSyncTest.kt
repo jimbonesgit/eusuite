@@ -3,6 +3,7 @@ package com.eumeter.eusync.core
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -89,6 +90,86 @@ class MirrorSyncTest {
     }
 
     private fun sync() = MirrorSync(FileTree(localDir), remote).sync(state)
+
+    private fun sync(prior: String?) =
+        MirrorSync(FileTree(localDir), remote).sync(state, priorSignature = prior)
+
+    // ── The unchanged fast path ──────────────────────────────────────────
+    // Skipping a run is only ever safe when NOTHING observable moved. These
+    // pin that: a genuinely idle mirror skips, and every kind of real change
+    // still runs.
+
+    @Test
+    fun `an unchanged mirror skips the whole walk`() {
+        remote.files["data.json"] = "x".toByteArray()
+        val first = sync()
+        assertFalse(first.skipped)
+        val sig = first.signature
+        assertNotNull(sig)
+        val second = sync(sig)
+        assertTrue("nothing moved, so nothing should be walked", second.skipped)
+    }
+
+    @Test
+    fun `a local edit still runs`() {
+        remote.files["data.json"] = "x".toByteArray()
+        val sig = sync().signature
+        File(localDir, "data.json").writeText("changed locally")
+        val r = sync(sig)
+        assertFalse("a local change must never be skipped", r.skipped)
+        assertEquals(1, r.pushed)
+    }
+
+    @Test
+    fun `a new local file still runs`() {
+        remote.files["data.json"] = "x".toByteArray()
+        val sig = sync().signature
+        File(localDir, "new.md").writeText("brand new")
+        val r = sync(sig)
+        assertFalse(r.skipped)
+        assertEquals(1, r.pushed)
+    }
+
+    @Test
+    fun `a remote change from another device still runs`() {
+        remote.files["data.json"] = "x".toByteArray()
+        val sig = sync().signature
+        // Another participant writes: the root listing's signature moves.
+        remote.files["data.json"] = "written elsewhere".toByteArray()
+        val r = sync(sig)
+        assertFalse("another device's write must never be skipped", r.skipped)
+        assertEquals(1, r.pulled)
+    }
+
+    @Test
+    fun `a new remote file still runs`() {
+        remote.files["data.json"] = "x".toByteArray()
+        val sig = sync().signature
+        remote.files["theirs.md"] = "new from them".toByteArray()
+        val r = sync(sig)
+        assertFalse(r.skipped)
+        assertEquals(1, r.pulled)
+    }
+
+    /** No prior signature — a first run, or an upgrade — always walks. */
+    @Test
+    fun `no prior signature always runs`() {
+        remote.files["data.json"] = "x".toByteArray()
+        sync()
+        val r = sync(null)
+        assertFalse(r.skipped)
+    }
+
+    /** The reserved bookkeeping key must never be mistaken for a file. */
+    @Test
+    fun `the root signature key is not treated as a file`() {
+        remote.files["data.json"] = "x".toByteArray()
+        sync()
+        assertTrue(state.containsKey(MirrorSync.ROOT_SIG_KEY))
+        // It must not appear locally, nor be pushed to the remote.
+        assertFalse(File(localDir, MirrorSync.ROOT_SIG_KEY).exists())
+        assertFalse(remote.files.keys.any { it.contains("root-sig") })
+    }
 
     @Test
     fun `pull, push, then steady state`() {

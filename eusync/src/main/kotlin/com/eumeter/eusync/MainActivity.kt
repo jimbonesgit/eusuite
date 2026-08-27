@@ -810,6 +810,8 @@ private fun EusyncApp(store: EusyncStore) {
             busy = busy ?: bgOp.takeIf { it.isNotBlank() }?.let { "background sync — $it" },
             error = error,
             initialShowInvite = pendingInviteKey == openRoom.key,
+            conflictPaths = store.conflictPaths(openRoom.key),
+            onClearConflicts = { store.clearConflictPaths(openRoom.key); refresh() },
             defaultYourName = store.defaultUserName ?: "",
             onSetYourName = { newName ->
                 val updated = openRoom.copy(displayName = newName.trim())
@@ -1678,6 +1680,10 @@ private fun RoomScreen(
     busy: String?,
     error: String?,
     initialShowInvite: Boolean,
+    /** Files kept in BOTH versions because two devices changed them at
+     *  once. Shown by name — a count alone hides what happened. */
+    conflictPaths: List<String>,
+    onClearConflicts: () -> Unit,
     defaultYourName: String,
     onSetYourName: (String) -> Unit,
     onBack: () -> Unit,
@@ -1773,6 +1779,36 @@ private fun RoomScreen(
                         "nothing is copied and nothing else syncs; eusync only " +
                         "manages who can reach it.",
                 )
+            }
+        }
+
+        // ── Both versions kept ────────────────────────────────────────────
+        // Two devices changed the same file, so the mirror kept both rather
+        // than picking one. Nothing is wrong — but the user has to be able
+        // to SEE which files, or "2 conflict copies kept" is just a number
+        // that quietly changed their folder.
+        if (conflictPaths.isNotEmpty()) {
+            SectionCard {
+                Text("Both versions kept", style = MaterialTheme.typography.titleMedium)
+                Hint(
+                    "These files changed on two devices at once, so the other " +
+                        "device's version was saved alongside yours. Open them in " +
+                        "eumeter (or any file browser) and keep what you want.",
+                )
+                conflictPaths.forEach { p ->
+                    Text(
+                        p,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = EuColors.OnSurfaceWarm,
+                    )
+                }
+                TextButton(onClick = onClearConflicts) {
+                    Text(
+                        "Done with these",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = EuColors.OnSurfaceMuted,
+                    )
+                }
             }
         }
 

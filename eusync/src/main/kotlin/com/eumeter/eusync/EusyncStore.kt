@@ -152,6 +152,41 @@ class EusyncStore(private val context: Context) {
         return out
     }
 
+    // Conflict copies the mirror kept, per room: BOTH versions of a file
+    // that changed on two devices are saved, and the user has to be able to
+    // find them. A count in a status line tells someone something happened
+    // to their data and then hides it.
+    fun conflictPaths(key: String): List<String> = runCatching {
+        val arr = load().optJSONArray("conflicts-${key.hashCode()}") ?: return emptyList()
+        (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { s -> s.isNotBlank() } }
+    }.getOrDefault(emptyList())
+
+    fun addConflictPaths(key: String, paths: List<String>) {
+        if (paths.isEmpty()) return
+        val existing = conflictPaths(key)
+        val merged = (existing + paths).distinct().takeLast(50)
+        save(
+            load().put(
+                "conflicts-${key.hashCode()}",
+                JSONArray().also { arr -> merged.forEach { arr.put(it) } },
+            ),
+        )
+    }
+
+    fun clearConflictPaths(key: String) {
+        save(load().put("conflicts-${key.hashCode()}", JSONArray()))
+    }
+
+    // The local signature from the last successful run of each room — the
+    // cheap "has anything changed here?" check that lets an untouched
+    // mirror skip its recursive listing entirely.
+    fun syncSignature(key: String): String? =
+        load().optString("sig-${key.hashCode()}").takeIf { it.isNotBlank() }
+
+    fun setSyncSignature(key: String, sig: String?) {
+        save(load().put("sig-${key.hashCode()}", sig ?: ""))
+    }
+
     fun saveSyncState(key: String, state: Map<String, FileState>) {
         val o = JSONObject()
         state.forEach { (path, v) ->

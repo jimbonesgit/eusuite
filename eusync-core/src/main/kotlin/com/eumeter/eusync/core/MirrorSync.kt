@@ -44,8 +44,25 @@ class MirrorSync(
     private val onProgress: (String) -> Unit = {},
 ) {
 
-    data class Result(val pulled: Int, val pushed: Int, val conflicts: Int, val deleted: Int) {
+    data class Result(
+        val pulled: Int,
+        val pushed: Int,
+        val conflicts: Int,
+        val deleted: Int,
+        /** WHERE the conflict copies were written. A count alone tells the
+         *  user something happened to their data and then hides it; the
+         *  paths let the app point straight at the files. */
+        val conflictPaths: List<String> = emptyList(),
+        /** True when the run ended early because nothing had changed on
+         *  either side — no folder walk was needed. */
+        val skipped: Boolean = false,
+        /** The local side's signature as of this run; hand it back next
+         *  time to enable the cheap check. Null when the run was skipped
+         *  (the caller already holds the current one). */
+        val signature: String? = null,
+    ) {
         fun note(): String {
+            if (skipped) return "up to date"
             if (pulled + pushed + conflicts + deleted == 0) return "up to date"
             return buildString {
                 append("pulled $pulled, pushed $pushed")
@@ -87,7 +104,66 @@ class MirrorSync(
         return ref
     }
 
-    fun sync(state: MutableMap<String, FileState>): Result {
+    /**
+     * A cheap signature of the LOCAL side: every file's path and content
+     * hash as the sync state last agreed them, plus what is on disk now.
+     * If this has not moved since the last run AND the remote's top-level
+     * listing has not moved, there is nothing either side can have to say
+     * and the whole walk is skipped.
+     *
+     * Local-only, so it costs a directory walk and no network at all —
+     * which is the point: the expensive part of a run is the recursive
+     * REMOTE listing, one request per folder.
+     */
+    private fun localSignature(state: Map<String, FileState>): String {
+        val files = local.files().sorted()
+        val sb = StringBuilder()
+        files.forEach { path ->
+            // The file's ACTUAL current content, not what the state believes
+            // it to be — the whole question is whether the user changed
+            // something since that agreement was made. Comparing the state to
+            // itself would always say "unchanged" and skip real edits.
+            val actual = local.read(path)?.let { Digest.md5(it) } ?: "?"
+            sb.append(path).append(':').append(actual).append('\n')
+        }
+        return Digest.md5(sb.toString().toByteArray())
+    }
+
+    /**
+     * Runs the mirror. [priorSignature] is what [Result.signature] returned
+     * last time; when the local side is byte-identical to it and the remote
+     * root's listing matches what we recorded, the run ends immediately.
+     *
+     * The guarantee is the same one the whole engine rests on: a run is
+     * only skipped when NOTHING observable has changed. Anything unknown —
+     * a first run, a missing signature, an unreadable listing — walks.
+     */
+    fun sync(
+        state: MutableMap<String, FileState>,
+        priorSignature: String? = null,
+    ): Result {
+        // Cheap local check first: no network, no listing.
+        val localSig = localSignature(state)
+        if (priorSignature != null && localSig == priorSignature) {
+            // The local side is untouched. One shallow listing tells us
+            // whether the remote moved — far cheaper than the recursive
+            // walk, and it is the only way another device's change can
+            // arrive.
+            val shallow = runCatching { endpoint.list(endpoint.rootRef) }.getOrNull()
+            if (shallow != null) {
+                val remoteSig = Digest.md5(
+                    shallow.sortedBy { it.name }
+                        .joinToString("\n") { "${it.name}:${it.isDir}:${it.sig ?: ""}" }
+                        .toByteArray(),
+                )
+                val known = state[ROOT_SIG_KEY]?.remoteSig
+                if (known != null && known == remoteSig) {
+                    onProgress("nothing changed")
+                    return Result(0, 0, 0, 0, emptyList(), skipped = true)
+                }
+            }
+        }
+
         onProgress("listing the server side\u2026")
         val remoteFiles = mutableMapOf<String, Endpoint.Entry>()
         val remoteDirs = mutableMapOf<String, String>()
@@ -98,8 +174,14 @@ class MirrorSync(
         var pushed = 0
         var conflicts = 0
         var deleted = 0
+        val conflictPaths = mutableListOf<String>()
 
-        for (path in (remoteFiles.keys + localFiles + state.keys).toSortedSet()) {
+        // The reserved bookkeeping key is not a file — excluded here or the
+        // loop would treat it as one deleted on both sides and try to
+        // propagate that.
+        for (path in (remoteFiles.keys + localFiles + state.keys)
+            .filterNot { it == ROOT_SIG_KEY }
+            .toSortedSet()) {
             val remote = remoteFiles[path]
             val hasLocal = path in localFiles
             val known = state[path]
@@ -179,6 +261,7 @@ class MirrorSync(
                                 val sig = endpoint.uploadUpdate(remote.ref, localBytes)
                                 state[path] = FileState(remote.ref, sig ?: "", localMd5!!)
                                 conflicts++
+                                conflictPaths += conflictPath
                             }
                         }
                     }
@@ -186,7 +269,29 @@ class MirrorSync(
                 else -> state.remove(path) // gone everywhere
             }
         }
-        return Result(pulled, pushed, conflicts, deleted)
+        // Remember the remote root's shape so the next run can tell at a
+        // glance whether anyone else wrote. Stored in the state map under a
+        // reserved key — it is sync bookkeeping, never a real file.
+        runCatching {
+            val rootEntries = endpoint.list(endpoint.rootRef)
+            val remoteSig = Digest.md5(
+                rootEntries.sortedBy { it.name }
+                    .joinToString("\n") { "${it.name}:${it.isDir}:${it.sig ?: ""}" }
+                    .toByteArray(),
+            )
+            state[ROOT_SIG_KEY] = FileState("", remoteSig, "")
+        }
+        return Result(
+            pulled, pushed, conflicts, deleted, conflictPaths.toList(),
+            skipped = false,
+            signature = localSignature(state),
+        )
+    }
+
+    companion object {
+        /** Reserved state key holding the remote root's listing signature.
+         *  Prefixed so it can never collide with a real relative path. */
+        const val ROOT_SIG_KEY = "\u0000root-sig"
     }
 }
 

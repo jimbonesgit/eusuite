@@ -79,8 +79,15 @@ class RoomSync(
         val root = DocumentFile.fromTreeUri(context, android.net.Uri.parse(room.localDirUri))
             ?: throw IllegalStateException("local mirror folder is gone — re-choose the rooms folder")
         val state = store.loadSyncState(room.key)
-        val result = MirrorSync(SafTree(context, root), endpoint, onProgress).sync(state)
+        // Hand back last run's signature: when nothing local changed and the
+        // remote root looks the same, the whole recursive listing is skipped.
+        val result = MirrorSync(SafTree(context, root), endpoint, onProgress)
+            .sync(state, priorSignature = store.syncSignature(room.key))
         store.saveSyncState(room.key, state)
+        result.signature?.let { store.setSyncSignature(room.key, it) }
+        // Remember WHERE the conflict copies went, so the room screen can
+        // show them instead of just counting them.
+        store.addConflictPaths(room.key, result.conflictPaths)
         return result
     }
 }
