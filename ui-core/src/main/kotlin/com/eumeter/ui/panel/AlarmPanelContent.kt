@@ -59,7 +59,7 @@ import com.eumeter.ui.util.label
 import kotlinx.coroutines.delay
 
 /**
- * PanelBox for alarm metrics: shows the next scheduled ring while idle, and
+ * Panel for alarm metrics: shows the next scheduled ring while idle, and
  * flips to the metric's complete colour when ringing — a tap anywhere on the
  * ringing panel logs the response (latency from ring to tap is the value).
  * The ✕ writes the ring off as missed instead; both sides of the event are

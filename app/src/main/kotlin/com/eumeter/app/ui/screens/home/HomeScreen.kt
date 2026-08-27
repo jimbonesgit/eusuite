@@ -44,15 +44,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.Panel
 import com.eumeter.app.domain.model.PanelWithMetrics
-import com.eumeter.app.ui.components.grid.PanelGridItem
-import com.eumeter.app.ui.components.grid.PanelGridLayout
-import com.eumeter.app.ui.components.panel.PanelCard
-import com.eumeter.app.ui.components.panel.CompoundFrontFace
-import com.eumeter.app.ui.components.panel.SingleMetricPanel
-import com.eumeter.app.ui.components.panel.SliderOverlay
+import com.eumeter.ui.grid.PanelGridItem
+import com.eumeter.ui.grid.PanelGridLayout
+import com.eumeter.ui.panel.PanelCard
+import com.eumeter.ui.panel.CompoundFrontFace
+import com.eumeter.ui.panel.SingleMetricPanel
+import com.eumeter.ui.panel.SliderOverlay
 import java.util.Date
 import androidx.compose.foundation.layout.BoxWithConstraints
-import com.eumeter.app.ui.components.grid.GRID_COLUMNS
+import com.eumeter.ui.grid.GRID_COLUMNS
 import kotlin.math.roundToInt
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.KeyboardActions
@@ -73,7 +73,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.graphics.TransformOrigin
-import com.eumeter.app.ui.PanelOriginStore
+import com.eumeter.ui.PanelOriginStore
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.ui.Alignment
@@ -107,8 +107,15 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import com.eumeter.app.data.local.entity.RoomEntity
 import com.eumeter.app.data.local.entity.RoomSessionEntity
-import com.eumeter.app.ui.components.panel.RoomDoorInfo
-import com.eumeter.app.ui.components.panel.parseRoomColor
+import com.eumeter.app.ui.toPanelWithContent
+import com.eumeter.app.ui.toPanelMetrics
+import com.eumeter.app.ui.toPanelMetric
+import com.eumeter.app.ui.toPanelEntry
+import com.eumeter.app.ui.toPanelBox
+import com.eumeter.app.ui.toShared
+import com.eumeter.app.ui.toPanelInputType
+import com.eumeter.ui.model.RoomDoorInfo
+import com.eumeter.ui.util.parseColorOrNull
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.OpenInFull
@@ -145,7 +152,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import kotlin.math.abs
-import com.eumeter.app.ui.util.label
+import com.eumeter.app.ui.label
 
 @Composable
 fun HomeScreen(
@@ -405,7 +412,7 @@ fun HomeScreen(
             // tinted strip per active session so none is ever forgotten.
             activeSessions.values.forEach { session ->
                 val room = rooms[session.roomId] ?: return@forEach
-                val accent = parseRoomColor(HomeViewModel.roomBannerColor(room))
+                val accent = parseColorOrNull(HomeViewModel.roomBannerColor(room))
                     ?: MaterialTheme.colorScheme.primary
                 Surface(
                     shape    = MaterialTheme.shapes.small,
@@ -588,7 +595,7 @@ fun HomeScreen(
             delay(4_000L)
             viewModel.dismissSessionNudge()
         }
-        val accent = parseRoomColor(nudgeRoom?.let { HomeViewModel.roomBannerColor(it) })
+        val accent = parseColorOrNull(nudgeRoom?.let { HomeViewModel.roomBannerColor(it) })
             ?: MaterialTheme.colorScheme.primary
         Surface(
             shape          = MaterialTheme.shapes.large,
@@ -765,7 +772,7 @@ fun HomeScreen(
     val activeSlider = sliderState
     if (activeSlider != null) {
         SliderOverlay(
-            state    = activeSlider,
+            state    = activeSlider.toShared(),
             onCommit = { viewModel.commitSlider() },
             onCancel = { viewModel.cancelSlider() },
             onChange = { value -> viewModel.updateSlider(value) },
@@ -1222,7 +1229,7 @@ private fun HomePanelGrid(
         if (!editModeActive || tDragId != null) {
             val items = panels.map { pwm ->
                 PanelGridItem(
-                    panel   = pwm.panel,
+                    panel   = pwm.panel.toPanelBox(),
                     content = {
                         // Per-tile long-press detector. Single responsibility now: detect the
                         // hold, populate `armedPickup` with (panelId, grab-offset, finger pos),
@@ -1246,9 +1253,9 @@ private fun HomePanelGrid(
                                             pass              = PointerEventPass.Initial,
                                         )
                                         val startPos     = down.position // tile-local
-                                        val longPressMs  = com.eumeter.app.ui.gesture.GestureSpec.HOLD_EDIT_MS
+                                        val longPressMs  = com.eumeter.ui.gesture.GestureSpec.HOLD_EDIT_MS
                                         val slopPx       = with(density) {
-                                            com.eumeter.app.ui.gesture.GestureSpec.TAP_MAX_DRIFT_DP.toPx()
+                                            com.eumeter.ui.gesture.GestureSpec.TAP_MAX_DRIFT_DP.toPx()
                                         }
 
                                         // Wait for long-press to fire WITHOUT consuming, so
@@ -1343,7 +1350,7 @@ private fun HomePanelGrid(
                                             if (dir != edgeDir) {
                                                 edgeDir    = dir
                                                 edgeFlipAt = if (dir != 0)
-                                                    System.currentTimeMillis() + com.eumeter.app.ui.gesture.GestureSpec.PAGE_FLIP_DWELL_MS
+                                                    System.currentTimeMillis() + com.eumeter.ui.gesture.GestureSpec.PAGE_FLIP_DWELL_MS
                                                 else Long.MAX_VALUE
                                             }
                                             viewModel.setDragEdgeDir(dir)
@@ -1395,9 +1402,9 @@ private fun HomePanelGrid(
                                 },
                         ) {
                         PanelCard(
-                            panelWithMetrics        = pwm,
-                            allMetrics              = allMetrics,
-                            timerStates             = timerStates,
+                            panelWithMetrics        = pwm.toPanelWithContent(),
+                            allMetrics              = allMetrics.toPanelMetrics(),
+                            timerStates             = timerStates.mapValues { it.value.toShared() },
                             recentlyLoggedMetricIds = recentlyLoggedMetricIds,
                             onTapBoolean      = { metricId, explicitValue ->
                                 viewModel.tapBoolean(metricId, pwm.latestEntries[metricId]?.valueBool, explicitValue)
@@ -1435,7 +1442,7 @@ private fun HomePanelGrid(
                                 }
                             },
                             onTimerStart  = { metricId, targetMs -> onTimerStart(metricId, targetMs) },
-                            alarmRings     = alarmRings,
+                            alarmRings     = alarmRings.mapValues { it.value.toShared() },
                             onAlarmRespond = { metricId -> viewModel.respondToAlarm(metricId) },
                             onAlarmDismiss = { metricId -> viewModel.dismissAlarmAsMissed(metricId) },
                             onAlarmToggle  = { metricId -> viewModel.toggleAlarmArmed(metricId) },
@@ -1510,8 +1517,8 @@ private fun HomePanelGrid(
                             dx >= tx && dx <= tx + tw && dy >= ty && dy <= ty + th
                         }
                         if (onPanel) return@awaitEachGesture
-                        val tapMaxDriftPx = with(density) { com.eumeter.app.ui.gesture.GestureSpec.TAP_MAX_DRIFT_DP.toPx() }
-                        val deadline = System.currentTimeMillis() + com.eumeter.app.ui.gesture.GestureSpec.TAP_MAX_MS
+                        val tapMaxDriftPx = with(density) { com.eumeter.ui.gesture.GestureSpec.TAP_MAX_DRIFT_DP.toPx() }
+                        val deadline = System.currentTimeMillis() + com.eumeter.ui.gesture.GestureSpec.TAP_MAX_MS
                         var isTap = true
                         while (true) {
                             val remaining = deadline - System.currentTimeMillis()
@@ -2036,10 +2043,10 @@ private fun CompoundFolderAccessOverlay(
                         ) {
                         when (item) {
                             is Metric -> SingleMetricPanel(
-                                metric            = item,
-                                latestEntry       = panelWithMetrics.latestEntries[item.id],
+                                metric            = item.toPanelMetric(),
+                                latestEntry       = panelWithMetrics.latestEntries[item.id]?.toPanelEntry(),
                                 displayConfig     = panelWithMetrics.panel.displayConfig,
-                                timerState        = timerStates[item.id],
+                                timerState        = timerStates[item.id]?.toShared(),
                                 recentlyLogged    = item.id in recentlyLoggedMetricIds,
                                 periodTotal       = panelWithMetrics.periodTotals[item.id],
                                 periodCount       = panelWithMetrics.periodCounts[item.id] ?: 0,
@@ -2060,7 +2067,7 @@ private fun CompoundFolderAccessOverlay(
                                 onTimerStart  = { targetMs -> onTimerStart(item.id, targetMs) },
                                 onTimerStop   = { onTimerStop(item.id) },
                                 onTimerCancel = { onTimerCancel(item.id) },
-                                alarmRing      = alarmRings[item.id],
+                                alarmRing      = alarmRings[item.id]?.toShared(),
                                 onAlarmRespond = { onAlarmRespond(item.id) },
                                 onAlarmDismiss = { onAlarmDismiss(item.id) },
                                 onAlarmToggle  = { onAlarmToggle(item.id) },
@@ -2072,7 +2079,7 @@ private fun CompoundFolderAccessOverlay(
                                 modifier      = Modifier.fillMaxSize(),
                             )
                             is PanelWithMetrics -> CompoundFrontFace(
-                                panelWithMetrics = item,
+                                panelWithMetrics = item.toPanelWithContent(),
                                 displayConfig    = item.panel.displayConfig,
                                 onLongPress      = onClose,
                                 onTap            = { onPushChildPanel(item.panel.id) },
@@ -2144,8 +2151,8 @@ private fun EditPanelGrid(
     val pillZonePx   = with(density) { 36.dp.toPx() }
     // Drift thresholds — pulled from GestureSpec so they scale with density
     // and stay consistent with the rest of the gesture system (see §3 invariants).
-    val tapSlopPx    = with(density) { com.eumeter.app.ui.gesture.GestureSpec.TAP_MAX_DRIFT_DP.toPx() }
-    val dragSlopPx   = with(density) { com.eumeter.app.ui.gesture.GestureSpec.DRAG_ACTIVATE_DP.toPx() }
+    val tapSlopPx    = with(density) { com.eumeter.ui.gesture.GestureSpec.TAP_MAX_DRIFT_DP.toPx() }
+    val dragSlopPx   = with(density) { com.eumeter.ui.gesture.GestureSpec.DRAG_ACTIVATE_DP.toPx() }
 
     // Keep gesture lambda's view of the panel list fresh without restarting the coroutine.
     val panelsLatest     by rememberUpdatedState(newValue = panels)
@@ -2519,7 +2526,7 @@ private fun EditPanelGrid(
                                             edgeDir    = dir
                                             edgeFlipAt = if (dir != 0)
                                                 System.currentTimeMillis() +
-                                                    com.eumeter.app.ui.gesture.GestureSpec.PAGE_FLIP_DWELL_MS
+                                                    com.eumeter.ui.gesture.GestureSpec.PAGE_FLIP_DWELL_MS
                                             else Long.MAX_VALUE
                                         }
                                         onEdgeHover(dir)
@@ -3027,7 +3034,7 @@ private fun panelGhostStateFor(
     cellHeightPx: Float = 0f,
     gapPx       : Float = 0f,
 ): PanelGhostState {
-    if (col < 0 || col + colSpan > com.eumeter.app.ui.components.grid.GRID_COLUMNS || row < 0) return PanelGhostState.INVALID
+    if (col < 0 || col + colSpan > com.eumeter.ui.grid.GRID_COLUMNS || row < 0) return PanelGhostState.INVALID
     val overlapping = panels.filter { p ->
         if (p.panel.id == movingId) return@filter false
         val cp = col < p.panel.gridCol + p.panel.gridColSpan && col + colSpan > p.panel.gridCol
@@ -3091,7 +3098,7 @@ private fun panelResizePushFor(
     finCs         : Int, finRs : Int,
     panels        : List<com.eumeter.app.domain.model.PanelWithMetrics>,
 ): List<Triple<Long, Int, Int>> {
-    val G = com.eumeter.app.ui.components.grid.GRID_COLUMNS
+    val G = com.eumeter.ui.grid.GRID_COLUMNS
     val overlapping = panels.filter { p ->
         if (p.panel.id == resizePanelId) return@filter false
         val cp = pcol < p.panel.gridCol + p.panel.gridColSpan && pcol + finCs > p.panel.gridCol
@@ -3401,7 +3408,7 @@ private fun RoomModeHeader(
     onEnd    : () -> Unit,
     onDiscard: () -> Unit,
 ) {
-    val accent = parseRoomColor(HomeViewModel.roomBannerColor(room))
+    val accent = parseColorOrNull(HomeViewModel.roomBannerColor(room))
         ?: MaterialTheme.colorScheme.primary
     val paused = session?.pauseStartedAt != null
     var confirmDiscard by remember(session?.id) { mutableStateOf(false) }

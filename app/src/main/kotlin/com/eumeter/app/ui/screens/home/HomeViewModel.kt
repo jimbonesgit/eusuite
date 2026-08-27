@@ -21,7 +21,7 @@ import com.eumeter.app.domain.usecase.ObservePanelsWithLatestEntriesUseCase
 import com.eumeter.app.domain.usecase.ResetMetricsUseCase
 import com.eumeter.app.ui.ActiveRoomStore
 import com.eumeter.app.ui.EntryUndoStore
-import com.eumeter.app.ui.util.label
+import com.eumeter.app.ui.label
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -667,7 +667,7 @@ class HomeViewModel @Inject constructor(
             val rs = panel.gridRowSpan
             var freeCol = 0; var freeRow = 0
             outer@ for (row in 0..999) {
-                for (col in 0..(com.eumeter.app.ui.components.grid.GRID_COLUMNS - cs)) {
+                for (col in 0..(com.eumeter.ui.grid.GRID_COLUMNS - cs)) {
                     val fits = (0 until rs).all { dr -> (0 until cs).all { dc -> ((col + dc) to (row + dr)) !in occupied } }
                     if (fits) { freeCol = col; freeRow = row; break@outer }
                 }
@@ -913,7 +913,7 @@ class HomeViewModel @Inject constructor(
             }
             var col = 0; var row = 0
             outer@ for (r in 0..999) {
-                for (c in 0 until com.eumeter.app.ui.components.grid.GRID_COLUMNS step 2) {
+                for (c in 0 until com.eumeter.ui.grid.GRID_COLUMNS step 2) {
                     if ((c to r) !in occupied && (c + 1 to r) !in occupied
                         && (c to r + 1) !in occupied && (c + 1 to r + 1) !in occupied
                     ) { col = c; row = r; break@outer }
@@ -981,7 +981,7 @@ class HomeViewModel @Inject constructor(
             var freeCol = 0; var freeRow = 0
             var bestDist = Int.MAX_VALUE
             for (row in 0..999) {
-                for (col in 0..(com.eumeter.app.ui.components.grid.GRID_COLUMNS - cs)) {
+                for (col in 0..(com.eumeter.ui.grid.GRID_COLUMNS - cs)) {
                     val fits = (0 until rs).all { dr -> (0 until cs).all { dc -> ((col + dc) to (row + dr)) !in occupied } }
                     if (fits) {
                         val dist = kotlin.math.abs(col - dCol) + kotlin.math.abs(row - dRow)

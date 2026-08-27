@@ -100,8 +100,8 @@ import com.eumeter.app.ui.components.TagPickerSection
 import com.eumeter.app.ui.screens.settings.SettingsViewModel
 import com.eumeter.app.ui.screens.settings.TagsManageContent
 import com.eumeter.app.ui.screens.survey.SurveysManageContent
-import com.eumeter.app.ui.util.TimerEditItem
-import com.eumeter.app.ui.util.label
+import com.eumeter.ui.util.TimerEditItem
+import com.eumeter.app.ui.label
 import com.eumeter.app.ui.util.timerSoundOptions
 import kotlinx.coroutines.launch
 
@@ -899,7 +899,7 @@ internal fun AlarmTypeFields(
 ) {
     Spacer(Modifier.height(4.dp))
     state.alarmItems.forEachIndexed { index, item ->
-        fun updateItem(block: com.eumeter.app.ui.util.AlarmEditItem.() -> com.eumeter.app.ui.util.AlarmEditItem) {
+        fun updateItem(block: com.eumeter.ui.util.AlarmEditItem.() -> com.eumeter.ui.util.AlarmEditItem) {
             onUpdate {
                 copy(alarmItems = alarmItems.toMutableList().also { it[index] = it[index].block() })
             }
@@ -1031,7 +1031,7 @@ internal fun AlarmTypeFields(
         Spacer(Modifier.height(8.dp))
     }
     FilledTonalButton(
-        onClick = { onUpdate { copy(alarmItems = alarmItems + com.eumeter.app.ui.util.AlarmEditItem()) } },
+        onClick = { onUpdate { copy(alarmItems = alarmItems + com.eumeter.ui.util.AlarmEditItem()) } },
     ) {
         Icon(Icons.Outlined.Add, contentDescription = null)
         Spacer(Modifier.width(4.dp))
@@ -2697,7 +2697,7 @@ internal fun MetricTypeFields(
 
 // ── Colour picker helpers ─────────────────────────────────────────────────
 // Preset list lives in ui/util/ColorUtils.kt (shared with PanelEditSheet).
-private val METRIC_COLOUR_PRESETS: List<String?> = com.eumeter.app.ui.util.COLOUR_PRESETS
+private val METRIC_COLOUR_PRESETS: List<String?> = com.eumeter.ui.util.COLOUR_PRESETS
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -2713,7 +2713,7 @@ internal fun ColourPickerRow(
         ) {
             METRIC_COLOUR_PRESETS.forEach { hex ->
                 val isSelected = hex == selectedHex
-                val bg = com.eumeter.app.ui.util.parseColorOrDefault(hex, MaterialTheme.colorScheme.surfaceVariant)
+                val bg = com.eumeter.ui.util.parseColorOrDefault(hex, MaterialTheme.colorScheme.surfaceVariant)
                 Box(
                     modifier = Modifier
                         .padding(vertical = 4.dp)

@@ -60,7 +60,7 @@ import com.eumeter.app.domain.periodAnchorMs
 import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.MetricEntry
 import com.eumeter.app.domain.repository.MetricRepository
-import com.eumeter.app.ui.util.label
+import com.eumeter.app.ui.label
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted

@@ -112,7 +112,7 @@ fun MultipleChoicePanelContent(
     val cellWidthPx    = MC_CELL_WIDTH_DP  * density
     val cellHeightPx   = MC_CELL_HEIGHT_DP * density
     var showTapMenu by remember { mutableStateOf(false) }
-    // PanelBox size in pixels — captured by the Surface onSizeChanged so we can
+    // Panel size in pixels — captured by the Surface onSizeChanged so we can
     // translate finger-in-panel coordinates into the option cell under the popup.
     // The popup is anchored BottomCenter, so it is horizontally centred on the
     // panel with its bottom edge on the panel's bottom edge, growing upward.

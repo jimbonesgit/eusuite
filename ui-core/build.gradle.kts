@@ -15,6 +15,12 @@
 // androidx Compose. One set of files, one set of rules, two toolchains —
 // and no way for the platforms to drift apart again.
 //
+// :app reaches these files through com.eumeter.ui.*, converting its own
+// Room-backed domain models at the edge (app/ui/PanelAdapters.kt). Platform
+// differences that genuinely exist are injected rather than forked:
+// LocalPointerDialect (touch vs mouse timings) and LocalDismissHandler
+// (system back vs Escape), both provided by each platform's EumeterTheme.
+//
 // org.json is compileOnly for the same reason it is in :core-sync — Android
 // ships it in the platform, so bundling a second copy would clash.
 plugins {

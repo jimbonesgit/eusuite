@@ -162,7 +162,7 @@ fun HueArcSwatch(
     // background, while still committing the previewed colour on tap.
     val customBg = when {
         pickerLive -> MaterialTheme.colorScheme.surface
-        isCustom   -> com.eumeter.app.ui.util.parseColorOrDefault(currentHex, MaterialTheme.colorScheme.surfaceVariant)
+        isCustom   -> com.eumeter.ui.util.parseColorOrDefault(currentHex, MaterialTheme.colorScheme.surfaceVariant)
         else       -> MaterialTheme.colorScheme.surfaceVariant
     }
     // While picker is live, tint the inner palette/check icon with onSurface

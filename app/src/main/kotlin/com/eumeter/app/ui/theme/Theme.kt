@@ -1,5 +1,10 @@
 package com.eumeter.app.ui.theme
 
+import com.eumeter.ui.theme.*
+import com.eumeter.ui.DismissHandler
+import com.eumeter.ui.LocalDismissHandler
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -48,6 +53,21 @@ fun EumeterTheme(
         colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme,
         typography  = EumeterTypography,
         shapes      = EumeterShapes,
-        content     = content,
-    )
+    ) {
+        // The shared surface asks to be dismissed; the PLATFORM decides what
+        // "back out of this" means. On a phone that is the system back
+        // gesture — which is what the panel overlays always used directly,
+        // before they were shared. Desktop provides Escape for the same
+        // intent. Without this provider the shared default is a no-op, and
+        // back-to-cancel would quietly stop working on the slider overlay.
+        CompositionLocalProvider(
+            LocalDismissHandler provides AndroidBackDismissHandler,
+            content = content,
+        )
+    }
+}
+
+/** Bridges the shared [DismissHandler] contract onto Android's back gesture. */
+private val AndroidBackDismissHandler = DismissHandler { enabled, onDismiss ->
+    BackHandler(enabled = enabled, onBack = onDismiss)
 }

@@ -62,7 +62,7 @@ class ManageViewModel @Inject constructor(
             }
             var col = 0; var row = 0
             outer@ for (r in 0..999) {
-                for (c in 0 until com.eumeter.app.ui.components.grid.GRID_COLUMNS step 2) {
+                for (c in 0 until com.eumeter.ui.grid.GRID_COLUMNS step 2) {
                     if ((c to r) !in occupied && (c + 1 to r) !in occupied
                         && (c to r + 1) !in occupied && (c + 1 to r + 1) !in occupied
                     ) { col = c; row = r; break@outer }

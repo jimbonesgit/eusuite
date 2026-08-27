@@ -24,7 +24,7 @@ import com.eumeter.app.domain.repository.PulseRepository
 import com.eumeter.app.domain.periodAnchorMs
 import com.eumeter.app.domain.repository.SurveyRepository
 import com.eumeter.app.domain.repository.TagRepository
-import com.eumeter.app.ui.util.label
+import com.eumeter.app.ui.label
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted

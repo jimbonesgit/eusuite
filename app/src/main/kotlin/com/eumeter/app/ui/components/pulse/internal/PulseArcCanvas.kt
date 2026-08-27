@@ -16,9 +16,9 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.eumeter.app.ui.theme.ArcHigh
-import com.eumeter.app.ui.theme.ArcLow
-import com.eumeter.app.ui.theme.ArcMid
+import com.eumeter.ui.theme.ArcHigh
+import com.eumeter.ui.theme.ArcLow
+import com.eumeter.ui.theme.ArcMid
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin

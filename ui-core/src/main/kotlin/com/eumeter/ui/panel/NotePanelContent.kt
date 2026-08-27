@@ -166,7 +166,7 @@ fun NotePanelContent(
                     .verticalScroll(scrollState)
                     .padding(horizontal = 10.dp, vertical = 8.dp),
             ) {
-                // PanelMetric name at top
+                // Metric name at top
                 Text(
                     text     = metric.label(),
                     style    = MaterialTheme.typography.labelMedium,

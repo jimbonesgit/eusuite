@@ -14,8 +14,8 @@ import com.eumeter.app.domain.repository.MetricRepository
 import com.eumeter.app.domain.repository.PanelRepository
 import com.eumeter.app.domain.repository.SurveyRepository
 import com.eumeter.app.domain.repository.TagRepository
-import com.eumeter.app.ui.util.TimerEditItem
-import com.eumeter.app.ui.util.timerOptionsToJson
+import com.eumeter.ui.util.TimerEditItem
+import com.eumeter.ui.util.timerOptionsToJson
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -88,7 +88,7 @@ data class CreateMetricUiState(
     val countdownMinutes: String = "5",
     val timerPresets: List<TimerEditItem> = emptyList(), // TIMER type: preset list
     val timerSound: String = "none",                   // TIMER type: completion sound
-    val alarmItems: List<com.eumeter.app.ui.util.AlarmEditItem> = emptyList(), // alarm entry method
+    val alarmItems: List<com.eumeter.ui.util.AlarmEditItem> = emptyList(), // alarm entry method
     val alarmsOn: Boolean = true,                      // alarm armed switch (home-panel tap toggles it)
     val alarmMessage: String = "",                     // optional message shown on ring
     val alarmSound: String = "",                       // ring sound URI ("" = system default alarm)
@@ -159,7 +159,7 @@ internal fun CreateMetricUiState.withTypeDefaults(): CreateMetricUiState = when 
         copy(accumulate = true, resetMode = if (resetMode == "none") "fixed" else resetMode)
     // Alarms start with one daily ring so the form is never a blank wall.
     Metric.InputType.ALARM ->
-        copy(alarmItems = alarmItems.ifEmpty { listOf(com.eumeter.app.ui.util.AlarmEditItem()) })
+        copy(alarmItems = alarmItems.ifEmpty { listOf(com.eumeter.ui.util.AlarmEditItem()) })
     else -> this
 }
 
@@ -233,7 +233,7 @@ class CreateMetricViewModel @Inject constructor(
         viewModelScope.launch {
             if (_uiState.value.completeColorHex.isNotBlank()) return@launch
             val count = roomDao.observeRooms().first().size
-            val next  = com.eumeter.app.ui.util.ROOM_COLOUR_SEQUENCE[count % com.eumeter.app.ui.util.ROOM_COLOUR_SEQUENCE.size]
+            val next  = com.eumeter.ui.util.ROOM_COLOUR_SEQUENCE[count % com.eumeter.ui.util.ROOM_COLOUR_SEQUENCE.size]
             _uiState.value = _uiState.value.let {
                 if (it.completeColorHex.isBlank()) it.copy(completeColorHex = next) else it
             }
@@ -326,7 +326,7 @@ class CreateMetricViewModel @Inject constructor(
                     }
                     val defaultRoomColour = if (state.completeColorHex.isBlank()) {
                         val count = roomDao.observeRooms().first().size
-                        com.eumeter.app.ui.util.ROOM_COLOUR_SEQUENCE[count % com.eumeter.app.ui.util.ROOM_COLOUR_SEQUENCE.size]
+                        com.eumeter.ui.util.ROOM_COLOUR_SEQUENCE[count % com.eumeter.ui.util.ROOM_COLOUR_SEQUENCE.size]
                     } else null
                     // CONTAINMENT: a room created while you are inside
                     // another room lives INSIDE it — its folder nests in the
@@ -479,7 +479,7 @@ class CreateMetricViewModel @Inject constructor(
             }
         }
         repeat(1000) { row ->
-            for (col in 0 until com.eumeter.app.ui.components.grid.GRID_COLUMNS step 2) {
+            for (col in 0 until com.eumeter.ui.grid.GRID_COLUMNS step 2) {
                 if ((col to row) !in occupied && (col + 1 to row) !in occupied
                     && (col to row + 1) !in occupied && (col + 1 to row + 1) !in occupied
                 ) return Pair(col, row)
@@ -546,7 +546,7 @@ class CreateMetricViewModel @Inject constructor(
                 }
             }
             Metric.InputType.ALARM -> {
-                if (state.alarmItems.isNotEmpty()) obj.put("alarms", com.eumeter.app.ui.util.alarmsToJson(state.alarmItems))
+                if (state.alarmItems.isNotEmpty()) obj.put("alarms", com.eumeter.ui.util.alarmsToJson(state.alarmItems))
                 if (!state.alarmsOn) obj.put("alarmsOn", false)
                 state.alarmMessage.trim().ifBlank { null }?.let { obj.put("alarmMessage", it) }
                 state.alarmSound.trim().ifBlank { null }?.let { obj.put("alarmSound", it) }

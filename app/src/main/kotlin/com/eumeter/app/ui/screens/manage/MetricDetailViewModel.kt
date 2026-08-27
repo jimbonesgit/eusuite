@@ -12,9 +12,9 @@ import com.eumeter.app.domain.model.Survey
 import com.eumeter.app.domain.repository.MetricRepository
 import com.eumeter.app.domain.repository.SurveyRepository
 import com.eumeter.app.domain.repository.TagRepository
-import com.eumeter.app.ui.util.TimerEditItem
-import com.eumeter.app.ui.util.parseTimerEditItems
-import com.eumeter.app.ui.util.timerOptionsToJson
+import com.eumeter.ui.util.TimerEditItem
+import com.eumeter.ui.util.parseTimerEditItems
+import com.eumeter.ui.util.timerOptionsToJson
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -322,7 +322,7 @@ class MetricDetailViewModel @Inject constructor(
             allowFreeEntry        = cfg.optBoolean("allowFreeEntry", false),
             timerPresets          = if (effectiveInputType == Metric.InputType.DURATION) parseTimerEditItems(config) else emptyList(),
             timerSound            = if (effectiveInputType == Metric.InputType.DURATION) cfg.optString("timerSound", "none") else "none",
-            alarmItems            = if (effectiveInputType == Metric.InputType.ALARM) com.eumeter.app.ui.util.parseAlarmEditItems(config) else emptyList(),
+            alarmItems            = if (effectiveInputType == Metric.InputType.ALARM) com.eumeter.ui.util.parseAlarmEditItems(config) else emptyList(),
             alarmsOn              = cfg.optBoolean("alarmsOn", true),
             alarmMessage          = cfg.optString("alarmMessage", ""),
             alarmSound            = cfg.optString("alarmSound", ""),
@@ -397,7 +397,7 @@ class MetricDetailViewModel @Inject constructor(
                 }
             }
             Metric.InputType.ALARM -> {
-                if (state.alarmItems.isNotEmpty()) obj.put("alarms", com.eumeter.app.ui.util.alarmsToJson(state.alarmItems))
+                if (state.alarmItems.isNotEmpty()) obj.put("alarms", com.eumeter.ui.util.alarmsToJson(state.alarmItems))
                 if (!state.alarmsOn) obj.put("alarmsOn", false)
                 state.alarmMessage.trim().ifBlank { null }?.let { obj.put("alarmMessage", it) }
                 state.alarmSound.trim().ifBlank { null }?.let { obj.put("alarmSound", it) }

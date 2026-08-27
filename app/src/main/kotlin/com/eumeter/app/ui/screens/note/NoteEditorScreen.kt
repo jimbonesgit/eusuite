@@ -98,7 +98,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.eumeter.app.domain.formatAtRecordedOffset
 import com.eumeter.app.domain.model.MetricEntry
-import com.eumeter.app.ui.util.label
+import com.eumeter.app.ui.label
 
 /**
  * Full-screen note: ONE always-editable surface, Obsidian/Keep style. Markdown

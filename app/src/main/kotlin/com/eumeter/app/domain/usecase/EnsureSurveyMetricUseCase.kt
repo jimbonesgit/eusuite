@@ -77,7 +77,7 @@ class EnsureSurveyMetricUseCase @Inject constructor(
             }
         }
         repeat(1000) { row ->
-            for (col in 0 until com.eumeter.app.ui.components.grid.GRID_COLUMNS step 2) {
+            for (col in 0 until com.eumeter.ui.grid.GRID_COLUMNS step 2) {
                 if ((col to row) !in occupied && (col + 1 to row) !in occupied
                     && (col to row + 1) !in occupied && (col + 1 to row + 1) !in occupied
                 ) return Pair(col, row)

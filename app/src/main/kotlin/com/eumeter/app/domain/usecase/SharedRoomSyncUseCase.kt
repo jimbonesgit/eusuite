@@ -18,7 +18,7 @@ import com.eumeter.app.data.local.entity.PanelEntity
 import com.eumeter.app.domain.sync.Journal
 import com.eumeter.app.domain.sync.MergeCore
 import com.eumeter.app.domain.sync.RoomScope
-import com.eumeter.app.ui.components.grid.GRID_COLUMNS
+import com.eumeter.ui.grid.GRID_COLUMNS
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray

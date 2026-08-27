@@ -62,7 +62,7 @@ import com.eumeter.ui.util.label
 import com.eumeter.ui.util.parseCaptureOptions
 
 /**
- * PanelBox for DURATION metrics.
+ * Panel for DURATION metrics.
  *
  * Design rules (small panels are the norm, not the exception):
  *  - One vertical, scrollable column — content never overlaps; anything that

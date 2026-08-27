@@ -3,7 +3,7 @@ package com.eumeter.app.domain.usecase
 import com.eumeter.app.data.local.dao.PanelDao
 import com.eumeter.app.data.local.dao.RoomDao
 import com.eumeter.app.data.local.entity.PanelEntity
-import com.eumeter.app.ui.components.grid.GRID_COLUMNS
+import com.eumeter.ui.grid.GRID_COLUMNS
 import org.json.JSONObject
 import javax.inject.Inject
 

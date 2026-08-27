@@ -43,6 +43,23 @@ android {
     buildFeatures {
         compose = true
     }
+
+    // THE SHARED HOME SURFACE, SHARED FOR REAL.
+    //
+    // :ui-core cannot be consumed as a jar — it is built against
+    // org.jetbrains.compose while :app resolves androidx.compose, and the two
+    // collide (see ui-core/build.gradle.kts). So the sharing happens at the
+    // SOURCE level: the same files are compiled twice, once per toolchain.
+    //
+    // Until this line existed, ui-core/build.gradle.kts DESCRIBED this wiring
+    // but nothing implemented it, so :app carried its own copies of the panel
+    // renderer and they drifted (PanelGestures by 62 lines, NumericPanelContent
+    // by 42). One source, one set of rules, two toolchains — as intended.
+    sourceSets {
+        getByName("main") {
+            kotlin.srcDir("../ui-core/src/main/kotlin")
+        }
+    }
 }
 
 ksp {

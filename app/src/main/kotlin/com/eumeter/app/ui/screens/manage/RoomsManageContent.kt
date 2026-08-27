@@ -31,7 +31,7 @@ import com.eumeter.app.data.local.entity.RoomEntity
 import com.eumeter.app.domain.RoomCodec
 import com.eumeter.app.domain.model.Panel
 import com.eumeter.app.domain.repository.PanelRepository
-import com.eumeter.app.ui.components.grid.GRID_COLUMNS
+import com.eumeter.ui.grid.GRID_COLUMNS
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow

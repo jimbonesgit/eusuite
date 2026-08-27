@@ -34,7 +34,7 @@ import androidx.lifecycle.lifecycleScope
 import com.eumeter.app.domain.model.PanelWithMetrics
 import com.eumeter.app.domain.repository.PanelRepository
 import com.eumeter.app.ui.theme.EumeterTheme
-import com.eumeter.app.ui.util.label
+import com.eumeter.app.ui.label
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 import javax.inject.Inject

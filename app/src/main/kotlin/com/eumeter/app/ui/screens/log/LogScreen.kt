@@ -100,10 +100,10 @@ import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.MetricEntry
 import com.eumeter.app.domain.model.Pulse
 import com.eumeter.app.ui.components.TagPickerSection
-import com.eumeter.app.ui.util.completeColor
-import com.eumeter.app.ui.util.contrastingContentColor
-import com.eumeter.app.ui.util.incompleteColor
-import com.eumeter.app.ui.util.label
+import com.eumeter.app.ui.completeColor
+import com.eumeter.ui.util.contrastingContentColor
+import com.eumeter.app.ui.incompleteColor
+import com.eumeter.app.ui.label
 import java.text.SimpleDateFormat
 import java.util.Date
 

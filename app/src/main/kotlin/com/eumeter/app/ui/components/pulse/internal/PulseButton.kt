@@ -29,7 +29,7 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.eumeter.app.ui.components.EumeterLogo
-import com.eumeter.app.ui.theme.AmberGlow
+import com.eumeter.ui.theme.AmberGlow
 import kotlin.math.sqrt
 
 /** Radius of the cancel zone around the button centre (dp).

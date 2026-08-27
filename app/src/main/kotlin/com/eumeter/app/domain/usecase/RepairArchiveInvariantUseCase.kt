@@ -4,7 +4,7 @@ import com.eumeter.app.domain.model.Panel
 import com.eumeter.app.domain.model.allMetricIds
 import com.eumeter.app.domain.repository.MetricRepository
 import com.eumeter.app.domain.repository.PanelRepository
-import com.eumeter.app.ui.components.grid.GRID_COLUMNS
+import com.eumeter.ui.grid.GRID_COLUMNS
 import kotlinx.coroutines.flow.first
 import javax.inject.Inject
 

@@ -161,7 +161,7 @@ fun FavouriteColoursRow(
     // clipboard with a Toast confirmation.
     val favouriteSwatch: @Composable (String) -> Unit = { hex ->
         val isSelected = !isEditing && hex.uppercase() == normalisedSelection
-        val bg = com.eumeter.app.ui.util.parseColorOrDefault(hex, MaterialTheme.colorScheme.surfaceVariant)
+        val bg = com.eumeter.ui.util.parseColorOrDefault(hex, MaterialTheme.colorScheme.surfaceVariant)
         Box(
             modifier = Modifier
                 .padding(vertical = 4.dp)

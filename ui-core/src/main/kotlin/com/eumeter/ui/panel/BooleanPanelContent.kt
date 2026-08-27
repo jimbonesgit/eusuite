@@ -66,7 +66,7 @@ fun BooleanPanelContent(
     modifier: Modifier = Modifier,
 ) {
     // tapMode and stateMode are stored in Metric.config (user-configured per metric).
-    // displayConfig (PanelBox) holds only panel-level visual settings (showValue, etc.)
+    // displayConfig (panel) holds only panel-level visual settings (showValue, etc.)
     val metricCfg = remember(metric.config) {
         try { JSONObject(metric.config ?: "{}") } catch (_: Exception) { JSONObject() }
     }

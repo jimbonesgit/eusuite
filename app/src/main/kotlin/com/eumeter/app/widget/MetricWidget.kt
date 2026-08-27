@@ -26,8 +26,8 @@ import androidx.glance.unit.ColorProvider
 import com.eumeter.app.MainActivity
 import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.PanelWithMetrics
-import com.eumeter.app.ui.theme.BackgroundDeep
-import com.eumeter.app.ui.theme.OnSurfaceWarm
+import com.eumeter.ui.theme.BackgroundDeep
+import com.eumeter.ui.theme.OnSurfaceWarm
 import kotlinx.coroutines.flow.first
 
 /**

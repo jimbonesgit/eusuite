@@ -88,9 +88,9 @@ import com.eumeter.app.ui.components.pulse.internal.computeArcAngles
 import com.eumeter.app.ui.components.pulse.internal.hueArcColorAt
 import com.eumeter.app.ui.components.pulse.internal.hueArcContains
 import com.eumeter.app.ui.screens.manage.SegmentedSelector
-import com.eumeter.app.ui.util.COLOUR_PRESETS
-import com.eumeter.app.ui.util.label
-import com.eumeter.app.ui.util.parseColorOrDefault
+import com.eumeter.ui.util.COLOUR_PRESETS
+import com.eumeter.app.ui.label
+import com.eumeter.ui.util.parseColorOrDefault
 import com.eumeter.app.domain.model.PanelWithMetrics
 import com.eumeter.app.domain.model.SatRule
 import org.json.JSONObject

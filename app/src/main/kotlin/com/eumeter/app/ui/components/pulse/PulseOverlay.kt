@@ -89,9 +89,9 @@ import com.eumeter.app.ui.components.pulse.internal.AudioSheet
 import com.eumeter.app.ui.components.pulse.internal.HueButton
 import com.eumeter.app.ui.components.pulse.internal.HueFieldCanvas
 import com.eumeter.app.ui.components.pulse.internal.NoteButton
-import com.eumeter.app.ui.theme.ArcHigh
-import com.eumeter.app.ui.theme.ArcLow
-import com.eumeter.app.ui.theme.ArcMid
+import com.eumeter.ui.theme.ArcHigh
+import com.eumeter.ui.theme.ArcLow
+import com.eumeter.ui.theme.ArcMid
 import com.eumeter.app.ui.components.pulse.internal.PostPulseChip
 import com.eumeter.app.ui.components.pulse.internal.PulseArcCanvas
 import com.eumeter.app.ui.components.pulse.internal.PulseButton
@@ -437,8 +437,8 @@ fun PulseOverlay(
                 .collectAsStateWithLifecycle()
             val audioTintHex by viewModel.captureTintHex("audio")
                 .collectAsStateWithLifecycle()
-            val notesTint = com.eumeter.app.ui.components.panel.parseRoomColor(notesTintHex)
-            val audioTint = com.eumeter.app.ui.components.panel.parseRoomColor(audioTintHex)
+            val notesTint = com.eumeter.ui.util.parseColorOrNull(notesTintHex)
+            val audioTint = com.eumeter.ui.util.parseColorOrNull(audioTintHex)
             // Note option — directly UP
             NoteMenuOption(
                 icon        = Icons.Outlined.Notes,
@@ -1297,8 +1297,7 @@ fun PulseOverlay(
                         // the colour can never disagree with where it lands.
                         val noteTintHex by viewModel.captureTintHex("notes")
                             .collectAsStateWithLifecycle()
-                        val noteTint = com.eumeter.app.ui.components.panel
-                            .parseRoomColor(noteTintHex)
+                        val noteTint = com.eumeter.ui.util.parseColorOrNull(noteTintHex)
                         OutlinedTextField(
                             value         = noteText,
                             onValueChange = { noteText = it },
@@ -1797,7 +1796,7 @@ private fun NoteMenuOption(
                 roomTint != null && highlighted ->
                     androidx.compose.material3.IconButtonDefaults.filledIconButtonColors(
                         containerColor = roomTint,
-                        contentColor   = com.eumeter.app.ui.util.contrastingContentColor(roomTint),
+                        contentColor   = com.eumeter.ui.util.contrastingContentColor(roomTint),
                     )
                 roomTint != null ->
                     androidx.compose.material3.IconButtonDefaults.filledTonalIconButtonColors(
