@@ -80,14 +80,24 @@ class RoomSync(
             // Every run is recorded, not just the latest — a success must
             // never erase the failure before it.
             if (!result.skipped) {
-                store.addSyncEvent(room.name, ok = true, note = result.note())
+                store.addSyncEvent(
+                    room.name, ok = true, note = result.note(),
+                    pulled = result.pulledPaths,
+                    pushed = result.pushedPaths,
+                    deleted = result.deletedPaths,
+                    conflicts = result.conflictPaths,
+                    tookMs = System.currentTimeMillis() - runningSince,
+                )
             }
             if (room.kind == "main") reportToEumeter(true, result.note())
             return result
         } catch (e: Exception) {
             android.util.Log.e("eusync", "sync failed: ${room.name}", e)
             val why = Net.describeFailure(context, e, background)
-            store.addSyncEvent(room.name, ok = false, note = why)
+            store.addSyncEvent(
+                room.name, ok = false, note = why,
+                tookMs = System.currentTimeMillis() - runningSince,
+            )
             if (room.kind == "main") reportToEumeter(false, why)
             throw e
         } finally {

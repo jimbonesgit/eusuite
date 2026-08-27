@@ -94,6 +94,22 @@ class MirrorSyncTest {
     private fun sync(prior: String?) =
         MirrorSync(FileTree(localDir), remote).sync(state, priorSignature = prior)
 
+    /**
+     * A sync must record WHICH files moved, not just how many. "2 pushed"
+     * with no way to learn what those two were is the same information
+     * twice over.
+     */
+    @Test
+    fun `the result names the files it moved`() {
+        remote.files["theirs.md"] = "from them".toByteArray()
+        File(localDir, "mine.md").writeText("from me")
+        val r = sync()
+        assertEquals(listOf("theirs.md"), r.pulledPaths)
+        assertEquals(listOf("mine.md"), r.pushedPaths)
+        assertEquals(r.pulled, r.pulledPaths.size)
+        assertEquals(r.pushed, r.pushedPaths.size)
+    }
+
     // ── One device must never conflict with itself ───────────────────────
 
     /**

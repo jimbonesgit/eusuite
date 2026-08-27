@@ -75,6 +75,12 @@ class MirrorSync(
          *  user something happened to their data and then hides it; the
          *  paths let the app point straight at the files. */
         val conflictPaths: List<String> = emptyList(),
+        /** WHICH files moved, each way. "2 pushed" answers how many; only
+         *  these answer WHAT — the thing a user actually wants when they
+         *  ask what a sync did. */
+        val pulledPaths: List<String> = emptyList(),
+        val pushedPaths: List<String> = emptyList(),
+        val deletedPaths: List<String> = emptyList(),
         /** True when the run ended early because nothing had changed on
          *  either side — no folder walk was needed. */
         val skipped: Boolean = false,
@@ -207,6 +213,9 @@ class MirrorSync(
         var conflicts = 0
         var deleted = 0
         val conflictPaths = mutableListOf<String>()
+        val pulledPaths = mutableListOf<String>()
+        val pushedPaths = mutableListOf<String>()
+        val deletedPaths = mutableListOf<String>()
 
         // The reserved bookkeeping key is not a file — excluded here or the
         // loop would treat it as one deleted on both sides and try to
@@ -231,12 +240,14 @@ class MirrorSync(
                         local.write(path, bytes)
                         state[path] = FileState(remote.ref, remote.sig ?: "", Digest.md5(bytes))
                         pulled++
+                        pulledPaths += path
                         onCheckpoint(state)
                     } else {
                         // Locally healed away, remote unchanged — propagate.
                         endpoint.delete(remote.ref)
                         state.remove(path)
                         deleted++
+                        deletedPaths += path
                         onCheckpoint(state)
                     }
                 }
@@ -249,12 +260,14 @@ class MirrorSync(
                         )
                         state[path] = FileState(ref, sig ?: "", localMd5!!)
                         pushed++
+                        pushedPaths += path
                         onCheckpoint(state)
                     } else {
                         // Remotely healed away, local unchanged — follow.
                         local.delete(path)
                         state.remove(path)
                         deleted++
+                        deletedPaths += path
                         onCheckpoint(state)
                     }
                 }
@@ -310,6 +323,7 @@ class MirrorSync(
                             local.write(path, bytes)
                             state[path] = FileState(remote.ref, remote.sig ?: "", Digest.md5(bytes))
                             pulled++
+                            pulledPaths += path
                             onCheckpoint(state)
                         }
                         !remoteChanged && localChanged -> {
@@ -317,6 +331,7 @@ class MirrorSync(
                             val sig = endpoint.uploadUpdate(remote.ref, localBytes)
                             state[path] = FileState(remote.ref, sig ?: "", localMd5!!)
                             pushed++
+                            pushedPaths += path
                             onCheckpoint(state)
                         }
                         else -> {
@@ -361,6 +376,9 @@ class MirrorSync(
         }
         return Result(
             pulled, pushed, conflicts, deleted, conflictPaths.toList(),
+            pulledPaths = pulledPaths.toList(),
+            pushedPaths = pushedPaths.toList(),
+            deletedPaths = deletedPaths.toList(),
             skipped = false,
             signature = localSignature(),
         )

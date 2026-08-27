@@ -314,7 +314,18 @@ object DeskPrefs {
     // user can never catch up on what actually happened. Rolling log,
     // newest first, capped so it cannot grow forever.
 
-    data class SyncEvent(val at: Long, val room: String, val ok: Boolean, val note: String)
+    data class SyncEvent(
+        val at: Long,
+        val room: String,
+        val ok: Boolean,
+        val note: String,
+        /** WHAT moved — "2 pushed" answers how many, these answer which. */
+        val pulled: List<String> = emptyList(),
+        val pushed: List<String> = emptyList(),
+        val deleted: List<String> = emptyList(),
+        val conflicts: List<String> = emptyList(),
+        val tookMs: Long = 0L,
+    )
 
     private val logFile = File(dir, "sync-log.json")
 
@@ -322,28 +333,53 @@ object DeskPrefs {
         val arr = JSONArray(logFile.readText())
         (0 until arr.length()).mapNotNull { i ->
             val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            fun list(k: String): List<String> = runCatching {
+                val a = o.optJSONArray(k) ?: return@runCatching emptyList()
+                (0 until a.length()).mapNotNull { a.optString(it).takeIf { s -> s.isNotBlank() } }
+            }.getOrDefault(emptyList())
             SyncEvent(
                 at = o.optLong("at"),
                 room = o.optString("room"),
                 ok = o.optBoolean("ok", true),
                 note = o.optString("note"),
+                pulled = list("pulled"),
+                pushed = list("pushed"),
+                deleted = list("deleted"),
+                conflicts = list("conflicts"),
+                tookMs = o.optLong("tookMs"),
             )
         }
     }.getOrDefault(emptyList())
 
-    fun addSyncEvent(room: String, ok: Boolean, note: String) {
+    fun addSyncEvent(
+        room: String,
+        ok: Boolean,
+        note: String,
+        pulled: List<String> = emptyList(),
+        pushed: List<String> = emptyList(),
+        deleted: List<String> = emptyList(),
+        conflicts: List<String> = emptyList(),
+        tookMs: Long = 0L,
+    ) {
         runCatching {
+            fun obj(e: SyncEvent) = JSONObject()
+                .put("at", e.at).put("room", e.room).put("ok", e.ok).put("note", e.note)
+                .put("tookMs", e.tookMs)
+                .put("pulled", JSONArray().also { a -> e.pulled.forEach { a.put(it) } })
+                .put("pushed", JSONArray().also { a -> e.pushed.forEach { a.put(it) } })
+                .put("deleted", JSONArray().also { a -> e.deleted.forEach { a.put(it) } })
+                .put("conflicts", JSONArray().also { a -> e.conflicts.forEach { a.put(it) } })
             val arr = JSONArray()
             arr.put(
-                JSONObject().put("at", System.currentTimeMillis())
-                    .put("room", room).put("ok", ok).put("note", note),
+                obj(
+                    SyncEvent(
+                        System.currentTimeMillis(), room, ok, note,
+                        pulled.take(200), pushed.take(200), deleted.take(200),
+                        conflicts.take(200), tookMs,
+                    ),
+                ),
             )
-            syncLog().take(99).forEach { e ->
-                arr.put(
-                    JSONObject().put("at", e.at).put("room", e.room)
-                        .put("ok", e.ok).put("note", e.note),
-                )
-            }
+            syncLog().take(99).forEach { arr.put(obj(it)) }
             logFile.writeText(arr.toString())
         }
     }

@@ -1678,31 +1678,63 @@ private fun HomeScreen(
     openEvent?.let { e ->
         AlertDialog(
             onDismissRequest = { openEvent = null },
-            title = { Text(if (e.ok) "Carried" else "Didn't carry") },
+            title = { Text(if (e.ok) "What this carry did" else "Didn't carry") },
             text = {
                 Column(
                     Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Hint(
                         java.text.SimpleDateFormat(
                             "EEEE d MMMM, HH:mm:ss", java.util.Locale.getDefault(),
-                        ).format(java.util.Date(e.at)),
+                        ).format(java.util.Date(e.at)) + " · " + e.room +
+                            (if (e.tookMs > 0) " · took ${"%.1f".format(e.tookMs / 1000.0)}s" else ""),
                     )
-                    Text(e.room, style = MaterialTheme.typography.bodyMedium)
-                    androidx.compose.foundation.text.selection.SelectionContainer {
-                        Text(
-                            e.note,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (e.ok) EuColors.OnSurfaceWarm
-                            else MaterialTheme.colorScheme.error,
-                        )
-                    }
                     if (!e.ok) {
+                        androidx.compose.foundation.text.selection.SelectionContainer {
+                            Text(
+                                e.note,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
                         Hint(
                             "eusync keeps trying on its own schedule — nothing " +
                                 "recorded is lost while a carry is owed.",
                         )
+                    }
+                    // THE POINT OF OPENING AN ENTRY: which files, not the
+                    // same count again. Sections appear only when they have
+                    // something in them.
+                    @Composable
+                    fun files(label: String, paths: List<String>, tint: androidx.compose.ui.graphics.Color) {
+                        if (paths.isEmpty()) return
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                "$label (${paths.size})",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = tint,
+                            )
+                            paths.take(60).forEach { p ->
+                                Text(
+                                    p,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = EuColors.OnSurfaceWarm,
+                                )
+                            }
+                            if (paths.size > 60) {
+                                Hint("+ ${paths.size - 60} more")
+                            }
+                        }
+                    }
+                    files("Brought down to this device", e.pulled, EuColors.GoldBright)
+                    files("Sent up from this device", e.pushed, EuColors.GoldBright)
+                    files("Removed (already gone on the other side)", e.deleted, EuColors.OnSurfaceMuted)
+                    files("Both versions kept", e.conflicts, EuColors.AmberGlow)
+                    if (e.ok && e.pulled.isEmpty() && e.pushed.isEmpty() &&
+                        e.deleted.isEmpty() && e.conflicts.isEmpty()
+                    ) {
+                        Hint("Nothing needed moving — both sides already matched.")
                     }
                 }
             },

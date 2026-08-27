@@ -158,33 +158,74 @@ class EusyncStore(private val context: Context) {
     // user can never catch up on what actually happened. Keep a rolling
     // log instead — newest first, capped so it cannot grow forever.
 
-    data class SyncEvent(val at: Long, val room: String, val ok: Boolean, val note: String)
+    data class SyncEvent(
+        val at: Long,
+        val room: String,
+        val ok: Boolean,
+        val note: String,
+        /** WHAT moved. The note says "2 pushed"; these say which two —
+         *  the only reason to open an entry at all. */
+        val pulled: List<String> = emptyList(),
+        val pushed: List<String> = emptyList(),
+        val deleted: List<String> = emptyList(),
+        val conflicts: List<String> = emptyList(),
+        /** How long the run took, in ms. */
+        val tookMs: Long = 0L,
+    )
 
     fun syncLog(): List<SyncEvent> = runCatching {
         val arr = load().optJSONArray("syncLog") ?: return emptyList()
         (0 until arr.length()).mapNotNull { i ->
             val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            fun list(k: String): List<String> = runCatching {
+                val a = o.optJSONArray(k) ?: return@runCatching emptyList()
+                (0 until a.length()).mapNotNull { a.optString(it).takeIf { s -> s.isNotBlank() } }
+            }.getOrDefault(emptyList())
             SyncEvent(
                 at = o.optLong("at"),
                 room = o.optString("room"),
                 ok = o.optBoolean("ok", true),
                 note = o.optString("note"),
+                pulled = list("pulled"),
+                pushed = list("pushed"),
+                deleted = list("deleted"),
+                conflicts = list("conflicts"),
+                tookMs = o.optLong("tookMs"),
             )
         }
     }.getOrDefault(emptyList())
 
-    fun addSyncEvent(room: String, ok: Boolean, note: String) {
+    fun addSyncEvent(
+        room: String,
+        ok: Boolean,
+        note: String,
+        pulled: List<String> = emptyList(),
+        pushed: List<String> = emptyList(),
+        deleted: List<String> = emptyList(),
+        conflicts: List<String> = emptyList(),
+        tookMs: Long = 0L,
+    ) {
+        fun obj(e: SyncEvent) = JSONObject()
+            .put("at", e.at).put("room", e.room).put("ok", e.ok).put("note", e.note)
+            .put("tookMs", e.tookMs)
+            .put("pulled", JSONArray().also { a -> e.pulled.forEach { a.put(it) } })
+            .put("pushed", JSONArray().also { a -> e.pushed.forEach { a.put(it) } })
+            .put("deleted", JSONArray().also { a -> e.deleted.forEach { a.put(it) } })
+            .put("conflicts", JSONArray().also { a -> e.conflicts.forEach { a.put(it) } })
         val arr = JSONArray()
         arr.put(
-            JSONObject().put("at", System.currentTimeMillis())
-                .put("room", room).put("ok", ok).put("note", note),
+            obj(
+                SyncEvent(
+                    System.currentTimeMillis(), room, ok, note,
+                    // Cap the stored lists: a first sync moves everything,
+                    // and the log is a record of what happened, not a
+                    // second copy of the folder listing.
+                    pulled.take(200), pushed.take(200), deleted.take(200),
+                    conflicts.take(200), tookMs,
+                ),
+            ),
         )
-        syncLog().take(99).forEach { e ->
-            arr.put(
-                JSONObject().put("at", e.at).put("room", e.room)
-                    .put("ok", e.ok).put("note", e.note),
-            )
-        }
+        syncLog().take(99).forEach { arr.put(obj(it)) }
         save(load().put("syncLog", arr))
     }
 

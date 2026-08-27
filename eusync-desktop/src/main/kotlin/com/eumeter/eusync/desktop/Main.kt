@@ -118,6 +118,7 @@ class SyncManager {
         // keeps them fresh; a mirror run against "" would write into the
         // process's working directory.
         if (room.localDir.isBlank()) return "shared in place"
+        val startedAt = System.currentTimeMillis()
         val state = DeskPrefs.loadSyncState(room.key)
         // Same cheap check as the phone: an untouched mirror whose remote
         // root has not moved skips the recursive listing entirely.
@@ -147,7 +148,16 @@ class SyncManager {
         DeskPrefs.putRoom(room.copy(lastSyncNote = result.note()))
         // Every run recorded, not just the latest — a success must never
         // erase the failure before it.
-        if (!result.skipped) DeskPrefs.addSyncEvent(room.name, ok = true, note = result.note())
+        if (!result.skipped) {
+            DeskPrefs.addSyncEvent(
+                room.name, ok = true, note = result.note(),
+                pulled = result.pulledPaths,
+                pushed = result.pushedPaths,
+                deleted = result.deletedPaths,
+                conflicts = result.conflictPaths,
+                tookMs = System.currentTimeMillis() - startedAt,
+            )
+        }
         DeskPrefs.addConflictPaths(room.key, result.conflictPaths)
         refresh()
         return result.note()
@@ -1223,11 +1233,17 @@ private fun MainView(
                         )
                     }
                     events.take(40).forEach { e ->
-                        Column {
+                        // Click to see WHICH files moved — the summary line
+                        // already says how many, and repeating it is useless.
+                        var open by remember(e.at) { mutableStateOf(false) }
+                        Column(Modifier.fillMaxWidth().clickable { open = !open }) {
                             Text(
                                 java.text.SimpleDateFormat(
                                     "MMM d, HH:mm", java.util.Locale.getDefault(),
-                                ).format(java.util.Date(e.at)) + " · " + e.room,
+                                ).format(java.util.Date(e.at)) + " · " + e.room +
+                                    (if (e.tookMs > 0) {
+                                        " · ${"%.1f".format(e.tookMs / 1000.0)}s"
+                                    } else ""),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Eu.OnSurfaceMuted,
                             )
@@ -1237,6 +1253,46 @@ private fun MainView(
                                 color = if (e.ok) Eu.OnSurfaceWarm
                                 else MaterialTheme.colorScheme.error,
                             )
+                            if (open) {
+                                Column(Modifier.padding(start = 12.dp2p(), top = 4.dp2p())) {
+                                    listOf(
+                                        "Brought down" to e.pulled,
+                                        "Sent up" to e.pushed,
+                                        "Removed" to e.deleted,
+                                        "Both versions kept" to e.conflicts,
+                                    ).forEach { (label, paths) ->
+                                        if (paths.isEmpty()) return@forEach
+                                        Text(
+                                            "$label (${paths.size})",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Eu.GoldBright,
+                                        )
+                                        paths.take(60).forEach { p ->
+                                            Text(
+                                                p,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = Eu.OnSurfaceWarm,
+                                            )
+                                        }
+                                        if (paths.size > 60) {
+                                            Text(
+                                                "+ ${paths.size - 60} more",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Eu.OnSurfaceMuted,
+                                            )
+                                        }
+                                    }
+                                    if (e.ok && e.pulled.isEmpty() && e.pushed.isEmpty() &&
+                                        e.deleted.isEmpty() && e.conflicts.isEmpty()
+                                    ) {
+                                        Text(
+                                            "Nothing needed moving.",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Eu.OnSurfaceMuted,
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
