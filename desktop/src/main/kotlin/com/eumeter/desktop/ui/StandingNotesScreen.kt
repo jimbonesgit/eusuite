@@ -20,6 +20,9 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.text.input.TextFieldValue
+import com.eumeter.ui.note.NoteEditHistory
+import com.eumeter.ui.note.NoteFormattingToolbar
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -125,7 +128,19 @@ private fun StandingEditor(store: DesktopStore, metric: JSONObject) {
     }
     val current: String = if (headIsCurrent) head?.strOrNull("valueText") ?: "" else ""
     val latestUid: String? = if (headIsCurrent) head?.optString("uid") else null
-    var text by remember(metric.rowUid, latestUid) { mutableStateOf(current) }
+    // TextFieldValue, not String: the formatting toolbar works on the
+    // SELECTION (wrap in bold, toggle a task prefix on the current line), and
+    // undo restores the cursor to where the edit happened. A plain string
+    // throws all of that away.
+    var field by remember(metric.rowUid, latestUid) {
+        mutableStateOf(TextFieldValue(current))
+    }
+    val history = remember(metric.rowUid, latestUid) { NoteEditHistory() }
+    // The editor's text, read straight off the field — never mirrored into a
+    // second state. A mirror updated by LaunchedEffect lags composition by a
+    // frame, and a save in the same breath as an edit (Ctrl+S, a checklist
+    // tick) would then persist the text from before that edit.
+    val text = field.text
 
     // Concurrent-edit forks (VersionGraph): versions the current text does
     // NOT descend from. Saving lists them as parents = reviewed.
@@ -188,7 +203,10 @@ private fun StandingEditor(store: DesktopStore, metric: JSONObject) {
                         style = MaterialTheme.typography.labelMedium,
                     )
                     Button(
-                        onClick = { text = mergedText },
+                        onClick = {
+                            history.recordEdit(field)
+                            field = TextFieldValue(mergedText)
+                        },
                         modifier = Modifier.padding(top = 6.dp),
                     ) { Text("Merge them") }
                 }
@@ -224,15 +242,19 @@ private fun StandingEditor(store: DesktopStore, metric: JSONObject) {
                         horizontalArrangement = androidx.compose.foundation.layout.Arrangement
                             .spacedBy(6.dp),
                     ) {
-                        Button(onClick = { text = forkText }) { Text("Use theirs") }
                         Button(onClick = {
-                            text = buildString {
+                            history.recordEdit(field)
+                            field = TextFieldValue(forkText)
+                        }) { Text("Use theirs") }
+                        Button(onClick = {
+                            history.recordEdit(field)
+                            field = TextFieldValue(buildString {
                                 append(com.eumeter.app.domain.sync.TextMerge.MINE_START).append('\n')
                                 append(text).append('\n')
                                 append(com.eumeter.app.domain.sync.TextMerge.SEPARATOR).append('\n')
                                 append(forkText).append('\n')
                                 append(com.eumeter.app.domain.sync.TextMerge.THEIRS_END)
-                            }
+                            })
                         }) { Text("Combine") }
                     }
                 }
@@ -279,9 +301,12 @@ private fun StandingEditor(store: DesktopStore, metric: JSONObject) {
                                                 val flipped = m.groupValues[1] + "- [" +
                                                     (if (checked) " " else "x") + "] " +
                                                     m.groupValues[3]
-                                                text = lines.toMutableList()
-                                                    .also { it[i] = flipped }
-                                                    .joinToString("\n")
+                                                history.recordEdit(field)
+                                                field = TextFieldValue(
+                                                    lines.toMutableList()
+                                                        .also { it[i] = flipped }
+                                                        .joinToString("\n"),
+                                                )
                                                 doSave()
                                             }
                                             .padding(horizontal = 4.dp),
@@ -313,9 +338,19 @@ private fun StandingEditor(store: DesktopStore, metric: JSONObject) {
             }
             Spacer(Modifier.height(8.dp))
         }
+        NoteFormattingToolbar(
+            value = field,
+            onValueChange = { field = it },
+            history = history,
+        )
         OutlinedTextField(
-            value = text,
-            onValueChange = { text = it },
+            value = field,
+            onValueChange = { next ->
+                // Record the PREVIOUS state before it is replaced; the history
+                // coalesces bursts of typing into pause-sized steps itself.
+                if (next.text != field.text) history.recordEdit(field)
+                field = next
+            },
             modifier = Modifier.fillMaxWidth().weight(1f)
                 .onCommitKey(enabled = canSave, saveStyle = true) { doSave() },
             label = { Text("current  ·  Ctrl+S saves a new version") },
