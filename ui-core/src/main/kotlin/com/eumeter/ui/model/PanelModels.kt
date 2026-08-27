@@ -1,0 +1,112 @@
+package com.eumeter.ui.model
+
+/**
+ * Platform-neutral shapes the shared home surface renders.
+ *
+ * These deliberately mirror the Android `domain.model` types field-for-field
+ * rather than replacing them: :app keeps its Room-backed domain models and
+ * adapts them at the edge, :desktop builds these straight from the export
+ * JSON rows. Neither side's storage leaks into the renderer, and the renderer
+ * is the one place the home's rules live.
+ *
+ * Only what the HOME SURFACE reads is modelled here. Persistence concerns
+ * (edit locks, sync ancestry, writer ids) stay on the platform types.
+ */
+
+/** How a metric is captured — drives which panel content renders. */
+enum class PanelInputType {
+    BOOLEAN, NUMERIC, INTEGER, STRING, MULTIPLE_CHOICE, SURVEY,
+    SPACER, NOTE, ROOM, DURATION, ALARM, TODO;
+
+    /** NOTE-like: markdown documents whose entries are text versions.
+     *  Standing notes and to-do lists share storage, editor, resets,
+     *  projections and always-editability; TODO adds carry-over resets
+     *  (completed tasks clear, unchecked carry) and progress colour. */
+    val isNoteLike: Boolean get() = this == NOTE || this == TODO
+}
+
+/** A metric as the home surface needs it. */
+data class PanelMetric(
+    val id: Long = 0,
+    val name: String,
+    val inputType: PanelInputType,
+    val surveyId: Long? = null,
+    val config: String? = null,
+    val unit: String? = null,
+    val icon: String? = null,
+    // Two-slot colour model (see docs/design-system/COLOUR.md).
+    val completeColorHex: String? = null,
+    val incompleteColorHex: String? = null,
+    val description: String? = null,
+    val groupTag: String? = null,
+    val tags: String? = null,
+    val isArchived: Boolean = false,
+)
+
+/** One recorded value. */
+data class PanelEntry(
+    val id: Long = 0,
+    val metricId: Long,
+    val timestamp: Long,
+    val valueNumeric: Double? = null,
+    val valueInt: Long? = null,
+    val valueBool: Boolean? = null,
+    val valueText: String? = null,
+    val note: String? = null,
+    val isSummary: Boolean = false,
+    /** Auto-written at each period boundary; never a real user entry.
+     *  A reset is the CURRENT state (the period was cleared) but is not a
+     *  version in history — see [liveEntry]. */
+    val isReset: Boolean = false,
+    val isBackfill: Boolean = false,
+    val tags: String? = null,
+    val sessionId: Long? = null,
+    val tzOffsetMin: Int? = null,
+    val uid: String? = null,
+)
+
+/** A panel's placement on the grid. */
+data class PanelBox(
+    val id: Long = 0,
+    val gridCol: Int,
+    val gridRow: Int,
+    val gridColSpan: Int = 1,
+    val gridRowSpan: Int = 1,
+    /**
+     * Home page this panel lives on. 0 = the default (and initially only) page.
+     * Pages exist implicitly: the set of pages is the set of distinct gridPage
+     * values among top-level panels, so an emptied page simply disappears.
+     * Values may be negative (pages added to the left of the default).
+     */
+    val gridPage: Int = 0,
+    val displayConfig: String = "{}",
+    val sortOrder: Int = 0,
+    val parentPanelId: Long? = null,
+    val positionInParent: Int = 0,
+    /** Room this panel belongs to; null = the main home grid. */
+    val roomId: Long? = null,
+)
+
+/** A panel together with everything drawn inside it. */
+data class PanelWithContent(
+    val panel: PanelBox,
+    val metrics: List<PanelMetric> = emptyList(),
+    val childPanels: List<PanelWithContent> = emptyList(),
+    /** Genuine latest entry per metric — resets INCLUDED. Consumers must go
+     *  through [liveEntry] rather than pre-filtering resets away, or a cleared
+     *  period redisplays its stale pre-reset value. */
+    val latestEntries: Map<Long, PanelEntry> = emptyMap(),
+    val periodTotals: Map<Long, Double> = emptyMap(),
+    val periodCounts: Map<Long, Int> = emptyMap(),
+    val metricSatisfied: Map<Long, Boolean> = emptyMap(),
+    val metricSaturation: Map<Long, Float> = emptyMap(),
+    val metricActiveThisPeriod: Map<Long, Boolean> = emptyMap(),
+)
+
+/** Room identity for a door panel. */
+data class RoomDoorInfo(
+    val name: String,
+    val bannerColorHex: String? = null,
+    val sessionActive: Boolean = false,
+    val sessionPaused: Boolean = false,
+)

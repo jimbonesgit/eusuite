@@ -1,0 +1,99 @@
+package com.eumeter.ui.gesture
+
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
+/**
+ * How a pointing device speaks the gesture language.
+ *
+ * The gesture SEMANTICS — tap, double-tap, hold-to-overlay, hold-to-edit,
+ * drag-to-commit — are the design and are identical on every platform. What
+ * differs is the device: a finger is imprecise, slow to travel, and has no
+ * second button; a mouse is precise, fast, and has one. Encoding that
+ * difference here (rather than forking the state machine, or making desktop
+ * users press and hold for 800ms because a phone had to) keeps one machine
+ * and one set of meanings.
+ *
+ * [Touch] reproduces docs/GESTURE_SPEC.md exactly — the mobile feel is
+ * unchanged, by construction.
+ */
+data class PointerDialect(
+    /** Down→up window for a tap. */
+    val tapMaxMs: Long,
+    /** Window for a second down to form a double tap. */
+    val doubleTapMs: Long,
+    /** Max drift inside a tap. Must be < [dragActivateDp]. */
+    val tapMaxDriftDp: Dp,
+    /** Time-still after which an overlay may appear under the pointer. */
+    val holdOverlayMs: Long,
+    /** Time-still after which edit-mode commits. Must be > [holdOverlayMs]. */
+    val holdEditMs: Long,
+    /** Drift threshold to leave a press state into a drag state. */
+    val dragActivateDp: Dp,
+    /** Drift required for an overlay drag to commit a value on release. */
+    val dragCommitDp: Dp,
+    /** Dwell at a surface edge, panel in hand, before the page flips under it. */
+    val pageFlipDwellMs: Long,
+    /** Cooldown before a continued edge-hold flips a further page. */
+    val pageFlipRepeatMs: Long,
+) {
+    init {
+        // The §3 invariants hold for EVERY dialect, not just touch: taps can
+        // never become drags, the overlay always opens before edit-mode, and
+        // a drag must activate before it can commit.
+        check(tapMaxDriftDp < dragActivateDp) {
+            "tapMaxDriftDp ($tapMaxDriftDp) must be < dragActivateDp ($dragActivateDp)"
+        }
+        check(holdOverlayMs < holdEditMs) {
+            "holdOverlayMs ($holdOverlayMs) must be < holdEditMs ($holdEditMs)"
+        }
+        check(dragActivateDp <= dragCommitDp) {
+            "dragActivateDp ($dragActivateDp) must be <= dragCommitDp ($dragCommitDp)"
+        }
+    }
+
+    companion object {
+        /** Touch — the reference feel. Values are [GestureSpec] verbatim. */
+        val Touch = PointerDialect(
+            tapMaxMs         = GestureSpec.TAP_MAX_MS,
+            doubleTapMs      = GestureSpec.DOUBLE_TAP_MS,
+            tapMaxDriftDp    = GestureSpec.TAP_MAX_DRIFT_DP,
+            holdOverlayMs    = GestureSpec.HOLD_OVERLAY_MS,
+            holdEditMs       = GestureSpec.HOLD_EDIT_MS,
+            dragActivateDp   = GestureSpec.DRAG_ACTIVATE_DP,
+            dragCommitDp     = GestureSpec.DRAG_COMMIT_DP,
+            pageFlipDwellMs  = GestureSpec.PAGE_FLIP_DWELL_MS,
+            pageFlipRepeatMs = GestureSpec.PAGE_FLIP_REPEAT_MS,
+        )
+
+        /**
+         * Mouse — the same meanings, tightened for a precise device.
+         *
+         * A mouse does not wobble, so the tap-drift and drag thresholds come
+         * down: 12dp of slop that stops a thumb registering a stray drag just
+         * makes a mouse feel mushy. Hold times come down too — waiting 800ms
+         * with a button held is an eternity when the same intent is one
+         * right-click away (see [SECONDARY_CLICK_OPENS_EDIT]). The double-tap
+         * window widens slightly toward the platform norm for double-click.
+         */
+        val Mouse = PointerDialect(
+            tapMaxMs         = 400L,
+            doubleTapMs      = 250L,
+            tapMaxDriftDp    = 3.dp,
+            holdOverlayMs    = 150L,
+            holdEditMs       = 500L,
+            dragActivateDp   = 4.dp,
+            dragCommitDp     = 16.dp,
+            pageFlipDwellMs  = 400L,
+            pageFlipRepeatMs = 550L,
+        )
+
+        /**
+         * On desktop, a secondary (right) click is the direct route to what a
+         * long-press means on touch: open this panel's edit affordances. The
+         * hold path still works — this is an addition, not a replacement, so
+         * a user who drags a mouse the way they held a thumb is never stuck.
+         */
+        const val SECONDARY_CLICK_OPENS_EDIT = true
+    }
+}
