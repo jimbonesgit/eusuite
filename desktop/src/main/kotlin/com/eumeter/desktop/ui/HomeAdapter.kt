@@ -196,6 +196,18 @@ class HomeAdapter(private val store: DesktopStore) {
                 uid to (row.lngOrNull("id") ?: (index + 1).toLong())
             }.toMap()
 
+    /**
+     * Rendering id -> sync uid, both directions of the same mapping used to
+     * build the models. The grid speaks ids because the shared renderer
+     * does; acting on a panel (entering its room, opening its note) means
+     * naming the row, which is a uid.
+     */
+    fun roomUidById(): Map<Long, String> =
+        roomIds().entries.associate { (uid, id) -> id to uid }
+
+    fun metricUidById(): Map<Long, String> =
+        metrics().second.entries.associate { (uid, id) -> id to uid }
+
     /** Door-panel identity, for rooms the record still holds. */
     fun roomDoorInfo(): Map<Long, RoomDoorInfo> {
         val sessions = store.rows(T.SESSIONS).filter { it.isLive && it.isNull("endedAt") }

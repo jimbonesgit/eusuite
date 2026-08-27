@@ -241,6 +241,33 @@ fun RoomsScreen(
     }
 }
 
+/**
+ * The folder holding the room whose record uid is [roomUid], if this install
+ * can reach it. Door panels on the home grid resolve their room this way:
+ * the grid knows a room by uid, but entering one means opening its FOLDER,
+ * which is the sole machine record of that room.
+ *
+ * Searches the record's own rooms/ tree plus any explicitly linked
+ * directories, mirroring what the Rooms tab lists.
+ */
+fun roomFolderFor(store: DesktopStore, roomUid: String): File? {
+    if (roomUid.isBlank()) return null
+    fun walk(dir: File, depth: Int): File? {
+        if (depth > 4 || !dir.isDirectory) return null
+        if (roomRecordUidOf(dir) == roomUid) return dir
+        val nested = File(dir, "rooms").takeIf { it.isDirectory } ?: return null
+        return (nested.listFiles() ?: emptyArray()).filter { it.isDirectory }
+            .firstNotNullOfOrNull { walk(it, depth + 1) }
+    }
+    val root = File(store.folder, "rooms")
+    (root.listFiles() ?: emptyArray()).filter { it.isDirectory }
+        .firstNotNullOfOrNull { walk(it, 1) }
+        ?.let { return it }
+    return Prefs.linkedRoomDirs()
+        .map { File(it) }
+        .firstNotNullOfOrNull { walk(it, 1) }
+}
+
 private fun roomRecordUidOf(dir: File): String? = runCatching {
     JSONObject(File(dir, "data.json").readText())
         .takeIf { it.optString("kind") == "eumeter-room-data" }

@@ -39,6 +39,8 @@ import com.eumeter.desktop.model.rowUid
 import com.eumeter.desktop.model.strOrNull
 import com.eumeter.desktop.model.timestampMs
 import com.eumeter.desktop.store.DesktopStore
+import com.eumeter.ui.model.PanelInputType
+import com.eumeter.ui.model.isEntryInCurrentPeriod
 import com.eumeter.desktop.store.Ops
 import org.json.JSONObject
 
@@ -49,11 +51,19 @@ import org.json.JSONObject
  * stand in the record.
  */
 @Composable
-fun StandingNotesScreen(store: DesktopStore) {
+fun StandingNotesScreen(
+    store: DesktopStore,
+    /** Open on this note (a home panel asked for it), not the last selection. */
+    initialUid: String? = null,
+    onConsumedInitial: () -> Unit = {},
+) {
     val standing = store.rows(T.METRICS)
         .filter { it.isLive && it.optString("inputType") in setOf("NOTE", "TODO") && !it.optBoolean("isArchived") }
         .sortedBy { it.optString("name").lowercase() }
     var selectedUid by remember { mutableStateOf<String?>(null) }
+    androidx.compose.runtime.LaunchedEffect(initialUid) {
+        if (initialUid != null) { selectedUid = initialUid; onConsumedInitial() }
+    }
     val selected = standing.firstOrNull { it.rowUid == selectedUid } ?: standing.firstOrNull()
 
     Row(Modifier.fillMaxSize()) {
@@ -95,8 +105,26 @@ private fun StandingEditor(store: DesktopStore, metric: JSONObject) {
                 !row.optBoolean("isReset") && !row.optBoolean("isSummary")
         }
         .sortedByDescending { row -> row.timestampMs }
-    val current: String = versions.firstOrNull()?.strOrNull("valueText") ?: ""
-    val latestUid: String? = versions.firstOrNull()?.optString("uid")
+
+    // A daily-reset note whose newest version belongs to a PREVIOUS period
+    // is not the current draft — it is history. Editing it would silently
+    // continue yesterday's note into today. The period test is the shared
+    // one (reset rows are written lazily, so "is there a reset row?" is the
+    // wrong question); when it says the period has lapsed the editor starts
+    // empty and the old text stays where it belongs, in versions below.
+    val head: JSONObject? = versions.firstOrNull()
+    val headIsCurrent: Boolean = remember(head?.optString("uid"), metric.rowUid) {
+        val newest = head ?: return@remember false
+        isEntryInCurrentPeriod(
+            metricConfig = metric.strOrNull("config"),
+            inputType = runCatching {
+                PanelInputType.valueOf(metric.optString("inputType").uppercase())
+            }.getOrDefault(PanelInputType.NOTE),
+            timestamp = newest.timestampMs,
+        )
+    }
+    val current: String = if (headIsCurrent) head?.strOrNull("valueText") ?: "" else ""
+    val latestUid: String? = if (headIsCurrent) head?.optString("uid") else null
     var text by remember(metric.rowUid, latestUid) { mutableStateOf(current) }
 
     // Concurrent-edit forks (VersionGraph): versions the current text does

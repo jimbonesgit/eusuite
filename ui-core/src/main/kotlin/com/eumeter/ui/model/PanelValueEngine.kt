@@ -31,6 +31,30 @@ import org.json.JSONObject
 private const val DIM_FACTOR = 0.85f
 
 /**
+ * Does an entry at [timestamp] still belong to the metric's CURRENT period?
+ *
+ * The same judgement the home grid makes, exposed for the places that ask
+ * it outside a panel — the standing-note editor most of all, where the
+ * answer decides whether you are editing today's draft or silently
+ * continuing a note the boundary already filed away.
+ *
+ * Reset rows are written lazily, so "is there an isReset row?" is the wrong
+ * question; "is this inside the current window?" is the right one.
+ */
+fun isEntryInCurrentPeriod(
+    metricConfig: String?,
+    inputType: PanelInputType,
+    timestamp: Long,
+    now: Long = System.currentTimeMillis(),
+): Boolean {
+    val probe = PanelEntry(metricId = 0, timestamp = timestamp, valueText = "probe")
+    val kept = applyStateMode(probe, metricConfig, inputType, now, metricId = 0)
+    // A lapsed period yields null, or (for BOOLEAN) a synthesised off-state
+    // that is not the entry we asked about.
+    return kept != null && kept.timestamp == timestamp
+}
+
+/**
  * Enrich [panels] with displayable entries and goal/activity state.
  *
  * [allEntries] must be every entry for the metrics involved — the engine

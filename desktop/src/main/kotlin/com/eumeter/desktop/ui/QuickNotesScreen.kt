@@ -16,6 +16,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -36,11 +37,15 @@ import com.eumeter.desktop.store.DesktopStore
 import com.eumeter.desktop.store.Ops
 import org.json.JSONObject
 
+/** How many recent notes stay visible before "History" is asked for. */
+private const val RECENT_COUNT = 5
+
 @Composable
 fun QuickNotesScreen(store: DesktopStore) {
     var draft by remember { mutableStateOf("") }
     var draftTags by remember { mutableStateOf("") }
     var editing by remember { mutableStateOf<JSONObject?>(null) }
+    var showHistory by remember { mutableStateOf(false) }
     val capture = {
         if (draft.isNotBlank()) {
             Ops.addQuickNote(store, draft.trim(), draftTags)
@@ -81,11 +86,32 @@ fun QuickNotesScreen(store: DesktopStore) {
             }
         }
         Spacer(Modifier.height(12.dp))
+        // Capturing is the point of this screen; history is a reference you
+        // ask for. Showing the whole log always put the past in front of the
+        // thing you came here to do. A few recent notes stay visible for
+        // context, and "History" opens the rest.
+        if (notes.isNotEmpty()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (showHistory) "History" else "Recent",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = { showHistory = !showHistory }) {
+                    Text(if (showHistory) "Hide history" else "History (${notes.size})")
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+        }
+        val shown = if (showHistory) notes else notes.take(RECENT_COUNT)
         if (notes.isEmpty()) {
             EmptyHint("No quick notes yet.")
         } else {
-            ScrollableList(Modifier.fillMaxSize()) {
-                items(notes, key = { it.rowUid }) { n ->
+            ScrollableList(
+                if (showHistory) Modifier.fillMaxSize() else Modifier.fillMaxWidth(),
+            ) {
+                items(shown, key = { it.rowUid }) { n ->
                     Surface(
                         color = MaterialTheme.colorScheme.surface,
                         shape = RoundedCornerShape(10.dp),

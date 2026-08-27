@@ -16,6 +16,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,7 +69,14 @@ fun HomeGridScreen(store: DesktopStore) = LayoutGridScreen(store, roomStore = nu
  * only be you, ask the moment it could be someone else.
  */
 @Composable
-fun LayoutGridScreen(store: DesktopStore, roomStore: DesktopStore?) {
+fun LayoutGridScreen(
+    store: DesktopStore,
+    roomStore: DesktopStore?,
+    /** Enter the room behind a door panel — a room, not its history. */
+    onEnterRoom: (roomUid: String, name: String) -> Unit = { _, _ -> },
+    /** Open a standing note / to-do in its editor. */
+    onOpenNote: (metricUid: String) -> Unit = {},
+) {
     val inRoom = roomStore != null
     val own = if (inRoom) roomStore!!.ownRoomLayout() else store.ownLayout()
     val others = if (inRoom) roomStore!!.otherRoomLayouts() else store.otherLayouts()
@@ -107,8 +115,16 @@ fun LayoutGridScreen(store: DesktopStore, roomStore: DesktopStore?) {
     }
 
     val adapter = remember(store, roomStore) { HomeAdapter(roomStore ?: store) }
-    val allPanels = adapter.panels(own)
-    val doorInfo = adapter.roomDoorInfo()
+    // Observe the store's revision HERE, where the panels are actually built.
+    // A parent that merely reads the revision does not make this recompute —
+    // Compose re-runs the function that read the state, and that has to be
+    // this one, or a logged value never repaints its panel.
+    val contentStore = roomStore ?: store
+    val revision by contentStore.revision.collectAsState()
+    val allPanels = remember(revision, own) { adapter.panels(own) }
+    val doorInfo = remember(revision) { adapter.roomDoorInfo() }
+    val roomUidById = remember(revision) { adapter.roomUidById() }
+    val metricUidById = remember(revision) { adapter.metricUidById() }
 
     // Surface, visibility and pages are the SHARED rules' answers — asking
     // them again here is exactly how this screen drifted from the phone.
@@ -192,9 +208,16 @@ fun LayoutGridScreen(store: DesktopStore, roomStore: DesktopStore?) {
                             panel = pwm.panel,
                             content = {
                                 HomePanel(
-                                    store = roomStore ?: store,
+                                    store = contentStore,
                                     pwm = pwm,
                                     doorInfo = doorInfo,
+                                    onEnterRoom = { roomId ->
+                                        val uid = roomUidById[roomId] ?: return@HomePanel
+                                        onEnterRoom(uid, doorInfo[roomId]?.name ?: "room")
+                                    },
+                                    onOpenNote = { metricId ->
+                                        metricUidById[metricId]?.let(onOpenNote)
+                                    },
                                 )
                             },
                         )
@@ -245,6 +268,8 @@ private fun HomePanel(
     store: DesktopStore,
     pwm: PanelWithContent,
     doorInfo: Map<Long, com.eumeter.ui.model.RoomDoorInfo>,
+    onEnterRoom: (roomId: Long) -> Unit = {},
+    onOpenNote: (metricId: Long) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     // The renderer wants live metrics only; archived ones took their panel
@@ -294,6 +319,14 @@ private fun HomePanel(
         onLogDuration = { metricId, secs ->
             rowOf(metricId)?.let { Ops.logEntry(store, it, valueNumeric = secs.toDouble()) }
         },
+        // A tap on a door ENTERS the room. Leaving this unwired is what
+        // made doors inert, and routing it at the app level to the log is
+        // what made them open a history instead of a room.
+        onOpenRoom = onEnterRoom,
+        onViewRoomData = { },
+        // Standing notes and to-do lists open their editor, as on the phone.
+        onOpenNote = onOpenNote,
+        onToggleTodo = { metricId, _ -> onOpenNote(metricId) },
         roomDoorInfo = { roomId -> doorInfo[roomId] },
         modifier = modifier,
     )

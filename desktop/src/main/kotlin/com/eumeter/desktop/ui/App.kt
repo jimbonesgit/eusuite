@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import com.eumeter.desktop.model.formatAt
 import com.eumeter.desktop.model.isLive
 import com.eumeter.desktop.store.DesktopStore
+import com.eumeter.desktop.store.EusyncIdentity
 import com.eumeter.desktop.store.Prefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -189,19 +190,47 @@ fun FolderPicker(onPicked: (String) -> Unit) {
             Text("know thyself", style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.padding(16.dp))
-            Text(
-                "Have a record on your phone (or elsewhere)? Open the eusync app — " +
-                    "it brings your record to this computer and points eumeter at it " +
-                    "automatically; come back here and you're in.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.padding(8.dp))
-            if (java.io.File("/opt/eusync/bin/eusync").exists()) {
-                Button(onClick = {
-                    runCatching { ProcessBuilder("/opt/eusync/bin/eusync").start() }
-                }) { Text("Open eusync") }
+
+            // If eusync already set the record up on this computer, DON'T
+            // ask again — offer the answer it already knows. Being made to
+            // redo in a file dialog what you just finished next door is the
+            // whole complaint.
+            val eusyncDir = remember { EusyncIdentity.recordDirFromEusync() }
+            if (eusyncDir != null) {
+                Text(
+                    "eusync is already carrying your record on this computer.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    eusyncDir,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
                 Spacer(Modifier.padding(8.dp))
+                Button(onClick = { onPicked(eusyncDir) }) { Text("Use it") }
+                Spacer(Modifier.padding(16.dp))
+                Text(
+                    "Somewhere else instead? Choose a folder below.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.padding(8.dp))
+            } else {
+                Text(
+                    "Have a record on your phone (or elsewhere)? Open the eusync app — " +
+                        "it brings your record to this computer and points eumeter at it " +
+                        "automatically; come back here and you're in.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.padding(8.dp))
+                if (java.io.File("/opt/eusync/bin/eusync").exists()) {
+                    Button(onClick = {
+                        runCatching { ProcessBuilder("/opt/eusync/bin/eusync").start() }
+                    }) { Text("Open eusync") }
+                    Spacer(Modifier.padding(8.dp))
+                }
             }
             Text(
                 "Starting fresh here, or your folder already exists on this computer? " +
@@ -233,6 +262,9 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
     val scope = rememberCoroutineScope()
     val rev by store.revision.collectAsState()
     var openRoom by remember { mutableStateOf<OpenRoomHandle?>(null) }
+    // Set when a home panel asks for a specific standing note, so the
+    // editor opens on THAT note rather than whatever was last selected.
+    var openStandingUid by remember { mutableStateOf<String?>(null) }
     val roomStores = remember { mutableMapOf<String, DesktopStore>() }
     fun openRoomDir(dir: File, name: String) {
         val rs = roomStores.getOrPut(dir.absolutePath) {
@@ -255,7 +287,12 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
             }
         }
         openRoom = OpenRoomHandle(name, rs)
-        if (tab in listOf(Tab.HOME, Tab.ROOMS, Tab.SETTINGS)) tab = Tab.LOG
+        // A room is a ROOM, not its history. Entering one lands on that
+        // room's own home grid — the arrangement its participants made —
+        // exactly as walking into it does on the phone. Previously this
+        // forced Tab.LOG, so every door opened onto a list of past entries
+        // instead of the room itself.
+        tab = Tab.HOME
     }
 
     // ── Keyboard shortcuts ────────────────────────────────────────────────
@@ -379,10 +416,22 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                         Tab.HOME -> LayoutGridScreen(
                             store,
                             roomStore = if (inRoom) room!!.store else null,
+                            onEnterRoom = { roomUid, name ->
+                                roomFolderFor(contentStore, roomUid)
+                                    ?.let { openRoomDir(it, name) }
+                            },
+                            onOpenNote = { metricUid ->
+                                openStandingUid = metricUid
+                                tab = Tab.STANDING
+                            },
                         )
                         Tab.LOG -> LogScreen(contentStore)
                         Tab.QUICK_NOTES -> QuickNotesScreen(contentStore)
-                        Tab.STANDING -> StandingNotesScreen(contentStore)
+                        Tab.STANDING -> StandingNotesScreen(
+                            contentStore,
+                            initialUid = openStandingUid,
+                            onConsumedInitial = { openStandingUid = null },
+                        )
                         Tab.METRICS -> MetricsScreen(contentStore)
                         Tab.PULSE -> PulseScreen(contentStore)
                         Tab.ROOMS -> RoomsScreen(store, openRoom?.store?.folder?.absolutePath) { dir, name -> openRoomDir(dir, name) }
