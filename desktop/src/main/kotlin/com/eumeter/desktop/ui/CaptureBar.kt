@@ -167,40 +167,26 @@ fun CaptureBar(store: DesktopStore, roomName: String? = null) {
 @Composable
 private fun PulseDialog(store: DesktopStore, onClose: () -> Unit) {
     var score by remember { mutableStateOf(50) }
-    var note by remember { mutableStateOf("") }
-    var tags by remember { mutableStateOf("") }
     CaptureSheet(
         title = "Pulse",
         onDismiss = onClose,
         confirm = {
-            TextButton(onClick = {
-                Ops.logPulse(store, score, note.ifBlank { null }, tags.ifBlank { null })
-                onClose()
-            }) { Text("Log pulse") }
+            TextButton(onClick = { Ops.logPulse(store, score, null, null); onClose() }) {
+                Text("Log pulse")
+            }
         },
     ) {
-        Column {
-                Text(
-                    "$score",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = AmberGlow,
-                )
-                Spacer(Modifier.height(6.dp))
-                // The phone's own precise-entry control, ported: click
-                // anywhere to jump, drag to sweep.
-                PulseScale(value = score, onValueChange = { score = it })
-                Spacer(Modifier.height(10.dp))
-                OutlinedTextField(
-                    value = note, onValueChange = { note = it },
-                    label = { Text("note (optional)") },
-                    modifier = Modifier.fillMaxWidth(), singleLine = true,
-                )
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = tags, onValueChange = { tags = it },
-                    label = { Text("tags (optional)") },
-                    modifier = Modifier.fillMaxWidth(), singleLine = true,
-                )
+        // The phone's sheet is the gradient bar and the number. No note
+        // field, no tag field — those belong to editing an entry after the
+        // fact, and putting them here made a one-second capture into a form.
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "$score",
+                style = MaterialTheme.typography.headlineMedium,
+                color = AmberGlow,
+                modifier = Modifier.width(56.dp),
+            )
+            PulseScale(value = score, onValueChange = { score = it })
         }
     }
 }
@@ -215,41 +201,21 @@ private fun PulseDialog(store: DesktopStore, onClose: () -> Unit) {
 @Composable
 private fun HueDialog(store: DesktopStore, onClose: () -> Unit) {
     var picked by remember { mutableStateOf<Color?>(null) }
-    var tags by remember { mutableStateOf("") }
     CaptureSheet(
         title = "Hue",
         onDismiss = onClose,
         confirm = {
             TextButton(
                 enabled = picked != null,
-                onClick = {
-                    picked?.let { Ops.logHue(store, it.toArgb(), tags.ifBlank { null }) }
-                    onClose()
-                },
+                onClick = { picked?.let { Ops.logHue(store, it.toArgb(), null) }; onClose() },
             ) { Text("Log hue") }
         },
     ) {
-        Column {
-                // Hue by angle, saturation and value by distance from the
-                // centre — the phone's arc mapping, on the full disc a
-                // cursor can reach.
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    HueWheel(onPick = { picked = it }, selected = picked)
-                }
-                Spacer(Modifier.height(8.dp))
-                picked?.let { c ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(22.dp).clip(CircleShape).background(c))
-                        Spacer(Modifier.width(8.dp))
-                        Text("picked", style = MaterialTheme.typography.labelMedium)
-                    }
-                    Spacer(Modifier.height(8.dp))
-                }
-                OutlinedTextField(
-                    value = tags, onValueChange = { tags = it },
-                    label = { Text("tags (optional)") },
-                    modifier = Modifier.fillMaxWidth(), singleLine = true,
-                )
+        // Just the colours. The phone shows the arc and a cancel button and
+        // nothing else; a tags field beside it turned picking a colour into
+        // filling in a form.
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            HueWheel(onPick = { picked = it }, selected = picked, diameter = 220.dp)
         }
     }
 }

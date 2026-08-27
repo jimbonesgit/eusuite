@@ -50,6 +50,10 @@ private const val THRESHOLD = 120f
 /** Mouse wheels report whole notches; trackpads report small fractions. */
 private const val WHEEL_NOTCH = 1f
 
+/** X11 sends horizontal scroll as buttons 6 (left) and 7 (right). */
+private const val X11_SCROLL_LEFT = 6
+private const val X11_SCROLL_RIGHT = 7
+
 /** Accumulated horizontal travel between flips. */
 private class SwipeTravel {
     private var travel = 0f
@@ -88,6 +92,21 @@ fun Modifier.pageSwipe(
         awaitPointerEventScope {
             while (true) {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
+
+                // X11 delivers a two-finger sideways swipe as BUTTON 6/7
+                // presses, not as a scroll event — which is why watching
+                // scrollDelta.x found nothing however it was filtered. AWT
+                // surfaces them as ordinary buttons, and Compose maps them
+                // to PointerButton(5) and PointerButton(6).
+                if (event.type == PointerEventType.Press) {
+                    val native = event.nativeEvent as? java.awt.event.MouseEvent
+                    when (native?.button) {
+                        X11_SCROLL_LEFT -> { flip(-1); event.changes.forEach { it.consume() } }
+                        X11_SCROLL_RIGHT -> { flip(1); event.changes.forEach { it.consume() } }
+                    }
+                    continue
+                }
+
                 if (event.type != PointerEventType.Scroll) continue
                 val dx = event.horizontalScroll() ?: continue   // vertical: the grid's
 
@@ -151,11 +170,8 @@ private fun androidx.compose.ui.input.pointer.PointerEvent.horizontalScroll(): F
         // Shift+wheel is the conventional "scroll sideways" on a mouse, and
         // is also how a trackpad's horizontal axis reaches AWT on X11.
         if (native.isShiftDown) return rotation
-        // A bare two-finger sideways swipe cannot be distinguished here:
-        // X11 delivers it to AWT as buttons 6/7, which Java never surfaces
-        // as a MouseWheelEvent at all. Shift+scroll is the gesture that
-        // does arrive, and the arrow keys and page dots cover the rest —
-        // better a route that always works than one that silently doesn't.
+        // A bare sideways swipe does not arrive as a wheel event at all on
+        // X11 — it arrives as a button press, handled above.
         return null
     }
     val x = changes.fold(0f) { sum, c -> sum + c.scrollDelta.x }

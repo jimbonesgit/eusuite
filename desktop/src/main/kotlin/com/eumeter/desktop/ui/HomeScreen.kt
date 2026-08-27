@@ -7,13 +7,18 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -146,22 +151,31 @@ fun LayoutGridScreen(
     var layoutMenu by remember { mutableStateOf(false) }
     var confirmAdopt by remember { mutableStateOf<JSONObject?>(null) }
 
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
-        // Dots and the layout control share ONE thin row. A whole row for a
-        // button reached once in a while was dead space above every panel.
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        // ONE thin header line. Page dots centre it; the layout control is a
+        // small icon at the end, because it is reached rarely and a labelled
+        // button in its own row was a band of dead space above every panel.
+        // (The dots were also being drawn twice — once here, once below.)
+        Box(Modifier.fillMaxWidth().height(28.dp)) {
             if (pages.size > 1) {
                 PageIndicatorDots(
                     pages = pages,
                     currentPage = page,
                     onSelect = { preferredPage = it },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.align(Alignment.Center),
                 )
-            } else {
-                Spacer(Modifier.weight(1f))
             }
-            Box {
-                TextButton(onClick = { layoutMenu = true }) { Text("Layout ▾") }
+            Box(Modifier.align(Alignment.CenterEnd)) {
+                IconButton(
+                    onClick = { layoutMenu = true },
+                    modifier = Modifier.size(28.dp),
+                ) {
+                    Icon(
+                        Icons.Outlined.MoreVert,
+                        contentDescription = "Layout",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 DropdownMenu(expanded = layoutMenu, onDismissRequest = { layoutMenu = false }) {
                     others.forEach { other ->
                         DropdownMenuItem(
@@ -187,16 +201,6 @@ fun LayoutGridScreen(
                     }
                 }
             }
-        }
-        Spacer(Modifier.height(12.dp))
-        if (pages.size > 1) {
-            PageIndicatorDots(
-                pages = pages,
-                currentPage = page,
-                onSelect = { preferredPage = it },
-            )
-            // Tall panels' tops were grazing the dots — keep a clear lane.
-            Spacer(Modifier.height(16.dp))
         }
 
         PageArrowKeys(enabled = pages.size > 1) { direction ->

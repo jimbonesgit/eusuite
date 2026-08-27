@@ -1,5 +1,6 @@
 package com.eumeter.desktop.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -132,20 +133,14 @@ internal fun CaptureControl(store: DesktopStore, metric: JSONObject, current: JS
             val behaviour = effectiveEntryBehavior(cfg, PanelInputType.BOOLEAN)
             val standing = current?.opt("valueBool") as? Boolean
             if (behaviour == "timestamped") {
-                Button(onClick = { Ops.logEntry(store, metric, valueBool = true) }) { Text("Log it") }
+                // One tap IS the record — nothing to choose.
+                TapChip("✓", accent = true) { Ops.logEntry(store, metric, valueBool = true) }
             } else {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        if (standing == true) "yes" else "no",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (standing == true) AmberGlow
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Button(onClick = {
-                        Ops.logEntry(store, metric, valueBool = !(standing ?: false))
-                    }) { Text(if (standing == true) "Set no" else "Set yes") }
-                }
+                // A standing state: the chip shows what stands and flips it.
+                TapChip(
+                    if (standing == true) "yes" else "no",
+                    accent = standing == true,
+                ) { Ops.logEntry(store, metric, valueBool = !(standing ?: false)) }
             }
         }
         "NUMERIC", "INTEGER" -> {
@@ -162,17 +157,18 @@ internal fun CaptureControl(store: DesktopStore, metric: JSONObject, current: JS
             } ?: 0.0
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (accumulates) {
+                    // A tally: the running total, and one tap to add a step.
                     Text(
-                        if (isInt) "${standing.toLong()}" else "%.2f".format(standing),
+                        if (isInt) "${standing.toLong()}" else trimNumber(standing),
                         style = MaterialTheme.typography.titleMedium,
                         color = GoldBright,
                     )
                     Spacer(Modifier.width(8.dp))
-                    Button(onClick = {
+                    TapChip("+${if (isInt) step.toLong().toString() else trimNumber(step)}", accent = true) {
                         val next = standing + step
                         if (isInt) Ops.logEntry(store, metric, valueInt = next.toLong())
                         else Ops.logEntry(store, metric, valueNumeric = next)
-                    }) { Text("+${if (isInt) step.toLong().toString() else step.toString()}") }
+                    }
                     Spacer(Modifier.width(8.dp))
                 }
                 OutlinedTextField(
@@ -246,3 +242,25 @@ internal fun CaptureControl(store: DesktopStore, metric: JSONObject, current: JS
         }
     }
 }
+
+/** A compact tap target — the metrics list is a list, not a form. */
+@Composable
+private fun TapChip(label: String, accent: Boolean = false, onClick: () -> Unit) {
+    Surface(
+        color = if (accent) AmberGlow.copy(alpha = 0.18f)
+        else MaterialTheme.colorScheme.surfaceVariant,
+        shape = RoundedCornerShape(999.dp),
+        modifier = Modifier.handCursor().clickable { onClick() },
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (accent) AmberGlow else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+        )
+    }
+}
+
+/** "3" not "3.00", "1.5" not "1.50" — a tally should read like a number. */
+private fun trimNumber(v: Double): String =
+    if (v == v.toLong().toDouble()) v.toLong().toString() else "%.2f".format(v).trimEnd('0').trimEnd('.')

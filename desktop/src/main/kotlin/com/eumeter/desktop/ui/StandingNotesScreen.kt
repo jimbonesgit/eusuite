@@ -357,13 +357,11 @@ private fun StandingEditor(store: DesktopStore, metric: JSONObject) {
             Spacer(Modifier.height(8.dp))
         }
         // ── Top row: the phone's own actions, same order ────────────────
+        // No metric name here: the list on the left already shows which note
+        // is open, and repeating it made the head of this screen say the
+        // same word twice before the writing even started.
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Text(
-                metric.metricLabel(),
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.weight(1f),
-                maxLines = 1,
-            )
+            Spacer(Modifier.weight(1f))
             // It's all logged anyway — let the user see it from here.
             IconButton(onClick = { showHistory = !showHistory }) {
                 Icon(
