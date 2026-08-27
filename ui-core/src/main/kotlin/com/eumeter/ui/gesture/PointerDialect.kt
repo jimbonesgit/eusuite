@@ -69,21 +69,30 @@ data class PointerDialect(
         )
 
         /**
-         * Mouse — the same meanings, tightened for a precise device.
+         * Mouse — the same meanings, fitted to a precise but SLOWER click.
          *
-         * A mouse does not wobble, so the tap-drift and drag thresholds come
-         * down: 12dp of slop that stops a thumb registering a stray drag just
-         * makes a mouse feel mushy. Hold times come down too — waiting 800ms
-         * with a button held is an eternity when the same intent is one
-         * right-click away (see [SECONDARY_CLICK_OPENS_EDIT]). The double-tap
-         * window widens slightly toward the platform norm for double-click.
+         * The precision half is real: a mouse does not wobble, so tap-drift
+         * and drag thresholds come down, because 12dp of slop that saves a
+         * thumb from registering a stray drag just makes a mouse feel mushy.
+         *
+         * The TIMING half runs the other way, and getting this backwards
+         * swallowed every click on the desktop grid. A deliberate mouse click
+         * — press, register, release — comfortably outlasts a thumb tap, so
+         * holdOverlayMs must sit ABOVE a normal click, not below it. Set it
+         * under and the machine leaves PRESSING before the button comes up;
+         * the release then resolves as OverlayCancel, which by spec "emits
+         * nothing" — so the panel silently ignores you. Hold-to-overlay is
+         * deliberately unhurried here: on desktop the same intent is one
+         * right-click away (see [SECONDARY_CLICK_OPENS_EDIT]), so the hold
+         * path can afford to wait rather than race the click.
          */
         val Mouse = PointerDialect(
-            tapMaxMs         = 400L,
+            tapMaxMs         = 500L,
             doubleTapMs      = 250L,
             tapMaxDriftDp    = 3.dp,
-            holdOverlayMs    = 150L,
-            holdEditMs       = 500L,
+            // Must exceed tapMaxMs: a click resolves as a click first.
+            holdOverlayMs    = 550L,
+            holdEditMs       = 900L,
             dragActivateDp   = 4.dp,
             dragCommitDp     = 16.dp,
             pageFlipDwellMs  = 400L,
@@ -97,6 +106,24 @@ data class PointerDialect(
          * a user who drags a mouse the way they held a thumb is never stuck.
          */
         const val SECONDARY_CLICK_OPENS_EDIT = true
+
+        /**
+         * Can an ordinary press-and-release still land as a tap?
+         *
+         * Once the machine leaves PRESSING the release resolves as
+         * OverlayCancel, which by spec emits NOTHING — so if a dialect's
+         * overlay hold fires before its own tap window closes, a normal
+         * click is silently swallowed. That is exactly what happened to the
+         * desktop grid.
+         *
+         * Touch deliberately overlaps (300ms tap window, 200ms overlay
+         * hold): under a slow thumb the overlay appearing IS the intended
+         * feedback, and the phone has no second button to fall back on. A
+         * pointing device with a secondary click has no such excuse, so the
+         * property is asserted where it belongs rather than as a universal
+         * invariant that would outlaw the mobile feel.
+         */
+        fun PointerDialect.clickAlwaysResolves(): Boolean = tapMaxMs < holdOverlayMs
     }
 }
 

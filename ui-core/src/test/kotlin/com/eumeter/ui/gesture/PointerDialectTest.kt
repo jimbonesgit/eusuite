@@ -1,5 +1,6 @@
 package com.eumeter.ui.gesture
 
+import com.eumeter.ui.gesture.PointerDialect.Companion.clickAlwaysResolves
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -60,13 +61,35 @@ class PointerDialectTest {
         assertTrue("invariant violation must be rejected at construction", bad.isFailure)
     }
 
-    @Test fun `mouse is more precise and quicker to respond than touch`() {
+    @Test fun `mouse is more precise than touch`() {
         val m = PointerDialect.Mouse
         val t = PointerDialect.Touch
         assertTrue("a mouse does not wobble like a thumb", m.tapMaxDriftDp < t.tapMaxDriftDp)
         assertTrue("a mouse drags deliberately", m.dragActivateDp < t.dragActivateDp)
-        assertTrue("holding a mouse button is dead time", m.holdEditMs < t.holdEditMs)
-        assertTrue("overlays should follow the cursor promptly", m.holdOverlayMs < t.holdOverlayMs)
+    }
+
+    @Test fun `a plain mouse click always lands as a tap`() {
+        // THE regression that swallowed every click on the desktop grid.
+        // Once the machine leaves PRESSING, the release resolves as
+        // OverlayCancel — which emits nothing — so the overlay hold must not
+        // fire before the click's own tap window has closed.
+        assertTrue(
+            "mouse: holdOverlayMs must sit above tapMaxMs or clicks are eaten",
+            PointerDialect.Mouse.clickAlwaysResolves(),
+        )
+    }
+
+    @Test fun `a mouse click is given longer than a thumb tap, not shorter`() {
+        // The original mistake was assuming a mouse is quicker. Press,
+        // register, release with a finger on a button outlasts a thumb tap.
+        assertTrue(
+            "a deliberate click needs a wider window than a tap",
+            PointerDialect.Mouse.tapMaxMs > PointerDialect.Touch.tapMaxMs,
+        )
+        assertTrue(
+            "and the overlay must wait longer still",
+            PointerDialect.Mouse.holdOverlayMs > PointerDialect.Touch.holdOverlayMs,
+        )
     }
 
     @Test fun `right click is offered as the desktop route to edit`() {

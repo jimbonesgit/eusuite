@@ -12,7 +12,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,6 +33,7 @@ import com.eumeter.ui.model.onSurface
 import com.eumeter.ui.model.pagesOf
 import com.eumeter.ui.model.resolvePage
 import com.eumeter.ui.panel.PanelCard
+import com.eumeter.ui.grid.PageIndicatorDots
 import com.eumeter.ui.grid.PanelGridItem
 import com.eumeter.ui.grid.PanelGridLayout
 import org.json.JSONObject
@@ -122,16 +122,6 @@ fun LayoutGridScreen(store: DesktopStore, roomStore: DesktopStore?) {
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (pages.size > 1) {
-                pages.forEach { p ->
-                    FilterChip(
-                        selected = page == p,
-                        onClick = { preferredPage = p },
-                        label = { Text("Page ${p + 1}") },
-                        modifier = Modifier.padding(end = 8.dp),
-                    )
-                }
-            }
             Spacer(Modifier.weight(1f))
             Box {
                 OutlinedButton(onClick = { layoutMenu = true }) { Text("Layout ▾") }
@@ -162,11 +152,35 @@ fun LayoutGridScreen(store: DesktopStore, roomStore: DesktopStore?) {
             }
         }
         Spacer(Modifier.height(12.dp))
+        if (pages.size > 1) {
+            PageIndicatorDots(
+                pages = pages,
+                currentPage = page,
+                onSelect = { preferredPage = it },
+            )
+            // Tall panels' tops were grazing the dots — keep a clear lane.
+            Spacer(Modifier.height(16.dp))
+        }
+
+        PageArrowKeys(enabled = pages.size > 1) { direction ->
+            val i = pages.indexOf(page)
+            pages.getOrNull(i + direction)?.let { preferredPage = it }
+        }
 
         val gridScroll = rememberScrollState()
         Box(Modifier.fillMaxSize()) {
             Box(
-                Modifier.fillMaxSize().verticalScroll(gridScroll).padding(end = 12.dp),
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(gridScroll)
+                    .pageSwipe(
+                        enabled = pages.size > 1,
+                        onFlip = { direction ->
+                            val i = pages.indexOf(page)
+                            pages.getOrNull(i + direction)?.let { preferredPage = it }
+                        },
+                    )
+                    .padding(end = 12.dp),
             ) {
                 // PanelGridLayout is the phone's own grid: 8 columns, 36dp
                 // rows, 8dp gaps, spans measured in cells. Positioning panels

@@ -41,12 +41,20 @@ class HomeAdapterTest {
         put("updatedAt", 5L); put("writerId", "phone"); put("createdAt", 1L)
     }
 
+    /**
+     * [ts] is the entry's DISPLAY time and may sit anywhere the test needs.
+     * updatedAt is its SYNC stamp and deliberately does NOT follow it:
+     * DesktopStore.load() feeds the max stamp to SyncStamp.observe(), whose
+     * clock is process-global and monotonic, so a far-future display
+     * timestamp here would drag every later test in the same JVM forward
+     * and starve them of distinguishable stamps.
+     */
     private fun entry(uid: String, metricUid: String, ts: Long, text: String? = null, reset: Boolean = false) =
         JSONObject().apply {
             put("uid", uid); put("metricUid", metricUid); put("timestamp", ts)
             text?.let { put("valueText", it) }
             put("isReset", reset); put("isSummary", false)
-            put("updatedAt", ts); put("writerId", "phone"); put("createdAt", ts)
+            put("updatedAt", 5L); put("writerId", "phone"); put("createdAt", 1L)
         }
 
     private fun panel(
