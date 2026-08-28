@@ -1,0 +1,363 @@
+package com.eumeter.ui.model
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The metric editor's substance: form → config JSON → form.
+ *
+ * A metric's behaviour lives in its config, so a key written under the wrong
+ * name, or dropped, is a metric that silently behaves differently from the one
+ * the user described. This codec used to exist twice in :app and the copies had
+ * drifted — the create path never wrote the boolean "frequency" goal at all.
+ * These pin every branch, and the round trip is the strongest statement: what
+ * you set is what you get back.
+ */
+class MetricFormTest {
+
+    private fun cfg(form: MetricForm) = JSONObject(form.toConfigJson())
+
+    /** form → JSON → form, as the editor does when you save and reopen. */
+    private fun roundTrip(form: MetricForm): MetricForm = metricFormOf(
+        name = form.name,
+        inputType = form.storedInputType,
+        config = form.toConfigJson(),
+        unit = form.unit,
+        tags = form.tags,
+    )
+
+    // ── The drift bug this file exists for ──────────────────────────────────
+
+    @Test fun `a boolean frequency goal is written, not silently dropped`() {
+        val form = MetricForm(
+            name = "Gym", inputType = PanelInputType.BOOLEAN,
+            boolGoalType = "frequency",
+            boolGoalFrequencyCount = "3",
+            boolGoalFrequencyTarget = "true",
+        )
+        val c = cfg(form)
+        assertEquals(3, c.optInt("goalFrequencyCount"))
+        // true is the default, so it is deliberately NOT persisted.
+        assertFalse("saving the default is noise", c.has("goalFrequencyTarget"))
+    }
+
+    @Test fun `a frequency goal targeting false persists the target`() {
+        val form = MetricForm(
+            name = "Skipped", inputType = PanelInputType.BOOLEAN,
+            boolGoalType = "frequency",
+            boolGoalFrequencyCount = "2",
+            boolGoalFrequencyTarget = "false",
+        )
+        assertFalse(cfg(form).getBoolean("goalFrequencyTarget"))
+    }
+
+    @Test fun `a frequency goal survives the round trip`() {
+        val form = MetricForm(
+            name = "Gym", inputType = PanelInputType.BOOLEAN,
+            boolGoalType = "frequency", boolGoalFrequencyCount = "3",
+        )
+        val back = roundTrip(form)
+        assertEquals("frequency", back.boolGoalType)
+        assertEquals("3", back.boolGoalFrequencyCount)
+    }
+
+    // ── Boolean goals ───────────────────────────────────────────────────────
+
+    @Test fun `a boolean target goal round-trips both ways round`() {
+        listOf("true", "false").forEach { want ->
+            val form = MetricForm(
+                name = "b", inputType = PanelInputType.BOOLEAN,
+                boolGoalType = "target", boolGoalValue = want,
+            )
+            val back = roundTrip(form)
+            assertEquals("target", back.boolGoalType)
+            assertEquals(want, back.boolGoalValue)
+        }
+    }
+
+    @Test fun `a boolean count goal round-trips`() {
+        val back = roundTrip(
+            MetricForm(name = "b", inputType = PanelInputType.BOOLEAN,
+                boolGoalType = "count", boolGoalCount = "5"),
+        )
+        assertEquals("count", back.boolGoalType)
+        assertEquals("5", back.boolGoalCount)
+    }
+
+    @Test fun `no boolean goal stays no goal`() {
+        assertEquals("", roundTrip(MetricForm(name = "b", inputType = PanelInputType.BOOLEAN)).boolGoalType)
+    }
+
+    // ── Numeric ─────────────────────────────────────────────────────────────
+
+    @Test fun `numeric slider bounds and scale round-trip`() {
+        val form = MetricForm(
+            name = "Weight", inputType = PanelInputType.NUMERIC, allowDecimals = true,
+            entryMethod = "slider", sliderMin = "40", sliderMax = "120", sliderScale = "log",
+        )
+        val back = roundTrip(form)
+        assertEquals("slider", back.entryMethod)
+        assertEquals("40", back.sliderMin)
+        assertEquals("120", back.sliderMax)
+        assertEquals("log", back.sliderScale)
+    }
+
+    @Test fun `whole-numbers-only numerics store as INTEGER but show as NUMERIC`() {
+        val form = MetricForm(name = "Reps", inputType = PanelInputType.NUMERIC, allowDecimals = false)
+        assertEquals(PanelInputType.INTEGER, form.storedInputType)
+        // Reopening shows it as a numeric with decimals off, not as a
+        // separate kind of metric.
+        val back = roundTrip(form)
+        assertEquals(PanelInputType.NUMERIC, back.inputType)
+        assertFalse(back.allowDecimals)
+    }
+
+    @Test fun `a numeric threshold goal round-trips with its direction`() {
+        val back = roundTrip(
+            MetricForm(name = "n", inputType = PanelInputType.NUMERIC, allowDecimals = true,
+                numericGoalType = "threshold", goalValue = "8",
+                goalDirection = "under", numericGoalSubtype = "total"),
+        )
+        assertEquals("threshold", back.numericGoalType)
+        assertEquals("8", back.goalValue)
+        assertEquals("under", back.goalDirection)
+        assertEquals("total", back.numericGoalSubtype)
+    }
+
+    @Test fun `a record goal keeps its high-low direction`() {
+        listOf("high", "low").forEach { dir ->
+            val back = roundTrip(
+                MetricForm(name = "n", inputType = PanelInputType.NUMERIC, allowDecimals = true,
+                    numericGoalType = "record", numericGoalSubtype = dir),
+            )
+            assertEquals("record", back.numericGoalType)
+            assertEquals(dir, back.numericGoalSubtype)
+        }
+    }
+
+    @Test fun `accumulating numerics are always timestamped events`() {
+        val c = cfg(MetricForm(name = "n", inputType = PanelInputType.NUMERIC,
+            accumulate = true, entryBehavior = "until-changed"))
+        assertEquals("an accumulating metric is an event metric",
+            "timestamped", c.optString("entryBehavior"))
+    }
+
+    @Test fun `a countdown timer keeps its minutes`() {
+        val back = roundTrip(
+            MetricForm(name = "n", inputType = PanelInputType.NUMERIC, allowDecimals = true,
+                timerMode = "countdown", countdownMinutes = "25"),
+        )
+        assertEquals("countdown", back.timerMode)
+        assertEquals("25", back.countdownMinutes)
+    }
+
+    // ── Duration: the minutes/seconds domain change ─────────────────────────
+
+    @Test fun `a duration threshold is entered in minutes and stored in seconds`() {
+        val c = cfg(MetricForm(name = "Focus", inputType = PanelInputType.DURATION,
+            numericGoalType = "threshold", goalValue = "90"))
+        assertEquals(5400.0, c.getDouble("goalValue"), 0.001)
+    }
+
+    @Test fun `a duration threshold comes back in minutes`() {
+        val back = roundTrip(MetricForm(name = "Focus", inputType = PanelInputType.DURATION,
+            numericGoalType = "threshold", goalValue = "90"))
+        assertEquals("90", back.goalValue)
+    }
+
+    @Test fun `an empty timer preset list is written explicitly`() {
+        // [] means "typed entry only" — a DIFFERENT thing from the missing-key
+        // default, which is a stopwatch.
+        assertTrue(cfg(MetricForm(name = "d", inputType = PanelInputType.DURATION)).has("timers"))
+    }
+
+    // ── Periods ─────────────────────────────────────────────────────────────
+
+    @Test fun `a daily fixed period writes just its time`() {
+        val c = cfg(MetricForm(name = "b", inputType = PanelInputType.BOOLEAN,
+            resetMode = "fixed", fixedPeriodType = "daily", fixedPeriodTime = "06:30"))
+        assertEquals("06:30", c.optString("periodResetAnchor"))
+    }
+
+    @Test fun `a weekly period lists its days before the time`() {
+        val c = cfg(MetricForm(name = "b", inputType = PanelInputType.BOOLEAN,
+            resetMode = "fixed", fixedPeriodType = "weekly",
+            fixedPeriodWeekdays = listOf("WED", "MON"), fixedPeriodTime = "05:00"))
+        // Sorted, so the same choice always writes the same anchor.
+        assertEquals("MON,WED 05:00", c.optString("periodResetAnchor"))
+    }
+
+    @Test fun `a monthly period lists its days of month`() {
+        val c = cfg(MetricForm(name = "b", inputType = PanelInputType.BOOLEAN,
+            resetMode = "fixed", fixedPeriodType = "monthly",
+            fixedPeriodDaysOfMonth = listOf(15, 1), fixedPeriodTime = "07:00"))
+        assertEquals("1,15 07:00", c.optString("periodResetAnchor"))
+    }
+
+    @Test fun `weekly and monthly anchors round-trip`() {
+        val weekly = roundTrip(MetricForm(name = "b", inputType = PanelInputType.BOOLEAN,
+            resetMode = "fixed", fixedPeriodType = "weekly",
+            fixedPeriodWeekdays = listOf("MON", "FRI"), fixedPeriodTime = "05:00"))
+        assertEquals("weekly", weekly.fixedPeriodType)
+        assertEquals(listOf("FRI", "MON"), weekly.fixedPeriodWeekdays)
+        assertEquals("05:00", weekly.fixedPeriodTime)
+
+        val monthly = roundTrip(MetricForm(name = "b", inputType = PanelInputType.BOOLEAN,
+            resetMode = "fixed", fixedPeriodType = "monthly",
+            fixedPeriodDaysOfMonth = listOf(1, 15), fixedPeriodTime = "07:00"))
+        assertEquals("monthly", monthly.fixedPeriodType)
+        assertEquals(listOf(1, 15), monthly.fixedPeriodDaysOfMonth)
+    }
+
+    @Test fun `period units survive as the unit they were entered in`() {
+        val days = roundTrip(MetricForm(name = "b", inputType = PanelInputType.BOOLEAN,
+            resetMode = "rolling", periodValue = "3", periodUnit = "days"))
+        assertEquals("3", days.periodValue)
+        assertEquals("days", days.periodUnit)
+
+        val mins = roundTrip(MetricForm(name = "b", inputType = PanelInputType.BOOLEAN,
+            resetMode = "rolling", periodValue = "30", periodUnit = "minutes"))
+        assertEquals("30", mins.periodValue)
+        assertEquals("minutes", mins.periodUnit)
+    }
+
+    @Test fun `a non-resetting metric writes no period anchor`() {
+        val c = cfg(MetricForm(name = "s", inputType = PanelInputType.STRING, resetMode = "none"))
+        assertFalse(c.has("periodResetAnchor"))
+    }
+
+    // ── Goal period, separate from the reset period ─────────────────────────
+
+    @Test fun `a goal period tied to the reset period writes nothing`() {
+        val c = cfg(MetricForm(name = "b", inputType = PanelInputType.BOOLEAN, goalPeriodMode = "same"))
+        assertFalse(c.has("goalPeriodMode"))
+        assertFalse(c.has("goalPeriodHours"))
+    }
+
+    @Test fun `a rolling goal period round-trips`() {
+        val back = roundTrip(MetricForm(name = "b", inputType = PanelInputType.BOOLEAN,
+            goalPeriodMode = "rolling", goalPeriodValue = "7", goalPeriodUnit = "days"))
+        assertEquals("rolling", back.goalPeriodMode)
+        assertEquals("7", back.goalPeriodValue)
+        assertEquals("days", back.goalPeriodUnit)
+    }
+
+    @Test fun `a fixed goal period round-trips its anchor`() {
+        val back = roundTrip(MetricForm(name = "b", inputType = PanelInputType.BOOLEAN,
+            goalPeriodMode = "fixed", goalPeriodFixedType = "weekly",
+            goalPeriodFixedWeekdays = listOf("SUN"), goalPeriodFixedTime = "09:00"))
+        assertEquals("fixed", back.goalPeriodMode)
+        assertEquals("weekly", back.goalPeriodFixedType)
+        assertEquals(listOf("SUN"), back.goalPeriodFixedWeekdays)
+        assertEquals("09:00", back.goalPeriodFixedTime)
+    }
+
+    // ── Choice / text ───────────────────────────────────────────────────────
+
+    @Test fun `multiple choice options round-trip in order`() {
+        val back = roundTrip(MetricForm(name = "mc", inputType = PanelInputType.MULTIPLE_CHOICE,
+            multipleChoiceOptions = listOf("Low", "Mid", "High"), allowFreeEntry = true))
+        assertEquals(listOf("Low", "Mid", "High"), back.multipleChoiceOptions)
+        assertTrue(back.allowFreeEntry)
+    }
+
+    @Test fun `a satisfaction count round-trips`() {
+        val back = roundTrip(MetricForm(name = "s", inputType = PanelInputType.STRING,
+            satisfactionCount = "3"))
+        assertEquals("3", back.satisfactionCount)
+    }
+
+    // ── Note / to-do ────────────────────────────────────────────────────────
+
+    @Test fun `note colour modes round-trip, with length keeping its threshold`() {
+        val back = roundTrip(MetricForm(name = "n", inputType = PanelInputType.NOTE,
+            noteColourMode = "length", noteLengthFull = "800"))
+        assertEquals("length", back.noteColourMode)
+        assertEquals("800", back.noteLengthFull)
+    }
+
+    @Test fun `a todo cleanup cadence round-trips, and the default is unwritten`() {
+        assertFalse(cfg(MetricForm(name = "t", inputType = PanelInputType.TODO,
+            todoCleanup = "reset")).has("todoCleanup"))
+        assertEquals("weekly", roundTrip(MetricForm(name = "t", inputType = PanelInputType.TODO,
+            todoCleanup = "weekly")).todoCleanup)
+    }
+
+    // ── Alarms ──────────────────────────────────────────────────────────────
+
+    @Test fun `snooze choices round-trip and reject junk`() {
+        val back = roundTrip(MetricForm(name = "a", inputType = PanelInputType.ALARM,
+            alarmSnooze = "5, 10, x, -3, 20"))
+        assertEquals("only positive whole minutes are snoozes", "5,10,20", back.alarmSnooze)
+    }
+
+    @Test fun `an armed alarm writes nothing, a disarmed one says so`() {
+        assertFalse(cfg(MetricForm(name = "a", inputType = PanelInputType.ALARM,
+            alarmsOn = true)).has("alarmsOn"))
+        assertFalse(cfg(MetricForm(name = "a", inputType = PanelInputType.ALARM,
+            alarmsOn = false)).getBoolean("alarmsOn"))
+    }
+
+    // ── Cross-cutting ───────────────────────────────────────────────────────
+
+    @Test fun `a display name round-trips and is trimmed`() {
+        val back = roundTrip(MetricForm(name = "raw", inputType = PanelInputType.BOOLEAN,
+            displayName = "  Shown  "))
+        assertEquals("Shown", back.displayName)
+    }
+
+    @Test fun `defaults write nothing, so a plain metric has a small config`() {
+        val c = cfg(MetricForm(name = "b", inputType = PanelInputType.BOOLEAN))
+        assertFalse(c.has("displayName"))
+        assertFalse(c.has("showValue"))
+        assertFalse(c.has("exportAsFile"))
+        assertFalse(c.has("resetValue"))
+    }
+
+    @Test fun `a reset value is only written when the metric actually resets`() {
+        assertFalse("a never-resetting metric has nothing to reset TO",
+            cfg(MetricForm(name = "s", inputType = PanelInputType.STRING,
+                resetMode = "none", resetValue = "0")).has("resetValue"))
+        assertEquals("0", cfg(MetricForm(name = "n", inputType = PanelInputType.NUMERIC,
+            allowDecimals = true, resetMode = "fixed", resetValue = "0")).optString("resetValue"))
+    }
+
+    @Test fun `spacer and room metrics carry no behaviour config`() {
+        listOf(PanelInputType.SPACER, PanelInputType.ROOM).forEach { type ->
+            val c = cfg(MetricForm(name = "x", inputType = type))
+            assertFalse("$type should not write reset machinery", c.has("resetMode"))
+        }
+    }
+
+    @Test fun `a malformed config still opens rather than refusing to`() {
+        val back = metricFormOf(name = "m", inputType = PanelInputType.BOOLEAN, config = "not json")
+        assertEquals("m", back.name)
+        assertEquals(PanelInputType.BOOLEAN, back.inputType)
+    }
+
+    @Test fun `unknown keys from a newer build are ignored, not fatal`() {
+        val back = metricFormOf(name = "m", inputType = PanelInputType.BOOLEAN,
+            config = """{"resetMode":"fixed","somethingNewer":42}""")
+        assertEquals("fixed", back.resetMode)
+    }
+
+    @Test fun `identity fields cross the codec untouched`() {
+        val back = metricFormOf(
+            name = "Sleep", inputType = PanelInputType.NUMERIC, config = "{}",
+            unit = "h", icon = "moon", completeColorHex = "#8FD46A",
+            incompleteColorHex = "#D4555B", description = "hours",
+            groupTag = "health", tags = "night", surveyId = 4,
+        )
+        assertEquals("h", back.unit)
+        assertEquals("moon", back.icon)
+        assertEquals("#8FD46A", back.completeColorHex)
+        assertEquals("#D4555B", back.incompleteColorHex)
+        assertEquals("hours", back.description)
+        assertEquals("health", back.groupTag)
+        assertEquals("night", back.tags)
+        assertEquals(4L, back.surveyId)
+    }
+}

@@ -40,9 +40,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.eumeter.desktop.model.formatAt
+import com.eumeter.desktop.model.isLive
 import com.eumeter.desktop.model.lngOrNull
 import com.eumeter.desktop.store.DesktopStore
 import com.eumeter.desktop.store.Ops
+import com.eumeter.desktop.store.PanelOps
 import com.eumeter.ui.model.PanelWithContent
 import com.eumeter.ui.model.liveMetrics
 import com.eumeter.ui.model.onPage
@@ -534,13 +536,32 @@ internal fun HomePanel(
         // often the FASTEST capture there is, so leaving it unwired cost the
         // desktop its most natural input.
         onManualEntry = onManualEntry,
-        // Rearranging the grid stays on the phone for now: this build renders
-        // and records, it does not rearrange. Wiring these to no-ops is honest
-        // — a half-working drag would be worse than none.
-        onSizeChange = { _, _ -> },
-        onMetricsChange = {},
-        onDisplayConfigChange = {},
-        onDelete = {},
+        // Rearranging YOUR grid. A layout is one device's own view — offered
+        // to other devices, never imposed — so these change this desktop's
+        // arrangement and leave the phone's untouched, exactly as the phone
+        // rearranging leaves this one alone.
+        onSizeChange = { colSpan, rowSpan ->
+            PanelOps.resize(store, visible.panel.id, colSpan, rowSpan)
+        },
+        onMetricsChange = { metricIds ->
+            // The layout travels between devices, where a numeric metric id
+            // means nothing — so the link is written by uid as well.
+            val uidOf = store.rows(com.eumeter.desktop.model.T.METRICS)
+                .filter { it.isLive }
+                .associate { it.optLong("id") to it.optString("uid") }
+            PanelOps.setMetrics(
+                store = store,
+                panelId = visible.panel.id,
+                metricUidsInOrder = metricIds.mapNotNull { uidOf[it] },
+                idOfUid = uidOf.entries.associate { (id, uid) -> uid to id },
+            )
+        },
+        onDisplayConfigChange = { cfg ->
+            PanelOps.setDisplayConfig(store, visible.panel.id, cfg)
+        },
+        // Removing a panel is a DISPLAY decision: the metric and every entry
+        // it ever recorded stay exactly where they are.
+        onDelete = { PanelOps.removePanel(store, visible.panel.id) },
         onLogDuration = { metricId, secs ->
             rowOf(metricId)?.let { Ops.logEntry(store, it, valueNumeric = secs.toDouble()) }
         },

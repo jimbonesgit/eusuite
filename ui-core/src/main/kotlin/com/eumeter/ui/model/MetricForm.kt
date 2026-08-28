@@ -1,0 +1,527 @@
+package com.eumeter.ui.model
+
+import com.eumeter.ui.util.AlarmEditItem
+import com.eumeter.ui.util.TimerEditItem
+import com.eumeter.ui.util.alarmsToJson
+import com.eumeter.ui.util.parseAlarmEditItems
+import com.eumeter.ui.util.parseTimerEditItems
+import com.eumeter.ui.util.timerOptionsToJson
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * WHAT A METRIC IS, as a form — and the config JSON it becomes.
+ *
+ * A metric's behaviour lives almost entirely in its `config` JSON: goals,
+ * reset periods, entry method, timers, alarms, colour rules. Reading and
+ * writing that JSON is the whole substance of the metric editor, and it is
+ * pure data work — no Android in it anywhere.
+ *
+ * It used to live in :app, twice: CreateMetricViewModel.buildConfig and
+ * MetricDetailViewModel.buildConfig were near-identical copies, and they HAD
+ * DRIFTED. The create path was missing the boolean "frequency" goal branch
+ * entirely, so a frequency goal chosen while creating a metric was silently
+ * dropped, then worked the moment you edited the metric afterwards. The two
+ * also disagreed about where `resetValue` was written. One definition, here,
+ * is what stops that recurring — and it is what lets the desktop offer the
+ * same editor rather than a second, weaker idea of what a metric is.
+ *
+ * [MetricForm] mirrors the shape the Android form already used, minus its
+ * transient UI fields (isSaving, error, targetPanelId) which are a screen's
+ * business rather than a metric's.
+ */
+data class MetricForm(
+    val name: String = "",
+    val inputType: PanelInputType = PanelInputType.BOOLEAN,
+    /** SURVEY type: the survey this metric launches; -1 = not chosen yet. */
+    val surveyId: Long = -1L,
+    val unit: String = "",
+    val icon: String = "",
+    // Two-slot colour model (docs/design-system/COLOUR.md). completeColorHex
+    // defaults to amber; incompleteColorHex is opt-in and defaults to warm grey.
+    val completeColorHex: String = "",
+    val incompleteColorHex: String = "",
+    val description: String = "",
+    val groupTag: String = "",
+    val tags: String = "",
+    val displayName: String = "",
+
+    // ── Numeric ─────────────────────────────────────────────────────────────
+    val tapIncrement: String = "1",
+    /** Whether entries accumulate over the period. */
+    val accumulate: Boolean = true,
+    /** false = integer-only values (stored as INTEGER). */
+    val allowDecimals: Boolean = false,
+    /** "tap" | "slider" | "free" */
+    val entryMethod: String = "slider",
+    val sliderMin: String = "0",
+    val sliderMax: String = "100",
+    /** "linear" | "log" */
+    val sliderScale: String = "linear",
+    /** "none" | "count" | "threshold" | "record" */
+    val numericGoalType: String = "none",
+    /** threshold: "latest"|"total"; record: "high"|"low" */
+    val numericGoalSubtype: String = "latest",
+    val goalValue: String = "",
+    val goalDirection: String = "over",
+    val goalCheckMode: String = "latest",
+    /** NUMERIC: "none" | "stopwatch" | "countdown" */
+    val timerMode: String = "none",
+    val countdownMinutes: String = "5",
+
+    // ── Boolean ─────────────────────────────────────────────────────────────
+    /** "toggle" | "split" */
+    val tapMode: String = "toggle",
+    /** BOOLEAN (entryBehavior=timestamped, tapMode=toggle): "true" | "false" */
+    val tapMeans: String = "true",
+    /** "" = none | "target" | "count" | "frequency" */
+    val boolGoalType: String = "",
+    val boolGoalValue: String = "",
+    val boolGoalCount: String = "",
+    val boolGoalFrequencyCount: String = "",
+    val boolGoalFrequencyTarget: String = "true",
+
+    // ── Text / choice / survey ──────────────────────────────────────────────
+    val satisfactionCount: String = "",
+    val multipleChoiceOptions: List<String> = emptyList(),
+    val allowFreeEntry: Boolean = false,
+
+    // ── Duration / alarm ────────────────────────────────────────────────────
+    val timerPresets: List<TimerEditItem> = emptyList(),
+    val timerSound: String = "none",
+    val alarmItems: List<AlarmEditItem> = emptyList(),
+    val alarmsOn: Boolean = true,
+    val alarmMessage: String = "",
+    val alarmSound: String = "",
+    /** Snooze choices, comma-separated minutes ("" = none). */
+    val alarmSnooze: String = "10",
+
+    // ── Note / to-do ────────────────────────────────────────────────────────
+    /** "auto" | "lit" | "unlit" | "length" | "checkDone" | "checkProgress" */
+    val noteColourMode: String = "auto",
+    val noteLengthFull: String = "500",
+    /** "reset" | "daily" | "weekly" | "monthly" | "never" */
+    val todoCleanup: String = "reset",
+
+    // ── Reset period ────────────────────────────────────────────────────────
+    /** "fixed" | "rolling" | "none" */
+    val resetMode: String = "fixed",
+    /** Power-user: value the metric resets TO; empty = type default. */
+    val resetValue: String = "",
+    val periodValue: String = "24",
+    /** "minutes" | "hours" | "days" */
+    val periodUnit: String = "hours",
+    /** "daily" | "weekly" | "monthly" */
+    val fixedPeriodType: String = "daily",
+    val fixedPeriodTime: String = "04:00",
+    val fixedPeriodWeekdays: List<String> = listOf("MON"),
+    val fixedPeriodDaysOfMonth: List<Int> = listOf(1),
+    /** "until-changed" | "timestamped"; only meaningful when resetMode == "none". */
+    val entryBehavior: String = "until-changed",
+
+    // ── Goal period (separate from the reset period) ────────────────────────
+    /** "same" | "rolling" | "fixed" */
+    val goalPeriodMode: String = "same",
+    val goalPeriodValue: String = "48",
+    val goalPeriodUnit: String = "hours",
+    val goalPeriodFixedType: String = "daily",
+    val goalPeriodFixedTime: String = "04:00",
+    val goalPeriodFixedWeekdays: List<String> = listOf("MON"),
+    val goalPeriodFixedDaysOfMonth: List<Int> = listOf(1),
+
+    // ── Panel / record behaviour ────────────────────────────────────────────
+    val showValue: Boolean = true,
+    /** Backup writes this metric's history as a readable exports/ file. */
+    val exportAsFile: Boolean = false,
+) {
+    /**
+     * The type actually STORED.
+     *
+     * A whole-numbers-only numeric metric is stored as INTEGER; the form shows
+     * it as NUMERIC with the decimals switch off, because "integer" is a
+     * storage fact rather than a kind of thing to measure.
+     */
+    val storedInputType: PanelInputType
+        get() = if (inputType == PanelInputType.NUMERIC && !allowDecimals) {
+            PanelInputType.INTEGER
+        } else inputType
+}
+
+/** Hours for one period, whatever unit the form is expressed in. */
+private fun hoursOf(value: String, unit: String): Double? =
+    value.toDoubleOrNull()?.let { v ->
+        when (unit) {
+            "minutes" -> v / 60.0
+            "days" -> v * 24.0
+            else -> v // hours
+        }
+    }
+
+/** The anchor string for a fixed period: weekdays/days-of-month plus a time. */
+private fun anchorOf(
+    type: String,
+    time: String,
+    weekdays: List<String>,
+    daysOfMonth: List<Int>,
+): String = when (type) {
+    "weekly" -> "${weekdays.sorted().joinToString(",")} $time"
+    "monthly" -> "${daysOfMonth.sorted().joinToString(",")} $time"
+    else -> time
+}
+
+/**
+ * Period keys (`periodHours`, `periodResetAnchor`).
+ *
+ * Does NOT write `resetMode` — callers write that before calling, because
+ * which types write it at all differs by type.
+ */
+private fun writePeriodDetails(obj: JSONObject, form: MetricForm) {
+    hoursOf(form.periodValue, form.periodUnit)?.let { obj.put("periodHours", it) }
+    if (form.resetMode == "fixed") {
+        obj.put(
+            "periodResetAnchor",
+            anchorOf(
+                form.fixedPeriodType, form.fixedPeriodTime,
+                form.fixedPeriodWeekdays, form.fixedPeriodDaysOfMonth,
+            ),
+        )
+    }
+}
+
+/** The metric's `config` JSON, exactly as both platforms must write it. */
+fun MetricForm.toConfigJson(): String {
+    val obj = JSONObject()
+    when (inputType) {
+        PanelInputType.NUMERIC, PanelInputType.INTEGER -> {
+            obj.put("accumulate", accumulate)
+            if (!allowDecimals) obj.put("allowDecimals", false)
+            tapIncrement.toDoubleOrNull()?.let { obj.put("tapIncrement", it) }
+            obj.put("entryMethod", entryMethod)
+            if (entryMethod == "slider") {
+                sliderMin.toDoubleOrNull()?.let { obj.put("min", it) }
+                sliderMax.toDoubleOrNull()?.let { obj.put("max", it) }
+                obj.put("sliderScale", sliderScale)
+            }
+            writeNumericGoal(obj, scaleThresholdBy = 1.0)
+            obj.put("resetMode", resetMode)
+            // accumulate=true is an EVENT metric — each entry is its own
+            // moment — so its entry behaviour is always timestamped.
+            obj.put("entryBehavior", if (accumulate) "timestamped" else entryBehavior)
+            writePeriodDetails(obj, this)
+            when (timerMode) {
+                "stopwatch" -> obj.put("enableStopwatch", true)
+                "countdown" -> {
+                    obj.put("enableCountdown", true)
+                    countdownMinutes.toIntOrNull()?.let { obj.put("countdownMinutes", it) }
+                }
+            }
+        }
+
+        PanelInputType.DURATION -> {
+            obj.put("accumulate", accumulate)
+            obj.put("entryBehavior", "timestamped")
+            obj.put("resetMode", resetMode)
+            writePeriodDetails(obj, this)
+            // Always explicit: [] means "typed entry only", which is a
+            // different thing from the missing-key default (stopwatch).
+            obj.put("timers", timerOptionsToJson(timerPresets))
+            if (timerSound != "none") obj.put("timerSound", timerSound)
+            // Same goal machinery as numerics, except thresholds are entered
+            // in minutes and stored in seconds — the value domain.
+            writeNumericGoal(obj, scaleThresholdBy = 60.0)
+        }
+
+        PanelInputType.ALARM -> {
+            if (alarmItems.isNotEmpty()) obj.put("alarms", alarmsToJson(alarmItems))
+            if (!alarmsOn) obj.put("alarmsOn", false)
+            alarmMessage.trim().ifBlank { null }?.let { obj.put("alarmMessage", it) }
+            alarmSound.trim().ifBlank { null }?.let { obj.put("alarmSound", it) }
+            val snoozes = alarmSnooze.split(',').mapNotNull { it.trim().toIntOrNull() }.filter { it > 0 }
+            if (snoozes.isNotEmpty()) obj.put("snoozeMinutes", JSONArray(snoozes))
+        }
+
+        PanelInputType.BOOLEAN -> {
+            obj.put("tapMode", tapMode)
+            if (entryBehavior == "timestamped" && tapMode == "toggle") {
+                obj.put("tapMeans", tapMeans)
+            }
+            obj.put("resetMode", resetMode)
+            obj.put("entryBehavior", entryBehavior) // always written
+            if (resetMode != "none") writePeriodDetails(obj, this)
+            when (boolGoalType) {
+                "target" -> when (boolGoalValue) {
+                    "true" -> obj.put("goalValue", true)
+                    "false" -> obj.put("goalValue", false)
+                }
+                "count" -> boolGoalCount.toIntOrNull()?.let { obj.put("goalCount", it) }
+                // This branch existed on the edit path but NOT the create path,
+                // so a frequency goal was silently dropped at creation.
+                "frequency" -> boolGoalFrequencyCount.toIntOrNull()?.let {
+                    obj.put("goalFrequencyCount", it)
+                    // Only persist target when false — true is the default.
+                    if (boolGoalFrequencyTarget == "false") obj.put("goalFrequencyTarget", false)
+                }
+            }
+        }
+
+        PanelInputType.STRING, PanelInputType.SURVEY -> {
+            satisfactionCount.toIntOrNull()?.let { obj.put("satisfactionCount", it) }
+            obj.put("resetMode", resetMode)
+            obj.put("entryBehavior", entryBehavior)
+            writePeriodDetails(obj, this)
+        }
+
+        PanelInputType.MULTIPLE_CHOICE -> {
+            obj.put("options", JSONArray().also { arr -> multipleChoiceOptions.forEach(arr::put) })
+            satisfactionCount.toIntOrNull()?.let { obj.put("satisfactionCount", it) }
+            obj.put("resetMode", resetMode)
+            obj.put("entryBehavior", entryBehavior)
+            writePeriodDetails(obj, this)
+            if (allowFreeEntry) obj.put("allowFreeEntry", true)
+        }
+
+        PanelInputType.NOTE, PanelInputType.TODO -> {
+            // Standing-note reset: editable up to the boundary, then the
+            // content is logged (it already lives in entry history) and the
+            // editor clears. "none" (the default) = never.
+            obj.put("resetMode", resetMode)
+            if (resetMode != "none") writePeriodDetails(obj, this)
+            if (noteColourMode != "auto") obj.put("noteColourMode", noteColourMode)
+            if (noteColourMode == "length") {
+                obj.put("noteLengthFull", noteLengthFull.toIntOrNull() ?: 500)
+            }
+            if (inputType == PanelInputType.TODO && todoCleanup != "reset") {
+                obj.put("todoCleanup", todoCleanup)
+            }
+        }
+
+        PanelInputType.SPACER, PanelInputType.ROOM -> Unit
+    }
+
+    if (goalPeriodMode != "same") {
+        obj.put("goalPeriodMode", goalPeriodMode)
+        when (goalPeriodMode) {
+            "rolling" -> hoursOf(goalPeriodValue, goalPeriodUnit)
+                ?.let { obj.put("goalPeriodHours", it) }
+            "fixed" -> obj.put(
+                "goalPeriodAnchor",
+                anchorOf(
+                    goalPeriodFixedType, goalPeriodFixedTime,
+                    goalPeriodFixedWeekdays, goalPeriodFixedDaysOfMonth,
+                ),
+            )
+        }
+    }
+    if (displayName.isNotBlank()) obj.put("displayName", displayName.trim())
+    if (!showValue) obj.put("showValue", false)
+    if (exportAsFile) obj.put("exportAsFile", true)
+    // Only meaningful when the metric resets at all.
+    if (resetMode != "none" && resetValue.isNotBlank()) obj.put("resetValue", resetValue)
+    return obj.toString()
+}
+
+/** Numeric-family goal keys. [scaleThresholdBy] converts the entered unit to
+ *  the stored one (durations are typed in minutes, stored in seconds). */
+private fun MetricForm.writeNumericGoal(obj: JSONObject, scaleThresholdBy: Double) {
+    when (numericGoalType) {
+        "count" -> goalValue.toIntOrNull()?.let { obj.put("goalCount", it) }
+        "threshold" -> {
+            goalValue.toDoubleOrNull()?.let { obj.put("goalValue", it * scaleThresholdBy) }
+            obj.put("goalDirection", goalDirection)
+            obj.put("goalCheckMode", numericGoalSubtype)
+        }
+        "record" -> obj.put("goalType", "record-$numericGoalSubtype")
+    }
+}
+
+/**
+ * Read a stored metric back into its form.
+ *
+ * The inverse of [toConfigJson], and deliberately tolerant: a config written
+ * by a newer build, or hand-edited, must still open in the editor rather than
+ * refusing to. Unknown keys are ignored and missing ones fall back to the
+ * same defaults a new metric starts from.
+ */
+fun metricFormOf(
+    name: String,
+    inputType: PanelInputType,
+    config: String?,
+    unit: String? = null,
+    icon: String? = null,
+    completeColorHex: String? = null,
+    incompleteColorHex: String? = null,
+    description: String? = null,
+    groupTag: String? = null,
+    tags: String? = null,
+    surveyId: Long? = null,
+): MetricForm {
+    val cfg = runCatching { JSONObject(config ?: "{}") }.getOrDefault(JSONObject())
+
+    // INTEGER is stored, NUMERIC is shown — see MetricForm.storedInputType.
+    val shownType = if (inputType == PanelInputType.INTEGER) PanelInputType.NUMERIC else inputType
+    val allowDecimals = if (inputType == PanelInputType.INTEGER) false
+        else cfg.optBoolean("allowDecimals", true)
+
+    val periodHours = cfg.optDouble("periodHours", 24.0)
+    val (periodValue, periodUnit) = periodOf(periodHours)
+
+    val anchor = cfg.optString("periodResetAnchor", "").trim()
+    val (fpType, fpWeekdays, fpDays, fpTime) = anchorParts(anchor)
+
+    val goalPeriodHours = if (cfg.has("goalPeriodHours")) cfg.optDouble("goalPeriodHours") else null
+    val (gpValue, gpUnit) = goalPeriodHours?.let { periodOf(it) } ?: ("48" to "hours")
+    val gpAnchor = cfg.optString("goalPeriodAnchor", "").trim()
+    val (gpType, gpWeekdays, gpDays, gpTime) = anchorParts(gpAnchor)
+
+    val goalTypeRaw = cfg.optString("goalType", "")
+    val numericGoalType = when {
+        goalTypeRaw.startsWith("record-") -> "record"
+        cfg.has("goalValue") -> "threshold"
+        cfg.has("goalCount") -> "count"
+        else -> "none"
+    }
+    val numericGoalSubtype = when (numericGoalType) {
+        "record" -> goalTypeRaw.removePrefix("record-").ifBlank { "high" }
+        "threshold" -> cfg.optString("goalCheckMode", "latest").ifBlank { "latest" }
+        else -> "latest"
+    }
+    // Durations store threshold seconds but are entered in minutes.
+    val thresholdScale = if (inputType == PanelInputType.DURATION) 60.0 else 1.0
+    val goalValue = when (numericGoalType) {
+        "threshold" -> cfg.optDouble("goalValue", 0.0).let { it / thresholdScale }.trimNumber()
+        "count" -> cfg.optInt("goalCount", 0).takeIf { it != 0 }?.toString().orEmpty()
+        else -> ""
+    }
+
+    val boolGoalType = when {
+        shownType != PanelInputType.BOOLEAN -> ""
+        cfg.has("goalFrequencyCount") -> "frequency"
+        cfg.has("goalCount") -> "count"
+        cfg.opt("goalValue") is Boolean -> "target"
+        else -> ""
+    }
+
+    return MetricForm(
+        name = name,
+        inputType = shownType,
+        surveyId = surveyId ?: -1L,
+        unit = unit.orEmpty(),
+        icon = icon.orEmpty(),
+        completeColorHex = completeColorHex.orEmpty(),
+        incompleteColorHex = incompleteColorHex.orEmpty(),
+        description = description.orEmpty(),
+        groupTag = groupTag.orEmpty(),
+        tags = tags.orEmpty(),
+        displayName = cfg.optString("displayName", ""),
+
+        tapIncrement = cfg.optDouble("tapIncrement", 1.0).trimNumber(),
+        accumulate = cfg.optBoolean("accumulate", true),
+        allowDecimals = allowDecimals,
+        entryMethod = cfg.optString("entryMethod", "slider").ifBlank { "slider" },
+        sliderMin = cfg.optDouble("min", 0.0).trimNumber(),
+        sliderMax = cfg.optDouble("max", 100.0).trimNumber(),
+        sliderScale = cfg.optString("sliderScale", "linear").ifBlank { "linear" },
+        numericGoalType = if (shownType == PanelInputType.BOOLEAN) "none" else numericGoalType,
+        numericGoalSubtype = numericGoalSubtype,
+        goalValue = goalValue,
+        goalDirection = cfg.optString("goalDirection", "over").ifBlank { "over" },
+        goalCheckMode = cfg.optString("goalCheckMode", "latest").ifBlank { "latest" },
+        timerMode = when {
+            cfg.optBoolean("enableCountdown", false) -> "countdown"
+            cfg.optBoolean("enableStopwatch", false) -> "stopwatch"
+            else -> "none"
+        },
+        countdownMinutes = cfg.optInt("countdownMinutes", 5).toString(),
+
+        tapMode = cfg.optString("tapMode", "toggle").ifBlank { "toggle" },
+        tapMeans = cfg.optString("tapMeans", "true").ifBlank { "true" },
+        boolGoalType = boolGoalType,
+        boolGoalValue = if (boolGoalType == "target") cfg.optBoolean("goalValue").toString() else "",
+        boolGoalCount = if (boolGoalType == "count") cfg.optInt("goalCount").toString() else "",
+        boolGoalFrequencyCount =
+            if (boolGoalType == "frequency") cfg.optInt("goalFrequencyCount").toString() else "",
+        boolGoalFrequencyTarget = cfg.optBoolean("goalFrequencyTarget", true).toString(),
+
+        satisfactionCount = cfg.optInt("satisfactionCount", 0).takeIf { it != 0 }?.toString().orEmpty(),
+        multipleChoiceOptions = cfg.optJSONArray("options").toStringList(),
+        allowFreeEntry = cfg.optBoolean("allowFreeEntry", false),
+
+        timerPresets = parseTimerEditItems(cfg.optJSONArray("timers")?.toString()),
+        timerSound = cfg.optString("timerSound", "none").ifBlank { "none" },
+        alarmItems = parseAlarmEditItems(cfg.optJSONArray("alarms")?.toString()),
+        alarmsOn = cfg.optBoolean("alarmsOn", true),
+        alarmMessage = cfg.optString("alarmMessage", ""),
+        alarmSound = cfg.optString("alarmSound", ""),
+        alarmSnooze = cfg.optJSONArray("snoozeMinutes")
+            ?.let { arr -> (0 until arr.length()).joinToString(",") { arr.optInt(it).toString() } }
+            ?: "10",
+
+        noteColourMode = cfg.optString("noteColourMode", "auto").ifBlank { "auto" },
+        noteLengthFull = cfg.optInt("noteLengthFull", 500).toString(),
+        todoCleanup = cfg.optString("todoCleanup", "reset").ifBlank { "reset" },
+
+        resetMode = effectiveResetMode(cfg, shownType),
+        resetValue = cfg.optString("resetValue", ""),
+        periodValue = periodValue,
+        periodUnit = periodUnit,
+        fixedPeriodType = fpType,
+        fixedPeriodTime = fpTime,
+        fixedPeriodWeekdays = fpWeekdays,
+        fixedPeriodDaysOfMonth = fpDays,
+        entryBehavior = effectiveEntryBehavior(cfg, shownType),
+
+        goalPeriodMode = when {
+            cfg.optString("goalPeriodMode", "").isNotBlank() -> cfg.optString("goalPeriodMode")
+            goalPeriodHours != null -> "rolling"
+            gpAnchor.isNotBlank() -> "fixed"
+            else -> "same"
+        },
+        goalPeriodValue = gpValue,
+        goalPeriodUnit = gpUnit,
+        goalPeriodFixedType = gpType,
+        goalPeriodFixedTime = gpTime,
+        goalPeriodFixedWeekdays = gpWeekdays,
+        goalPeriodFixedDaysOfMonth = gpDays,
+
+        showValue = cfg.optBoolean("showValue", true),
+        exportAsFile = cfg.optBoolean("exportAsFile", false),
+    )
+}
+
+/** Hours back into the largest unit that expresses them exactly. */
+private fun periodOf(hours: Double): Pair<String, String> = when {
+    hours < 1.0 -> (hours * 60.0).trimNumber() to "minutes"
+    hours % 24.0 == 0.0 && hours >= 24.0 -> (hours / 24.0).trimNumber() to "days"
+    else -> hours.trimNumber() to "hours"
+}
+
+/** An anchor string back into (type, weekdays, days-of-month, time). */
+private fun anchorParts(anchor: String): AnchorParts {
+    if (anchor.isBlank()) return AnchorParts("daily", listOf("MON"), listOf(1), "04:00")
+    val parts = anchor.split(" ").filter { it.isNotBlank() }
+    if (parts.size < 2) return AnchorParts("daily", listOf("MON"), listOf(1), parts.firstOrNull() ?: "04:00")
+    val head = parts[0]
+    val time = parts[1]
+    val days = head.split(",").mapNotNull { it.trim().toIntOrNull() }
+    return if (days.isNotEmpty()) {
+        AnchorParts("monthly", listOf("MON"), days, time)
+    } else {
+        AnchorParts("weekly", head.split(",").map { it.trim() }.filter { it.isNotEmpty() }, listOf(1), time)
+    }
+}
+
+private data class AnchorParts(
+    val type: String,
+    val weekdays: List<String>,
+    val daysOfMonth: List<Int>,
+    val time: String,
+)
+
+/** Numbers in a form are text: show 5 rather than 5.0. */
+private fun Double.trimNumber(): String =
+    if (this == toLong().toDouble()) toLong().toString() else toString()
+
+private fun JSONArray?.toStringList(): List<String> {
+    if (this == null) return emptyList()
+    return (0 until length()).map { optString(it) }
+}

@@ -1,6 +1,9 @@
 package com.eumeter.desktop.store
 
 import com.eumeter.desktop.model.T
+import com.eumeter.ui.model.toConfigJson
+import com.eumeter.desktop.model.isLive
+import com.eumeter.desktop.model.lngOrNull
 import com.eumeter.desktop.model.nowTz
 import org.json.JSONObject
 
@@ -28,7 +31,189 @@ object Ops {
             put("inRoomOnly", false)
         }
 
+    // ── Room sessions ───────────────────────────────────────────────────
+    // A session is one visit: enter, record, save-and-end. Nothing records
+    // into a room until one is running, which is the whole point of the
+    // gate — so the desktop having no way to start one meant a room could
+    // be entered but never used.
+
+    /** The room's running session, if any. */
+    fun activeSession(store: DesktopStore): JSONObject? =
+        store.rows(T.SESSIONS)
+            .filter { it.isLive && it.isNull("endedAt") }
+            .maxByOrNull { it.optLong("startedAt") }
+
+    fun startSession(store: DesktopStore, roomUid: String): JSONObject =
+        store.newRow(T.SESSIONS) {
+            val (offMin, zone) = nowTz()
+            put("roomUid", roomUid)
+            put("startedAt", System.currentTimeMillis())
+            put("pausedAccumMs", 0L)
+            put("tzOffsetMin", offMin)
+            put("tzId", zone)
+        }
+
+    fun pauseSession(store: DesktopStore, session: JSONObject) {
+        store.editRow(T.SESSIONS, session.optString("uid")) {
+            put("pauseStartedAt", System.currentTimeMillis())
+        }
+    }
+
+    fun resumeSession(store: DesktopStore, session: JSONObject) {
+        val startedPause = session.lngOrNull("pauseStartedAt") ?: return
+        val accrued = session.optLong("pausedAccumMs") + (System.currentTimeMillis() - startedPause)
+        store.editRow(T.SESSIONS, session.optString("uid")) {
+            put("pauseStartedAt", JSONObject.NULL)
+            put("pausedAccumMs", accrued)
+        }
+    }
+
+    /**
+     * Save and end. Paused time still running is folded in first, so the
+     * recorded duration counts only what the session was actually awake for.
+     */
+    fun endSession(store: DesktopStore, session: JSONObject) {
+        val now = System.currentTimeMillis()
+        val extraPause = session.lngOrNull("pauseStartedAt")?.let { now - it } ?: 0L
+        store.editRow(T.SESSIONS, session.optString("uid")) {
+            put("endedAt", now)
+            put("pauseStartedAt", JSONObject.NULL)
+            put("pausedAccumMs", session.optLong("pausedAccumMs") + extraPause)
+        }
+    }
+
+    /** Throw the visit away — it was not a data point. */
+    fun discardSession(store: DesktopStore, session: JSONObject) {
+        store.tombstone(T.SESSIONS, session.optString("uid"))
+    }
+
+    /**
+     * Create a metric.
+     *
+     * Written in the export's own shape so the phone ingests it as one of
+     * its own — including the lifecycle CREATED entry, which is what makes
+     * it appear in the log's metric-events stream rather than simply
+     * existing with no history.
+     *
+     * Deliberately minimal: a name and a type. Goals, colours, periods and
+     * the rest are configured where they are understood — on the phone, or
+     * later here — and inventing a desktop-only creation wizard would be a
+     * second way to make a metric that could drift from the first.
+     */
+    fun createMetric(
+        store: DesktopStore,
+        name: String,
+        inputType: String,
+        unit: String? = null,
+    ): JSONObject = store.newRow(T.METRICS) {
+        val now = System.currentTimeMillis()
+        put("name", name.trim())
+        put("inputType", inputType)
+        if (!unit.isNullOrBlank()) put("unit", unit.trim())
+        put("config", "{}")
+        put("isArchived", false)
+        put("createdAt", now)
+        put("editLockMode", "GRACE_WINDOW")
+        put("editGraceMinutes", 5)
+        put(
+            "lifecycleLog",
+            org.json.JSONArray().put(
+                JSONObject().put("event", "CREATED").put("timestamp", now),
+            ).toString(),
+        )
+    }
+
     /** A single word, caught as it came — its own note type, not a short note. */
+    /**
+     * Create or update a metric from the SHARED editor form.
+     *
+     * The form is the same one the phone's editor binds to and the config it
+     * produces comes from the same codec (:ui-core MetricForm), so a metric
+     * defined here is indistinguishable from one defined there — which is the
+     * whole point: two editors, one definition of what a metric is.
+     *
+     * Retyping is recorded in the lifecycle log rather than done silently: a
+     * metric that changed what it measures has a history worth seeing, and the
+     * log is where the phone shows it.
+     */
+    fun saveMetricForm(
+        store: DesktopStore,
+        form: com.eumeter.ui.model.MetricForm,
+        existing: JSONObject? = null,
+    ): JSONObject {
+        val now = System.currentTimeMillis()
+        val storedType = form.storedInputType.name
+        val config = form.toConfigJson()
+
+        fun JSONObject.applyForm() {
+            put("name", form.name.trim())
+            put("inputType", storedType)
+            put("config", config)
+            if (form.unit.isBlank()) remove("unit") else put("unit", form.unit.trim())
+            if (form.icon.isBlank()) remove("icon") else put("icon", form.icon.trim())
+            if (form.completeColorHex.isBlank()) remove("completeColorHex")
+            else put("completeColorHex", form.completeColorHex.trim())
+            if (form.incompleteColorHex.isBlank()) remove("incompleteColorHex")
+            else put("incompleteColorHex", form.incompleteColorHex.trim())
+            if (form.description.isBlank()) remove("description")
+            else put("description", form.description.trim())
+            if (form.groupTag.isBlank()) remove("groupTag") else put("groupTag", form.groupTag.trim())
+            if (form.tags.isBlank()) remove("tags") else put("tags", form.tags.trim())
+            if (form.surveyId > 0) put("surveyId", form.surveyId) else remove("surveyId")
+        }
+
+        if (existing == null) {
+            return store.newRow(T.METRICS) {
+                applyForm()
+                put("isArchived", false)
+                put("createdAt", now)
+                put("editLockMode", "GRACE_WINDOW")
+                put("editGraceMinutes", 5)
+                put(
+                    "lifecycleLog",
+                    org.json.JSONArray().put(
+                        JSONObject().put("event", "CREATED").put("timestamp", now),
+                    ).toString(),
+                )
+            }
+        }
+
+        val uid = existing.optString("uid")
+        val wasType = existing.optString("inputType")
+        store.editRow(T.METRICS, uid) {
+            if (wasType.isNotBlank() && wasType != storedType) {
+                val log = runCatching {
+                    org.json.JSONArray(existing.optString("lifecycleLog").ifBlank { "[]" })
+                }.getOrDefault(org.json.JSONArray())
+                log.put(
+                    JSONObject()
+                        .put("event", "RETYPED").put("timestamp", now)
+                        .put("from", wasType).put("to", storedType),
+                )
+                put("lifecycleLog", log.toString())
+            }
+            applyForm()
+        }
+        return store.row(T.METRICS, uid) ?: existing
+    }
+
+    /** Archive / unarchive, logged in the metric's own lifecycle. */
+    fun setMetricArchived(store: DesktopStore, metric: JSONObject, archived: Boolean) {
+        val now = System.currentTimeMillis()
+        store.editRow(T.METRICS, metric.optString("uid")) {
+            put("isArchived", archived)
+            val log = runCatching {
+                org.json.JSONArray(metric.optString("lifecycleLog").ifBlank { "[]" })
+            }.getOrDefault(org.json.JSONArray())
+            log.put(
+                JSONObject()
+                    .put("event", if (archived) "ARCHIVED" else "UNARCHIVED")
+                    .put("timestamp", now),
+            )
+            put("lifecycleLog", log.toString())
+        }
+    }
+
     fun addWordNote(store: DesktopStore, word: String, tags: String?): JSONObject =
         store.newRow(T.NOTES) {
             stampCapture()

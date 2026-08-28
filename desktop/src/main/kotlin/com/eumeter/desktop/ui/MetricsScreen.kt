@@ -1,6 +1,12 @@
 package com.eumeter.desktop.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -8,15 +14,23 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.eumeter.desktop.model.isLive
+import com.eumeter.desktop.model.lngOrNull
+import com.eumeter.desktop.model.strOrNull
 import com.eumeter.desktop.store.DesktopStore
+import com.eumeter.ui.util.completeColor
 import com.eumeter.ui.util.label
 
 /**
@@ -40,29 +54,215 @@ fun MetricsScreen(store: DesktopStore) {
     val doorInfo = remember(revision) { adapter.roomDoorInfo() }
     val metricUidById = remember(revision) { adapter.metricUidById() }
 
-    if (panels.isEmpty()) {
-        EmptyHint("No metrics yet — create them on the phone; they arrive here through the folder.")
+    // Editing state: the uid being edited (null = list), and the live form.
+    // Null uid with a non-null form is a metric being created.
+    var editingUid by remember { mutableStateOf<String?>(null) }
+    var editingForm by remember { mutableStateOf<com.eumeter.ui.model.MetricForm?>(null) }
+    var showArchived by remember { mutableStateOf(false) }
+
+    editingForm?.let { form ->
+        val existing = editingUid?.let { store.row(com.eumeter.desktop.model.T.METRICS, it) }
+        MetricEditorScreen(
+            store = store,
+            form = form,
+            onFormChange = { editingForm = it },
+            isNew = existing == null,
+            onCancel = { editingForm = null; editingUid = null },
+            onSave = {
+                val saved = com.eumeter.desktop.store.Ops.saveMetricForm(store, form, existing)
+                // A metric with no panel is invisible — it exists in the record
+                // and appears nowhere. So a NEW metric is placed on the grid as
+                // it is made; an edit leaves the arrangement alone.
+                if (existing == null) {
+                    com.eumeter.desktop.store.PanelOps.addPanelForMetric(
+                        store = store,
+                        metricUid = saved.optString("uid"),
+                        metricId = saved.lngOrNull("id"),
+                    )
+                }
+                editingForm = null
+                editingUid = null
+            },
+        )
         return
     }
-    ScrollableList(Modifier.fillMaxSize().padding(16.dp)) {
-        items(panels, key = { it.panel.id }) { pwm ->
+
+    if (panels.isEmpty()) {
+        Column(Modifier.fillMaxSize().padding(16.dp)) {
+            NewMetricButton { editingUid = null; editingForm = com.eumeter.ui.model.MetricForm() }
+            Spacer(Modifier.height(12.dp))
+            EmptyHint("No metrics yet — make one here, or on the phone; either way they meet in the folder.")
+        }
+        return
+    }
+
+    var query by remember { mutableStateOf("") }
+    // Finding a metric IS what this screen is for once there are more than a
+    // screenful: scrolling a long list to reach one is the slow way to do
+    // the common thing.
+    val archivedUids = remember(revision) {
+        store.rows(com.eumeter.desktop.model.T.METRICS)
+            .filter { it.isLive && it.optBoolean("isArchived") }
+            .map { it.optLong("id") }.toSet()
+    }
+    val shown = remember(panels, query, showArchived, archivedUids) {
+        val q = query.trim()
+        // Archived metrics are off the grid AND out of this list unless asked
+        // for — the archive invariant, same as the home surface.
+        val visible = panels.filter { pwm ->
+            val id = pwm.metrics.firstOrNull()?.id
+            showArchived || id == null || id !in archivedUids
+        }
+        if (q.isEmpty()) visible
+        else visible.filter { pwm ->
+            val m = pwm.metrics.firstOrNull() ?: return@filter false
+            m.label().contains(q, ignoreCase = true) ||
+                m.unit.orEmpty().contains(q, ignoreCase = true) ||
+                m.tags.orEmpty().contains(q, ignoreCase = true)
+        }
+    }
+
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            NewMetricButton { editingUid = null; editingForm = com.eumeter.ui.model.MetricForm() }
+            Spacer(Modifier.width(8.dp))
+            androidx.compose.material3.FilterChip(
+                selected = showArchived,
+                onClick = { showArchived = !showArchived },
+                label = { Text("Show archived") },
+                modifier = Modifier.handCursor(),
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            label = { Text("search metrics") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(10.dp))
+        if (shown.isEmpty()) {
+            EmptyHint("Nothing matches \"${query.trim()}\".")
+            return@Column
+        }
+    ScrollableList(Modifier.fillMaxSize()) {
+        items(shown, key = { it.panel.id }) { pwm ->
             val metric = pwm.metrics.firstOrNull()
-            Row(
-                Modifier.fillMaxWidth().padding(vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    metric?.let { it.label() } ?: "",
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.weight(1f).padding(end = 12.dp),
-                    maxLines = 2,
+            // The ROW carries the name, so the panel repeating it inside
+            // itself is noise. Only the PANEL'S copy is blanked — the row
+            // above reads from the real metric, and blanking both is how
+            // the last attempt erased every label on this screen.
+            val plainPwm = remember(pwm) {
+                pwm.copy(
+                    metrics = pwm.metrics.map {
+                        it.copy(name = "", config = it.config.withBlankDisplayName())
+                    },
                 )
-                // The panel itself — same renderer, same controls, same
-                // current value as on the home grid.
-                Box(Modifier.size(width = 132.dp, height = 68.dp)) {
-                    HomePanel(store = store, pwm = pwm, doorInfo = doorInfo)
+            }
+            // The metric's OWN colour, the same one its panel paints with —
+            // so a row reads as belonging to that metric rather than being
+            // one more identical grey line.
+            val accent = metric?.completeColor() ?: AmberGlow
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    // A slim colour edge instead of a heavy tinted card: it
+                    // identifies the row without competing with the panel,
+                    // which is the thing you actually came to press.
+                    Box(
+                        Modifier
+                            .width(4.dp)
+                            .height(64.dp)
+                            .background(accent.copy(alpha = 0.9f)),
+                    )
+                    Column(
+                        Modifier.weight(1f).padding(start = 14.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+                    ) {
+                        Text(
+                            metric?.label() ?: "",
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 2,
+                        )
+                        metric?.unit?.takeIf { it.isNotBlank() }?.let { unit ->
+                            Text(
+                                unit,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    // The panel itself — same renderer, same controls, same
+                    // current value as on the home grid.
+                    Box(Modifier.size(width = 124.dp, height = 60.dp).padding(end = 10.dp)) {
+                        HomePanel(store = store, pwm = plainPwm, doorInfo = doorInfo)
+                    }
+                    // Editing is reached from the metric itself rather than a
+                    // separate management screen: this list already IS every
+                    // metric, so a second one would only be somewhere else to
+                    // look for the same thing.
+                    metric?.let { m ->
+                        val row = store.rows(com.eumeter.desktop.model.T.METRICS)
+                            .firstOrNull { it.optLong("id") == m.id && it.isLive }
+                        val archived = row?.optBoolean("isArchived") == true
+                        androidx.compose.material3.TextButton(
+                            onClick = {
+                                row ?: return@TextButton
+                                editingUid = row.optString("uid")
+                                editingForm = com.eumeter.ui.model.metricFormOf(
+                                    name = row.optString("name"),
+                                    inputType = m.inputType,
+                                    config = row.strOrNull("config"),
+                                    unit = row.strOrNull("unit"),
+                                    icon = row.strOrNull("icon"),
+                                    completeColorHex = row.strOrNull("completeColorHex"),
+                                    incompleteColorHex = row.strOrNull("incompleteColorHex"),
+                                    description = row.strOrNull("description"),
+                                    groupTag = row.strOrNull("groupTag"),
+                                    tags = row.strOrNull("tags"),
+                                    surveyId = row.lngOrNull("surveyId"),
+                                )
+                            },
+                            modifier = Modifier.handCursor(),
+                        ) { Text("Edit") }
+                        androidx.compose.material3.TextButton(
+                            onClick = {
+                                row?.let {
+                                    com.eumeter.desktop.store.Ops.setMetricArchived(store, it, !archived)
+                                }
+                            },
+                            modifier = Modifier.handCursor(),
+                        ) { Text(if (archived) "Unarchive" else "Archive") }
+                    }
                 }
             }
         }
+    }
+    }
+}
+
+/**
+ * The metric's config with an EMPTY displayName, so [label] resolves to
+ * blank and the panel draws without a title.
+ *
+ * Local to rendering: this never reaches the store, so nothing is renamed —
+ * the row beside it carries the real label.
+ */
+private fun String?.withBlankDisplayName(): String =
+    runCatching {
+        // remove(), not put(" "): label() ignores a blank displayName and
+        // falls back to the metric's name, so a space achieved nothing.
+        // The name is blanked alongside this at the call site.
+        org.json.JSONObject(this ?: "{}").apply { remove("displayName") }.toString()
+    }.getOrDefault("{}")
+
+/** "Make a metric" — the door this screen never had. */
+@Composable
+private fun NewMetricButton(onClick: () -> Unit) {
+    androidx.compose.material3.Button(onClick = onClick, modifier = Modifier.handCursor()) {
+        Text("New metric\u2026")
     }
 }

@@ -456,6 +456,24 @@ class DesktopStore(
     // ── Layouts (SYNC_ENGINE_SPEC.md §7) ─────────────────────────────────
 
     /** This device's own layout row, if it has adopted/diverged one. */
+    /**
+     * Every tag name in the record, sorted.
+     *
+     * Tags are a PASSTHROUGH table: not merged row-by-row like the data
+     * tables, but carried through every save so they survive. They were
+     * never read back, so the desktop offered no tags at all and every tag
+     * field was blind free-text — a tag made on the phone could not be
+     * chosen here, and one typed here would not match it if the spelling
+     * slipped.
+     */
+    fun allTags(): List<String> = synchronized(this) {
+        val arr = latestSnapshot?.optJSONArray("tags") ?: return emptyList()
+        (0 until arr.length())
+            .mapNotNull { arr.optJSONObject(it)?.optString("name")?.takeIf { n -> n.isNotBlank() } }
+            .distinctBy { it.lowercase() }
+            .sortedBy { it.lowercase() }
+    }
+
     fun ownLayout(): JSONObject? = row("layouts", writerId)
 
     /** Other devices' layout rows, newest first — the adoption menu. */
@@ -513,6 +531,35 @@ class DesktopStore(
         tables.getValue("layouts")[writerId] = own
         dirty.getValue("layouts") += writerId
         save()
+    }
+
+    /**
+     * Edit THIS DEVICE'S arrangement — the grid you are looking at.
+     *
+     * A layout row is one device's own view, offered to others but never
+     * imposed (see [adoptLayout]), so rearranging here is a purely local act
+     * that still travels: the row is journalled and merged like any other, and
+     * LWW settles it against this same device's older copies.
+     *
+     * Which row is edited depends on where you are. On the main grid it is
+     * `layouts[writerId]`; inside a room it is `roomLayouts[writerId:roomUid]`,
+     * because a room holds one arrangement PER PARTICIPANT and writing to the
+     * main row there would rearrange the wrong grid.
+     */
+    @Synchronized
+    fun editOwnLayout(mutate: JSONObject.() -> Unit): Boolean {
+        val inRoom = roomMode && roomUid.isNotBlank()
+        val table = if (inRoom) "roomLayouts" else "layouts"
+        val key = if (inRoom) "$writerId:$roomUid" else writerId
+        val current = tables[table]?.get(key) ?: return false
+        val copy = JSONObject(current.toString())
+        copy.mutate()
+        copy.put("updatedAt", SyncStamp.now())
+        copy.put("writerId", writerId)
+        tables.getValue(table)[key] = copy
+        dirty.getValue(table) += key
+        save()
+        return true
     }
 
     companion object {
