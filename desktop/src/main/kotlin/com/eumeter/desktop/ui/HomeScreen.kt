@@ -111,6 +111,12 @@ fun LayoutGridScreen(
     onViewRoomData: (roomUid: String) -> Unit = {},
     /** Take the survey behind a survey panel. */
     onTakeSurvey: (surveyId: Long) -> Unit = {},
+    /** Running timers, and the controls that drive them. */
+    timerStates: Map<Long, com.eumeter.ui.model.TimerState> = emptyMap(),
+    onTimerStart: (metricId: Long, targetMs: Long?) -> Unit = { _, _ -> },
+    onTimerStop: (metricId: Long) -> Unit = {},
+    onTimerCancel: (metricId: Long) -> Unit = {},
+    onTimerTap: (metricId: Long) -> Unit = {},
 ) {
     val inRoom = roomStore != null
     // Hold-to-slide and type-a-value both open over the whole surface, so
@@ -329,6 +335,11 @@ fun LayoutGridScreen(
                                         manualEntry = ManualEntry(metricId, isInteger, unit, current)
                                     },
                                     onTakeSurvey = onTakeSurvey,
+                                    timerStates = timerStates,
+                                    onTimerStart = onTimerStart,
+                                    onTimerStop = onTimerStop,
+                                    onTimerCancel = onTimerCancel,
+                                    onTimerTap = onTimerTap,
                                 )
                             },
                         )
@@ -490,6 +501,11 @@ internal fun HomePanel(
     onManualEntry: (metricId: Long, isInteger: Boolean, unit: String, current: String) -> Unit =
         { _, _, _, _ -> },
     onTakeSurvey: (surveyId: Long) -> Unit = {},
+    timerStates: Map<Long, com.eumeter.ui.model.TimerState> = emptyMap(),
+    onTimerStart: (metricId: Long, targetMs: Long?) -> Unit = { _, _ -> },
+    onTimerStop: (metricId: Long) -> Unit = {},
+    onTimerCancel: (metricId: Long) -> Unit = {},
+    onTimerTap: (metricId: Long) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     // The renderer wants live metrics only; archived ones took their panel
@@ -505,6 +521,37 @@ internal fun HomePanel(
     PanelCard(
         panelWithMetrics = visible,
         allMetrics = visible.metrics,
+        // Timers and stopwatches — the same panel controls the phone draws,
+        // now actually attached to something that runs.
+        timerStates = timerStates,
+        onTimerStart = onTimerStart,
+        onTimerStop = onTimerStop,
+        onTimerCancel = onTimerCancel,
+        onTimerTap = onTimerTap,
+        // ALARMS, deliberately partial — and honest about it.
+        //
+        // The panel already draws an alarm's schedule and its next ring from
+        // shared code, and the armed switch is a config edit like any other,
+        // so both work here. What desktop does NOT do is RING: that needs a
+        // wake-capable scheduler and a notification surface, which is real
+        // machinery for something a phone is simply better placed to do —
+        // it is the device that is with you. The editor says so in as many
+        // words rather than leaving a switch that quietly does nothing.
+        //
+        // Respond/dismiss/snooze stay unwired for the same reason: they are
+        // answers to a ring that never happens here, and a button that
+        // records a response to nothing would be worse than no button.
+        onAlarmToggle = { metricId ->
+            rowOf(metricId)?.let { metric ->
+                val cfg = runCatching {
+                    JSONObject(metric.optString("config").ifBlank { "{}" })
+                }.getOrDefault(JSONObject())
+                cfg.put("alarmsOn", !cfg.optBoolean("alarmsOn", true))
+                store.editRow(com.eumeter.desktop.model.T.METRICS, metric.optString("uid")) {
+                    put("config", cfg.toString())
+                }
+            }
+        },
         onTapBoolean = { metricId, current ->
             rowOf(metricId)?.let { Ops.logEntry(store, it, valueBool = !(current ?: false)) }
         },

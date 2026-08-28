@@ -47,7 +47,14 @@ import com.eumeter.ui.util.label
  * and calling that the whole record.
  */
 @Composable
-fun MetricsScreen(store: DesktopStore) {
+fun MetricsScreen(
+    store: DesktopStore,
+    timerStates: Map<Long, com.eumeter.ui.model.TimerState> = emptyMap(),
+    onTimerStart: (metricId: Long, targetMs: Long?) -> Unit = { _, _ -> },
+    onTimerStop: (metricId: Long) -> Unit = {},
+    onTimerCancel: (metricId: Long) -> Unit = {},
+    onTimerTap: (metricId: Long) -> Unit = {},
+) {
     val revision by store.revision.collectAsState()
     val adapter = remember(store) { HomeAdapter(store) }
     val panels = remember(revision) { adapter.metricPanels() }
@@ -198,7 +205,14 @@ fun MetricsScreen(store: DesktopStore) {
                     // The panel itself — same renderer, same controls, same
                     // current value as on the home grid.
                     Box(Modifier.size(width = 124.dp, height = 60.dp).padding(end = 10.dp)) {
-                        HomePanel(store = store, pwm = plainPwm, doorInfo = doorInfo)
+                        HomePanel(
+                            store = store, pwm = plainPwm, doorInfo = doorInfo,
+                            timerStates = timerStates,
+                            onTimerStart = onTimerStart,
+                            onTimerStop = onTimerStop,
+                            onTimerCancel = onTimerCancel,
+                            onTimerTap = onTimerTap,
+                        )
                     }
                     // Editing is reached from the metric itself rather than a
                     // separate management screen: this list already IS every

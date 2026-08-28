@@ -51,6 +51,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.eumeter.desktop.model.formatAt
 import com.eumeter.desktop.model.isLive
+import com.eumeter.desktop.model.metricLabel
 import com.eumeter.desktop.store.DesktopStore
 import com.eumeter.desktop.store.EusyncIdentity
 import com.eumeter.desktop.store.Prefs
@@ -275,6 +276,33 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
     // A survey panel on the home grid opens that survey to be TAKEN.
     var openSurveyId by remember { mutableStateOf<Long?>(null) }
     var railExpanded by remember { mutableStateOf(Prefs.railExpanded()) }
+    // Timers and stopwatches. One keeper for the whole app: a run belongs to
+    // this machine, not to whichever screen happened to start it.
+    val timeKeeper = remember(store) {
+        com.eumeter.desktop.store.DesktopTimeKeeper(store, scope)
+    }
+    LaunchedEffect(timeKeeper) { timeKeeper.restore() }
+    val timerRuns by timeKeeper.runs.collectAsState()
+    // A cosmetic once-a-second tick: the RUN is wall-clock derived, so this
+    // only decides how often the number on screen is redrawn. A missed tick
+    // costs a late repaint, never a wrong duration.
+    var uiTick by remember { mutableStateOf(0L) }
+    LaunchedEffect(timerRuns.isNotEmpty()) {
+        while (timerRuns.isNotEmpty()) {
+            kotlinx.coroutines.delay(1000L)
+            uiTick = System.currentTimeMillis()
+        }
+    }
+    val timerStates = remember(timerRuns, uiTick) {
+        val now = System.currentTimeMillis()
+        timerRuns.mapValues { (_, run) ->
+            com.eumeter.ui.model.TimerState(
+                isRunning = run.isRunning,
+                elapsedMs = run.elapsedMs(now),
+                targetMs = run.targetMs,
+            )
+        }
+    }
     val roomStores = remember { mutableMapOf<String, DesktopStore>() }
     fun openRoomDir(dir: File, name: String) {
         val rs = roomStores.getOrPut(dir.absolutePath) {
@@ -493,6 +521,25 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                                 openSurveyId = surveyId
                                 tab = Tab.SURVEYS
                             },
+                            timerStates = timerStates,
+                            onTimerStart = { metricId, targetMs ->
+                                timeKeeper.start(metricId, targetMs)
+                            },
+                            // Stopping a stopwatch RECORDS it — that entry is
+                            // the whole point of having run it.
+                            onTimerStop = { metricId -> timeKeeper.stopAndLog(metricId) },
+                            // Cancelling throws the run away deliberately.
+                            onTimerCancel = { metricId -> timeKeeper.discard(metricId) },
+                            // A tap on a running timer pauses it, and on a
+                            // paused one resumes it — the phone's own gesture.
+                            onTimerTap = { metricId ->
+                                val run = timerRuns[metricId]
+                                when {
+                                    run == null -> timeKeeper.start(metricId, null)
+                                    run.isRunning -> timeKeeper.pause(metricId)
+                                    else -> timeKeeper.resume(metricId)
+                                }
+                            },
                             // Reading a room's record means opening THAT ROOM'S
                             // folder — under full physical separation the room
                             // folder is the sole record of its room, so the main
@@ -516,7 +563,21 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                             initialUid = openStandingUid,
                             onConsumedInitial = { openStandingUid = null },
                         )
-                        Tab.METRICS -> MetricsScreen(contentStore)
+                        Tab.METRICS -> MetricsScreen(
+                            contentStore,
+                            timerStates = timerStates,
+                            onTimerStart = { id, target -> timeKeeper.start(id, target) },
+                            onTimerStop = { id -> timeKeeper.stopAndLog(id) },
+                            onTimerCancel = { id -> timeKeeper.discard(id) },
+                            onTimerTap = { id ->
+                                val run = timerRuns[id]
+                                when {
+                                    run == null -> timeKeeper.start(id, null)
+                                    run.isRunning -> timeKeeper.pause(id)
+                                    else -> timeKeeper.resume(id)
+                                }
+                            },
+                        )
                         Tab.SURVEYS -> SurveysScreen(
                             contentStore,
                             initialSurveyId = openSurveyId,
@@ -527,6 +588,36 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                         Tab.SETTINGS -> SettingsScreen(store, onRelink)
                     }
                 }
+                }
+                // A countdown that reached zero says so. Desktop has no
+                // notification service, and inventing one for this would be
+                // more machinery than the moment deserves: the entry is
+                // already recorded either way, so this is an acknowledgement
+                // rather than the thing that makes it real.
+                val finishedIds by timeKeeper.finished.collectAsState()
+                finishedIds.firstOrNull()?.let { metricId ->
+                    val name = contentStore.rows(com.eumeter.desktop.model.T.METRICS)
+                        .firstOrNull { it.optLong("id") == metricId }
+                        ?.metricLabel() ?: "Timer"
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "$name finished — logged.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                            Spacer(Modifier.weight(1f))
+                            androidx.compose.material3.TextButton(
+                                onClick = { timeKeeper.clearFinished(metricId) },
+                            ) { Text("Dismiss") }
+                        }
+                    }
                 }
                 // The capture strip lives BELOW the tab content and outside
                 // the tab switch, so pulse/hue/word/note are reachable from

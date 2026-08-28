@@ -448,11 +448,16 @@ private fun NoteSection(form: MetricForm, on: (MetricForm) -> Unit) {
 @Composable
 private fun AlarmSection(form: MetricForm, on: (MetricForm) -> Unit) {
     Section("Ring") {
-        // Desktop has no alarm machinery yet (that is the next phase), so this
-        // says so rather than offering a switch that would do nothing.
+        // Say plainly what this device does and does not do. An alarm is for
+        // the device that is WITH you, which is the phone; building a
+        // wake-capable scheduler and a notification surface here would be a
+        // lot of machinery to do that job worse. The panel still shows the
+        // schedule and the next ring, and the armed switch works — what
+        // desktop does not do is ring.
         Text(
-            "Alarm times are set on your phone for now — this desktop build " +
-                "records alarm responses but does not ring.",
+            "Alarms ring on your phone, not here. This desktop shows the " +
+                "schedule and can arm or disarm it; the times themselves are " +
+                "set on the phone.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

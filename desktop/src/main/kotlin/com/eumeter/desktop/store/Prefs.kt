@@ -101,6 +101,35 @@ object Prefs {
         store(p)
     }
 
+    /** Whether the nav rail shows labels. Collapsed gives the record the
+     *  window; remembered so the choice sticks. */
+    fun railExpanded(): Boolean = load().getProperty("railExpanded") != "false"
+
+    fun setRailExpanded(on: Boolean) {
+        val p = load()
+        p.setProperty("railExpanded", on.toString())
+        store(p)
+    }
+
+    // ── Window size ─────────────────────────────────────────────────────
+    // Remembered so the window a user sized stays that size. The default is
+    // deliberately narrow: this is a record you keep beside other work, not
+    // something that wants the whole screen.
+
+    fun windowWidth(): Int = load().getProperty("windowWidth")?.toIntOrNull() ?: 900
+    fun windowHeight(): Int = load().getProperty("windowHeight")?.toIntOrNull() ?: 760
+
+    fun setWindowSize(width: Int, height: Int) {
+        // Ignore degenerate sizes from a minimise or an in-flight resize —
+        // reopening at 1x1 because the window was minimised once would be
+        // worse than not remembering at all.
+        if (width < 400 || height < 300) return
+        val p = load()
+        p.setProperty("windowWidth", width.toString())
+        p.setProperty("windowHeight", height.toString())
+        store(p)
+    }
+
     // ── Linked shared rooms (SYNC_ENGINE_SPEC.md §10) ────────────────────
     // Room folders JOINED from elsewhere (someone's share synced here, a
     // eusync mirror, a Syncthing folder) — absolute paths, device-local.
@@ -124,4 +153,22 @@ object Prefs {
 
     fun removeLinkedRoomDir(path: String) =
         writeLinkedRoomDirs(linkedRoomDirs().filter { it != path })
+
+    /**
+     * In-flight timers and stopwatches, as JSON.
+     *
+     * Stored beside the other desktop preferences rather than in the record:
+     * a running timer is this MACHINE'S state, not a fact about you, and
+     * syncing half-finished runs between devices would have two machines
+     * fighting over one stopwatch. What reaches the record is the finished
+     * duration, which is the part that is actually data.
+     */
+    fun activeTimeRuns(): String? = load().getProperty("activeTimeRuns")
+
+    fun setActiveTimeRuns(json: String) {
+        val p = load()
+        p.setProperty("activeTimeRuns", json)
+        store(p)
+    }
+
 }
