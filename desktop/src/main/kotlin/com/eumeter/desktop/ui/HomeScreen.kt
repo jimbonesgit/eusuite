@@ -117,6 +117,8 @@ fun LayoutGridScreen(
     onTimerStop: (metricId: Long) -> Unit = {},
     onTimerCancel: (metricId: Long) -> Unit = {},
     onTimerTap: (metricId: Long) -> Unit = {},
+    /** Open one metric's history. */
+    onViewMetric: (metricUid: String) -> Unit = {},
 ) {
     val inRoom = roomStore != null
     // Hold-to-slide and type-a-value both open over the whole surface, so
@@ -340,6 +342,7 @@ fun LayoutGridScreen(
                                     onTimerStop = onTimerStop,
                                     onTimerCancel = onTimerCancel,
                                     onTimerTap = onTimerTap,
+                                    onViewMetric = onViewMetric,
                                 )
                             },
                         )
@@ -506,6 +509,8 @@ internal fun HomePanel(
     onTimerStop: (metricId: Long) -> Unit = {},
     onTimerCancel: (metricId: Long) -> Unit = {},
     onTimerTap: (metricId: Long) -> Unit = {},
+    /** Double-tap a panel to see that metric's history. */
+    onViewMetric: (metricUid: String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     // The renderer wants live metrics only; archived ones took their panel
@@ -528,6 +533,11 @@ internal fun HomePanel(
         onTimerStop = onTimerStop,
         onTimerCancel = onTimerCancel,
         onTimerTap = onTimerTap,
+        // Double-tapping a panel opens what it has recorded — the phone's own
+        // second gesture on a panel, and the fastest route to a metric's shape.
+        onViewMetric = { metricId ->
+            rowOf(metricId)?.let { onViewMetric(it.optString("uid")) }
+        },
         // ALARMS, deliberately partial — and honest about it.
         //
         // The panel already draws an alarm's schedule and its next ring from

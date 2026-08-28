@@ -275,6 +275,8 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
     var openStandingUid by remember { mutableStateOf<String?>(null) }
     // A survey panel on the home grid opens that survey to be TAKEN.
     var openSurveyId by remember { mutableStateOf<Long?>(null) }
+    // A panel double-tapped on the home grid asks for that metric's history.
+    var openDataUid by remember { mutableStateOf<String?>(null) }
     var railExpanded by remember { mutableStateOf(Prefs.railExpanded()) }
     // Timers and stopwatches. One keeper for the whole app: a run belongs to
     // this machine, not to whichever screen happened to start it.
@@ -540,6 +542,10 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                                     else -> timeKeeper.resume(metricId)
                                 }
                             },
+                            onViewMetric = { metricUid ->
+                                openDataUid = metricUid
+                                tab = Tab.METRICS
+                            },
                             // Reading a room's record means opening THAT ROOM'S
                             // folder — under full physical separation the room
                             // folder is the sole record of its room, so the main
@@ -565,6 +571,8 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                         )
                         Tab.METRICS -> MetricsScreen(
                             contentStore,
+                            initialDataUid = openDataUid,
+                            onConsumedInitial = { openDataUid = null },
                             timerStates = timerStates,
                             onTimerStart = { id, target -> timeKeeper.start(id, target) },
                             onTimerStop = { id -> timeKeeper.stopAndLog(id) },

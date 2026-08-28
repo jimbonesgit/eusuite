@@ -54,6 +54,9 @@ fun MetricsScreen(
     onTimerStop: (metricId: Long) -> Unit = {},
     onTimerCancel: (metricId: Long) -> Unit = {},
     onTimerTap: (metricId: Long) -> Unit = {},
+    /** A panel elsewhere asked for this metric's history. */
+    initialDataUid: String? = null,
+    onConsumedInitial: () -> Unit = {},
 ) {
     val revision by store.revision.collectAsState()
     val adapter = remember(store) { HomeAdapter(store) }
@@ -66,6 +69,17 @@ fun MetricsScreen(
     var editingUid by remember { mutableStateOf<String?>(null) }
     var editingForm by remember { mutableStateOf<com.eumeter.ui.model.MetricForm?>(null) }
     var showArchived by remember { mutableStateOf(false) }
+    // The uid whose history is open, if any.
+    var dataUid by remember { mutableStateOf<String?>(null) }
+
+    androidx.compose.runtime.LaunchedEffect(initialDataUid) {
+        initialDataUid?.let { dataUid = it; onConsumedInitial() }
+    }
+
+    dataUid?.let { uid ->
+        MetricDataScreen(store, uid) { dataUid = null }
+        return
+    }
 
     editingForm?.let { form ->
         val existing = editingUid?.let { store.row(com.eumeter.desktop.model.T.METRICS, it) }
@@ -250,6 +264,10 @@ fun MetricsScreen(
                             },
                             modifier = Modifier.handCursor(),
                         ) { Text(if (archived) "Unarchive" else "Archive") }
+                        androidx.compose.material3.TextButton(
+                            onClick = { row?.let { dataUid = it.optString("uid") } },
+                            modifier = Modifier.handCursor(),
+                        ) { Text("Data") }
                     }
                 }
             }
