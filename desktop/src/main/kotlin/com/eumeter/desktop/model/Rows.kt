@@ -45,7 +45,7 @@ fun nowTz(): Pair<Int, String> {
 }
 
 fun tagsOf(row: JSONObject): List<String> =
-    row.strOrNull("tags")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
+    com.eumeter.ui.model.parseTags(row.strOrNull("tags"))
 
 /** Tables the desktop UI models (export array names). */
 object T {
@@ -63,4 +63,15 @@ object T {
     const val RESPONSES = "surveyResponses"
     const val ANSWERS = "answers"
     const val SURVEY_VERSIONS = "surveyVersions"
+
+    /** When a metric's goal was introduced or changed. Nothing renders from
+     *  it yet on either platform — it exists so that historical met/unmet
+     *  can be honest later, which only works if the record was kept from
+     *  the start. A goal edited on the desktop must therefore leave the same
+     *  trail one edited on the phone does. */
+    const val GOAL_HISTORY = "goalExprHistory"
+
+    /** The tag vocabulary — an ordinary uid-keyed table since the phone's
+     *  v35; before that its rows had no identity and could not sync. */
+    const val TAGS = "tags"
 }

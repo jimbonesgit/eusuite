@@ -307,4 +307,60 @@ class LogEngineTest {
         assertTrue(state.grid.rows.isEmpty())
         assertTrue(state.browse.isNotEmpty())   // the capture doors remain
     }
+
+    // ── Room separation, continued ──────────────────────────────────────────
+    //
+    // Two leaks the desktop had that the phone did not. Both are the same
+    // rule as the tests above: a room's existence does not show in the
+    // general record.
+
+    @Test fun `a room-owned metric's lifecycle stays out of the general timeline`() {
+        val lifecycle = """[{"event":"CREATED","timestamp":$now}]"""
+        val source = LogSource(
+            metrics = listOf(
+                metric(1, "General", lifecycle = lifecycle),
+                metric(2, "In a room", lifecycle = lifecycle),
+            ),
+        )
+        val state = buildLogState(source, roomOwnedMetricIds = setOf(2L), now = now)
+        val named = state.days.flatMap { it.entries }
+            .filterIsInstance<LogEntry.LifecycleLogEntry>()
+            .map { it.metricName }
+        assertEquals(listOf("General"), named)
+    }
+
+    @Test fun `a room's start-survey sittings stay out of the general timeline`() {
+        val source = LogSource(
+            surveyResponses = listOf(
+                LogSurveyResponse(id = 1, uid = "r1", surveyId = 10,
+                    surveyTitle = "Evening", timestamp = now),
+                LogSurveyResponse(id = 2, uid = "r2", surveyId = 20,
+                    surveyTitle = "Entering the studio", timestamp = now),
+            ),
+            // Survey 20 is some room's start survey: its sittings belong with
+            // that room's sessions, not in the general streams.
+            roomStartSurveyIds = setOf(20L),
+        )
+        val state = buildLogState(source, now = now)
+        val titles = state.days.flatMap { it.entries }
+            .filterIsInstance<LogEntry.SurveyLogEntry>()
+            .map { it.response.surveyTitle }
+        assertEquals(listOf("Evening"), titles)
+    }
+
+    @Test fun `a start-survey sitting is not counted in the browse index either`() {
+        val source = LogSource(
+            surveyResponses = listOf(
+                LogSurveyResponse(id = 1, uid = "r1", surveyId = 20,
+                    surveyTitle = "Entering the studio", timestamp = now),
+            ),
+            roomStartSurveyIds = setOf(20L),
+        )
+        val state = buildLogState(source, now = now)
+        val surveys = state.browse.firstOrNull { it.kind == LogEntryKind.SURVEY }
+        // Counting it here would announce the room in the one index that is
+        // supposed to be blind to it.
+        assertEquals(0, surveys?.count ?: 0)
+    }
+
 }

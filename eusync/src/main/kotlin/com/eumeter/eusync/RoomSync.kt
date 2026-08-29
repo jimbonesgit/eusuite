@@ -43,6 +43,20 @@ class RoomSync(
     fun sync(
         room: EusyncStore.Room,
         onProgress: (String) -> Unit = {},
+        /** Skip the cheap unchanged-check and walk the whole mirror.
+         *  Set for runs the user asked for by hand, and for runs that
+         *  follow eumeter writing the record — in both cases something is
+         *  known to have changed, so a metadata guess must not veto it. */
+        thorough: Boolean = false,
+        /** ONE file eumeter just wrote and named. When set, that file is
+         *  carried on its own — no folder walk — and the run ends. This is
+         *  what makes a note taken on the phone appear on the desktop in
+         *  seconds instead of after the next full pass. */
+        changedPath: String? = null,
+        /** QUICK: exchange journals only — push ours if it moved, pull
+         *  anyone else's that did. A couple of requests against one folder,
+         *  so it can run often; it never reconciles the whole record. */
+        quick: Boolean = false,
     ): MirrorSync.Result {
         if (!LOCK.tryLock()) {
             val secs = (System.currentTimeMillis() - runningSince) / 1000
@@ -66,7 +80,7 @@ class RoomSync(
             // that ends on the fast path finishes long before that and never
             // announces a carry it did not do.
             var lastPing = System.currentTimeMillis()
-            val result = syncLocked(room) { op ->
+            val result = syncLocked(room, thorough, changedPath, quick) { op ->
                 currentOp = op
                 onProgress(op)
                 // Keep eumeter's line current during a long carry, without
@@ -77,18 +91,20 @@ class RoomSync(
                     reportRunning(context, room.name, op)
                 }
             }
-            // Every run is recorded, not just the latest — a success must
-            // never erase the failure before it.
-            if (!result.skipped) {
-                store.addSyncEvent(
-                    room.name, ok = true, note = result.note(),
-                    pulled = result.pulledPaths,
-                    pushed = result.pushedPaths,
-                    deleted = result.deletedPaths,
-                    conflicts = result.conflictPaths,
-                    tookMs = System.currentTimeMillis() - runningSince,
-                )
-            }
+            // EVERY run is recorded, including the ones that ended on the
+            // fast path. Hiding those made the history lie by omission: a
+            // user watching for "did it check?" saw nothing at all, which
+            // reads as eusync not running rather than eusync finding
+            // nothing to do. The entry names the fast path explicitly.
+            store.addSyncEvent(
+                room.name, ok = true, note = result.note(),
+                pulled = result.pulledPaths,
+                pushed = result.pushedPaths,
+                deleted = result.deletedPaths,
+                conflicts = result.conflictPaths,
+                tookMs = System.currentTimeMillis() - runningSince,
+                skipped = result.skipped,
+            )
             if (room.kind == "main") reportToEumeter(true, result.note())
             return result
         } catch (e: Exception) {
@@ -112,12 +128,99 @@ class RoomSync(
 
     private fun syncLocked(
         room: EusyncStore.Room,
+        thorough: Boolean,
+        changedPath: String?,
+        quick: Boolean,
         onProgress: (String) -> Unit,
     ): MirrorSync.Result {
         require(room.mirrored) { "room has no local mirror" }
         val root = DocumentFile.fromTreeUri(context, android.net.Uri.parse(room.localDirUri))
             ?: throw IllegalStateException("local mirror folder is gone — re-choose the rooms folder")
+
+        // REVOKED? Asked BEFORE anything is read or written, because a
+        // device that has been removed must not push one last time on its
+        // way out. The list lives in the folder this device already has, so
+        // the check costs one small local read.
+        //
+        // Fails OPEN: an unreadable or missing list revokes nobody. A
+        // corrupt file must never lock every device out of its own record.
+        checkRevoked(room, SafTree(context, root))
+
         val state = store.loadSyncState(room.key)
+
+        // ── The quick path: one named file, no walk ─────────────────────
+        // eumeter told us exactly what it wrote, so there is nothing to
+        // discover. Declines (returns null) whenever it cannot be certain —
+        // the remote moved too, the file is gone — and then we fall through
+        // to an ordinary run, which knows how to reconcile properly.
+        // Carried alongside a quick exchange when both were asked for, so
+        // the named file goes up AND everyone else's changes come back —
+        // one round trip, not a push that forgets to listen.
+        var namedPush: MirrorSync.Result? = null
+        if (changedPath != null) {
+            namedPush = MirrorSync(
+                SafTree(context, root), endpoint, onProgress,
+                onCheckpoint = { store.saveSyncState(room.key, it) },
+            ).syncOnePath(state, changedPath)
+            if (namedPush != null) {
+                store.saveSyncState(room.key, state)
+                // Only a carry that actually MOVED bytes invalidates the
+                // whole-run fingerprint. syncOnePath returns skipped=true
+                // when the file was already agreed — nothing changed under
+                // the mirror, so throwing the fingerprint away there just
+                // condemns the next full pass to a walk it did not need.
+                // That is what made every pass thorough: the 15-minute
+                // quick pass wiped the fingerprint on every quiet cycle.
+                if (!namedPush.skipped) store.setSyncSignature(room.key, null)
+                if (!quick) return namedPush
+            } else {
+                onProgress("that file needs a full check")
+                // Could not be carried on its own — a full run must settle
+                // it, so do not report a quick success.
+                if (quick) return syncLocked(room, thorough, null, false, onProgress)
+            }
+        }
+
+        // ── Quick exchange: journals both ways, nothing else ────────────
+        if (quick) {
+            val mirror = MirrorSync(
+                SafTree(context, root), endpoint, onProgress,
+                onCheckpoint = { store.saveSyncState(room.key, it) },
+            )
+            val me = store.writerId
+            // Ours up first — a change you just made should leave before we
+            // spend time asking what everyone else did. Already done when a
+            // named file was carried above.
+            var pushed: MirrorSync.Result? = namedPush
+            if (pushed == null && me != null) {
+                pushed = mirror.syncOnePath(
+                    state, "${com.eumeter.app.domain.sync.Journal.DIR_NAME}/$me.jsonl",
+                )
+            }
+            val got = mirror.pullRecentChanges(state, me)
+            store.saveSyncState(room.key, state)
+            if (pushed != null || got != null) {
+                val moved = (got?.pulled ?: 0) > 0 || (pushed?.pushed ?: 0) > 0
+                // ONLY invalidate when the folder actually moved. A quiet
+                // quick pass — the overwhelmingly common case, every 15
+                // minutes — must leave the fingerprint standing, or the
+                // next full pass is forced to walk for no reason.
+                if (moved) store.setSyncSignature(room.key, null)
+                return MirrorSync.Result(
+                    pulled = got?.pulled ?: 0,
+                    pushed = pushed?.pushed ?: 0,
+                    conflicts = 0,
+                    deleted = 0,
+                    pulledPaths = got?.pulledPaths ?: emptyList(),
+                    pushedPaths = pushed?.pushedPaths ?: emptyList(),
+                    skipped = (got?.pulled ?: 0) == 0 && (pushed?.pushed ?: 0) == 0,
+                    listRequests = (got?.listRequests ?: 0) + (pushed?.listRequests ?: 0),
+                    listMs = (got?.listMs ?: 0L) + (pushed?.listMs ?: 0L),
+                    transferMs = (got?.transferMs ?: 0L) + (pushed?.transferMs ?: 0L),
+                )
+            }
+            onProgress("couldn't exchange quickly — checking properly")
+        }
         // Hand back last run's signature: when nothing local changed and the
         // remote root looks the same, the whole recursive listing is skipped.
         val result = MirrorSync(
@@ -133,7 +236,18 @@ class RoomSync(
             // check trusts size+mtime, which a same-size same-mtime rewrite
             // can slip past. Once a day every room is walked properly, so a
             // missed change costs hours at most — never permanent drift.
-            priorSignature = store.syncSignature(room.key)
+            // The signature only controls the WHOLE-RUN SKIP — "nothing has
+            // changed anywhere, don't even list". A thorough run must not
+            // take that skip, because the user has just told us something
+            // changed.
+            //
+            // It does NOT control how much work the walk does. The walk
+            // itself is now incremental: files whose size+mtime match the
+            // last agreement are never opened, so a thorough run costs one
+            // listing plus only the files that actually moved. That is the
+            // real fast path, and it applies to every run including this
+            // one.
+            priorSignature = if (thorough) null else store.syncSignature(room.key)
                 ?.takeIf {
                     System.currentTimeMillis() - store.lastFullWalkAt(room.key) < FULL_WALK_EVERY_MS
                 },
@@ -145,7 +259,111 @@ class RoomSync(
         // Remember WHERE the conflict copies went, so the room screen can
         // show them instead of just counting them.
         store.addConflictPaths(room.key, result.conflictPaths)
+
+        // TIDYING IS PART OF SYNCING, not a separate errand. A run that
+        // walked the folder has just read it — so it already knows which
+        // conflict copies are duplicates of their original and which are
+        // logs that combine. Leaving those for the user to find on another
+        // screen makes housekeeping look like a task they own; doing it
+        // here means the folder is simply correct when the run ends, and
+        // only genuine decisions are ever left over.
+        //
+        // Skipped runs walked nothing, so there is nothing new to judge.
+        if (!result.skipped) {
+            runCatching { tidyResolvedConflicts(room, SafTree(context, root), onProgress) }
+        }
         return result
+    }
+
+    /**
+     * Stand down if this device has been revoked.
+     *
+     * Cooperative, and honest about it: this stops an HONEST device — one
+     * you sold, retired, or lent out — wherever it is, the next time it
+     * syncs. It cannot stop a hostile one, which is why the UI that issues
+     * a revocation says to change the folder's real permissions too.
+     */
+    private fun checkRevoked(room: EusyncStore.Room, tree: com.eumeter.eusync.core.LocalTree) {
+        val me = store.writerId ?: return // we don't know who we are yet
+        val text = runCatching {
+            tree.read(com.eumeter.eusync.core.Revocations.FILE_NAME)?.let { String(it) }
+        }.getOrNull() ?: return
+        val entry = com.eumeter.eusync.core.Revocations.entryFor(
+            com.eumeter.eusync.core.Revocations.parse(text), me,
+        ) ?: return
+
+        // Record it locally so the UI can explain, and so a device stays
+        // stood down even if the folder later becomes unreadable.
+        store.setRevoked(room.key, entry.byName, entry.at, entry.wipeLocal)
+
+        // Acknowledge, so whoever revoked can see it actually stopped
+        // rather than only that they asked. Best-effort: a device that
+        // cannot write is still revoked.
+        if (entry.acknowledgedAt == 0L) {
+            runCatching {
+                val all = com.eumeter.eusync.core.Revocations.parse(text)
+                val updated = all.map {
+                    if (it.writerId == me) it.copy(acknowledgedAt = System.currentTimeMillis())
+                    else it
+                }
+                tree.write(
+                    com.eumeter.eusync.core.Revocations.FILE_NAME,
+                    com.eumeter.eusync.core.Revocations.render(updated).toByteArray(),
+                )
+            }
+        }
+        throw RevokedException(entry.byName)
+    }
+
+    /**
+     * Clear away the conflict copies that need no decision.
+     *
+     * Deliberately narrow — only two cases, both of which cannot lose
+     * anything:
+     *  - an EXACT DUPLICATE of the original (usually a conflict already
+     *    resolved on another device, whose resolution has now synced back);
+     *  - an append-only journal, which is combined, not discarded.
+     *
+     * Everything else is left exactly where it is. In particular a copy
+     * whose original has GONE is the only surviving version of that file,
+     * so it is never touched here.
+     */
+    private fun tidyResolvedConflicts(
+        room: EusyncStore.Room,
+        tree: com.eumeter.eusync.core.LocalTree,
+        onProgress: (String) -> Unit,
+    ) {
+        val items = com.eumeter.eusync.core.ConflictSet.scan(tree, room.key, room.name)
+        if (items.isEmpty()) return
+        var cleared = 0
+        for (item in items) {
+            when {
+                item.selfResolving -> {
+                    val merged = item.resolvedText() ?: continue
+                    onProgress("combining ${item.originalPath.substringAfterLast('/')}")
+                    tree.write(item.originalPath, merged.toByteArray())
+                    tree.delete(item.conflictPath)
+                    cleared++
+                }
+                item.safeToSweep -> {
+                    onProgress("clearing ${item.conflictPath.substringAfterLast('/')}")
+                    tree.delete(item.conflictPath)
+                    cleared++
+                }
+                else -> Unit // a real decision, or a sole survivor: leave it
+            }
+        }
+        if (cleared > 0) {
+            // The folder changed under the mirror, so the recorded
+            // signature no longer describes it.
+            store.setSyncSignature(room.key, null)
+        }
+        // The notice list is rebuilt from what actually remains, so a
+        // resolved conflict stops being advertised.
+        store.replaceConflictPaths(
+            room.key,
+            items.filter { it.needsChoice || it.soleSurvivor }.map { it.conflictPath },
+        )
     }
 }
 
@@ -161,6 +379,8 @@ internal fun reportRunning(context: Context, roomName: String, op: String? = nul
         context.sendBroadcast(
             Intent("com.eumeter.app.action.EUSYNC_STATUS")
                 .setPackage("com.eumeter.app")
+                // Reach eumeter even when it is closed — see [reportToEumeter].
+                .addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
                 .putExtra("running", true)
                 .putExtra("note", op ?: "carrying your record…")
                 .putExtra("at", System.currentTimeMillis()),
@@ -173,6 +393,14 @@ internal fun reportToEumeter(context: Context, ok: Boolean, note: String) {
         context.sendBroadcast(
             Intent("com.eumeter.app.action.EUSYNC_STATUS")
                 .setPackage("com.eumeter.app")
+                // REACH IT EVEN WHEN IT IS CLOSED. The whole point of these
+                // runs is that they happen in the background, which means
+                // eumeter is usually NOT open when one finishes — and Android
+                // drops broadcasts to a stopped package unless the sender
+                // opts in. Without this the report was lost exactly when it
+                // mattered, and eumeter's "last carried" line stayed stale
+                // until something else woke it.
+                .addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
                 .putExtra("ok", ok)
                 .putExtra("running", false)
                 .putExtra("note", note)
@@ -181,8 +409,13 @@ internal fun reportToEumeter(context: Context, ok: Boolean, note: String) {
     }
 }
 
-/** [LocalTree] over a SAF directory grant. */
-private class SafTree(
+/** [LocalTree] over a SAF directory grant.
+ *
+ *  Internal, not private: the conflicts area scans the SAME tree the mirror
+ *  syncs. Anything that walked the folder differently could disagree with
+ *  the sync about what is there, which is the one thing a "squeaky clean"
+ *  claim cannot afford. */
+internal class SafTree(
     private val context: Context,
     private val root: DocumentFile,
 ) : LocalTree {
@@ -247,4 +480,38 @@ private class SafTree(
     override fun stat(relpath: String): String? = runCatching {
         fileFor(relpath)?.let { "${it.length()}:${it.lastModified()}" }
     }.getOrNull()
+
+    /**
+     * The whole mirror's metadata from ONE recursive listing.
+     *
+     * [stat] per file is a trap on SAF: fileFor() re-resolves the path from
+     * the root, and every findFile() lists a whole directory over IPC. The
+     * default statAll() therefore cost O(files x depth) listings — more
+     * than the full walk it was supposed to let us skip, so in practice the
+     * fast path never paid off. DocumentFile.listFiles() already carries
+     * length and lastModified for every child, so the same walk that finds
+     * the paths can read their metadata for free.
+     */
+    override fun statAll(): Map<String, String>? = runCatching {
+        val out = HashMap<String, String>()
+        fun walk(dir: DocumentFile, prefix: String) {
+            for (f in dir.listFiles()) {
+                val name = f.name ?: continue
+                val rel = if (prefix.isEmpty()) name else "$prefix/$name"
+                if (f.isDirectory) walk(f, rel)
+                else out[rel] = "${f.length()}:${f.lastModified()}"
+            }
+        }
+        walk(root, "")
+        out
+    }.getOrNull()
 }
+
+/**
+ * Thrown when this device has been removed from a record. Carries who did
+ * it, so the message can name them instead of being a bare refusal.
+ */
+class RevokedException(val byName: String) : IllegalStateException(
+    if (byName.isBlank()) "This device has been removed from this record."
+    else "This device was removed from this record by $byName.",
+)

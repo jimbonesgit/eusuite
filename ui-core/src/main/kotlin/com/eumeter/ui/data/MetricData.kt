@@ -66,16 +66,29 @@ data class MetricPeriodInfo(
     }
 }
 
-/** Read a metric's period configuration out of its config JSON. */
-fun periodInfoOf(config: String?): MetricPeriodInfo {
+/**
+ * Read a metric's period configuration out of its config JSON.
+ *
+ * [resetMode] overrides the raw `resetMode` key for callers that have
+ * already resolved it for the metric's type (the phone's
+ * effectiveResetMode) — the two must not disagree about whether a metric
+ * has periods at all.
+ */
+fun periodInfoOf(config: String?, resetMode: String? = null): MetricPeriodInfo {
     val cfg = runCatching { org.json.JSONObject(config ?: "{}") }
         .getOrDefault(org.json.JSONObject())
-    val mode = cfg.optString("resetMode", "none").ifBlank { "none" }
-    val hours = if (cfg.has("periodHours")) cfg.optDouble("periodHours") else null
+    val mode = resetMode ?: cfg.optString("resetMode", "none").ifBlank { "none" }
     return MetricPeriodInfo(
         resetMode = mode,
-        anchor = cfg.optString("periodResetAnchor", "").ifBlank { null },
-        rollingWindowMs = hours?.let { (it * 3_600_000.0).toLong() },
+        // Each field belongs to ONE mode. A fixed metric also carries a
+        // periodHours (the goal window), so reading it as a rolling window
+        // would bucket a fixed metric by a window it does not reset on.
+        anchor = if (mode == "fixed") {
+            cfg.optString("periodResetAnchor", "").ifBlank { null } ?: "04:00"
+        } else null,
+        rollingWindowMs = if (mode == "rolling") {
+            (cfg.optDouble("periodHours", 24.0) * 3_600_000.0).toLong()
+        } else null,
     )
 }
 
@@ -251,3 +264,131 @@ fun formatSpan(ms: Long): String {
         else -> "${mins}m"
     }
 }
+
+// ── Analysis for the per-type data views ────────────────────────────────────
+//
+// The phone's MetricDataScreen answers each of these inline. They live here
+// so the desktop's data view reaches the same numbers rather than computing
+// its own — a metric's history must read the same on both.
+
+/** Parsed goal context from a metric's config — display only, never gating. */
+data class GoalInfo(
+    val summary: String,
+    val threshold: Double? = null,
+    val over: Boolean = true,
+    val countTarget: Int? = null,
+)
+
+/** The phone's parseGoal. */
+fun goalInfoOf(config: String?): GoalInfo? {
+    val cfg = runCatching { org.json.JSONObject(config ?: "{}") }
+        .getOrDefault(org.json.JSONObject())
+    cfg.optDouble("goalValue", Double.NaN).takeIf { !it.isNaN() }?.let { v ->
+        val over = cfg.optString("goalDirection", "over") != "under"
+        return GoalInfo(
+            summary = (if (over) "≥ " else "≤ ") + trimNum(v),
+            threshold = v,
+            over = over,
+        )
+    }
+    cfg.optInt("goalCount", -1).takeIf { it > 0 }?.let { c ->
+        return GoalInfo(summary = "$c per period", countTarget = c)
+    }
+    cfg.optString("goalType").takeIf { it.startsWith("record-") }?.let {
+        return GoalInfo(summary = "beat your record")
+    }
+    return null
+}
+
+/**
+ * How long each value HELD, first entry → [now].
+ *
+ * A state metric's value persists until changed, so the honest average is
+ * time-weighted: a week at 80 followed by one reading of 79 is not "79.5".
+ */
+fun <T> timeWeights(pairs: List<Pair<Long, T>>, now: Long = System.currentTimeMillis()): Map<T, Long> {
+    if (pairs.isEmpty()) return emptyMap()
+    val out = mutableMapOf<T, Long>()
+    pairs.zipWithNext().forEach { (a, b) ->
+        out[a.second] = (out[a.second] ?: 0L) + (b.first - a.first).coerceAtLeast(0L)
+    }
+    val last = pairs.last()
+    out[last.second] = (out[last.second] ?: 0L) + (now - last.first).coerceAtLeast(0L)
+    return out
+}
+
+/** "3d 4h" / "5h 12m" / "42m" — humanised span for state durations. */
+fun formatStateSpan(ms: Long): String {
+    val m = ms / 60_000
+    return when {
+        m >= 60 * 24 -> "${m / (60 * 24)}d ${(m % (60 * 24)) / 60}h"
+        m >= 60 -> "${m / 60}h ${m % 60}m"
+        else -> "${m}m"
+    }
+}
+
+/** Entries that are real logging — resets and period summaries are machinery. */
+fun List<PanelEntry>.loggedOnly(): List<PanelEntry> =
+    filter { !it.isReset && !it.isSummary }.sortedBy { it.timestamp }
+
+/** An alarm metric's history: rings, answers, misses, response latency. */
+data class AlarmStats(
+    val rings: Int,
+    val answered: Int,
+    val missed: Int,
+    /** Seconds between ring and turn-off, per answered ring. */
+    val latencies: List<Long>,
+    /** Mean minute-of-day the alarm was actually turned off, if known. */
+    val typicalOffMinuteOfDay: Int?,
+)
+
+fun alarmStatsOf(
+    entries: List<PanelEntry>,
+    zone: java.util.TimeZone = java.util.TimeZone.getDefault(),
+): AlarmStats {
+    val answered = entries.filter {
+        it.valueText == "off" || (it.valueText == null && (it.valueInt != null || it.valueNumeric != null))
+    }
+    val latencies = answered.mapNotNull { it.valueInt ?: it.valueNumeric?.toLong() }
+    val offMinutes = answered.mapNotNull { e ->
+        val lat = e.valueInt ?: e.valueNumeric?.toLong() ?: return@mapNotNull null
+        val cal = Calendar.getInstance(zone).apply { timeInMillis = e.timestamp + lat * 1000L }
+        cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+    }
+    return AlarmStats(
+        rings = entries.size,
+        answered = answered.size,
+        missed = entries.size - answered.size,
+        latencies = latencies,
+        typicalOffMinuteOfDay = offMinutes.takeIf { it.isNotEmpty() }?.average()?.toInt(),
+    )
+}
+
+/** Numeric values in time order, resets and summaries excluded. */
+fun numericSeries(entries: List<PanelEntry>): List<Pair<Long, Double>> =
+    entries.loggedOnly().mapNotNull { e ->
+        (e.valueNumeric ?: e.valueInt?.toDouble())?.let { e.timestamp to it }
+    }
+
+/** Boolean states in time order. */
+fun booleanSeries(entries: List<PanelEntry>): List<Pair<Long, Boolean>> =
+    entries.loggedOnly().mapNotNull { e -> e.valueBool?.let { e.timestamp to it } }
+
+/** Text values in time order, blanks excluded. */
+fun textSeries(entries: List<PanelEntry>): List<Pair<Long, String>> =
+    entries.loggedOnly().mapNotNull { e ->
+        e.valueText?.takeIf { it.isNotBlank() }?.let { e.timestamp to it }
+    }
+
+/** A running total — each entry lifts the line by its own value. */
+fun cumulative(values: List<Double>): List<Double> {
+    var run = 0.0
+    return values.map { run += it; run }
+}
+
+/** Text values by how often they were chosen, most frequent first. */
+fun valueFrequencies(entries: List<PanelEntry>): List<Pair<String, Int>> =
+    entries.mapNotNull { it.valueText?.takeIf { t -> t.isNotBlank() } }
+        .groupingBy { it }.eachCount()
+        .entries.sortedByDescending { it.value }
+        .map { it.key to it.value }

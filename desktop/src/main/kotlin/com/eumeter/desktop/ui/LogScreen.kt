@@ -40,6 +40,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.eumeter.desktop.model.T
 import com.eumeter.desktop.model.formatAt
+import com.eumeter.desktop.model.intOrNull
+import com.eumeter.desktop.model.timestampMs
 import com.eumeter.desktop.store.AudioPlayer
 import com.eumeter.desktop.store.DesktopStore
 import com.eumeter.ui.log.BrowseCategory
@@ -363,13 +365,58 @@ private fun TimelineView(
                 }
             }
         }
-        OutlinedTextField(
-            value = filter.query,
-            onValueChange = { onFilter(filter.copy(query = it)) },
-            label = { Text("search") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
+        // ── Search, and everything else folded away ─────────────────────
+        // Five stacked rows of chips sat permanently above the timeline,
+        // eating the top of the screen — worst with the sidebar out, which
+        // is how this window is usually run. Search stays (it is what people
+        // reach for); the rest opens on request and closes again.
+        var filtersOpen by remember { mutableStateOf(false) }
+        val activeFilters = remember(filter) {
+            listOfNotNull(
+                filter.kinds.takeIf { it.size != LogEntryKind.entries.size }
+                    ?.let { "${it.size} stream" + if (it.size == 1) "" else "s" },
+                filter.tags.takeIf { it.isNotEmpty() }?.let { "${it.size} tag" + if (it.size == 1) "" else "s" },
+                if (filter.showSystemEntries) "system entries" else null,
+                filter.metricScope.takeIf { it != MetricScope.Active }?.let { "$it metrics" },
+                filter.metricIdNarrow.takeIf { it.isNotEmpty() }?.let { "1 metric" },
+            )
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = filter.query,
+                onValueChange = { onFilter(filter.copy(query = it)) },
+                label = { Text("search") },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(8.dp))
+            TextButton(
+                onClick = { filtersOpen = !filtersOpen },
+                modifier = Modifier.handCursor(),
+            ) {
+                Text(if (filtersOpen) "Hide filters" else "Filters")
+            }
+        }
+        // What is narrowing the view, when the controls are put away — a
+        // hidden filter that silently hides entries is worse than the space
+        // it saved.
+        if (!filtersOpen && activeFilters.isNotEmpty()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "filtered by " + activeFilters.joinToString(", "),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = AmberGlow,
+                )
+                TextButton(
+                    onClick = { onFilter(LogFilter(roomIdNarrow = filter.roomIdNarrow)) },
+                    modifier = Modifier.handCursor(),
+                ) {
+                    Text("Clear", style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+
+        if (filtersOpen) {
         Spacer(Modifier.height(8.dp))
 
         // Kinds — the streams, multi-select as on the phone.
@@ -436,6 +483,7 @@ private fun TimelineView(
                     Text("Clear metric")
                 }
             }
+        }
         }
         Spacer(Modifier.height(8.dp))
 
@@ -520,7 +568,7 @@ private fun TimelineRow(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 3, overflow = TextOverflow.Ellipsis)
                 }
-                tagsOf(entry)?.let {
+                com.eumeter.ui.model.tagsDisplay(tagsOf(entry))?.let {
                     Text(it, style = MaterialTheme.typography.labelSmall, color = AmberGlowDim)
                 }
                 if (entry is LogEntry.AudioLogEntry && playingUid == entry.audio.uid) {
@@ -706,15 +754,44 @@ private fun EditEntryDialog(store: DesktopStore, entry: LogEntry, onClose: () ->
         T.NOTES, T.AUDIO -> "text"
         else -> null
     }
+    // The raw row: the value, the recorded moment and the lock all live on
+    // it, and the log's view models do not carry them.
+    val row = store.row(table, uid)
+    // WHICH value field this row uses. A metric entry holds exactly one, and
+    // writing back to the wrong one would create a second value on the same
+    // row — so the field it already has is the field we edit.
+    val valueField = when {
+        table != T.ENTRIES -> null
+        row?.has("valueNumeric") == true && !row.isNull("valueNumeric") -> "valueNumeric"
+        row?.has("valueInt") == true && !row.isNull("valueInt") -> "valueInt"
+        row?.has("valueText") == true && !row.isNull("valueText") -> "valueText"
+        else -> null
+    }
+    val initialValue = valueField?.let { row?.opt(it)?.toString() } ?: ""
+    // Pulses keep their score in its own column, and it is the whole point
+    // of the row — editable for the same reason a metric's value is.
+    val pulseScore = if (table == T.PULSES) row?.optInt("score") else null
+
     EditCaptureDialog(
-        knownTags = store.allTags(),
+        knownTags = store.tags(),
+        onCreateTag = { store.addTag(it) },
         title = titleOf(entry),
         textLabel = textField?.let { "note" },
         initialText = bodyOf(entry) ?: "",
         initialTags = tagsOf(entry) ?: "",
+        valueLabel = when {
+            pulseScore != null -> "score (1–100)"
+            valueField == "valueText" -> "value"
+            valueField != null -> "value"
+            else -> null
+        },
+        initialValue = pulseScore?.toString() ?: initialValue,
+        initialTimestamp = row?.timestampMs?.takeIf { it > 0L },
+        tzOffsetMin = row?.intOrNull("tzOffsetMin"),
+        locked = row?.optLong("editLockedAt", 0L)?.let { it > 0L } ?: false,
         onDismiss = onClose,
         onDelete = { store.tombstone(table, uid); onClose() },
-        onSave = { text, tags ->
+        onSave = { text, tags, value, timestamp ->
             store.editRow(table, uid) {
                 if (textField != null) {
                     when {
@@ -725,6 +802,22 @@ private fun EditEntryDialog(store: DesktopStore, entry: LogEntry, onClose: () ->
                     }
                 }
                 if (tags.isBlank()) put("tags", JSONObject.NULL) else put("tags", tags)
+                // A value that no longer parses is LEFT ALONE rather than
+                // written as null: the user mistyping into the field must
+                // not silently erase what the row actually recorded.
+                when {
+                    pulseScore != null ->
+                        value.trim().toIntOrNull()?.let { put("score", it.coerceIn(1, 100)) }
+                    valueField == "valueNumeric" ->
+                        value.trim().replace(',', '.').toDoubleOrNull()
+                            ?.let { put("valueNumeric", it) }
+                    valueField == "valueInt" ->
+                        value.trim().toLongOrNull()?.let { put("valueInt", it) }
+                    valueField == "valueText" -> put("valueText", value)
+                }
+                // Editing corrects the MOMENT, never the place — the offset
+                // the entry was recorded at stays exactly as it was.
+                timestamp?.takeIf { it > 0L }?.let { put("timestamp", it) }
             }
             onClose()
         },

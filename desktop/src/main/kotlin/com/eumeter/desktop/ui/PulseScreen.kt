@@ -18,6 +18,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,6 +45,9 @@ fun PulseScreen(store: DesktopStore) {
     var score by remember { mutableStateOf(50f) }
     var note by remember { mutableStateOf("") }
     var tags by remember { mutableStateOf("") }
+    // Re-read the tag list when the store changes, so a tag created from
+    // the "+ tag" field is offered as a chip straight away.
+    val tagRev by store.revision.collectAsState()
 
     val arcColor = if (score < 50f) {
         lerp(ArcLow, ArcMid, score / 50f)
@@ -79,19 +83,22 @@ fun PulseScreen(store: DesktopStore) {
         Spacer(Modifier.height(12.dp))
         OutlinedTextField(
             value = note, onValueChange = { note = it },
-            label = { Text("note (optional)  ·  Ctrl+Enter logs") },
+            label = { Text("note (optional)") },
             modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()
                 .onCommitKey { doLog() },
         )
         Spacer(Modifier.height(8.dp))
-        Row(Modifier.widthIn(max = 560.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = tags, onValueChange = { tags = it },
-                label = { Text("tags") },
-                modifier = Modifier.weight(1f).onCommitKey { doLog() },
-                singleLine = true,
+        // The same tag picker every other capture surface uses — chips you
+        // tap, "+ tag" for a new one. This was a bare text box, so tagging a
+        // pulse here meant typing names blind in a format nothing else used.
+        Column(Modifier.widthIn(max = 560.dp)) {
+            TagField(
+                value = tags,
+                onValueChange = { tags = it },
+                known = remember(store, tagRev) { store.tags() },
+                onCreateTag = { store.addTag(it) },
             )
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.height(12.dp))
             Button(onClick = doLog) { Text("Log pulse") }
         }
         Spacer(Modifier.height(20.dp))

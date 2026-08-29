@@ -51,6 +51,63 @@ object EusyncIdentity {
         return names
     }
 
+    private fun purgeFile(): File = File(
+        (System.getenv("XDG_CONFIG_HOME")?.takeIf { it.isNotBlank() }
+            ?: (System.getProperty("user.home") + "/.config")),
+        "eumeter/eusync-purge.json",
+    )
+
+    /**
+     * Writers eusync asked to PURGE — remove every row they ever wrote.
+     *
+     * EUMETER OWNS THE DATA, so eumeter does the removing; eusync's job was
+     * the roster and the confirmation. Same split as the phone, where eusync
+     * hands the writer id to eumeter rather than editing the record itself.
+     *
+     * File-first like the unshare seam: the desktop pair has no broadcasts,
+     * and a request file survives eumeter being closed when the decision was
+     * made. Consumed once acted on, so a purge never repeats.
+     */
+    fun takePurgeRequests(): List<String> {
+        val f = purgeFile()
+        if (!f.isFile) return emptyList()
+        val ids = runCatching {
+            val arr = JSONObject(f.readText()).optJSONArray("purge") ?: return emptyList()
+            (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { s -> s.isNotBlank() } }
+        }.getOrDefault(emptyList())
+        if (ids.isNotEmpty()) runCatching { f.delete() }
+        return ids
+    }
+
+    /**
+     * WHERE eusync is already carrying the record on this computer, if it
+     * is. Read straight from eusync's own rooms.json (the "main" row).
+     *
+     * eumeter used to show its first-run folder picker even when eusync had
+     * already set everything up moments earlier — the user had done the
+     * work and was asked to do it again, by hand, in a file dialog. If
+     * eusync knows the answer, eumeter should use it rather than ask.
+     *
+     * Returns null unless the folder actually exists: a stale config entry
+     * must not silently point eumeter at nothing.
+     */
+    fun recordDirFromEusync(): String? {
+        val f = File(
+            (System.getenv("XDG_CONFIG_HOME")?.takeIf { it.isNotBlank() }
+                ?: (System.getProperty("user.home") + "/.config")),
+            "eusync/rooms.json",
+        )
+        if (!f.isFile) return null
+        return runCatching {
+            val arr = org.json.JSONArray(f.readText())
+            (0 until arr.length())
+                .mapNotNull { arr.optJSONObject(it) }
+                .firstOrNull { it.optString("kind") == "main" }
+                ?.optString("localDir")
+                ?.takeIf { it.isNotBlank() && File(it).isDirectory }
+        }.getOrNull()
+    }
+
     /** The per-room name — by room uid first, by room name second (an
      *  in-place room reaches eusync only by name). */
     fun roomName(roomUid: String?, roomName: String?): Pair<String, Long>? {

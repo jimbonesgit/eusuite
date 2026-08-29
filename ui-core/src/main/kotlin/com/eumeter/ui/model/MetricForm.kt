@@ -133,6 +133,21 @@ data class MetricForm(
     val showValue: Boolean = true,
     /** Backup writes this metric's history as a readable exports/ file. */
     val exportAsFile: Boolean = false,
+
+    /**
+     * Config keys this form does not model, carried through untouched.
+     *
+     * [toConfigJson] builds the config from the fields above, so anything it
+     * has no field for was silently DELETED the moment a metric was edited —
+     * on both platforms, since this codec is shared. `goalExpr` is the live
+     * example: nothing authors one yet (docs/GOALBUILDER_SPEC.md is unbuilt)
+     * but the evaluator already honours it, so the first goal ever built
+     * would have been erased by the next visit to the editor.
+     *
+     * Populated by [metricFormOf] and re-emitted by [toConfigJson]. Keys the
+     * form DOES model are never in here — they'd overwrite the edit.
+     */
+    val unknownConfigKeys: Map<String, Any> = emptyMap(),
 ) {
     /**
      * The type actually STORED.
@@ -317,8 +332,46 @@ fun MetricForm.toConfigJson(): String {
     if (exportAsFile) obj.put("exportAsFile", true)
     // Only meaningful when the metric resets at all.
     if (resetMode != "none" && resetValue.isNotBlank()) obj.put("resetValue", resetValue)
+    // Keys this form has no field for, put back exactly as they were found.
+    // Never overwrite a key the form just wrote: the edit is the newer
+    // intent, and the carried copy is only there to preserve what the
+    // editor could not show.
+    for ((k, v) in unknownConfigKeys) if (!obj.has(k)) obj.put(k, v)
     return obj.toString()
 }
+
+/**
+ * Config keys [toConfigJson] knows how to write.
+ *
+ * Anything outside this set is carried verbatim through an edit rather than
+ * dropped — see [MetricForm.unknownConfigKeys]. Kept as a literal set (not
+ * derived from a sample write) because which keys get written depends on the
+ * metric's type and goal settings: a NUMERIC form emits none of the boolean
+ * keys, so deriving the set from one form would treat the others as unknown
+ * and duplicate them back.
+ */
+private val KNOWN_CONFIG_KEYS: Set<String> = setOf(
+    // numeric / integer / duration
+    "accumulate", "allowDecimals", "tapIncrement", "entryMethod",
+    "min", "max", "sliderScale", "enableStopwatch", "enableCountdown",
+    "countdownMinutes", "timers", "timerSound",
+    // goals (legacy key family)
+    "goalValue", "goalDirection", "goalCheckMode", "goalCount", "goalType",
+    "goalFrequencyCount", "goalFrequencyTarget",
+    // boolean
+    "tapMode", "tapMeans",
+    // multiple choice
+    "options", "allowFreeEntry", "satisfactionCount",
+    // note / todo
+    "noteColourMode", "noteLengthFull", "todoCleanup",
+    // alarm
+    "alarms", "alarmsOn", "alarmMessage", "alarmSound", "snoozeMinutes",
+    // periods
+    "resetMode", "resetValue", "entryBehavior", "periodHours", "periodResetAnchor",
+    "goalPeriodMode", "goalPeriodHours", "goalPeriodAnchor",
+    // presentation
+    "displayName", "showValue", "exportAsFile",
+)
 
 /** Numeric-family goal keys. [scaleThresholdBy] converts the entered unit to
  *  the stored one (durations are typed in minutes, stored in seconds). */
@@ -485,6 +538,15 @@ fun metricFormOf(
 
         showValue = cfg.optBoolean("showValue", true),
         exportAsFile = cfg.optBoolean("exportAsFile", false),
+
+        // Anything this form has no field for rides along so that saving the
+        // metric does not delete it — see [MetricForm.unknownConfigKeys].
+        unknownConfigKeys = buildMap {
+            for (key in cfg.keys()) {
+                if (key in KNOWN_CONFIG_KEYS) continue
+                put(key, cfg.get(key))
+            }
+        },
     )
 }
 

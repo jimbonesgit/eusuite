@@ -74,4 +74,23 @@ class VersionGraphTest {
         assertTrue(VersionGraph.parentsOf(null).isEmpty())
         assertTrue(VersionGraph.parentsOf(" , ").isEmpty())
     }
+
+    @Test
+    fun `two versions saved in the same millisecond resolve the same way everywhere`() {
+        // The stamp is a wall-clock millisecond, so two devices saving at
+        // once TIE. Without a tie-break the winner was whichever came first
+        // in the list — i.e. list order, which differs per device. Both
+        // sides then showed a different version as current, which is exactly
+        // what this analysis exists to prevent.
+        val a = VersionGraph.V(uid = "aaaa", parents = listOf("root"), stamp = 100L, writerId = "w1")
+        val b = VersionGraph.V(uid = "bbbb", parents = listOf("root"), stamp = 100L, writerId = "w2")
+        val root = VersionGraph.V(uid = "root", parents = emptyList(), stamp = 50L, writerId = "w1")
+
+        val oneOrder = VersionGraph.analyze(listOf(root, a, b))
+        val otherOrder = VersionGraph.analyze(listOf(root, b, a))
+
+        assertEquals(oneOrder.currentUid, otherOrder.currentUid)
+        assertEquals(oneOrder.buriedTipUids, otherOrder.buriedTipUids)
+    }
+
 }

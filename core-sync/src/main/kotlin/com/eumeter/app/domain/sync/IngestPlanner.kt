@@ -34,6 +34,7 @@ object IngestPlanner {
         "surveys",
         "surveyQuestions",
         "metrics",
+        "tags",
         "rooms",
         "roomSessions",
         "surveyResponses",

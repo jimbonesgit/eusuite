@@ -169,6 +169,12 @@ object SyncRowCodec {
         uid = uid, updatedAt = row.stamp(), writerId = row.writer(),
     )
 
+    fun tag(row: JSONObject, uid: String) = TagEntity(
+        name = row.reqStr("name", "tags"),
+        deletedAt = row.lng("deletedAt"),
+        uid = uid, updatedAt = row.stamp(), writerId = row.writer(),
+    )
+
     fun survey(row: JSONObject, uid: String) = SurveyEntity(
         title = row.reqStr("title", "surveys"),
         description = row.str("description"),

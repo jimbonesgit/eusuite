@@ -82,6 +82,10 @@ object Net {
     /** The user-facing failure text: the exception chain, and — when the
      *  failure smells like blocked network — what the phone says is wrong. */
     fun describeFailure(context: Context, e: Throwable, background: Boolean): String {
+        // A revocation is not a fault: nothing broke, this device was
+        // removed. Saying it plainly beats an error chain that reads like a
+        // bug and sends someone hunting for a network problem.
+        (e as? RevokedException)?.let { return it.message ?: "This device was removed." }
         val chain = errorChain(e)
         var cur: Throwable? = e
         while (cur != null) {

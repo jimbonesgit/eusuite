@@ -1276,7 +1276,7 @@ fun PulseOverlay(
                     // Word + hue swatch side by side.
                     // Recorded time — the retroactive correction, right on the patch.
                     annotatingEntry?.let { ae ->
-                        com.eumeter.app.ui.components.EntryTimeField(
+                        com.eumeter.ui.time.EntryTimeField(
                             timestamp   = ae.originTimestamp,
                             tzOffsetMin = null,
                             onApply     = { newTs ->

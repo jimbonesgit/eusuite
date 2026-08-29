@@ -263,9 +263,17 @@ class HomeAdapter(private val store: DesktopStore) {
             .mapIndexedNotNull { index, row ->
                 val id = row.lngOrNull("id") ?: (index + 1).toLong()
                 id to RoomDoorInfo(
-                    name = row.metricLabel(),
-                    bannerColorHex = row.strOrNull("bannerColorHex")
-                        ?: row.strOrNull("colorHex"),
+                    // A ROOM's name is its name — metricLabel() belongs to
+                    // metrics and strips a de-dupe suffix rooms never have.
+                    name = row.optString("name").ifBlank { "Room" },
+                    // The colour lives inside the room's CONFIG blob, not as
+                    // a column. Reading a top-level field found nothing, so
+                    // every door drew in the default instead of its own
+                    // colour, however many times the record had it.
+                    bannerColorHex = runCatching {
+                        JSONObject(row.strOrNull("config") ?: "{}")
+                            .optString("bannerColorHex").takeIf { it.isNotBlank() }
+                    }.getOrNull(),
                     sessionActive = row.optString("uid") in sessions,
                     sessionPaused = false,
                 )

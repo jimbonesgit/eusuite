@@ -21,6 +21,7 @@ sealed class BackupState {
 @HiltViewModel
 class BackupViewModel @Inject constructor(
     private val runner: BackupRunner,
+    private val quickPush: com.eumeter.app.domain.usecase.QuickPushUseCase,
 ) : ViewModel() {
 
     /** Mirrors the process-scoped runner: reopening Settings mid-run shows the
@@ -36,7 +37,21 @@ class BackupViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, BackupState.Idle)
 
+    /** The FULL check: write the whole record, then hand off to eusync. */
     fun startBackup() = runner.start("manual")
+
+    /**
+     * The QUICK exchange: commit whatever this device has just written, then
+     * ask eusync for everyone else's recent work. Journals both ways, no
+     * walk — seconds rather than the full pass's minutes, which is why it is
+     * the default the sync button means.
+     */
+    fun requestQuickSync() {
+        quickPush.request("sync-button")
+        // force: a press means now, whatever an automatic pull did a moment
+        // ago.
+        quickPush.requestPull("sync-button", force = true)
+    }
 
     fun acknowledge() = runner.acknowledge()
 }

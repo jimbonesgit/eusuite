@@ -13,14 +13,21 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Assignment
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Label
 import androidx.compose.material.icons.outlined.MeetingRoom
 import androidx.compose.material.icons.outlined.RadioButtonChecked
 import androidx.compose.material.icons.outlined.Refresh
+import com.eumeter.desktop.store.EusyncCall
+import androidx.compose.ui.draw.rotate
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Settings
@@ -38,12 +45,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
@@ -102,6 +111,7 @@ enum class Tab(val label: String, val icon: ImageVector) {
     METRICS("Metrics", Icons.Outlined.Checklist),
     SURVEYS("Surveys", Icons.Outlined.Assignment),
     PULSE("Pulse", Icons.Outlined.RadioButtonChecked),
+    TAGS("Tags", Icons.Outlined.Label),
     ROOMS("Rooms", Icons.Outlined.MeetingRoom),
     SETTINGS("Settings", Icons.Outlined.Settings),
 }
@@ -154,6 +164,16 @@ fun Root() {
                             cfg.remove("sharedLive")
                             put("config", cfg.toString())
                         }
+                    }
+                }
+            }
+            // eusync may have asked to PURGE A WRITER while we were closed —
+            // eumeter owns the data, so eumeter does the removing (the same
+            // split as the phone, where eusync hands over the writer id).
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    for (wid in com.eumeter.desktop.store.EusyncIdentity.takePurgeRequests()) {
+                        store.purgeWriter(wid)
                     }
                 }
             }
@@ -268,6 +288,21 @@ class OpenRoomHandle(val name: String, val store: DesktopStore)
 fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
     var tab by remember { mutableStateOf(Tab.HOME) }
     val scope = rememberCoroutineScope()
+    // Where we have BEEN. The rules live in BackTrail (and are tested
+    // there); this only feeds it and acts on what it says.
+    val trail = remember { BackTrail() }
+    // Re-read after every navigation so the back button appears and hides
+    // with the trail — a plain class holds no snapshot state of its own.
+    var trailDepth by remember { mutableStateOf(0) }
+    // Rooms are addressed by FOLDER PATH in the trail: the handle is a new
+    // object on every entry, so identity would make "the same room" look
+    // like a different place each time.
+    val roomKeyOf = { r: OpenRoomHandle? -> r?.store?.folder?.absolutePath }
+    // One store per room folder, kept for the session, plus the name each
+    // was entered under — walking back INTO a room has to name it again,
+    // and the folder name is not always what the room is called.
+    val roomStores = remember { mutableMapOf<String, DesktopStore>() }
+    val roomNames = remember { mutableMapOf<String, String>() }
     val rev by store.revision.collectAsState()
     var openRoom by remember { mutableStateOf<OpenRoomHandle?>(null) }
     // Set when a home panel asks for a specific standing note, so the
@@ -278,6 +313,116 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
     // A panel double-tapped on the home grid asks for that metric's history.
     var openDataUid by remember { mutableStateOf<String?>(null) }
     var railExpanded by remember { mutableStateOf(Prefs.railExpanded()) }
+
+    /**
+     * Go somewhere, remembering where we stood. Navigating to the place you
+     * are already in is not a move, so it never grows the trail — otherwise
+     * clicking the current tab would make back do nothing visible.
+     *
+     * The trail is capped: it exists to walk back a few steps, not to hold a
+     * session's entire wandering.
+     */
+    fun goTo(next: Tab, room: OpenRoomHandle? = openRoom) {
+        val from = BackTrail.Place(tab, roomKeyOf(openRoom))
+        val to = BackTrail.Place(next, roomKeyOf(room))
+        if (!trail.push(from, to)) return
+        trailDepth = trail.size
+        tab = next
+        openRoom = room
+    }
+
+    // A screen that is showing a SUB-SCREEN of its own (a metric's history,
+    // a survey being taken) publishes how to leave it here. Back then means
+    // "out of this inner view" before it means "to the previous tab" —
+    // which is what a back button means everywhere else, and what the phone
+    // does. Without it, backing out of a metric's history would jump to
+    // another tab while that history stayed open underneath.
+    // Held WITH the tab that published it. On a tab switch Compose composes
+    // the new screen before disposing the old one, so a bare slot would be
+    // cleared by the departing screen's onDispose right after the arriving
+    // one filled it — and back would silently do the wrong thing. Tagging
+    // the tab makes a stale report identifiable and ignorable.
+    var innerBack by remember { mutableStateOf<Pair<Tab, () -> Unit>?>(null) }
+    val activeInnerBack = innerBack?.takeIf { it.first == tab }?.second
+
+    /** Forget any deep-open request — it belongs to the screen being left. */
+    fun clearDeepOpens() {
+        openStandingUid = null
+        openSurveyId = null
+        openDataUid = null
+    }
+
+    /** Put us in [place], reopening its room if it had one. */
+    fun land(place: BackTrail.Place) {
+        tab = place.tab
+        openRoom = place.roomKey?.let { key ->
+            // Same handle as before when the room is still open; otherwise
+            // the one cached for that folder. A key with no store left is
+            // treated as the main record rather than as a broken room.
+            if (roomKeyOf(openRoom) == key) openRoom
+            else roomStores[key]?.let { OpenRoomHandle(roomNames[key] ?: "room", it) }
+        }
+        trailDepth = trail.size
+        // Carrying a deep-open backwards would re-open the note or survey we
+        // just backed out of, so back would refuse to move.
+        clearDeepOpens()
+    }
+
+    // THE SYNC ACT, in one place. Two buttons offer it — the top strip's
+    // (reachable from every tab) and the home row's (so the four controls
+    // match the phone's) — and both must be the same act, spin the same
+    // way, and never run twice at once.
+    var syncing by remember { mutableStateOf(false) }
+    // The home controls live in the greeting strip (one row of icons, as on
+    // the phone) but act on the home GRID, which owns their state. The strip
+    // raises a flag; LayoutGridScreen lowers it once acted on.
+    var openNewMetric by remember { mutableStateOf(false) }
+    var openLayoutMenu by remember { mutableStateOf(false) }
+    // One list for the whole window: the capture strip writes into it, the
+    // home grid shows it. Two instances would mean captures acknowledged
+    // nowhere.
+    val recent = remember { com.eumeter.desktop.store.RecentActions() }
+    fun doSync() {
+        if (syncing) return
+        syncing = true
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                val thorough = Prefs.syncMode() == "full"
+                // Hand eusync everything written so far, then let it carry.
+                runCatching { store.save() }
+                val asked = EusyncCall.requestSync(thorough)
+                // Give the carry a moment to land before reading back, so a
+                // quick exchange shows the other device's work on THIS press
+                // rather than the next one.
+                if (asked) kotlinx.coroutines.delay(1500)
+                runCatching { store.load() }
+            }
+            syncing = false
+        }
+    }
+
+    /** One step back: out of an inner view first, otherwise to where we were. */
+    fun goBack() {
+        activeInnerBack?.let { it(); return }
+        land(trail.pop() ?: return)
+    }
+
+    /**
+     * LEAVE THE ROOM, back to whatever was on screen before the door.
+     *
+     * Not "go to Home": you may have walked in from the Rooms list, or from
+     * a home grid that carried the door, and dropping you on the main home
+     * grid instead of where you came from is the exact complaint the phone
+     * does not have. So this WINDS THE TRAIL BACK past every place that was
+     * inside the room — tab-hopping within a room leaves entries too, and
+     * popping only one would just move you to another room tab.
+     *
+     * If the trail somehow holds nothing outside the room (a session that
+     * began inside one), main Home is the honest fallback.
+     */
+    fun leaveRoom() {
+        land(trail.popOutOfRoom() ?: BackTrail.Place(Tab.HOME, null))
+    }
     // Timers and stopwatches. One keeper for the whole app: a run belongs to
     // this machine, not to whichever screen happened to start it.
     val timeKeeper = remember(store) {
@@ -305,7 +450,6 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
             )
         }
     }
-    val roomStores = remember { mutableMapOf<String, DesktopStore>() }
     fun openRoomDir(dir: File, name: String) {
         val rs = roomStores.getOrPut(dir.absolutePath) {
             DesktopStore(
@@ -326,17 +470,20 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                 s.startWatching()
             }
         }
-        openRoom = OpenRoomHandle(name, rs)
         // A room is a ROOM, not its history. Entering one lands on that
         // room's own home grid — the arrangement its participants made —
         // exactly as walking into it does on the phone. Previously this
         // forced Tab.LOG, so every door opened onto a list of past entries
         // instead of the room itself.
-        tab = Tab.HOME
+        //
+        // Through goTo, so backing out of a room returns to the screen the
+        // door was on — the Rooms list, or the home grid that carried it.
+        roomNames[dir.absolutePath] = name
+        goTo(Tab.HOME, OpenRoomHandle(name, rs))
     }
 
     // ── Keyboard shortcuts ────────────────────────────────────────────────
-    // Ctrl+1..8 jump to a tab · Ctrl+PageUp/PageDown cycle tabs ·
+    // Ctrl+1..9,0 jump to a tab · Ctrl+PageUp/PageDown cycle tabs ·
     // Ctrl+R / F5 refresh from the folder. Field-level commits (Ctrl+Enter,
     // Ctrl+S) live on their editors.
     androidx.compose.runtime.DisposableEffect(store) {
@@ -349,6 +496,10 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
             androidx.compose.ui.input.key.Key.Six,
             androidx.compose.ui.input.key.Key.Seven,
             androidx.compose.ui.input.key.Key.Eight,
+            androidx.compose.ui.input.key.Key.Nine,
+            // Ctrl+0 is the tenth tab, the way a browser reads 0 as "the
+            // last one" — the row of digits runs out before the tabs do.
+            androidx.compose.ui.input.key.Key.Zero,
         )
         fun refresh() {
             scope.launch { withContext(Dispatchers.IO) { store.load() } }
@@ -358,16 +509,23 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
             if (e.key == androidx.compose.ui.input.key.Key.F5) {
                 refresh(); return@handler true
             }
+            // Alt+Left goes back, the gesture every browser and file manager
+            // on this desktop already answers to. Not Ctrl+Left: inside a
+            // note that is word-wise cursor movement, and taking it would
+            // break editing on the screen the button matters most on.
+            if (e.isAltPressed && e.key == androidx.compose.ui.input.key.Key.DirectionLeft) {
+                goBack(); return@handler true
+            }
             if (!e.isCtrlPressed) return@handler false
             val digit = digitKeys.indexOf(e.key)
             when {
-                digit in Tab.entries.indices -> { tab = Tab.entries[digit]; true }
+                digit in Tab.entries.indices -> { goTo(Tab.entries[digit]); true }
                 e.key == androidx.compose.ui.input.key.Key.R -> { refresh(); true }
                 e.key == androidx.compose.ui.input.key.Key.PageDown -> {
-                    tab = Tab.entries[(tab.ordinal + 1) % Tab.entries.size]; true
+                    goTo(Tab.entries[(tab.ordinal + 1) % Tab.entries.size]); true
                 }
                 e.key == androidx.compose.ui.input.key.Key.PageUp -> {
-                    tab = Tab.entries[(tab.ordinal + Tab.entries.size - 1) % Tab.entries.size]; true
+                    goTo(Tab.entries[(tab.ordinal + Tab.entries.size - 1) % Tab.entries.size]); true
                 }
                 else -> false
             }
@@ -401,7 +559,7 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                     Tab.entries.forEach { t ->
                         NavigationRailItem(
                             selected = tab == t,
-                            onClick = { tab = t },
+                            onClick = { goTo(t) },
                             icon = { Icon(t.icon, contentDescription = t.label) },
                             label = { Text(t.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         )
@@ -439,6 +597,26 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                         }
                         Spacer(Modifier.width(8.dp))
                     }
+                    // BACK — one step, to wherever you actually came from.
+                    // Subtle by design: it is a way out, not a thing to
+                    // look at, so it wears the quiet variant tint and only
+                    // appears once there is somewhere behind you. On the
+                    // first screen of a session there is nothing to undo,
+                    // and an always-visible dead arrow is worse than none.
+                    if (trailDepth > 0 || activeInnerBack != null) {
+                        IconButton(
+                            onClick = { goBack() },
+                            modifier = Modifier.size(36.dp).handCursor(),
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Outlined.ArrowBack,
+                                contentDescription = "Back",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        Spacer(Modifier.width(4.dp))
+                    }
                     // The phone's greeting, verbatim: date BELOW the
                     // message, titleLarge over bodyMedium, same colours. I
                     // had reflowed it onto one line at smaller sizes to save
@@ -460,16 +638,77 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                     // nothing to say, and Settings already reports it for
                     // the times you actually want to check — the phone does
                     // the same.
+                    //
+                    // ONE ROW OF ICONS, as on the phone: + · sync · gear,
+                    // all beside the greeting. They used to be split across
+                    // two rows — sync here, + and gear on the grid's own
+                    // header — which drew the sync circle twice and cost the
+                    // home area a second band of chrome.
+                    //
+                    // + and the gear are HOME'S controls (a new metric, this
+                    // grid's layout), so they appear only on Home; sync is
+                    // every tab's and always shows.
+                    if (tab == Tab.HOME) {
+                        IconButton(
+                            onClick = { openNewMetric = true },
+                            modifier = Modifier.size(32.dp).handCursor(),
+                        ) {
+                            Icon(
+                                Icons.Outlined.Add,
+                                contentDescription = "New metric",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                    // SYNC — the one control eumeter keeps for the carrying.
+                    // It writes what is pending, asks eusync to carry (quick
+                    // by default; Settings can make it a full check), then
+                    // reads the folder back so anything that arrived is on
+                    // screen. eusync owns the schedule; this is "do it now".
+                    val syncSpin = androidx.compose.animation.core
+                        .rememberInfiniteTransition(label = "sync-spin")
+                    val syncAngle by syncSpin.animateFloat(
+                        initialValue = 0f,
+                        targetValue = 360f,
+                        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                            animation = androidx.compose.animation.core.tween(
+                                1100,
+                                easing = androidx.compose.animation.core.LinearEasing,
+                            ),
+                        ),
+                        label = "sync-angle",
+                    )
                     IconButton(
-                        onClick = { scope.launch { withContext(Dispatchers.IO) { store.load() } } },
+                        onClick = { doSync() },
                         modifier = Modifier.size(32.dp),
                     ) {
                         Icon(
-                            Icons.Outlined.Refresh,
-                            contentDescription = "Refresh",
+                            Icons.Outlined.Sync,
+                            contentDescription =
+                                if (Prefs.syncMode() == "full") "Full check" else "Quick sync",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(18.dp)
+                                .then(
+                                    if (syncing) Modifier.rotate(syncAngle) else Modifier,
+                                ),
                         )
+                    }
+                    // GEAR LAST — the row's escape hatch, where a hand
+                    // reaches for it. Opens the grid's own menu (layout
+                    // import, then Settings), which is anchored under here.
+                    if (tab == Tab.HOME) {
+                        IconButton(
+                            onClick = { openLayoutMenu = true },
+                            modifier = Modifier.size(32.dp).handCursor(),
+                        ) {
+                            Icon(
+                                Icons.Outlined.Settings,
+                                contentDescription = "Settings",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
                     }
                 }
                 // A pre-sync warning is real and must not be silent, but it
@@ -498,7 +737,7 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                     RoomModeHeader(
                         store = room!!.store,
                         roomName = room.name,
-                        onExit = { openRoom = null },
+                        onExit = { leaveRoom() },
                     )
                 }
                 // weight(1f): the tab content takes the space that is left
@@ -517,11 +756,11 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                             },
                             onOpenNote = { metricUid ->
                                 openStandingUid = metricUid
-                                tab = Tab.STANDING
+                                goTo(Tab.STANDING)
                             },
                             onTakeSurvey = { surveyId ->
                                 openSurveyId = surveyId
-                                tab = Tab.SURVEYS
+                                goTo(Tab.SURVEYS)
                             },
                             timerStates = timerStates,
                             onTimerStart = { metricId, targetMs ->
@@ -544,8 +783,14 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                             },
                             onViewMetric = { metricUid ->
                                 openDataUid = metricUid
-                                tab = Tab.METRICS
+                                goTo(Tab.METRICS)
                             },
+                            onOpenSettings = { goTo(Tab.SETTINGS) },
+                            openNewMetric = openNewMetric,
+                            onNewMetricHandled = { openNewMetric = false },
+                            openLayoutMenu = openLayoutMenu,
+                            onLayoutMenuHandled = { openLayoutMenu = false },
+                            recent = recent,
                             // Reading a room's record means opening THAT ROOM'S
                             // folder — under full physical separation the room
                             // folder is the sole record of its room, so the main
@@ -573,6 +818,13 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                             contentStore,
                             initialDataUid = openDataUid,
                             onConsumedInitial = { openDataUid = null },
+                            onInnerBackChange = { cb ->
+                                // Only ever overwrite our OWN entry: a
+                                // departing screen clearing the slot must
+                                // not wipe what the arriving one just set.
+                                if (cb != null) innerBack = Tab.METRICS to cb
+                                else if (innerBack?.first == Tab.METRICS) innerBack = null
+                            },
                             timerStates = timerStates,
                             onTimerStart = { id, target -> timeKeeper.start(id, target) },
                             onTimerStop = { id -> timeKeeper.stopAndLog(id) },
@@ -590,8 +842,20 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                             contentStore,
                             initialSurveyId = openSurveyId,
                             onConsumedInitial = { openSurveyId = null },
+                            onInnerBackChange = { cb ->
+                                // Only ever overwrite our OWN entry: a
+                                // departing screen clearing the slot must
+                                // not wipe what the arriving one just set.
+                                if (cb != null) innerBack = Tab.SURVEYS to cb
+                                else if (innerBack?.first == Tab.SURVEYS) innerBack = null
+                            },
                         )
                         Tab.PULSE -> PulseScreen(contentStore)
+                        // The vocabulary is the MAIN record's, never a
+                        // room's: a room folder has no tag registry of its
+                        // own, and offering to edit one there would write
+                        // tags into a record that cannot hold them.
+                        Tab.TAGS -> TagsScreen(store)
                         Tab.ROOMS -> RoomsScreen(store, openRoom?.store?.folder?.absolutePath) { dir, name -> openRoomDir(dir, name) }
                         Tab.SETTINGS -> SettingsScreen(store, onRelink)
                     }
@@ -640,8 +904,9 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                     // to the grid — "take me home" should not strand you
                     // one level in.
                     onGoHome = if (tab != Tab.HOME || inRoom) {
-                        { openRoom = null; tab = Tab.HOME }
+                        { goTo(Tab.HOME, room = null) }
                     } else null,
+                    recent = recent,
                 )
             }
         }

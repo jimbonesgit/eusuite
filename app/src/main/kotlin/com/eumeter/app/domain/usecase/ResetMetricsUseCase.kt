@@ -52,6 +52,7 @@ import javax.inject.Inject
  */
 class ResetMetricsUseCase @Inject constructor(
     private val metricRepository: MetricRepository,
+    private val metricDao: com.eumeter.app.data.local.dao.MetricDao,
 ) {
 
     suspend operator fun invoke() {
@@ -59,10 +60,31 @@ class ResetMetricsUseCase @Inject constructor(
         val metrics  = metricRepository.observeActive().first()
         val entries  = metricRepository.observeAllEntries().first()
         val byMetric = entries.groupBy { it.metricId }
+        // A metric's PORTABLE identity. The local row id is autoincrement
+        // and differs on every device, so it can play no part in an
+        // identity two devices must agree on.
+        val metricUids = metricDao.getAllForBackup().associate { it.id to it.uid }
 
         for (metric in metrics) {
             val cfg = safeCfg(metric.config)
-            if (!needsResetEntries(metric, cfg)) continue
+            if (!needsResetEntries(metric, cfg)) {
+                // RESETS WITHDRAWN. This metric no longer resets — either
+                // the user turned it off here, or they turned it off on
+                // another device and that config has just arrived (metric
+                // config is synced and settles by last-writer-wins, so the
+                // two devices agree without anyone reconciling it by hand).
+                //
+                // The boundaries it already wrote are now wrong: they still
+                // cut the metric's history into periods it no longer has,
+                // so a standing note would keep clearing itself and a total
+                // would keep starting over. Withdraw them.
+                //
+                // Soft-deleted, never hard: a tombstone is what propagates,
+                // so the other device stops honouring them too instead of
+                // helpfully re-sending them back.
+                retireResets(byMetric[metric.id].orEmpty())
+                continue
+            }
 
             val metricEntries  = byMetric[metric.id] ?: emptyList()
             val lastUserEntry  = metricEntries
@@ -85,10 +107,44 @@ class ResetMetricsUseCase @Inject constructor(
             // A reset entry at or after this boundary already exists — skip.
             if (lastResetEntry != null && lastResetEntry.timestamp >= resetTs) continue
 
+            // ...and the same check by IDENTITY, which is what catches the
+            // cross-device case the timestamp test cannot see.
+            //
+            // Another device's reset for THIS boundary may already have been
+            // ingested with a timestamp that is not the newest (a later user
+            // entry can sit after it, e.g. the to-do carry-over row, or an
+            // edit made before this device caught up). The "latest reset is
+            // at or after the boundary" test then reads as "no reset yet"
+            // and this device writes a second one. Asking whether this exact
+            // reset already exists is the question that actually matters.
+            // The offset AT THE BOUNDARY, not "now": the boundary is where
+            // the period actually turned over, and asking the zone about
+            // that instant also gets DST right — a reset either side of a
+            // clock change keeps the calendar date the person lived.
+            val boundaryOffsetMin =
+                com.eumeter.app.domain.currentTzOffsetMin(resetTs)
+            val derivedUid = metricUids[metric.id]
+                ?.takeIf { it.isNotBlank() }
+                ?.let {
+                    com.eumeter.app.domain.sync.SyncStamp
+                        .resetUid(it, resetTs, boundaryOffsetMin)
+                }
+            if (derivedUid != null && metricEntries.any { it.uid == derivedUid }) continue
+
+            // DERIVED IDENTITY (see SyncStamp.resetUid). Every device works
+            // out this same boundary from the same settings and writes its
+            // own reset row; giving that row an identity derived from the
+            // metric and the boundary is what makes those independent
+            // writes converge into ONE row instead of multiplying per
+            // device. Blank metric uid (pre-sync row) falls back to a
+            // random uid — no worse than before, and it converges once the
+            // metric itself has an identity.
+            val resetUid = derivedUid
             metricRepository.insertEntry(
                 MetricEntry(
                     metricId  = metric.id,
                     timestamp = resetTs,
+                    uid       = resetUid,
                     // Reset value: read from config if the user has set one; otherwise
                     // use the type default (false for BOOLEAN, null for all other types).
                     valueBool    = if (metric.inputType == Metric.InputType.BOOLEAN)
@@ -129,6 +185,25 @@ class ResetMetricsUseCase @Inject constructor(
         }
 
         cleanupTodos(metrics, byMetric, now)
+    }
+
+    /**
+     * Withdraw automatic reset boundaries a metric no longer has.
+     *
+     * Only AUTOMATIC ones: a row whose uid was derived by
+     * [SyncStamp.resetUid] is a boundary this code wrote, so this code may
+     * take it back. A reset row with an ordinary uid was written by
+     * something else — the note editor's "submit", which logs the note and
+     * clears it deliberately — and that is a user's act, not a setting.
+     * Deleting those would erase a real event.
+     */
+    private suspend fun retireResets(entries: List<MetricEntry>) {
+        entries.asSequence()
+            .filter { it.isReset }
+            .filter { e ->
+                e.uid?.let { com.eumeter.app.domain.sync.SyncStamp.isResetUid(it) } == true
+            }
+            .forEach { runCatching { metricRepository.deleteEntry(it) } }
     }
 
     /**

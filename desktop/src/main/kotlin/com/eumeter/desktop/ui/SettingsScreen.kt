@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -24,6 +25,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.eumeter.app.domain.sync.SyncStamp
+import androidx.compose.foundation.clickable
+import com.eumeter.desktop.store.EusyncCall
+import com.eumeter.desktop.model.formatAt
 import com.eumeter.desktop.store.DesktopStore
 import com.eumeter.desktop.store.Prefs
 import kotlinx.coroutines.Dispatchers
@@ -43,6 +47,15 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
         Text("Folder", style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.primary)
         Text(store.folder.absolutePath, style = MaterialTheme.typography.bodyMedium)
+        // Sync times live HERE, not in the top strip: when a sync has worked
+        // there is nothing to announce, and the times only matter on the
+        // occasions you come looking. Same placement as the phone.
+        Text(
+            "last read ${formatAt(store.lastLoadedAt, null, "HH:mm:ss")}" +
+                (if (store.lastSavedAt > 0) "  ·  last saved ${formatAt(store.lastSavedAt, null, "HH:mm:ss")}" else ""),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         // Say what IS true: only claim eusync is carrying the record when its
         // registry actually has a record entry — never imply setup that hasn't
         // happened (the two apps' stories must agree).
@@ -89,6 +102,152 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
             Button(onClick = {
                 scope.launch { withContext(Dispatchers.IO) { store.load() } }
             }) { Text("Refresh now") }
+        }
+
+        Spacer(Modifier.height(24.dp))
+        // ── The sync button ──────────────────────────────────────────────
+        // NO SCHEDULE HERE, deliberately. All sync and backup is eusync's,
+        // through and through (Jim): it runs its own timer and it is the
+        // app that knows about carriers, rooms and endpoints. eumeter keeps
+        // exactly one convenience control — the circle at the top — and the
+        // only thing it needs to be told is which of the two speeds it
+        // means.
+        Text("Sync", style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary)
+        Text(
+            "eumeter records; eusync carries. Your record is written here as " +
+                "you use the app, and eusync picks it up on its own schedule " +
+                "— set that in eusync. This chooses what the sync button at " +
+                "the top of the window asks for.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(6.dp))
+        var syncMode by remember { mutableStateOf(Prefs.syncMode()) }
+        listOf(
+            "quick" to ("Quick sync" to
+                "Exchanges just what changed recently — a few seconds."),
+            "full" to ("Full check" to
+                "Compares every file on both sides. Use it when you want to " +
+                    "be certain nothing is missing."),
+        ).forEach { (value, text) ->
+            val (label, blurb) = text
+            Row(
+                verticalAlignment = androidx.compose.ui.Alignment.Top,
+                modifier = Modifier.fillMaxWidth().handCursor()
+                    .clickable { Prefs.setSyncMode(value); syncMode = value },
+            ) {
+                androidx.compose.material3.RadioButton(
+                    selected = syncMode == value,
+                    onClick = { Prefs.setSyncMode(value); syncMode = value },
+                )
+                Column(Modifier.padding(top = 12.dp)) {
+                    Text(label, style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        blurb,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        // BOTH SPEEDS, always reachable — whichever is the default, the
+        // other is one click away. Same pair eusync itself offers.
+        var syncSaid by remember { mutableStateOf<String?>(null) }
+        Row {
+            OutlinedButton(onClick = {
+                scope.launch {
+                    syncSaid = withContext(Dispatchers.IO) {
+                        runCatching { store.save() }
+                        if (EusyncCall.requestSync(thorough = false)) {
+                            kotlinx.coroutines.delay(1500)
+                            runCatching { store.load() }
+                            "asked eusync for a quick sync"
+                        } else "eusync isn't installed — nothing was carried"
+                    }
+                }
+            }) { Text("Quick sync now") }
+            Spacer(Modifier.width(12.dp))
+            OutlinedButton(onClick = {
+                scope.launch {
+                    syncSaid = withContext(Dispatchers.IO) {
+                        runCatching { store.save() }
+                        if (EusyncCall.requestSync(thorough = true)) {
+                            kotlinx.coroutines.delay(1500)
+                            runCatching { store.load() }
+                            "asked eusync for a full check"
+                        } else "eusync isn't installed — nothing was carried"
+                    }
+                }
+            }) { Text("Full check now") }
+        }
+        Spacer(Modifier.height(12.dp))
+        // IS EUSYNC ACTUALLY THERE? Say so plainly.
+        //
+        // Everything above talks TO eusync, and eumeter never stated whether
+        // anything was on the other end. A sync button that quietly does
+        // nothing because the carrier was never installed is
+        // indistinguishable from one that works.
+        //
+        // Recomputed on each visit rather than remembered: eusync can be
+        // started or quit while this window sits open, and a cached answer
+        // would be the stalest thing on the screen.
+        val eusyncRunning = EusyncCall.available()
+        Text(
+            when {
+                !EusyncCall.installed() && !eusyncRunning ->
+                    "eusync isn't installed, so nothing is carrying your " +
+                        "record — it stays on this computer only. Everything " +
+                        "you record is safe; it just doesn't travel yet."
+                eusyncRunning ->
+                    "eusync is running in your tray and carrying your record " +
+                        "in the background."
+                else ->
+                    "eusync is installed but not running. The button below " +
+                        "starts it; a sync from here starts it too, so you " +
+                        "don't have to keep it open."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = if (!EusyncCall.installed() && !eusyncRunning) WarmError
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(6.dp))
+        // STRAIGHT THERE. Everything about carriers, rooms, devices,
+        // conflicts and the schedule lives in eusync, and until now eumeter
+        // could only NAME it — the user had to go find a tray icon. One
+        // button, and it works whether eusync is already in the tray (knock
+        // on its socket to raise the window) or not running at all (launch
+        // it).
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Button(
+                onClick = {
+                    scope.launch {
+                        syncSaid = withContext(Dispatchers.IO) {
+                            if (EusyncCall.open()) null
+                            else "eusync isn't installed on this computer"
+                        }
+                    }
+                },
+                modifier = Modifier.handCursor(),
+            ) { Text("Open eusync") }
+            Spacer(Modifier.width(12.dp))
+            Text(
+                "Carriers, shared rooms, devices, conflicts and the sync " +
+                    "schedule all live there.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        // Say what happened. A button that silently does nothing when eusync
+        // is closed is the same failure as the old "Done with these".
+        syncSaid?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
         }
 
         Spacer(Modifier.height(24.dp))
@@ -217,8 +376,9 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
         Text("Keyboard shortcuts", style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.primary)
         listOf(
-            "Ctrl+1…8" to "switch section",
+            "Ctrl+1…9, Ctrl+0" to "switch section",
             "Ctrl+PageUp / PageDown" to "previous / next section",
+            "Alt+Left" to "back to where you came from",
             "Ctrl+R  ·  F5" to "refresh from the folder",
             "Ctrl+Enter" to "capture (quick note, pulse)",
             "Ctrl+S" to "save a standing-note version",

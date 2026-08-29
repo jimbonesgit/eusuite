@@ -8,6 +8,9 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -19,6 +22,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -35,6 +49,10 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.unit.dp
+import com.eumeter.ui.model.containsTag
+import com.eumeter.ui.model.formatTags
+import com.eumeter.ui.model.parseTags
+import com.eumeter.ui.model.tagToken
 
 /** Hand cursor on hover — clickables should look clickable on a desktop. */
 fun Modifier.handCursor(): Modifier = pointerHoverIcon(PointerIcon.Hand)
@@ -50,6 +68,21 @@ fun Modifier.onCommitKey(
 ): Modifier = onPreviewKeyEvent { e ->
     val wanted = if (saveStyle) Key.S else Key.Enter
     if (e.type == KeyEventType.KeyDown && e.isCtrlPressed && e.key == wanted && enabled) {
+        action()
+        true
+    } else {
+        false
+    }
+}
+
+/**
+ * Enter commits, for SINGLE-LINE fields where Enter has no other job —
+ * the desktop's ImeAction.Done, which is what the phone puts on the same
+ * fields. (Multi-line composers use [onCommitKey]'s Ctrl+Enter instead,
+ * because there Enter has to mean "new line".)
+ */
+fun Modifier.onEnterKey(action: () -> Unit): Modifier = onPreviewKeyEvent { e ->
+    if (e.type == KeyEventType.KeyDown && e.key == Key.Enter) {
         action()
         true
     } else {
@@ -84,17 +117,83 @@ fun EditCaptureDialog(
     textLabel: String?,
     initialText: String,
     initialTags: String,
+    /** Tags already in the record, offered as chips. */
+    knownTags: List<String> = emptyList(),
+    /** Persists a newly typed tag to the tag list, as the phone does. */
+    onCreateTag: ((String) -> Unit)? = null,
+    /**
+     * THE VALUE, for rows that have one — a metric entry's number or text.
+     * Null when the row kind has no value to edit (a note, a hue), which is
+     * why the field is absent rather than empty in those cases.
+     */
+    valueLabel: String? = null,
+    initialValue: String = "",
+    /**
+     * WHEN IT WAS RECORDED, and the offset it was recorded at. The phone has
+     * had a wheel for this since the log gained editing; the desktop could
+     * change a note's words but never the moment it belonged to, which is
+     * the correction people actually need after logging something late.
+     *
+     * Null timestamp = this row kind does not expose its time.
+     */
+    initialTimestamp: Long? = null,
+    tzOffsetMin: Int? = null,
+    /**
+     * Locked rows ask first, exactly as on the phone: a capture past its
+     * grace window is a considered record, and editing one should be a
+     * decision rather than a slip.
+     */
+    locked: Boolean = false,
     onDismiss: () -> Unit,
     onDelete: () -> Unit,
-    onSave: (text: String, tags: String) -> Unit,
+    onSave: (text: String, tags: String, value: String, timestamp: Long?) -> Unit,
 ) {
+    // The lock gate stands in FRONT of the editor — the phone returns early
+    // here too, so the fields are never even built until it is answered.
+    var lockConfirmed by remember { mutableStateOf(!locked) }
+    if (!lockConfirmed) {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text("Locked entry") },
+            text = {
+                Text(
+                    "This entry is edit-locked. Edit it anyway? " +
+                        "The change is recorded like any other edit.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { lockConfirmed = true }) { Text("Edit anyway") }
+            },
+            dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        )
+        return
+    }
+
     var text by remember { mutableStateOf(initialText) }
     var tags by remember { mutableStateOf(initialTags) }
+    var value by remember { mutableStateOf(initialValue) }
+    var pendingTimestamp by remember { mutableStateOf(initialTimestamp) }
+    val scroll = rememberScrollState()
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            Column {
+            // Scrolls: with a value, a note, tags and a six-column time wheel
+            // this is taller than a short window can show, and a dialog that
+            // clips its Save button is worse than one that scrolls.
+            Column(Modifier.heightIn(max = 460.dp).verticalScroll(scroll)) {
+                if (valueLabel != null) {
+                    OutlinedTextField(
+                        value = value,
+                        onValueChange = { value = it },
+                        label = { Text(valueLabel) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().onEnterKey {
+                            onSave(text, tags, value, pendingTimestamp)
+                        },
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
                 if (textLabel != null) {
                     OutlinedTextField(
                         value = text,
@@ -104,17 +203,34 @@ fun EditCaptureDialog(
                     )
                     Spacer(Modifier.height(8.dp))
                 }
-                OutlinedTextField(
+                TagField(
                     value = tags,
                     onValueChange = { tags = it },
-                    label = { Text("tags (comma-separated)") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
+                    known = knownTags,
+                    onCreateTag = onCreateTag,
                 )
+                pendingTimestamp?.let { ts ->
+                    Spacer(Modifier.height(8.dp))
+                    // The SHARED wheel — the phone's own component, compiled
+                    // here too, so a time edited on either device moves the
+                    // same way and carries the same way.
+                    com.eumeter.ui.time.EntryTimeField(
+                        timestamp = ts,
+                        tzOffsetMin = tzOffsetMin,
+                        onApply = { pendingTimestamp = it },
+                    )
+                    if (ts != initialTimestamp) {
+                        Text(
+                            "Time will change when you save.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(text, tags) }) { Text("Save") }
+            TextButton(onClick = { onSave(text, tags, value, pendingTimestamp) }) { Text("Save") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }
@@ -154,4 +270,153 @@ fun EmptyHint(text: String) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(24.dp),
     )
+}
+
+/**
+ * The tag picker — the phone's TagPickerSection, on the desktop.
+ *
+ * A LITERAL port of app/ui/components/TagPickerSection.kt. Every rule is
+ * the phone's: which chips show, what "+ tag" does, that the in-progress
+ * token is applied on every keystroke, when onCreateTag fires. Parameter
+ * names differ only because this file's existing callers use value/
+ * onValueChange; the behaviour behind them is the same function.
+ *
+ * If the phone's picker changes, change it here to match. Do not improve it
+ * here — a tag surface that behaves differently per device is the bug.
+ *
+ * @param onCreateTag Persist a newly typed tag to the managed tag list
+ *        (optional — the tag is applied to this entity either way).
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun TagField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    known: List<String>,
+    onCreateTag: ((String) -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val selected = remember(value) { parseTags(value).toSet() }
+
+    fun toggle(tag: String) {
+        val next = if (tag in selected) selected - tag else selected + tag
+        onValueChange(formatTags(next).orEmpty())
+    }
+
+    // Merge: show all available + any selected that aren't in the list yet
+    val allTags = (known + selected).distinct().sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it })
+
+    // Never invisible: with no tags yet, the "+ tag" chip IS the section —
+    // tags must be addable right where a capture happens, first time included.
+    var adding by remember { mutableStateOf(false) }
+    var newText by remember { mutableStateOf("") }
+    // The in-progress token is committed to the selection ON EVERY KEYSTROKE,
+    // so a parent Save mid-typing keeps the tag — hitting enter is optional.
+    var pendingApplied by remember { mutableStateOf<String?>(null) }
+
+    fun applyPartial(raw: String) {
+        val token = tagToken(raw)
+        val base = selected - setOfNotNull(pendingApplied)
+        val next = if (token.isEmpty()) base else base + token
+        pendingApplied = token.ifEmpty { null }
+        onValueChange(formatTags(next).orEmpty())
+    }
+
+    fun finalizePartial() {
+        pendingApplied?.let { onCreateTag?.invoke(it) }
+        pendingApplied = null
+        newText = ""
+        adding = false
+    }
+
+    // THE WHOLE VOCABULARY IS NOT THE POINT OF THIS SCREEN — the phone's
+    // TagPickerSection makes the same call, and this must match it.
+    //
+    // Every known tag used to render as a chip, always: on a record with a
+    // few dozen tags that is a wall of them above the thing you actually came
+    // to do, in every capture sheet at once. What matters by default is the
+    // tags THIS entry has; the rest are a menu you open when you want them.
+    var browsing by remember { mutableStateOf(false) }
+    val unselected = allTags.filterNot { it in selected }
+
+    FlowRow(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        // What this entry is tagged with — always visible, always removable.
+        selected.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it }).forEach { tag ->
+            FilterChip(
+                selected = true,
+                onClick = { toggle(tag) },
+                label = { Text(tag, style = MaterialTheme.typography.labelMedium) },
+                trailingIcon = {
+                    Icon(
+                        imageVector = Icons.Outlined.Close,
+                        contentDescription = "Remove $tag",
+                        modifier = Modifier.padding(end = 2.dp),
+                    )
+                },
+                modifier = Modifier.handCursor(),
+            )
+        }
+        // The offer list, once asked for.
+        if (browsing) {
+            unselected.forEach { tag ->
+                FilterChip(
+                    selected = false,
+                    onClick = { toggle(tag) },
+                    label = { Text(tag, style = MaterialTheme.typography.labelMedium) },
+                    modifier = Modifier.handCursor(),
+                )
+            }
+        }
+        if (!adding) {
+            // One control, and it says what it will do. With nothing to
+            // offer it goes straight to typing a new one, because "Add
+            // tags" that opens an empty list is a dead end.
+            FilterChip(
+                selected = false,
+                onClick = {
+                    when {
+                        unselected.isEmpty() -> adding = true
+                        else -> browsing = !browsing
+                    }
+                },
+                label = {
+                    Text(
+                        when {
+                            unselected.isEmpty() -> "+ tag"
+                            browsing -> "Done"
+                            else -> "Add tags"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                },
+                modifier = Modifier.handCursor(),
+            )
+        }
+        // Typing a brand-new one stays reachable while browsing, so the
+        // list is not a detour away from the thing you meant to do.
+        if (browsing && !adding) {
+            FilterChip(
+                selected = false,
+                onClick = { adding = true },
+                label = { Text("+ new", style = MaterialTheme.typography.labelMedium) },
+                modifier = Modifier.handCursor(),
+            )
+        }
+    }
+    if (adding) {
+        OutlinedTextField(
+            value = newText,
+            onValueChange = { newText = it; applyPartial(it) },
+            placeholder = { Text("new tag", style = MaterialTheme.typography.labelMedium) },
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyMedium,
+            // Enter finalises, as ImeAction.Done does on the phone.
+            modifier = modifier
+                .padding(top = 4.dp)
+                .onFocusChanged { st ->
+                    if (!st.isFocused && adding && pendingApplied != null) finalizePartial()
+                }
+                .onEnterKey { finalizePartial() },
+        )
+    }
 }

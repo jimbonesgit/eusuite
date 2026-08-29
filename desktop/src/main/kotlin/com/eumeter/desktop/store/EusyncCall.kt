@@ -1,0 +1,123 @@
+package com.eumeter.desktop.store
+
+import java.io.File
+
+/**
+ * ASKING EUSYNC TO CARRY, NOW.
+ *
+ * The whole of eumeter's side of sync: eusync owns the carrying, the
+ * schedule, the carriers and the rooms; eumeter writes its record to the
+ * folder and — when the user presses the button — says "take it".
+ *
+ * The seam is eusync's own single-instance socket, the one a second launch
+ * knocks on to raise the window. It now reads a command line, so this can
+ * ask for a sync WITHOUT stealing focus: the press happened in eumeter, and
+ * throwing eusync's window over the top to prove it would be the opposite of
+ * a convenience.
+ *
+ * Everything here is best-effort and silent on failure. eusync not running
+ * is an ordinary state, not an error — the record is already safely written
+ * to the folder, which is the part that matters; carrying it is what waits.
+ */
+object EusyncCall {
+
+    private fun portFile(): File = File(
+        (System.getenv("XDG_CONFIG_HOME")?.takeIf { it.isNotBlank() }
+            ?: (System.getProperty("user.home") + "/.config")),
+        "eusync/instance.port",
+    )
+
+    /** True when eusync is running here and listening for commands. */
+    fun available(): Boolean = portFile().isFile
+
+    /** Where the packaged eusync lives, when it is installed. */
+    private val binary = File("/opt/eusync/bin/eusync")
+
+    fun installed(): Boolean = binary.exists()
+
+    /**
+     * OPEN EUSYNC — bring its window up, wherever it currently is.
+     *
+     * Two cases, and the difference matters. If eusync is already running it
+     * is a TRAY app, usually with no window on screen: launching the binary
+     * again would hit its single-instance lock and exit, appearing to do
+     * nothing. Knocking on its socket is what actually raises the window —
+     * which is exactly what that socket was built for.
+     *
+     * Only when nothing is listening do we start the process.
+     *
+     * Returns false when eusync is neither running nor installed, so the
+     * caller can say so instead of leaving a dead button.
+     */
+    fun open(): Boolean {
+        // A bare connect means "show me the window" — the legacy meaning the
+        // command protocol deliberately kept.
+        if (available()) {
+            val knocked = runCatching {
+                val port = portFile().readText().trim().toInt()
+                java.net.Socket(java.net.InetAddress.getLoopbackAddress(), port).close()
+                true
+            }.getOrDefault(false)
+            if (knocked) return true
+            // A stale port file (eusync died without clearing it) falls
+            // through to launching, rather than reporting a success nobody
+            // would see.
+        }
+        if (!installed()) return false
+        return runCatching { ProcessBuilder(binary.absolutePath).start(); true }
+            .getOrDefault(false)
+    }
+
+    /**
+     * Ask for a sync. [thorough] is the FULL CHECK — every file on both
+     * sides compared — against the default quick exchange of what changed.
+     *
+     * Returns false when there was nobody to ask, so the caller can say so
+     * rather than pretending something happened.
+     */
+    /** One launch attempt at a time — see [requestSync]. */
+    private val launching = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    fun requestSync(thorough: Boolean): Boolean {
+        if (send(thorough)) return true
+        // NOBODY LISTENING — so start the carrier and ask again.
+        //
+        // The desktop's version of the phone's stopped-package problem: with
+        // eusync closed the request simply went nowhere, and the sync button
+        // spun and did nothing. --hidden brings it up in the tray with no
+        // window, which is what a background carry should look like; the
+        // socket appears once it is listening.
+        if (!installed()) return false
+        // Guarded so two impatient clicks cannot each spawn a process. Its
+        // own single-instance lock would make the extra ones exit anyway,
+        // but starting them at all is waste we can simply not do.
+        if (!launching.compareAndSet(false, true)) return false
+        try {
+            runCatching { ProcessBuilder(binary.absolutePath, "--hidden").start() }
+                .getOrElse { return false }
+            // Give it a moment to claim its port, then ask. Polled rather
+            // than slept flat out, so a fast start is not punished with a
+            // fixed wait.
+            repeat(20) {
+                Thread.sleep(250)
+                if (send(thorough)) return true
+            }
+            return false
+        } finally {
+            launching.set(false)
+        }
+    }
+
+    /** One attempt at the socket. False when nothing is listening. */
+    private fun send(thorough: Boolean): Boolean = runCatching {
+        val port = portFile().readText().trim().toInt()
+        java.net.Socket(java.net.InetAddress.getLoopbackAddress(), port).use { sock ->
+            sock.soTimeout = 1_000
+            sock.getOutputStream().apply {
+                write(((if (thorough) "sync-full" else "sync-quick") + "\n").toByteArray())
+                flush()
+            }
+        }
+        true
+    }.getOrDefault(false)
+}

@@ -43,6 +43,9 @@ import androidx.compose.ui.window.Tray
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import com.eumeter.eusync.core.ConflictSet
+import com.eumeter.eusync.core.WriterNames
+import com.eumeter.eusync.core.Revocations
 import com.eumeter.eusync.core.DriveEndpoint
 import com.eumeter.eusync.core.DriveRest
 import com.eumeter.eusync.core.Endpoint
@@ -63,7 +66,7 @@ import java.io.File
 // eusync desktop — the tray courier. Same invite codes as the phone; the
 // recipes and the sync algorithm live once in :eusync-core.
 
-private object Eu {
+internal object Eu {
     val BackgroundDeep = Color(0xFF0D0A08)
     val SurfaceDark = Color(0xFF161210)
     val SurfaceElevated = Color(0xFF1E1916)
@@ -113,7 +116,13 @@ class SyncManager {
 
     private val syncLock = Any()
 
-    fun syncRoom(room: DeskPrefs.Room): String = synchronized(syncLock) {
+    /**
+     * [thorough] = the user asked for a FULL CHECK: compare every file on
+     * both sides, whatever the cheap metadata check believes. Dropping the
+     * prior signature is exactly what makes the walk happen — it is the
+     * value that authorises a skip.
+     */
+    fun syncRoom(room: DeskPrefs.Room, thorough: Boolean = false): String = synchronized(syncLock) {
         // Shared-in-place rooms have no local mirror — eumeter's own backup
         // keeps them fresh; a mirror run against "" would write into the
         // process's working directory.
@@ -130,9 +139,11 @@ class SyncManager {
                 state,
                 // Same backstop as the phone: once a day the room is walked
                 // in full, whatever the cheap metadata check says.
-                priorSignature = DeskPrefs.syncSignature(room.key)?.takeIf {
-                    System.currentTimeMillis() - DeskPrefs.lastFullWalkAt(room.key) <
-                        24 * 60 * 60_000L
+                priorSignature = if (thorough) null else {
+                    DeskPrefs.syncSignature(room.key)?.takeIf {
+                        System.currentTimeMillis() - DeskPrefs.lastFullWalkAt(room.key) <
+                            24 * 60 * 60_000L
+                    }
                 },
             )
         } catch (e: Exception) {
@@ -148,37 +159,61 @@ class SyncManager {
         DeskPrefs.putRoom(room.copy(lastSyncNote = result.note()))
         // Every run recorded, not just the latest — a success must never
         // erase the failure before it.
-        if (!result.skipped) {
-            DeskPrefs.addSyncEvent(
-                room.name, ok = true, note = result.note(),
-                pulled = result.pulledPaths,
-                pushed = result.pushedPaths,
-                deleted = result.deletedPaths,
-                conflicts = result.conflictPaths,
-                tookMs = System.currentTimeMillis() - startedAt,
-            )
-        }
+        // EVERY run, fast path included. Hiding the quiet ones made the
+        // history lie by omission — a user checking "is it still running?"
+        // saw nothing and read that as eusync being stopped. Consecutive
+        // quiet runs fold into one counted row, so this stays readable.
+        DeskPrefs.addSyncEvent(
+            room.name, ok = true, note = result.note(),
+            pulled = result.pulledPaths,
+            pushed = result.pushedPaths,
+            deleted = result.deletedPaths,
+            conflicts = result.conflictPaths,
+            tookMs = System.currentTimeMillis() - startedAt,
+            skipped = result.skipped,
+        )
         DeskPrefs.addConflictPaths(room.key, result.conflictPaths)
         refresh()
         return result.note()
     }
 
-    /** Owns the tray state: amber while carrying, red if ANY room failed
-     *  (a partial failure must never show a calm gold plane). */
-    fun syncAll(): String {
+    /** Owns the tray state: amber while carrying, red if ANY surface failed
+     *  (a partial failure must never show a calm gold plane).
+     *
+     *  Reports the RECORD and shared rooms separately. Counting them
+     *  together produced "synced 1/1 room(s)" for someone in no rooms at
+     *  all — the record is not a room, and saying so confused the one
+     *  thing most people are actually here for with a feature they may
+     *  never use. */
+    fun syncAll(thorough: Boolean = false): String {
         val list = DeskPrefs.rooms().filter { it.localDir.isNotBlank() }
-        if (list.isEmpty()) return "no rooms"
+        if (list.isEmpty()) return "nothing set up to carry yet"
         kind.value = TrayKind.SYNCING
         var ok = 0
         var firstError: String? = null
-        list.forEach {
-            runCatching { syncRoom(it) }
-                .onSuccess { ok++ }
-                .onFailure { e -> if (firstError == null) firstError = "${it.name}: ${e.message}" }
+        var recordOk = false
+        var hasRecord = false
+        var roomsOk = 0
+        var roomsTotal = 0
+        list.forEach { room ->
+            val isRecord = room.kind == "main"
+            if (isRecord) hasRecord = true else roomsTotal++
+            runCatching { syncRoom(room, thorough) }
+                .onSuccess {
+                    ok++
+                    if (isRecord) recordOk = true else roomsOk++
+                }
+                .onFailure { e ->
+                    if (firstError == null) firstError = "${room.name}: ${e.message}"
+                }
         }
         kind.value = if (ok == list.size) TrayKind.IDLE else TrayKind.ERROR
         error.value = firstError
-        return "synced $ok/${list.size} room(s)" +
+        val parts = mutableListOf<String>()
+        if (hasRecord) parts += if (recordOk) "record carried" else "record FAILED"
+        if (roomsTotal > 0) parts += "$roomsOk/$roomsTotal shared room" +
+            (if (roomsTotal == 1) "" else "s")
+        return parts.joinToString(", ").ifBlank { "nothing to carry" } +
             (firstError?.let { " — $it" } ?: "")
     }
 
@@ -384,6 +419,33 @@ object Autostart {
  *  window shows itself in response instead of the click doing nothing. */
 private val showWindowRequests = MutableStateFlow(0L)
 
+/**
+ * Sync asked for from OUTSIDE this process — eumeter's sync button.
+ *
+ * A counter paired with the mode, so two identical requests are still two
+ * events: (nth request, quick?). Comparing the payload alone would swallow
+ * the second press of the same button.
+ */
+private val syncRequests = MutableStateFlow(0L to true)
+
+/** What a line arriving on the instance socket asks this process to do. */
+internal enum class InstanceCommand { SHOW_WINDOW, SYNC_QUICK, SYNC_FULL }
+
+/**
+ * Read one socket line as a command.
+ *
+ * A bare connect — no line, a blank one, or anything unrecognised — means
+ * SHOW_WINDOW. That is what a second launch sends and what every caller
+ * written before commands existed sends, so the fallback has to be the old
+ * behaviour rather than an error.
+ */
+internal fun parseInstanceCommand(line: String?): InstanceCommand =
+    when (line?.trim()) {
+        "sync-quick" -> InstanceCommand.SYNC_QUICK
+        "sync-full" -> InstanceCommand.SYNC_FULL
+        else -> InstanceCommand.SHOW_WINDOW
+    }
+
 fun main(args: Array<String>) {
     // Single instance, whatever launched us — autostart at login, eumeter's
     // companion launch, a manual open (Jim: TWO tray squares after a
@@ -413,13 +475,72 @@ fun main(args: Array<String>) {
         portFile.writeText(server.localPort.toString())
         Thread {
             while (true) {
-                if (runCatching { server.accept().close() }.isFailure) return@Thread
-                showWindowRequests.value += 1
+                // The socket carries a COMMAND now, not just a knock.
+                // eumeter's sync button is the caller that needed it: it has
+                // to be able to say "carry my record, quickly" without
+                // yanking this window into the foreground.
+                //
+                // A bare connect (no line, or an unknown one) still means
+                // "show me the window", which is what a second launch does
+                // and what every older caller sends.
+                val sock = runCatching { server.accept() }.getOrNull() ?: return@Thread
+                runCatching {
+                    sock.soTimeout = 500
+                    val line = sock.getInputStream().bufferedReader().readLine()
+                    when (parseInstanceCommand(line)) {
+                        InstanceCommand.SYNC_QUICK ->
+                            syncRequests.value = syncRequests.value.first + 1 to true
+                        InstanceCommand.SYNC_FULL ->
+                            syncRequests.value = syncRequests.value.first + 1 to false
+                        InstanceCommand.SHOW_WINDOW -> showWindowRequests.value += 1
+                    }
+                }.onFailure { showWindowRequests.value += 1 }
+                runCatching { sock.close() }
             }
-        }.apply { isDaemon = true; name = "eusync-show-window"; start() }
+        }.apply { isDaemon = true; name = "eusync-commands"; start() }
     }
 
     runApp(args)
+}
+
+/**
+ * "Has this folder changed since we last looked?" — for the 20s watch poll.
+ *
+ * FILES, NOT DIRECTORIES. A directory's mtime moves only when an entry is
+ * added or removed from it, never when a file inside it is written. So
+ * watching `journal/`'s own mtime could not see the one event that matters
+ * most — eumeter appending to its existing `journal/<writer>.jsonl`, which
+ * is what every screen exit does. Same for a note edited in place under
+ * `rooms/`. The poll therefore looked like it worked (it fires for a NEW
+ * writer or a NEW room) while missing ordinary editing entirely, and every
+ * such change fell through to the 10-minute timer.
+ *
+ * Bounded on purpose: the record's top level, every journal, and each
+ * room's top level — a handful of stats on local disk, not a recursive walk
+ * of the whole record. Deeper nesting is left to the timer and to eusync's
+ * own daily thorough pass, which is what those exist for.
+ */
+private fun watchSignature(dir: File): Long {
+    var sig = 0L
+    fun mix(f: File) {
+        // Name and size as well as mtime: a same-second rewrite of the same
+        // file is common when saving, and mtime alone would miss it.
+        sig = sig * 31 + f.name.hashCode()
+        sig = sig * 31 + f.lastModified()
+        sig = sig * 31 + f.length()
+    }
+    // The record's own top-level files (data.json and friends).
+    (dir.listFiles() ?: emptyArray()).sortedBy { it.name }.forEach { if (it.isFile) mix(it) }
+    // Every journal — where a quick push lands.
+    (File(dir, "journal").listFiles() ?: emptyArray()).sortedBy { it.name }
+        .forEach { if (it.isFile) mix(it) }
+    // Each room's own files, one level in.
+    (File(dir, "rooms").listFiles() ?: emptyArray()).sortedBy { it.name }.forEach { room ->
+        if (!room.isDirectory) return@forEach
+        sig = sig * 31 + room.name.hashCode()
+        (room.listFiles() ?: emptyArray()).sortedBy { it.name }.forEach { if (it.isFile) mix(it) }
+    }
+    return sig
 }
 
 private fun runApp(args: Array<String>) = application {
@@ -441,6 +562,16 @@ private fun runApp(args: Array<String>) = application {
     val showRequest by showWindowRequests.collectAsState()
     LaunchedEffect(showRequest) {
         if (showRequest > 0) windowVisible = true
+    }
+    // eumeter's sync button, arriving over the instance socket. It carries
+    // WITHOUT showing the window — the press happened in eumeter, and
+    // stealing focus to prove it would be the opposite of a convenience.
+    val syncRequest by syncRequests.collectAsState()
+    LaunchedEffect(syncRequest) {
+        if (syncRequest.first <= 0L) return@LaunchedEffect
+        withContext(Dispatchers.IO) {
+            runCatching { manager.syncAll(thorough = !syncRequest.second) }
+        }
     }
     val status by manager.status.collectAsState()
     val kind by manager.kind.collectAsState()
@@ -467,12 +598,8 @@ private fun runApp(args: Array<String>) = application {
             delay(20_000L)
             var changed = false
             for (room in DeskPrefs.rooms()) {
-                val dir = File(room.localDir)
-                val sig = maxOf(
-                    File(dir, "data.json").lastModified(),
-                    File(dir, "journal").lastModified(),
-                    File(dir, "rooms").lastModified(),
-                )
+                if (room.localDir.isBlank()) continue
+                val sig = watchSignature(File(room.localDir))
                 val prev = lastSeen.put(room.key, sig)
                 if (prev != null && prev != sig) changed = true
             }
@@ -569,6 +696,20 @@ private fun runApp(args: Array<String>) = application {
         title = "eusync",
         icon = painterResource("eusync-icon.png"),
     ) {
+        // Raise on EVERY request, including the one that just made the
+        // window visible again.
+        //
+        // This effect lives inside Window {}, so it does not exist while
+        // the app sits hidden in the tray. Opening eusync from eumeter then
+        // set windowVisible = true — composing this block for the first
+        // time — and a first composition is not a CHANGE of showRequest, so
+        // toFront() never ran: the window came back underneath eumeter and
+        // the button looked dead. Keying on the composition itself and
+        // re-raising whenever showRequest moves covers both paths.
+        LaunchedEffect(Unit) {
+            window.toFront()
+            window.requestFocus()
+        }
         LaunchedEffect(showRequest) {
             if (showRequest > 0) {
                 window.toFront()
@@ -789,9 +930,21 @@ private fun EusyncWindow(manager: SyncManager) {
                         },
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("Google Drive") }
+                    // Say what actually happens next, because the honest
+                    // answer is "nothing you have to do": no folder to pick,
+                    // no link to paste — eusync finds the "eumeter" folder
+                    // your phone already made, or makes it.
                     Text(
-                        "eusync keeps one \u201Ceumeter\u201D folder it creates itself — " +
-                            "it can never see or touch anything else in your Drive.",
+                        if (DeskPrefs.driveClientReady()) {
+                            "Sign in and you're done — eusync finds the " +
+                                "\u201Ceumeter\u201D folder your phone already made " +
+                                "(or makes it) and starts carrying your record. " +
+                                "It can never see anything else in your Drive."
+                        } else {
+                            "Unavailable in this build \u2014 it was packaged without " +
+                                "a Google sign-in key. Your own server works, and " +
+                                "needs no account."
+                        },
                         style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
                     )
                     Button(
@@ -1154,7 +1307,145 @@ private fun MainView(
 ) {
     var settingsOpen by remember { mutableStateOf(false) }
     var historyOpen by remember { mutableStateOf(false) }
+    var conflictsOpen by remember { mutableStateOf(false) }
     val mainEntry = rooms.firstOrNull { it.kind == "main" }
+
+    // ── Conflicts, scanned from the FOLDERS ──────────────────────────────
+    // Not from DeskPrefs' remembered list: that list is a note of what a
+    // past sync saw, and it drifts — cleared, or stale after the files were
+    // sorted out elsewhere. The folder is the truth, so this walks it.
+    var conflicts by remember { mutableStateOf<List<ConflictSet.Item>>(emptyList()) }
+    var scanningConflicts by remember { mutableStateOf(false) }
+    val scanScope = rememberCoroutineScope()
+    fun rescanConflicts() {
+        scanningConflicts = true
+        scanScope.launch {
+            val found = withContext(Dispatchers.IO) {
+                rooms.filter { it.localDir.isNotBlank() }.flatMap { room ->
+                    runCatching {
+                        ConflictSet.scan(
+                            FileTree(File(room.localDir)), room.key, room.name,
+                        )
+                    }.getOrDefault(emptyList())
+                }
+            }
+            conflicts = found
+            scanningConflicts = false
+        }
+    }
+
+    /**
+     * Write the resolved text to the ORIGINAL path and delete the copy.
+     *
+     * Both halves matter. Writing without deleting leaves the conflict copy
+     * to be rediscovered later as if nothing had been decided — the whole
+     * point of this is that a resolved conflict is GONE.
+     */
+    fun resolveConflict(item: ConflictSet.Item, text: String) {
+        val room = rooms.firstOrNull { it.key == item.roomKey } ?: return
+        // job() already runs its block on the IO dispatcher.
+        job("Saving ${item.originalPath.substringAfterLast('/')}") {
+            val tree = FileTree(File(room.localDir))
+            tree.write(item.originalPath, text.toByteArray())
+            tree.delete(item.conflictPath)
+            // The file changed underneath the mirror, so its recorded
+            // agreement is stale — the next run must look properly.
+            DeskPrefs.setSyncSignature(room.key, null)
+        }
+        conflicts = conflicts.filterNot { it.conflictPath == item.conflictPath }
+    }
+
+    fun discardConflictCopy(item: ConflictSet.Item) {
+        val room = rooms.firstOrNull { it.key == item.roomKey } ?: return
+        val label = item.conflictPath.substringAfterLast('/')
+        job(if (item.selfResolving) "Combining $label" else "Removing $label") {
+            val tree = FileTree(File(room.localDir))
+            // Self-resolving files are combined before the copy goes —
+            // deleting one side of an append-only log would drop rows
+            // that side alone had seen.
+            item.resolvedText()?.let { merged ->
+                tree.write(item.originalPath, merged.toByteArray())
+            }
+            tree.delete(item.conflictPath)
+            DeskPrefs.setSyncSignature(room.key, null)
+        }
+        conflicts = conflicts.filterNot { it.conflictPath == item.conflictPath }
+    }
+
+    // Count them on the way in, and again whenever the rooms change (which
+    // is what a finished sync looks like from here). Cheap — a folder walk,
+    // no network — and it is the difference between the banner being
+    // informative and being decorative.
+    LaunchedEffect(rooms) { rescanConflicts() }
+
+    // ── Devices ──────────────────────────────────────────────────────────
+    // Read from the MAIN record's folder. Shared rooms hold OTHER people's
+    // devices, which is a different question from "what of mine is
+    // connected" — the phone draws the same line.
+    var devices by remember { mutableStateOf<List<WriterNames.Device>>(emptyList()) }
+    var scanningDevices by remember { mutableStateOf(false) }
+    var devicesOpen by remember { mutableStateOf(false) }
+    fun rescanDevices() {
+        scanningDevices = true
+        scanScope.launch {
+            val found = withContext(Dispatchers.IO) {
+                val main = rooms.firstOrNull { it.kind == "main" && it.localDir.isNotBlank() }
+                if (main == null) emptyList()
+                else runCatching {
+                    WriterNames.devicesIn(
+                        FileTree(File(main.localDir)), DeskPrefs.eumeterWriterId(),
+                    )
+                }.getOrDefault(emptyList())
+            }
+            devices = found
+            scanningDevices = false
+        }
+    }
+    LaunchedEffect(rooms) { rescanDevices() }
+
+    /**
+     * Remove another device from the record.
+     *
+     * Writes it into the shared revocation list, which every eusync reads
+     * before it syncs. Merged, never replaced: two devices revoking
+     * different people at once must not clobber each other, and a dropped
+     * revocation is a device that quietly keeps syncing.
+     */
+    fun revokeDevice(d: WriterNames.Device, wipeLocal: Boolean) {
+        val main = rooms.firstOrNull { it.kind == "main" && it.localDir.isNotBlank() } ?: run {
+            manager.error.value = "No record folder to write the change into."
+            return
+        }
+        val self = DeskPrefs.eumeterWriterId()
+        if (!Revocations.canRevoke(self, d.writerId)) {
+            manager.error.value = "A device can't remove itself."
+            return
+        }
+        job("Removing ${d.label}") {
+            val tree = FileTree(File(main.localDir))
+            val existing = Revocations.parse(
+                runCatching { tree.read(Revocations.FILE_NAME)?.let { String(it) } }.getOrNull(),
+            )
+            val merged = Revocations.merge(
+                existing,
+                listOf(
+                    Revocations.Entry(
+                        writerId = d.writerId,
+                        at = System.currentTimeMillis(),
+                        byWriterId = self ?: "",
+                        byName = DeskPrefs.userDeviceName ?: "this computer",
+                        wipeLocal = wipeLocal,
+                    ),
+                ),
+            )
+            tree.write(Revocations.FILE_NAME, Revocations.render(merged).toByteArray())
+            // The folder changed, so the cheap check must not skip the push.
+            DeskPrefs.setSyncSignature(main.key, null)
+            // Carry it up NOW — a revocation that sits locally has revoked
+            // nobody.
+            manager.syncRoom(main)
+        }
+    }
     val roomEntries = rooms.filter { it.kind != "main" }
 
     Column(
@@ -1212,6 +1503,59 @@ private fun MainView(
                     color = Eu.OnSurfaceMuted,
                 )
             }
+            // Conflicts SAYS ITS COUNT in the label. A collapsed section
+            // called "Conflicts" looks equally empty whether there are none
+            // or nine, and the whole failing of the old design was that
+            // conflicts were easy not to notice.
+            val toDecide = conflicts.count { it.needsChoice || it.soleSurvivor }
+            TextButton(onClick = {
+                conflictsOpen = !conflictsOpen
+                if (conflictsOpen) rescanConflicts()
+            }) {
+                Text(
+                    (if (conflictsOpen) "Conflicts ▾" else "Conflicts ▸") +
+                        if (toDecide > 0) "  ($toDecide)" else "",
+                    color = if (toDecide > 0) Eu.AmberGlow else Eu.OnSurfaceMuted,
+                )
+            }
+            TextButton(onClick = {
+                devicesOpen = !devicesOpen
+                if (devicesOpen) rescanDevices()
+            }) {
+                Text(
+                    if (devicesOpen) "Devices ▾" else "Devices ▸",
+                    color = Eu.OnSurfaceMuted,
+                )
+            }
+        }
+        if (devicesOpen) {
+            DevicesSection(
+                devices = devices,
+                scanning = scanningDevices,
+                myDeviceName = DeskPrefs.userDeviceName.orEmpty(),
+                onRescan = { rescanDevices() },
+                // Renaming this device is the identity surface eusync
+                // already owns — send them there rather than growing a
+                // second place to set the same name.
+                onRename = { settingsOpen = true },
+                onRevoke = { d, wipe -> revokeDevice(d, wipe) },
+                onPurge = { d ->
+                    // eumeter owns the data, so it does the removing.
+                    // eusync's job was the confirmation.
+                    DeskPrefs.requestPurge(d.writerId)
+                    manager.status.value =
+                        "eumeter will remove ${d.label}'s entries when it next opens"
+                },
+            )
+        }
+        if (conflictsOpen) {
+            ConflictsSection(
+                items = conflicts,
+                scanning = scanningConflicts,
+                onRescan = { rescanConflicts() },
+                onResolve = { item, text -> resolveConflict(item, text) },
+                onDiscardCopy = { discardConflictCopy(it) },
+            )
         }
         // EVERY run, not just the last: a success must never erase the
         // failure before it, and the user has to be able to catch up.
@@ -1232,15 +1576,43 @@ private fun MainView(
                             color = Eu.OnSurfaceMuted,
                         )
                     }
-                    events.take(40).forEach { e ->
+                    // The eumeter record and shared rooms are both carried
+                    // and both logged. Group by surface so the record's own
+                    // history is findable rather than interleaved with every
+                    // room's timer ticks — the record is what most people
+                    // opened this for.
+                    val bySurface = events.groupBy { it.room }
+                    val order = bySurface.keys.sortedBy { name ->
+                        if (name.contains("record", ignoreCase = true)) "" else name.lowercase()
+                    }
+                    order.forEach { surface ->
+                        val rows = bySurface[surface].orEmpty()
+                        Text(
+                            surface,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Eu.GoldBright,
+                        )
+                        rows.firstOrNull()?.let { newest ->
+                            Text(
+                                "last checked " + java.text.SimpleDateFormat(
+                                    "MMM d, HH:mm", java.util.Locale.getDefault(),
+                                ).format(
+                                    java.util.Date(if (newest.lastAt > 0) newest.lastAt else newest.at),
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Eu.OnSurfaceMuted,
+                            )
+                        }
+                        rows.take(40).forEach { e ->
                         // Click to see WHICH files moved — the summary line
                         // already says how many, and repeating it is useless.
                         var open by remember(e.at) { mutableStateOf(false) }
                         Column(Modifier.fillMaxWidth().clickable { open = !open }) {
                             Text(
+                                // Surface is the group heading; the row says when.
                                 java.text.SimpleDateFormat(
                                     "MMM d, HH:mm", java.util.Locale.getDefault(),
-                                ).format(java.util.Date(e.at)) + " · " + e.room +
+                                ).format(java.util.Date(e.at)) +
                                     (if (e.tookMs > 0) {
                                         " · ${"%.1f".format(e.tookMs / 1000.0)}s"
                                     } else ""),
@@ -1248,22 +1620,48 @@ private fun MainView(
                                 color = Eu.OnSurfaceMuted,
                             )
                             Text(
-                                e.note,
+                                // From the run's counts, never a stored
+                                // sentence — so this line and the expanded
+                                // detail can never contradict each other.
+                                e.displayNote(),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (e.ok) Eu.OnSurfaceWarm
                                 else MaterialTheme.colorScheme.error,
                             )
                             if (open) {
                                 Column(Modifier.padding(start = 12.dp2p(), top = 4.dp2p())) {
-                                    listOf(
-                                        "Brought down" to e.pulled,
-                                        "Sent up" to e.pushed,
-                                        "Removed" to e.deleted,
-                                        "Both versions kept" to e.conflicts,
-                                    ).forEach { (label, paths) ->
-                                        if (paths.isEmpty()) return@forEach
+                                    if (e.repeats > 1) {
                                         Text(
-                                            "$label (${paths.size})",
+                                            "${e.repeats} consecutive runs with the same " +
+                                                "result, most recently " +
+                                                java.text.SimpleDateFormat(
+                                                    "MMM d, HH:mm:ss", java.util.Locale.getDefault(),
+                                                ).format(
+                                                    java.util.Date(
+                                                        if (e.lastAt > 0) e.lastAt else e.at,
+                                                    ),
+                                                ) + ". Runs that carried something are " +
+                                                "never folded together.",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Eu.OnSurfaceMuted,
+                                        )
+                                    }
+                                    // Headline count from the run's counter,
+                                    // list from the stored paths. They can
+                                    // legitimately differ (paths are capped;
+                                    // old entries have none), so say which
+                                    // rather than letting an empty list read
+                                    // as "nothing happened".
+                                    listOf(
+                                        Triple("Brought down", e.pulled, e.pulledCount),
+                                        Triple("Sent up", e.pushed, e.pushedCount),
+                                        Triple("Removed", e.deleted, e.deletedCount),
+                                        Triple("Both versions kept", e.conflicts, e.conflictCount),
+                                    ).forEach { (label, paths, count) ->
+                                        val shown = if (count >= 0) count else paths.size
+                                        if (shown == 0 && paths.isEmpty()) return@forEach
+                                        Text(
+                                            "$label ($shown)",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = Eu.GoldBright,
                                         )
@@ -1274,26 +1672,68 @@ private fun MainView(
                                                 color = Eu.OnSurfaceWarm,
                                             )
                                         }
-                                        if (paths.size > 60) {
+                                        val extra = when {
+                                            paths.size > 60 ->
+                                                "+ ${paths.size - 60} more not listed"
+                                            shown > paths.size && paths.isNotEmpty() ->
+                                                "+ ${shown - paths.size} more — the list is " +
+                                                    "capped at 200 per run"
+                                            shown > 0 && paths.isEmpty() ->
+                                                "File names weren't kept for this run"
+                                            else -> null
+                                        }
+                                        if (extra != null) {
                                             Text(
-                                                "+ ${paths.size - 60} more",
+                                                extra,
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = Eu.OnSurfaceMuted,
                                             )
                                         }
                                     }
-                                    if (e.ok && e.pulled.isEmpty() && e.pushed.isEmpty() &&
-                                        e.deleted.isEmpty() && e.conflicts.isEmpty()
-                                    ) {
-                                        Text(
-                                            "Nothing needed moving.",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = Eu.OnSurfaceMuted,
-                                        )
+                                    if (e.ok) {
+                                        val storedPaths = e.pulled.size + e.pushed.size +
+                                            e.deleted.size + e.conflicts.size
+                                        val why = if (e.hasCounts) {
+                                            com.eumeter.eusync.core.SyncNote.missingPathsReason(
+                                                e.pulledCount, e.pushedCount, e.conflictCount,
+                                                e.deletedCount, storedPaths, e.skipped,
+                                            )
+                                        } else if (storedPaths == 0) {
+                                            "This entry predates file-level history. The " +
+                                                "summary is what it stored: \u201C${e.note}\u201D"
+                                        } else null
+                                        if (why != null) {
+                                            Text(
+                                                why,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Eu.OnSurfaceMuted,
+                                            )
+                                        }
+                                        if (e.hasCounts) {
+                                            Text(
+                                                if (e.skipped) {
+                                                    "Fast path: the local folder's fingerprint " +
+                                                        "and the remote's top-level listing both " +
+                                                        "matched the last run, so no recursive " +
+                                                        "walk was needed."
+                                                } else {
+                                                    "Full pass: every file on both sides was " +
+                                                        "compared" + (
+                                                        if (e.movedCount > 0) {
+                                                            ", ${e.movedCount} needed carrying."
+                                                        } else "."
+                                                        )
+                                                },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Eu.OnSurfaceMuted,
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
+                        }
+                        Spacer(Modifier.height(4.dp2p()))
                     }
                 }
             }
@@ -1347,28 +1787,29 @@ private fun RoomCard(
                 Text("you here: " + room.displayName,
                     style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted)
             }
-            // Both versions of a file were kept — say WHICH, or the count
-            // in the status line just hides a change to the user's folder.
-            val conflicts = remember(room.key, room.lastSyncNote) {
-                DeskPrefs.conflictPaths(room.key)
+            // Both versions of a file were kept — say so, and point at the
+            // one place that can actually settle it.
+            //
+            // This used to list the paths here with a "Done with these"
+            // button, which only cleared eusync's remembered list: the files
+            // stayed on disk, the next sync put the list straight back, and
+            // in the meantime the user had been told it was handled. Naming
+            // the count and sending them to Conflicts is honest, and that
+            // screen resolves the file for real.
+            val conflictCount = remember(room.key, room.lastSyncNote) {
+                DeskPrefs.conflictPaths(room.key).size
             }
-            if (conflicts.isNotEmpty()) {
+            if (conflictCount > 0) {
                 Text(
-                    "Both versions kept — open these and keep what you want:",
+                    if (conflictCount == 1) {
+                        "Both versions of a file were kept — see Conflicts below."
+                    } else {
+                        "Both versions of $conflictCount files were kept — " +
+                            "see Conflicts below."
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = Eu.AmberGlow,
                 )
-                conflicts.forEach {
-                    Text(it, style = MaterialTheme.typography.labelSmall,
-                        color = Eu.OnSurfaceWarm)
-                }
-                TextButton(onClick = {
-                    DeskPrefs.clearConflictPaths(room.key)
-                    manager.refresh()
-                }) {
-                    Text("Done with these", style = MaterialTheme.typography.labelSmall,
-                        color = Eu.OnSurfaceMuted)
-                }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp2p())) {
                 if (room.localDir.isNotBlank()) {
@@ -1462,9 +1903,20 @@ private fun SettingsSection(manager: SyncManager, job: (String, suspend () -> Un
                 Text("Google Drive", style = MaterialTheme.typography.titleMedium)
                 val connected = !DeskPrefs.driveRefreshToken.isNullOrBlank()
                 Text(
-                    if (connected) "Connected."
-                    else "Only needed when something syncs via Drive — the record " +
-                        "wizard walks you through it when required.",
+                    when {
+                        connected -> "Connected. eusync sees only the " +
+                            "\u201Ceumeter\u201D folder it created \u2014 nothing else in " +
+                            "your Drive."
+                        // A keyless build must not promise a wizard that will
+                        // dead-end the moment it's opened.
+                        !DeskPrefs.driveClientReady() ->
+                            "Not available in this build \u2014 it was packaged " +
+                                "without a Google sign-in key. Syncing to your own " +
+                                "server works and needs no account."
+                        else -> "Only needed when something syncs via Drive \u2014 " +
+                            "you'll be asked at the moment it's required, and " +
+                            "signing in is the whole step."
+                    },
                     style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
                 )
                 if (connected) {
@@ -1510,65 +1962,123 @@ private fun SettingsSection(manager: SyncManager, job: (String, suspend () -> Un
     }
 }
 
-/** Google connection, asked for ONLY when a Drive choice needs it. */
+/** Google connection, asked for ONLY when a Drive choice needs it.
+ *
+ *  Two audiences, two dialogs. When the build carries its own Drive app
+ *  credentials (resources/drive-client.properties) NOBODY sees a field:
+ *  Connect opens the browser and that is the entire step. Only a build
+ *  that shipped without them falls through to the setup path, and that
+ *  path names itself as unfinished packaging rather than asking a person
+ *  who just wanted their notes on two devices to go read a spec. */
 @Composable
 private fun ConnectDriveDialog(
     job: (String, suspend () -> Unit) -> Unit,
     onDismiss: () -> Unit,
     onConnected: () -> Unit,
 ) {
+    val baked = DeskPrefs.driveClientReady()
     var clientId by remember { mutableStateOf(DeskPrefs.driveClientId ?: "") }
     var clientSecret by remember { mutableStateOf(DeskPrefs.driveClientSecret ?: "") }
+    var showSetup by remember { mutableStateOf(false) }
+
+    fun connect() {
+        val id = clientId.trim().ifBlank { DeskPrefs.driveClientId ?: "" }
+        val secret = clientSecret.trim().ifBlank { DeskPrefs.driveClientSecret ?: "" }
+        if (id.isBlank() || secret.isBlank()) return
+        if (DeskPrefs.driveClientId != id) DeskPrefs.driveClientId = id
+        if (DeskPrefs.driveClientSecret != secret) DeskPrefs.driveClientSecret = secret
+        // One job for the whole flow: authorize BLOCKS on the browser
+        // redirect, so everything after the consent — including
+        // [onConnected] — belongs behind it.
+        onDismiss()
+        job("waiting for Google consent in your browser…") {
+            DeskPrefs.driveRefreshToken = DriveAuth.authorize(id, secret)
+            onConnected()
+        }
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Connect Google Drive") },
+        title = { Text(if (baked) "Connect Google Drive" else "This build can't open Google Drive yet") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp2p())) {
-                Text(
-                    "Your browser opens; sign in with the SAME Google account your " +
-                        "phone uses and allow access. That's the whole step — eusync " +
-                        "keeps the connection from then on.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                if (!DeskPrefs.driveClientReady()) {
+                if (baked) {
                     Text(
-                        "This build has no Drive app credentials baked in — a " +
-                            "developer step, once per build (eusync/README.md):",
+                        "Your browser will open. Sign in with the same Google " +
+                            "account your phone uses, and press Allow.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        "That's the whole step — eusync stays connected from then " +
+                            "on. Google may warn that the app is unverified; that's " +
+                            "expected, choose Advanced and continue.",
                         style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
                     )
-                    OutlinedTextField(clientId, { clientId = it },
-                        label = { Text("Client id") }, singleLine = true,
-                        modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(clientSecret, { clientSecret = it },
-                        label = { Text("Client secret") }, singleLine = true,
-                        modifier = Modifier.fillMaxWidth())
+                    Text(
+                        "eusync only ever sees the one \u201Ceumeter\u201D folder it " +
+                            "creates itself — never the rest of your Drive.",
+                        style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
+                    )
+                } else {
+                    // Not the user's mistake, and not something they can be
+                    // walked through — say so plainly and offer the door that
+                    // needs nothing (WebDAV) before the door that needs Google.
+                    Text(
+                        "Whoever packaged this copy of eusync left out its Google " +
+                            "sign-in key, so the Drive button can't work here. " +
+                            "Nothing you did — and nothing you can fix from inside " +
+                            "the app.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        "What you can do now: go back and choose \u201CMy own " +
+                            "server\u201D, which needs no Google account at all — or " +
+                            "ask whoever gave you eusync for a build with Drive " +
+                            "switched on.",
+                        style = MaterialTheme.typography.bodySmall, color = Eu.OnSurfaceMuted,
+                    )
+                    TextButton(onClick = { showSetup = !showSetup }) {
+                        Text(
+                            if (showSetup) "Hide setup key" else "I package eusync — let me paste the key",
+                            color = Eu.OnSurfaceMuted,
+                        )
+                    }
+                    if (showSetup) {
+                        Text(
+                            "Google Cloud console \u2192 same project as the Android " +
+                                "client \u2192 Credentials \u2192 Create OAuth client ID \u2192 " +
+                                "type \u201CDesktop app\u201D. Paste it here to try it " +
+                                "once; bake it into the build " +
+                                "(eusync-desktop/src/main/resources/" +
+                                "drive-client.properties) so no user ever sees this " +
+                                "screen again. Details in eusync/README.md.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Eu.OnSurfaceMuted,
+                        )
+                        OutlinedTextField(clientId, { clientId = it },
+                            label = { Text("Client id") }, singleLine = true,
+                            modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(clientSecret, { clientSecret = it },
+                            label = { Text("Client secret") }, singleLine = true,
+                            modifier = Modifier.fillMaxWidth())
+                    }
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = {
-                if (clientId.isNotBlank() && clientSecret.isNotBlank() &&
-                    (DeskPrefs.driveClientId != clientId.trim() ||
-                        DeskPrefs.driveClientSecret != clientSecret.trim())
-                ) {
-                    DeskPrefs.driveClientId = clientId.trim()
-                    DeskPrefs.driveClientSecret = clientSecret.trim()
+            // A dead Connect button is worse than no button: it only appears
+            // when pressing it can actually reach Google.
+            val canConnect = baked ||
+                (clientId.isNotBlank() && clientSecret.isNotBlank())
+            if (canConnect) {
+                TextButton(onClick = { connect() }) {
+                    Text(if (baked) "Open browser and sign in" else "Connect")
                 }
-                val id = DeskPrefs.driveClientId
-                val secret = DeskPrefs.driveClientSecret
-                if (!id.isNullOrBlank() && !secret.isNullOrBlank()) {
-                    // One job for the whole flow: authorize BLOCKS on the
-                    // browser redirect, so everything after the consent —
-                    // including [onConnected] — belongs behind it.
-                    onDismiss()
-                    job("waiting for Google consent in your browser…") {
-                        DeskPrefs.driveRefreshToken = DriveAuth.authorize(id, secret)
-                        onConnected()
-                    }
-                }
-            }) { Text("Connect") }
+            }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(if (baked) "Cancel" else "Go back") }
+        },
     )
 }
 
@@ -1716,7 +2226,7 @@ fun pickDirNative(): String? {
     return null
 }
 
-private fun Int.dp2p() = androidx.compose.ui.unit.Dp(this.toFloat())
+internal fun Int.dp2p() = androidx.compose.ui.unit.Dp(this.toFloat())
 
 @Composable
 private fun JoinDialog(

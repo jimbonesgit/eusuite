@@ -98,6 +98,7 @@ class SyncIngestUseCase @Inject constructor(
         val sessions = roomDao.getAllSessionsForBackup()
         val annotations = annotationDao.getAllForBackup()
         val goalHist = goalExprHistoryDao.getAllMetricHistoryForBackup()
+        val tagRows = tagDao.getAllForBackup()
 
         fun idx(rows: List<Triple<Long, String, Long>>, keys: List<String>) =
             rows.mapIndexed { i, (id, uid, upd) ->
@@ -135,6 +136,8 @@ class SyncIngestUseCase @Inject constructor(
                 annotations.map { key(it.id, it.entryKind, it.entryId) }),
             "goalExprHistory" to idx(goalHist.map { Triple(it.id, it.uid, it.updatedAt) },
                 goalHist.map { key(it.id, it.metricId, it.effectiveFrom) }),
+            "tags" to idx(tagRows.map { Triple(it.id, it.uid, it.updatedAt) },
+                tagRows.map { key(it.id, it.name) }),
         )
 
         val plan = IngestPlanner.plan(foreign, local)
@@ -174,6 +177,7 @@ class SyncIngestUseCase @Inject constructor(
         val sessionById = sessions.associateBy { it.id }
         val annotationById = annotations.associateBy { it.id }
         val goalById = goalHist.associateBy { it.id }
+        val tagById = tagRows.associateBy { it.id }
 
         // Metric names are UNIQUE — concurrent creators may collide.
         val takenMetricNames = metrics.map { it.name.lowercase() }.toMutableSet()
@@ -213,6 +217,7 @@ class SyncIngestUseCase @Inject constructor(
                         "roomSessions" -> roomDao.updateSessionRaw(sessionById.getValue(a.localId).copy(uid = a.uid))
                         "annotations" -> annotationDao.update(annotationById.getValue(a.localId).copy(uid = a.uid))
                         "goalExprHistory" -> goalExprHistoryDao.updateMetricHistoryRaw(goalById.getValue(a.localId).copy(uid = a.uid))
+                        "tags" -> tagDao.updateFromSync(tagById.getValue(a.localId).copy(uid = a.uid))
                     }
                     uidId[t]?.put(a.uid, a.localId)
                     adopted++
@@ -225,6 +230,7 @@ class SyncIngestUseCase @Inject constructor(
                     val row = ins.row
                     val newId: Long? = when (t) {
                         "surveys" -> surveyDao.insertSurvey(SyncRowCodec.survey(row, ins.uid))
+                        "tags" -> tagDao.insertRaw(SyncRowCodec.tag(row, ins.uid))
                         "surveyQuestions" -> surveyDao.insertQuestion(
                             SyncRowCodec.question(row, req(t, row, "surveyUid", "surveys"), ins.uid),
                         )
@@ -394,6 +400,9 @@ class SyncIngestUseCase @Inject constructor(
                         "surveys" -> surveyDao.updateSurveyRaw(
                             SyncRowCodec.survey(row, u.uid).copy(id = u.localId),
                         )
+                        "tags" -> tagDao.updateFromSync(
+                            SyncRowCodec.tag(row, u.uid).copy(id = u.localId),
+                        )
                         "surveyQuestions" -> surveyDao.updateQuestionRaw(
                             SyncRowCodec.question(row, req(t, row, "surveyUid", "surveys"), u.uid)
                                 .copy(id = u.localId),
@@ -460,12 +469,22 @@ class SyncIngestUseCase @Inject constructor(
         }
 
         // ── Tag registry: names arriving on ingested rows become real tags ──
+        //
+        // A convenience for tags typed freehand on another device, NOT the
+        // transport: the `tags` table above is that, and it carries renames
+        // and deletions properly.
+        //
+        // getAllForBackup, not observeAll: the latter hides tombstoned rows,
+        // so a tag the user DELETED was re-created here the moment any row
+        // still carried its name — which is every row that ever had it. The
+        // deletion then appeared to undo itself on the next sync. A name
+        // this device has already made a decision about is left alone.
         runCatching {
-            val known = tagDao.observeAll().first().map { it.name.lowercase() }.toMutableSet()
-            ingestedTagCsvs.filterNotNull().flatMap { it.split(',') }
-                .map { it.trim() }.filter { it.isNotEmpty() }
+            val decided = tagDao.getAllForBackup().map { it.name.lowercase() }.toMutableSet()
+            ingestedTagCsvs.filterNotNull()
+                .flatMap { com.eumeter.ui.model.parseTags(it) }
                 .forEach { name ->
-                    if (known.add(name.lowercase())) tagDao.insert(TagEntity(name = name))
+                    if (decided.add(name.lowercase())) tagDao.insert(TagEntity(name = name))
                 }
         }
 

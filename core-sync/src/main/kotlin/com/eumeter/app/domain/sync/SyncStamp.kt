@@ -50,6 +50,103 @@ object SyncStamp {
         maxOf(System.currentTimeMillis(), prev + 1)
     }
 
+    // ── Derived rows: resets ────────────────────────────────────────────
+
+    /** Marks a uid as a DERIVED reset identity rather than a random one. */
+    private const val RESET_PREFIX = "r0"
+
+    /**
+     * The identity of a period reset — DERIVED, not random.
+     *
+     * A reset is not something a user did; it is a fact every device works
+     * out for itself from settings they all share. Each device therefore
+     * writes its own reset row at the boundary, independently and with no
+     * coordination. If those rows carried random uids they would be
+     * different rows, and one boundary would become N rows across N devices
+     * — growing every sync, and worse in a shared room where several
+     * people's devices all reset the same metric.
+     *
+     * Deriving the uid from the only two things that define the reset —
+     * WHICH metric and WHICH boundary — makes the convergence automatic:
+     * two devices computing the same boundary produce the same uid, so the
+     * merge engine sees one row that happens to have arrived twice, and
+     * ordinary last-writer-wins settles the rest. No special-casing in the
+     * merge, no dedupe pass, no coordination.
+     *
+     * [metricUid] is the metric's PORTABLE identity (never the local row
+     * id, which differs per device) and [boundaryMs] the exact instant the
+     * period turned over.
+     */
+    /**
+     * [boundaryMs] is the exact instant the period turned over, as this
+     * device computed it. Identity is derived from the PERIOD LABEL rather
+     * than that raw instant — see [periodLabel].
+     */
+    /**
+     * The identity of a period reset — DERIVED, not random.
+     *
+     * [boundaryMs] is the instant the period turned over and [tzOffsetMin]
+     * the UTC offset of the device that computed it (minutes east, the same
+     * value every entry already records). Identity comes from the LOCAL
+     * CALENDAR DATE those two describe — see [periodLabel].
+     */
+    fun resetUid(metricUid: String, boundaryMs: Long, tzOffsetMin: Int): String =
+        resetUidFor(metricUid, periodLabel(boundaryMs, tzOffsetMin))
+
+    /**
+     * The label two devices must agree on for a reset to be "the same one".
+     *
+     * THE INSTANT CANNOT BE THAT LABEL, and this is not a matter of picking
+     * a better rounding. Local zones span UTC-12 to UTC+14 — a spread of 26
+     * hours — while a daily period is 24. So the instants are genuinely
+     * overlapping: a device in UTC+14 crossing into one day and a device in
+     * UTC-12 crossing into the NEXT day can do so at instants only hours
+     * apart, and in some pairings the far-east device's later day begins
+     * before the far-west device's earlier one. No function of the instant
+     * alone can both unite every zone on one day and keep consecutive days
+     * apart, because those two demands contradict each other. (A half-day
+     * shifted UTC day, which this used to use, quietly fails for any pair
+     * of zones more than ~12 hours apart — Hawaii and Auckland, say.)
+     *
+     * What every device DOES agree on is which DATE the person was living
+     * when the period turned over. "Monday's reset" is Monday's reset in
+     * Berlin and in Auckland; the two happen at different instants, hours
+     * apart, and they are still the same reset — that is what the setting
+     * means to the person who chose it. Taking the boundary back into the
+     * local wall clock that produced it and labelling it by that calendar
+     * day therefore unites every zone on earth for every anchor hour, and
+     * consecutive periods always differ.
+     *
+     * The offset is not extra bookkeeping: every entry already records
+     * [MetricEntry.tzOffsetMin], because "when did this happen to me" has
+     * always needed it.
+     */
+    fun periodLabel(boundaryMs: Long, tzOffsetMin: Int): Long =
+        Math.floorDiv(boundaryMs + tzOffsetMin * 60_000L, DAY_MS)
+
+    private const val DAY_MS = 24 * 60 * 60_000L
+
+    /** [resetUid] for an already-computed period label. */
+    private fun resetUidFor(metricUid: String, label: Long): String {
+        // FNV-1a over the two defining facts. A hash (not the raw values)
+        // keeps the uid the same fixed width as every other uid, so nothing
+        // downstream needs to know this one was derived.
+        val seed = "$metricUid@$label"
+        var h1 = -0x340d631b_7bdd_2c77L // two independent 64-bit lanes, so
+        var h2 = 0x100000001b3L         // the 128-bit uid keeps its width
+        for (c in seed) {
+            h1 = (h1 xor c.code.toLong()) * 0x100000001b3L
+            h2 = (h2 + c.code.toLong()) * -0x61c8864680b583ebL
+        }
+        val body = "%016x%016x".format(h1, h2)
+        // Prefix marks it derived; keep the total at 32 chars like newUid().
+        return RESET_PREFIX + body.substring(0, 30)
+    }
+
+    /** True when [uid] was derived by [resetUid] rather than minted randomly. */
+    fun isResetUid(uid: String): Boolean =
+        uid.length == 32 && uid.startsWith(RESET_PREFIX)
+
     /** Feed an observed stamp (own DB max at startup; ingested rows later). */
     fun observe(stamp: Long) {
         lastStamp.updateAndGet { prev -> maxOf(prev, stamp) }

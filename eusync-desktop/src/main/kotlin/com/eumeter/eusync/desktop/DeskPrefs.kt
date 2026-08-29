@@ -250,6 +250,48 @@ object DeskPrefs {
     private val unshareFile: File
         get() = File(eumeterConfigFile().parentFile, "eusync-unshare.json")
 
+    private val purgeFile: File
+        get() = File(eumeterConfigFile().parentFile, "eusync-purge.json")
+
+    /**
+     * THIS COMPUTER'S WRITER ID — eumeter's, read from its own config.
+     *
+     * eusync does not mint one: the identity belongs to the thing that
+     * WRITES the record, and on the desktop that is eumeter. Reading it is
+     * what lets the device list say which row is "this device", and what
+     * stops a revocation being aimed at ourselves.
+     */
+    fun eumeterWriterId(): String? = runCatching {
+        val f = eumeterConfigFile()
+        if (!f.isFile) return@runCatching null
+        java.util.Properties().apply { f.inputStream().use { load(it) } }
+            .getProperty("writerId")?.takeIf { it.isNotBlank() }
+    }.getOrNull()
+
+    /**
+     * Asks eumeter to PURGE a writer — remove every row it ever wrote.
+     *
+     * eumeter owns the data, so eumeter does the removing; eusync's job was
+     * the roster and the confirmation. File-first like [requestUnshare], and
+     * eumeter clears the list once acted on.
+     */
+    fun requestPurge(writerId: String) {
+        if (writerId.isBlank()) return
+        runCatching {
+            val o = runCatching { JSONObject(purgeFile.readText()) }
+                .getOrDefault(JSONObject())
+            val arr = o.optJSONArray("purge") ?: JSONArray()
+            var present = false
+            for (i in 0 until arr.length()) {
+                if (arr.optString(i) == writerId) present = true
+            }
+            if (!present) arr.put(writerId)
+            o.put("purge", arr)
+            purgeFile.parentFile?.mkdirs()
+            purgeFile.writeText(o.toString())
+        }
+    }
+
     fun writeIdentityFile() {
         runCatching {
             val o = JSONObject()
@@ -281,6 +323,7 @@ object DeskPrefs {
                 ref = e.optString("ref"),
                 remoteSig = e.optString("remoteSig"),
                 localMd5 = e.optString("localMd5"),
+                localStat = e.optString("localStat"),
             )
         }
         return out
@@ -323,18 +366,64 @@ object DeskPrefs {
 
     data class SyncEvent(
         val at: Long,
+        /** The sync surface: the eumeter record, or one shared room. Both
+         *  are carried and both are logged. */
         val room: String,
         val ok: Boolean,
+        /** The note AS RENDERED WHEN THE RUN HAPPENED. Kept for failures
+         *  (it carries the error) and for entries from older builds;
+         *  successful runs re-render from counts so no two screens can
+         *  disagree about the same run. */
         val note: String,
-        /** WHAT moved — "2 pushed" answers how many, these answer which. */
+        /** WHAT moved — the counts say how many, these say which. */
         val pulled: List<String> = emptyList(),
         val pushed: List<String> = emptyList(),
         val deleted: List<String> = emptyList(),
         val conflicts: List<String> = emptyList(),
         val tookMs: Long = 0L,
-    )
+        /** The run's OWN counts — never capped, unlike the path lists, so
+         *  they stay accurate when the lists are trimmed. -1 = an entry
+         *  written before counts were recorded. */
+        val pulledCount: Int = -1,
+        val pushedCount: Int = -1,
+        val deletedCount: Int = -1,
+        val conflictCount: Int = -1,
+        /** True when the run ended on the fast path without walking. */
+        val skipped: Boolean = false,
+        /** How many consecutive identical quiet runs this row stands for. */
+        val repeats: Int = 1,
+        val lastAt: Long = 0L,
+    ) {
+        val hasCounts: Boolean get() = pulledCount >= 0
+
+        val movedCount: Int
+            get() = maxOf(pulledCount, 0) + maxOf(pushedCount, 0) +
+                maxOf(deletedCount, 0) + maxOf(conflictCount, 0)
+
+        val isQuiet: Boolean
+            get() = ok && hasCounts &&
+                com.eumeter.eusync.core.SyncNote.isQuiet(
+                    pulledCount, pushedCount, conflictCount, deletedCount,
+                )
+
+        fun displayNote(): String {
+            val base = when {
+                !ok -> note
+                !hasCounts -> note
+                else -> com.eumeter.eusync.core.SyncNote.summarise(
+                    pulledCount, pushedCount, conflictCount, deletedCount, skipped,
+                )
+            }
+            return if (repeats > 1) "$base (x$repeats)" else base
+        }
+    }
 
     private val logFile = File(dir, "sync-log.json")
+
+    // Retention: per-surface so a busy room cannot evict the record's
+    // history, plus a global ceiling to keep the file bounded.
+    private val PER_SURFACE_LOG = 40
+    private val TOTAL_LOG = 200
 
     fun syncLog(): List<SyncEvent> = runCatching {
         val arr = JSONArray(logFile.readText())
@@ -354,6 +443,13 @@ object DeskPrefs {
                 deleted = list("deleted"),
                 conflicts = list("conflicts"),
                 tookMs = o.optLong("tookMs"),
+                pulledCount = o.optInt("nPulled", -1),
+                pushedCount = o.optInt("nPushed", -1),
+                deletedCount = o.optInt("nDeleted", -1),
+                conflictCount = o.optInt("nConflicts", -1),
+                skipped = o.optBoolean("skipped", false),
+                repeats = o.optInt("repeats", 1),
+                lastAt = o.optLong("lastAt", o.optLong("at")),
             )
         }
     }.getOrDefault(emptyList())
@@ -367,6 +463,7 @@ object DeskPrefs {
         deleted: List<String> = emptyList(),
         conflicts: List<String> = emptyList(),
         tookMs: Long = 0L,
+        skipped: Boolean = false,
     ) {
         runCatching {
             fun obj(e: SyncEvent) = JSONObject()
@@ -376,17 +473,48 @@ object DeskPrefs {
                 .put("pushed", JSONArray().also { a -> e.pushed.forEach { a.put(it) } })
                 .put("deleted", JSONArray().also { a -> e.deleted.forEach { a.put(it) } })
                 .put("conflicts", JSONArray().also { a -> e.conflicts.forEach { a.put(it) } })
-            val arr = JSONArray()
-            arr.put(
-                obj(
-                    SyncEvent(
-                        System.currentTimeMillis(), room, ok, note,
-                        pulled.take(200), pushed.take(200), deleted.take(200),
-                        conflicts.take(200), tookMs,
-                    ),
-                ),
+                // Counts stored apart from the paths, and never capped.
+                .put("nPulled", e.pulledCount).put("nPushed", e.pushedCount)
+                .put("nDeleted", e.deletedCount).put("nConflicts", e.conflictCount)
+                .put("skipped", e.skipped)
+                .put("repeats", e.repeats).put("lastAt", e.lastAt)
+
+            val now = System.currentTimeMillis()
+            val fresh = SyncEvent(
+                now, room, ok, note,
+                pulled.take(200), pushed.take(200), deleted.take(200),
+                conflicts.take(200), tookMs,
+                pulledCount = pulled.size, pushedCount = pushed.size,
+                deletedCount = deleted.size, conflictCount = conflicts.size,
+                skipped = skipped, repeats = 1, lastAt = now,
             )
-            syncLog().take(99).forEach { arr.put(obj(it)) }
+
+            val existing = syncLog()
+            val head = existing.firstOrNull()
+            val arr = JSONArray()
+            // Fold consecutive quiet runs of the SAME surface — the eumeter
+            // record or one shared room — rather than one row per tick.
+            if (head != null && head.isQuiet && fresh.isQuiet &&
+                head.room == fresh.room && head.skipped == fresh.skipped
+            ) {
+                arr.put(
+                    obj(head.copy(repeats = head.repeats + 1, lastAt = now, tookMs = fresh.tookMs)),
+                )
+                existing.drop(1).forEach { arr.put(obj(it)) }
+            } else {
+                arr.put(obj(fresh))
+                // Retain PER SURFACE: a busy shared room must never push
+                // the eumeter record's own history out of the log.
+                val perSurface = mutableMapOf<String, Int>()
+                perSurface[fresh.room] = 1
+                existing.forEach { e ->
+                    val n = perSurface.getOrDefault(e.room, 0)
+                    if (n < PER_SURFACE_LOG && arr.length() < TOTAL_LOG) {
+                        perSurface[e.room] = n + 1
+                        arr.put(obj(e))
+                    }
+                }
+            }
             logFile.writeText(arr.toString())
         }
     }
@@ -410,7 +538,8 @@ object DeskPrefs {
             o.put(
                 path,
                 JSONObject().put("ref", v.ref).put("remoteSig", v.remoteSig)
-                    .put("localMd5", v.localMd5),
+                    .put("localMd5", v.localMd5)
+                    .put("localStat", v.localStat),
             )
         }
         stateFile(key).writeText(o.toString())

@@ -46,6 +46,8 @@ object MergeCore {
         "hues"            to listOf("id", "timestamp"),
         "metrics"         to listOf("id", "createdAt"),
         "metricEntries"   to listOf("id", "metricId", "timestamp"),
+        // Legacy key only for pre-v35 rows, which had no uid at all. A tag
+        // WITH a uid is settled by it, so a rename stays one row.
         "tags"            to listOf("id", "name"),
         "surveys"         to listOf("id", "createdAt"),
         "surveyQuestions" to listOf("id", "surveyId", "prompt"),

@@ -43,9 +43,22 @@ object TextMerge {
      * Line-based, like git: whole lines are the unit of change.
      */
     fun merge(base: String, mine: String, theirs: String): Result {
-        val b = base.lines()
-        val m = mine.lines()
-        val t = theirs.lines()
+        // An EMPTY document has NO lines — but "".lines() is [""], one
+        // empty line. That single phantom line is a real bug, not a
+        // technicality: when a period resets, the note starts blank, so
+        // both sides "changed line 0" simply by writing anything at all.
+        // Two people each ADDING their first line then collided over a
+        // line neither of them wrote, and the merge reported a conflict
+        // where there was nothing to disagree about.
+        //
+        // Treating blank as zero lines makes every such edit a pure
+        // insertion, which is what it actually is.
+        fun linesOf(s: String): List<String> =
+            if (s.isEmpty()) emptyList() else s.lines()
+
+        val b = linesOf(base)
+        val m = linesOf(mine)
+        val t = linesOf(theirs)
 
         val mineOps = diff(b, m)
         val theirOps = diff(b, t)

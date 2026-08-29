@@ -16,7 +16,16 @@ class TagRepositoryImpl @Inject constructor(
 
     override suspend fun insert(name: String) {
         val trimmed = name.trim()
-        if (trimmed.isNotEmpty()) tagDao.insert(TagEntity(name = trimmed))
+        if (trimmed.isEmpty()) return
+        // A name the user previously DELETED comes back by lifting its
+        // tombstone rather than as a second row, so the two devices do not
+        // end up holding one tag under two identities.
+        val existing = tagDao.findByNameIncludingDeleted(trimmed)
+        if (existing == null) {
+            tagDao.insert(TagEntity(name = trimmed))
+        } else if (existing.deletedAt != null) {
+            tagDao.restore(existing.id, trimmed)
+        }
     }
 
     override suspend fun deleteByName(name: String) {
@@ -25,6 +34,12 @@ class TagRepositoryImpl @Inject constructor(
 
     override suspend fun rename(oldName: String, newName: String) {
         val trimmed = newName.trim()
-        if (trimmed.isNotEmpty()) tagDao.renameTag(oldName, trimmed)
+        if (trimmed.isEmpty()) return
+        // Rename the ROW, keeping its uid: the other device then sees one
+        // tag whose name changed. Renaming by name (the old behaviour) read
+        // as a delete plus an add, which no merge could tell from someone
+        // else having deleted the tag.
+        val row = tagDao.findByName(oldName) ?: return
+        tagDao.rename(row.id, trimmed)
     }
 }

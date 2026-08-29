@@ -40,4 +40,23 @@ object Digest {
 }
 
 /** One file's agreed state at last sync — the whole sync database. */
-data class FileState(val ref: String, val remoteSig: String, val localMd5: String)
+data class FileState(
+    val ref: String,
+    val remoteSig: String,
+    val localMd5: String,
+    /**
+     * The local file's "size:mtime" as it was when this agreement was made.
+     *
+     * Without it, deciding "did this file change?" means READING the file
+     * and hashing it — so a run had to read every file in the mirror just to
+     * discover that almost none had changed. On SAF each read is an IPC
+     * round trip, which is why syncing cost the same whether one file
+     * changed or none did.
+     *
+     * With it, an unchanged file is recognised from the directory listing
+     * alone and never opened. Empty for agreements written before this
+     * existed: those simply fall back to reading, so an upgrade costs one
+     * thorough run and no correctness.
+     */
+    val localStat: String = "",
+)

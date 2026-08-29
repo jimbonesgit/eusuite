@@ -214,4 +214,62 @@ class MetricAuthoringTest {
         assertEquals("Kept", row.optString("name"))
         assertNotNull(JSONObject(row.optString("config")).optJSONArray("options"))
     }
+
+    // ── Goal history ────────────────────────────────────────────────────────
+    //
+    // NOTE ON SCOPE: no editor on EITHER platform authors a `goalExpr` yet —
+    // the GoalBuilder that would (docs/GOALBUILDER_SPEC.md) is unbuilt, and
+    // the standard goal fields write legacy keys instead. What these pin is
+    // that the desktop's write contract already matches the phone's, so the
+    // history is complete from the first goal ever built rather than
+    // starting at whichever device happened to author it.
+
+    @Test
+    fun `saving a metric with a goalExpr records it in the goal history`() {
+        val cfgWithGoal = org.json.JSONObject()
+            .put("goalExpr", org.json.JSONObject().put("kind", "threshold").put("value", 3))
+            .toString()
+        val metric = store.newRow("metrics") {
+            put("name", "Water"); put("inputType", "NUMERIC")
+            put("config", "{}"); put("isArchived", false)
+            put("createdAt", 1_000L)
+        }
+        Ops.saveMetricForm(
+            store,
+            metricFormOf("Water", PanelInputType.NUMERIC, cfgWithGoal),
+            existing = metric,
+        )
+
+        val history = store.rows("goalExprHistory")
+        assertEquals(1, history.size)
+        assertEquals(metric.optString("uid"), history[0].optString("metricUid"))
+        assertTrue(history[0].optString("exprJson").contains("threshold"))
+    }
+
+    @Test
+    fun `re-saving an unchanged goal does not record a second history row`() {
+        val cfgWithGoal = org.json.JSONObject()
+            .put("goalExpr", org.json.JSONObject().put("kind", "threshold").put("value", 3))
+            .toString()
+        val metric = store.newRow("metrics") {
+            put("name", "Water"); put("inputType", "NUMERIC")
+            put("config", cfgWithGoal); put("isArchived", false)
+            put("createdAt", 1_000L)
+        }
+        val form = metricFormOf("Water", PanelInputType.NUMERIC, cfgWithGoal)
+        Ops.saveMetricForm(store, form, existing = metric)
+        Ops.saveMetricForm(store, form, existing = store.row("metrics", metric.optString("uid")))
+
+        assertEquals(
+            "history records CHANGES; an unchanged goal is not one",
+            0, store.rows("goalExprHistory").size,
+        )
+    }
+
+    @Test
+    fun `a metric with no goal writes no history`() {
+        Ops.saveMetricForm(store, metricFormOf("Water", PanelInputType.NUMERIC, "{}"))
+        assertEquals(0, store.rows("goalExprHistory").size)
+    }
+
 }

@@ -163,7 +163,7 @@ object Ops {
         }
 
         if (existing == null) {
-            return store.newRow(T.METRICS) {
+            val created = store.newRow(T.METRICS) {
                 applyForm()
                 put("isArchived", false)
                 put("createdAt", now)
@@ -176,6 +176,8 @@ object Ops {
                     ).toString(),
                 )
             }
+            recordGoalExprChange(store, created, null, config, now)
+            return created
         }
 
         val uid = existing.optString("uid")
@@ -194,7 +196,44 @@ object Ops {
             }
             applyForm()
         }
-        return store.row(T.METRICS, uid) ?: existing
+        val saved = store.row(T.METRICS, uid) ?: existing
+        recordGoalExprChange(store, saved, existing.optString("config"), config, now)
+        return saved
+    }
+
+    /** The `goalExpr` object of a config blob, as text, or null when there
+     *  is none. Matches the phone's goalExprJsonFrom exactly — the two must
+     *  agree on what counts as "the goal changed". */
+    private fun goalExprJsonOf(config: String?): String? = runCatching {
+        JSONObject(config ?: return null).optJSONObject("goalExpr")?.toString()
+    }.getOrNull()
+
+    /**
+     * Writes a goalExprHistory row when a goal is introduced or changed —
+     * the phone's rule (MetricRepositoryImpl), applied to the same table.
+     *
+     * A goal REMOVED writes nothing, deliberately: the phone doesn't either,
+     * and inventing a desktop-only "goal cleared" row would make the two
+     * records disagree about a history neither of them reads yet.
+     */
+    private fun recordGoalExprChange(
+        store: DesktopStore,
+        metric: JSONObject,
+        oldConfig: String?,
+        newConfig: String?,
+        now: Long,
+    ) {
+        val newExpr = goalExprJsonOf(newConfig) ?: return
+        if (newExpr == goalExprJsonOf(oldConfig)) return
+        val metricUid = metric.optString("uid")
+        store.newRow(T.GOAL_HISTORY) {
+            put("metricId", metric.optLong("id"))
+            // The uid twin is what survives a reinstall — ids are local and
+            // the phone re-resolves the parent through this field.
+            if (metricUid.isNotBlank()) put("metricUid", metricUid)
+            put("exprJson", newExpr)
+            put("effectiveFrom", now)
+        }
     }
 
     /** Archive / unarchive, logged in the metric's own lifecycle. */

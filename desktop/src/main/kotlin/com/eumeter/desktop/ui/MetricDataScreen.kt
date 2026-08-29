@@ -43,6 +43,9 @@ import com.eumeter.ui.data.aggregate
 import com.eumeter.ui.data.buildBuckets
 import com.eumeter.ui.data.formatMetricValue
 import com.eumeter.ui.data.isDurationLike
+import com.eumeter.ui.data.MetricDataView
+import com.eumeter.ui.data.dataViewFor
+import com.eumeter.ui.data.goalInfoOf
 import com.eumeter.ui.data.periodInfoOf
 import com.eumeter.ui.data.summarise
 import com.eumeter.ui.model.PanelInputType
@@ -108,10 +111,30 @@ fun MetricDataScreen(store: DesktopStore, metricUid: String, onBack: () -> Unit)
             .sortedBy { it.timestamp }
     }
 
-    var grouping by remember { mutableStateOf(DataGrouping.DAY) }
-    var agg by remember { mutableStateOf(DataAgg.SUM) }
-
     val period = remember(metricRow) { periodInfoOf(metricRow.strOrNull("config")) }
+    // The metric's semantics decide what its history IS — the phone's rule:
+    // an event's entries are increments (bucket them), a state's value holds
+    // until changed (show the series).
+    val isEvent = remember(metricRow) {
+        com.eumeter.ui.model.effectiveEntrySemantics(
+            runCatching { org.json.JSONObject(metricRow.optString("config").ifBlank { "{}" }) }
+                .getOrDefault(org.json.JSONObject()),
+            type,
+        ) == "event"
+    }
+    val goal = remember(metricRow) { goalInfoOf(metricRow.strOrNull("config")) }
+    var grouping by remember(metricUid) {
+        mutableStateOf(
+            when {
+                !isEvent -> DataGrouping.RAW
+                period.hasPeriod -> DataGrouping.PERIOD
+                else -> DataGrouping.DAY
+            },
+        )
+    }
+    var agg by remember(metricUid) {
+        mutableStateOf(if (isEvent) DataAgg.SUM else DataAgg.AVG)
+    }
     val buckets = remember(entries, grouping, period) {
         buildBuckets(entries, grouping, period = period)
     }
@@ -154,14 +177,10 @@ fun MetricDataScreen(store: DesktopStore, metricUid: String, onBack: () -> Unit)
         }
         Spacer(Modifier.height(8.dp))
 
-        if (grouping == DataGrouping.RAW) {
-            RawEntries(entries, duration, type)
-            return@Column
-        }
-
-        // Aggregation only means something when there are numbers to combine.
+        // Aggregation only means something when there are numbers to combine
+        // AND we are bucketing at all.
         val numeric = buckets.any { it.values.isNotEmpty() }
-        if (numeric) {
+        if (numeric && grouping != DataGrouping.RAW) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 DataAgg.entries.forEach { a ->
                     FilterChip(
@@ -175,16 +194,34 @@ fun MetricDataScreen(store: DesktopStore, metricUid: String, onBack: () -> Unit)
             Spacer(Modifier.height(10.dp))
         }
 
-        BucketChart(
+        // The per-type views, shared with the phone (:ui-core
+        // MetricDataViews.kt) so a metric's history reads the same on both.
+        MetricDataView(
+            view = dataViewFor(
+                isAlarm = type == PanelInputType.ALARM,
+                isNumeric = type == PanelInputType.NUMERIC ||
+                    type == PanelInputType.INTEGER || type == PanelInputType.DURATION,
+                isBool = type == PanelInputType.BOOLEAN,
+                isTextual = type == PanelInputType.STRING ||
+                    type == PanelInputType.MULTIPLE_CHOICE,
+                grouping = grouping,
+                isEvent = isEvent,
+            ),
+            entries = entries,
             buckets = buckets,
             agg = agg,
-            numeric = numeric,
-            accent = accent,
+            goal = goal,
+            unit = metricRow.strOrNull("unit"),
             duration = duration,
-            modifier = Modifier.fillMaxWidth().height(220.dp),
         )
-        Spacer(Modifier.height(10.dp))
-        BucketList(buckets, agg, numeric, duration)
+
+        if (grouping == DataGrouping.RAW) {
+            Spacer(Modifier.height(12.dp))
+            RawEntries(entries, duration, type)
+        } else {
+            Spacer(Modifier.height(10.dp))
+            BucketList(buckets, agg, numeric, duration)
+        }
     }
 }
 

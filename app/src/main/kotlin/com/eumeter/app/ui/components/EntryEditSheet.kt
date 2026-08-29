@@ -139,7 +139,7 @@ fun EntryEditSheet(
                     onTagsChanged = { tags = it },
                     onCreateTag   = onCreateTag,
                 )
-                EntryTimeField(
+                com.eumeter.ui.time.EntryTimeField(
                     timestamp   = pendingTimestamp,
                     tzOffsetMin = entry.tzOffsetMin,
                     onApply     = { pendingTimestamp = it },

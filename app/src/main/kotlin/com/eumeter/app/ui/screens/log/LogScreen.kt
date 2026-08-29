@@ -1,5 +1,21 @@
 package com.eumeter.app.ui.screens.log
 
+import com.eumeter.ui.log.BrowseCategory
+import com.eumeter.ui.log.LogHue
+import com.eumeter.ui.log.LogNote
+import com.eumeter.ui.log.LogPulse
+import com.eumeter.ui.log.BrowseMetric
+import com.eumeter.ui.log.BrowseRoom
+import com.eumeter.ui.log.GridPeriodUnit
+import com.eumeter.ui.log.LogDay
+import com.eumeter.ui.log.LogEntry
+import com.eumeter.ui.log.LogEntryKind
+import com.eumeter.ui.log.LogFilter
+import com.eumeter.ui.log.LogGrid
+import com.eumeter.ui.log.LogGridCell
+import com.eumeter.ui.log.LogGridRow
+import com.eumeter.ui.log.LogViewMode
+import com.eumeter.ui.log.MetricScope
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
@@ -104,6 +120,11 @@ import com.eumeter.app.ui.completeColor
 import com.eumeter.ui.util.contrastingContentColor
 import com.eumeter.app.ui.incompleteColor
 import com.eumeter.app.ui.label
+import com.eumeter.ui.util.completeColor
+import com.eumeter.ui.util.label
+import com.eumeter.ui.model.PanelEntry
+import com.eumeter.ui.model.PanelInputType
+import com.eumeter.ui.model.PanelMetric
 import java.text.SimpleDateFormat
 import java.util.Date
 
@@ -131,8 +152,8 @@ fun LogScreen(
     if (showBackfillSheet) {
         val backfillMetrics = (uiState as? LogUiState.Success)?.allMetrics.orEmpty()
             .filter {
-                !it.isArchived && it.inputType != Metric.InputType.SPACER &&
-                    it.inputType != Metric.InputType.SURVEY && !it.inputType.isNoteLike
+                !it.isArchived && it.inputType != PanelInputType.SPACER &&
+                    it.inputType != PanelInputType.SURVEY && !it.inputType.isNoteLike
             }
         BackfillEntrySheet(
             metrics           = backfillMetrics,
@@ -201,8 +222,8 @@ fun LogScreen(
                 } else {
                 // ── Date-range filter row ──────────────────────────────────
                 DateRangeFilterRow(
-                    startMs   = state.filter.dateStartMs,
-                    endMs     = state.filter.dateEndMs,
+                    startMs   = state.filter.from,
+                    endMs     = state.filter.to,
                     onSet     = { s, e -> viewModel.setDateRange(s, e) },
                     onClear   = { viewModel.clearDateRange() },
                 )
@@ -534,7 +555,7 @@ private fun AnnotationLine(annotation: com.eumeter.app.data.local.entity.Annotat
 private fun TagsLine(tags: String?) {
     tags?.takeIf { it.isNotBlank() }?.let { t ->
         Text(
-            text  = t.split(" ").filter { it.isNotBlank() }.joinToString(" ") { "#$it" },
+            text  = com.eumeter.ui.model.tagsDisplay(t).orEmpty(),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.75f),
         )
@@ -543,7 +564,7 @@ private fun TagsLine(tags: String?) {
 
 @Composable
 private fun PulseRow(
-    pulse      : Pulse,
+    pulse      : LogPulse,
     timeFormat : SimpleDateFormat,
     expanded   : Boolean,
     viewModel  : LogViewModel,
@@ -567,7 +588,7 @@ private fun PulseRow(
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text  = "Pulse — ${pulse.score}",
+                    text  = "Pulse — ${pulse.value?.let { v -> if (v == v.toLong().toDouble()) v.toLong().toString() else v.toString() } ?: "—"}",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
@@ -594,7 +615,7 @@ private fun PulseRow(
                     initialTags   = pulse.tags,
                     availableTags = availableTags,
                     onCreateTag   = { viewModel.addTag(it) },
-                    onSave        = { note, tags -> viewModel.annotatePulse(pulse, note, tags) },
+                    onSave        = { note, tags -> viewModel.annotatePulse(pulse.id, note, tags) },
                     onDismiss     = { showAnnotate = false },
                 )
             }
@@ -622,8 +643,8 @@ private fun PulseRow(
 }
 
 @Composable
-private fun PulseEditDetail(pulse: Pulse, viewModel: LogViewModel) {
-    var scoreText         by remember(pulse.id) { mutableStateOf(pulse.score.toString()) }
+private fun PulseEditDetail(pulse: LogPulse, viewModel: LogViewModel) {
+    var scoreText         by remember(pulse.id) { mutableStateOf((pulse.value?.toInt() ?: 0).toString()) }
     var noteText          by remember(pulse.id) {
         val n = pulse.note ?: ""
         mutableStateOf(TextFieldValue(n, TextRange(n.length)))
@@ -641,8 +662,8 @@ private fun PulseEditDetail(pulse: Pulse, viewModel: LogViewModel) {
                 imeAction    = ImeAction.Done,
             ),
             keyboardActions = KeyboardActions(onDone = {
-                val s = scoreText.trim().toIntOrNull()?.coerceIn(1, 100) ?: pulse.score
-                viewModel.savePulse(pulse.copy(score = s, note = noteText.text.ifBlank { null }))
+                val s = scoreText.trim().toIntOrNull()?.coerceIn(1, 100) ?: (pulse.value?.toInt() ?: 0)
+                viewModel.savePulse(pulse.id, s, noteText.text.ifBlank { null })
             }),
         )
         OutlinedTextField(
@@ -667,8 +688,8 @@ private fun PulseEditDetail(pulse: Pulse, viewModel: LogViewModel) {
                 TextButton(onClick = { viewModel.toggleExpanded("pulse-${pulse.id}") }) { Text("Cancel") }
                 Spacer(Modifier.width(8.dp))
                 TextButton(onClick = {
-                    val s = scoreText.trim().toIntOrNull()?.coerceIn(1, 100) ?: pulse.score
-                    viewModel.savePulse(pulse.copy(score = s, note = noteText.text.ifBlank { null }))
+                    val s = scoreText.trim().toIntOrNull()?.coerceIn(1, 100) ?: (pulse.value?.toInt() ?: 0)
+                    viewModel.savePulse(pulse.id, s, noteText.text.ifBlank { null })
                 }) { Text("Save") }
             }
         }
@@ -681,7 +702,7 @@ private fun PulseEditDetail(pulse: Pulse, viewModel: LogViewModel) {
             text    = { Text("This action cannot be undone.") },
             confirmButton = {
                 TextButton(
-                    onClick = { viewModel.deletePulse(pulse) },
+                    onClick = { viewModel.deletePulse(pulse.id) },
                     colors  = androidx.compose.material3.ButtonDefaults.textButtonColors(
                         contentColor = MaterialTheme.colorScheme.error,
                     ),
@@ -779,7 +800,7 @@ private fun MetricEntryRow(
                     initialTags   = entry.tags,
                     availableTags = availableTags,
                     onCreateTag   = { viewModel.addTag(it) },
-                    onSave        = { note, tags -> viewModel.annotateMetricEntry(entry, note, tags) },
+                    onSave        = { note, tags -> viewModel.annotateMetricEntry(entry.id, note, tags) },
                     onDismiss     = { showAnnotate = false },
                 )
             }
@@ -808,8 +829,8 @@ private fun MetricEntryRow(
 
 @Composable
 private fun MetricEntryEditDetail(
-    entry    : MetricEntry,
-    metric   : Metric,
+    entry    : PanelEntry,
+    metric   : PanelMetric,
     viewModel: LogViewModel,
 ) {
     var noteText           by remember(entry.id) {
@@ -819,32 +840,32 @@ private fun MetricEntryEditDetail(
     var showDeleteConfirm  by remember { mutableStateOf(false) }
     Column(modifier = Modifier.padding(start = 48.dp, end = 16.dp, bottom = 12.dp)) {
         when (metric.inputType) {
-            Metric.InputType.BOOLEAN -> BoolEditField(entry = entry, noteText = noteText.text, viewModel = viewModel)
-            Metric.InputType.NUMERIC -> NumericEditField(entry = entry, metric = metric, isInt = false, noteText = noteText.text, viewModel = viewModel)
-            Metric.InputType.INTEGER -> NumericEditField(entry = entry, metric = metric, isInt = true,  noteText = noteText.text, viewModel = viewModel)
-            Metric.InputType.STRING,
-            Metric.InputType.MULTIPLE_CHOICE -> TextEditField(entry = entry, noteText = noteText.text, viewModel = viewModel)
-            Metric.InputType.SURVEY -> {
+            PanelInputType.BOOLEAN -> BoolEditField(entry = entry, noteText = noteText.text, viewModel = viewModel)
+            PanelInputType.NUMERIC -> NumericEditField(entry = entry, metric = metric, isInt = false, noteText = noteText.text, viewModel = viewModel)
+            PanelInputType.INTEGER -> NumericEditField(entry = entry, metric = metric, isInt = true,  noteText = noteText.text, viewModel = viewModel)
+            PanelInputType.STRING,
+            PanelInputType.MULTIPLE_CHOICE -> TextEditField(entry = entry, noteText = noteText.text, viewModel = viewModel)
+            PanelInputType.SURVEY -> {
                 Text(
                     text  = "Survey responses cannot be edited here.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Metric.InputType.DURATION -> NumericEditField(entry = entry, metric = metric, isInt = true, noteText = noteText.text, viewModel = viewModel)
+            PanelInputType.DURATION -> NumericEditField(entry = entry, metric = metric, isInt = true, noteText = noteText.text, viewModel = viewModel)
             // Standing-note versions are editable history like everything else:
             // a past period's final text can be corrected after unlock.
-            Metric.InputType.NOTE, Metric.InputType.TODO ->
+            PanelInputType.NOTE, PanelInputType.TODO ->
                 TextEditField(entry = entry, noteText = noteText.text, viewModel = viewModel)
-            Metric.InputType.ALARM  -> {
+            PanelInputType.ALARM  -> {
                 Text(
                     text  = "Alarm events record what actually happened — they can't be rewritten.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Metric.InputType.SPACER -> {}
-            Metric.InputType.ROOM   -> {}
+            PanelInputType.SPACER -> {}
+            PanelInputType.ROOM   -> {}
         }
         // Note field (common)
         OutlinedTextField(
@@ -856,10 +877,10 @@ private fun MetricEntryEditDetail(
         )
         // Recorded time — editable: THE retroactive correction. Shown and
         // parsed at the entry's recorded offset so travel doesn't skew edits.
-        com.eumeter.app.ui.components.EntryTimeField(
+        com.eumeter.ui.time.EntryTimeField(
             timestamp   = entry.timestamp,
             tzOffsetMin = entry.tzOffsetMin,
-            onApply     = { newTs -> viewModel.saveMetricEntry(entry.copy(timestamp = newTs)) },
+            onApply     = { newTs -> viewModel.saveMetricEntry(entry.id) { it.copy(timestamp = newTs) } },
         )
         Row(
             modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
@@ -881,7 +902,7 @@ private fun MetricEntryEditDetail(
             text    = { Text("This action cannot be undone.") },
             confirmButton = {
                 TextButton(
-                    onClick = { viewModel.deleteEntry(entry) },
+                    onClick = { viewModel.deleteEntry(entry.id) },
                     colors  = androidx.compose.material3.ButtonDefaults.textButtonColors(
                         contentColor = MaterialTheme.colorScheme.error,
                     ),
@@ -895,7 +916,7 @@ private fun MetricEntryEditDetail(
 }
 
 @Composable
-private fun BoolEditField(entry: MetricEntry, noteText: String, viewModel: LogViewModel) {
+private fun BoolEditField(entry: PanelEntry, noteText: String, viewModel: LogViewModel) {
     var checked by remember(entry.id) { mutableStateOf(entry.valueBool ?: false) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("Value:", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
@@ -904,14 +925,14 @@ private fun BoolEditField(entry: MetricEntry, noteText: String, viewModel: LogVi
             onCheckedChange = { checked = it },
         )
         Spacer(Modifier.width(16.dp))
-        TextButton(onClick = { viewModel.saveMetricEntry(entry.copy(valueBool = checked, note = noteText.ifBlank { null })) }) {
+        TextButton(onClick = { viewModel.saveMetricEntry(entry.id) { it.copy(valueBool = checked, note = noteText.ifBlank { null }) } }) {
             Text("Save")
         }
     }
 }
 
 @Composable
-private fun NumericEditField(entry: MetricEntry, metric: Metric, isInt: Boolean, noteText: String, viewModel: LogViewModel) {
+private fun NumericEditField(entry: PanelEntry, metric: PanelMetric, isInt: Boolean, noteText: String, viewModel: LogViewModel) {
     var textVal by remember(entry.id) {
         val init = if (isInt) entry.valueInt?.toString() else entry.valueNumeric?.let { "%.4g".format(it) }
         mutableStateOf(init ?: "")
@@ -930,12 +951,19 @@ private fun NumericEditField(entry: MetricEntry, metric: Metric, isInt: Boolean,
         )
         Spacer(Modifier.width(8.dp))
         TextButton(onClick = {
-            val updated = if (isInt) {
-                textVal.toLongOrNull()?.let { entry.copy(valueInt = it, note = noteText.ifBlank { null }) }
+            if (isInt) {
+                textVal.toLongOrNull()?.let { v ->
+                    viewModel.saveMetricEntry(entry.id) {
+                        it.copy(valueInt = v, note = noteText.ifBlank { null })
+                    }
+                }
             } else {
-                textVal.toDoubleOrNull()?.let { entry.copy(valueNumeric = it, note = noteText.ifBlank { null }) }
+                textVal.toDoubleOrNull()?.let { v ->
+                    viewModel.saveMetricEntry(entry.id) {
+                        it.copy(valueNumeric = v, note = noteText.ifBlank { null })
+                    }
+                }
             }
-            if (updated != null) viewModel.saveMetricEntry(updated)
         }) {
             Text("Save")
         }
@@ -943,7 +971,7 @@ private fun NumericEditField(entry: MetricEntry, metric: Metric, isInt: Boolean,
 }
 
 @Composable
-private fun TextEditField(entry: MetricEntry, noteText: String, viewModel: LogViewModel) {
+private fun TextEditField(entry: PanelEntry, noteText: String, viewModel: LogViewModel) {
     var textVal by remember(entry.id) { mutableStateOf(entry.valueText ?: "") }
     Row(verticalAlignment = Alignment.CenterVertically) {
         OutlinedTextField(
@@ -955,7 +983,7 @@ private fun TextEditField(entry: MetricEntry, noteText: String, viewModel: LogVi
         )
         Spacer(Modifier.width(8.dp))
         TextButton(onClick = {
-            viewModel.saveMetricEntry(entry.copy(valueText = textVal.ifBlank { null }, note = noteText.ifBlank { null }))
+            viewModel.saveMetricEntry(entry.id) { it.copy(valueText = textVal.ifBlank { null }, note = noteText.ifBlank { null }) }
         }) {
             Text("Save")
         }
@@ -966,7 +994,7 @@ private fun TextEditField(entry: MetricEntry, noteText: String, viewModel: LogVi
 
 @Composable
 private fun NoteRow(
-    note         : NoteEntity,
+    note         : LogNote,
     timeFormat   : SimpleDateFormat,
     viewModel    : LogViewModel,
     availableTags: List<String>,
@@ -1023,7 +1051,7 @@ private fun NoteRow(
                     initialTags   = note.tags,
                     availableTags = availableTags,
                     onCreateTag   = { viewModel.addTag(it) },
-                    onSave        = { text, tags -> viewModel.annotateNote(note, text, tags) },
+                    onSave        = { text, tags -> viewModel.annotateNote(note.id, text, tags) },
                     onDismiss     = { showAnnotate = false },
                 )
             }
@@ -1100,12 +1128,12 @@ private fun AudioRow(
                 // Subtitle: attached note preview (analogous to the hex value
                 // shown under hue entries). Always rendered so the row is
                 // discoverable as note-bearing — tap-expand to add one.
-                val subtitle = entry.noteText?.takeIf { it.isNotBlank() }
+                val subtitle = entry.audio.text?.takeIf { it.isNotBlank() }
                     ?: "(no note — tap to add)"
                 Text(
                     text     = subtitle,
                     style    = MaterialTheme.typography.bodySmall,
-                    color    = if (entry.noteText.isNullOrBlank())
+                    color    = if (entry.audio.text.isNullOrBlank())
                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
                                else MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
@@ -1143,7 +1171,7 @@ private fun AudioRow(
                 Spacer(Modifier.height(8.dp))
                 AudioNoteEditor(
                     audioId      = audio.id,
-                    existingText = entry.noteText.orEmpty(),
+                    existingText = entry.audio.text.orEmpty(),
                     onSave       = { text ->
                         viewModel.updateAudioText(audio.id, text)
                     },
@@ -1344,7 +1372,7 @@ private fun SessionRow(
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text  = logEntry.roomName,
+                        text  = logEntry.session.roomName,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
@@ -1381,7 +1409,7 @@ private fun SessionRow(
                 val availableTags by viewModel.availableTagNames.collectAsStateWithLifecycle()
                 val existing = viewModel.annotations.collectAsStateWithLifecycle().value[AnnotatedKind.ROOM_SESSION.name to sess.id]
                 AnnotationDialog(
-                    title         = "Edit note & tags — ${logEntry.roomName} session",
+                    title         = "Edit note & tags — ${logEntry.session.roomName} session",
                     initialNote   = existing?.text ?: "",
                     initialTags   = existing?.tags,
                     availableTags = availableTags,
@@ -1399,7 +1427,7 @@ private fun SessionRow(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun HueRow(hue: HueEntity, timeFormat: SimpleDateFormat, viewModel: LogViewModel) {
+private fun HueRow(hue: LogHue, timeFormat: SimpleDateFormat, viewModel: LogViewModel) {
     val color = Color(hue.colorArgb)
     val hex   = "#%02X%02X%02X".format(
         (color.red   * 255).toInt(),
@@ -1463,7 +1491,7 @@ private fun HueRow(hue: HueEntity, timeFormat: SimpleDateFormat, viewModel: LogV
                 initialTags   = hue.tags,
                 availableTags = availableTags,
                 onCreateTag   = { viewModel.addTag(it) },
-                onSave        = { note, tags -> viewModel.annotateHueEntry(hue, note, tags) },
+                onSave        = { note, tags -> viewModel.annotateHueEntry(hue.id, note, tags) },
                 onDismiss     = { showAnnotate = false },
             )
         }
@@ -1540,7 +1568,7 @@ private fun SurveyResponseRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text     = timeFormat.format(Date(logEntry.response.completedAt)),
+            text     = timeFormat.format(Date(logEntry.response.timestamp)),
             style    = MaterialTheme.typography.labelSmall,
             color    = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(end = 12.dp),
@@ -1552,7 +1580,7 @@ private fun SurveyResponseRow(
             modifier = Modifier.padding(end = 6.dp),
         )
         Text(
-            text     = logEntry.surveyTitle,
+            text     = logEntry.response.surveyTitle,
             style    = MaterialTheme.typography.bodyMedium,
             color    = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
@@ -1565,7 +1593,7 @@ private fun SurveyResponseRow(
             val availableTags by viewModel.availableTagNames.collectAsStateWithLifecycle()
             val existing = viewModel.annotations.collectAsStateWithLifecycle().value[AnnotatedKind.SURVEY_RESPONSE.name to logEntry.response.id]
             AnnotationDialog(
-                title         = "Edit note & tags — ${logEntry.surveyTitle}",
+                title         = "Edit note & tags — ${logEntry.response.surveyTitle}",
                 initialNote   = existing?.text ?: "",
                 // Survey responses carry no tags column; tags live on the registry row.
                 initialTags   = existing?.tags,
@@ -2090,7 +2118,7 @@ private fun HabitGridView(
     viewModel   : LogViewModel,
     modifier    : Modifier = Modifier,
 ) {
-    var detailCell by remember { mutableStateOf<Pair<Metric, LogGridCell>?>(null) }
+    var detailCell by remember { mutableStateOf<Pair<PanelMetric, LogGridCell>?>(null) }
     var searchText by remember { mutableStateOf("") }
 
     if (grid.rows.isEmpty() || grid.columnCount == 0) {
@@ -2281,7 +2309,7 @@ private fun HabitGridView(
                                 initialTags   = entry.tags,
                                 availableTags = availableTags,
                                 onCreateTag   = { viewModel.addTag(it) },
-                                onSave        = { note, tags -> viewModel.annotateMetricEntry(entry, note, tags) },
+                                onSave        = { note, tags -> viewModel.annotateMetricEntry(entry.id, note, tags) },
                                 onDismiss     = { showAnnotate = false },
                             )
                         }
@@ -2294,7 +2322,7 @@ private fun HabitGridView(
 
 @Composable
 private fun HabitCell(
-    metric: Metric,
+    metric: PanelMetric,
     cell  : LogGridCell,
     width : Dp,
     height: Dp,
@@ -2341,7 +2369,7 @@ private fun HabitCell(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun BackfillEntrySheet(
-    metrics: List<Metric>,
+    metrics: List<PanelMetric>,
     latestTimestampOf: suspend (metricId: Long) -> Long?,
     onDismiss: () -> Unit,
     onSave: (
@@ -2350,7 +2378,7 @@ private fun BackfillEntrySheet(
         note: String?,
     ) -> Unit,
 ) {
-    var metric by remember { mutableStateOf<Metric?>(null) }
+    var metric by remember { mutableStateOf<PanelMetric?>(null) }
 
     // Date + time default to now; the pickers walk backwards from there.
     val nowCal = remember { java.util.Calendar.getInstance() }
@@ -2385,10 +2413,10 @@ private fun BackfillEntrySheet(
     }
     val valueReady = when (m?.inputType) {
         null                             -> false
-        Metric.InputType.BOOLEAN         -> boolValue != null
-        Metric.InputType.NUMERIC,
-        Metric.InputType.INTEGER         -> numberText.toDoubleOrNull() != null
-        Metric.InputType.MULTIPLE_CHOICE -> !choice.isNullOrBlank() || textValue.isNotBlank()
+        PanelInputType.BOOLEAN         -> boolValue != null
+        PanelInputType.NUMERIC,
+        PanelInputType.INTEGER         -> numberText.toDoubleOrNull() != null
+        PanelInputType.MULTIPLE_CHOICE -> !choice.isNullOrBlank() || textValue.isNotBlank()
         else                             -> textValue.isNotBlank()
     }
     val inFuture = timestampMs > System.currentTimeMillis()
@@ -2484,11 +2512,11 @@ private fun BackfillEntrySheet(
 
             // ── Value (type-appropriate) ──────────────────────────────────
             when (m?.inputType) {
-                Metric.InputType.BOOLEAN -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PanelInputType.BOOLEAN -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = boolValue == true,  onClick = { boolValue = true },  label = { Text("Yes") })
                     FilterChip(selected = boolValue == false, onClick = { boolValue = false }, label = { Text("No") })
                 }
-                Metric.InputType.NUMERIC, Metric.InputType.INTEGER -> OutlinedTextField(
+                PanelInputType.NUMERIC, PanelInputType.INTEGER -> OutlinedTextField(
                     value           = numberText,
                     onValueChange   = { numberText = it },
                     label           = { Text("Value" + (m.unit?.let { " ($it)" } ?: "")) },
@@ -2496,7 +2524,7 @@ private fun BackfillEntrySheet(
                     keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
                     modifier        = Modifier.fillMaxWidth(),
                 )
-                Metric.InputType.MULTIPLE_CHOICE -> {
+                PanelInputType.MULTIPLE_CHOICE -> {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(choiceOptions) { option ->
                             FilterChip(
@@ -2507,7 +2535,7 @@ private fun BackfillEntrySheet(
                         }
                     }
                 }
-                Metric.InputType.STRING -> OutlinedTextField(
+                PanelInputType.STRING -> OutlinedTextField(
                     value         = textValue,
                     onValueChange = { textValue = it },
                     label         = { Text("Value") },
@@ -2529,13 +2557,13 @@ private fun BackfillEntrySheet(
                     val mm = m ?: return@FilledTonalButton
                     val note = noteText.trim().ifBlank { null }
                     when (mm.inputType) {
-                        Metric.InputType.BOOLEAN ->
+                        PanelInputType.BOOLEAN ->
                             onSave(mm.id, timestampMs, null, null, boolValue, null, note)
-                        Metric.InputType.NUMERIC ->
+                        PanelInputType.NUMERIC ->
                             onSave(mm.id, timestampMs, numberText.toDoubleOrNull(), null, null, null, note)
-                        Metric.InputType.INTEGER ->
+                        PanelInputType.INTEGER ->
                             onSave(mm.id, timestampMs, null, numberText.toDoubleOrNull()?.toLong(), null, null, note)
-                        Metric.InputType.MULTIPLE_CHOICE ->
+                        PanelInputType.MULTIPLE_CHOICE ->
                             onSave(mm.id, timestampMs, null, null, null, choice ?: textValue.trim(), note)
                         else ->
                             onSave(mm.id, timestampMs, null, null, null, textValue.trim(), note)

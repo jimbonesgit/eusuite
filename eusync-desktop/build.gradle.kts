@@ -78,6 +78,43 @@ tasks.matching { it.name == "packageDeb" }.configureEach {
     }
 }
 
+// The Drive key is gitignored, so a fresh clone builds a desktop app whose
+// "Google Drive" button dead-ends. That used to ship silently and land the
+// user in a dialog asking for an OAuth client id. Now every packaging run
+// says so out loud.
+//
+// The message is decided at CONFIGURATION time and baked into a String,
+// because a task action that reads anything script-shaped (a `val` holding
+// a File, `logger`, `project`) keeps a `this$0` back-reference to the build
+// script — which the configuration cache refuses to serialize, and which
+// failed packageDeb outright. Capturing one already-built String, and
+// registering the action only when there IS a warning, leaves nothing for
+// the cache to choke on.
+val driveKeyWarning: String? = project
+    .file("src/main/resources/drive-client.properties")
+    .let { f ->
+        val lines = if (f.exists()) f.readLines() else emptyList()
+        fun value(k: String) = lines.firstOrNull { it.startsWith("$k=") }
+            ?.substringAfter("=")?.trim().orEmpty()
+        if (value("clientId").isNotEmpty() && value("clientSecret").isNotEmpty()) {
+            null
+        } else {
+            "\n*** eusync-desktop: no Google Drive key " +
+                "(src/main/resources/drive-client.properties).\n" +
+                "*** This build's \"Google Drive\" option will not work; " +
+                "WebDAV is unaffected.\n" +
+                "*** Fix: copy drive-client.properties.example beside it and " +
+                "fill in a DESKTOP-type OAuth client (eusync/README.md).\n"
+        }
+    }
+
+if (driveKeyWarning != null) {
+    val warning: String = driveKeyWarning
+    tasks.matching { it.name == "packageDeb" || it.name == "run" }.configureEach {
+        doFirst { println(warning) }
+    }
+}
+
 compose.desktop {
     application {
         mainClass = "com.eumeter.eusync.desktop.MainKt"

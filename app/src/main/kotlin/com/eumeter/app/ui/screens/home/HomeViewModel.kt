@@ -622,6 +622,30 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    // ── The HOME grid across devices ────────────────────────────────────
+    // Same offer-never-impose rule, one level out: another device's
+    // arrangement of your general space, named by which device and when.
+
+    private val _homeLayoutOffers =
+        MutableStateFlow<List<com.eumeter.app.domain.usecase.RoomLayoutUseCase.Offer>>(emptyList())
+    val homeLayoutOffers: StateFlow<List<com.eumeter.app.domain.usecase.RoomLayoutUseCase.Offer>> =
+        _homeLayoutOffers.asStateFlow()
+
+    fun loadHomeLayoutOffers() {
+        viewModelScope.launch {
+            _homeLayoutOffers.value = runCatching {
+                roomLayouts.homeOffersFor(settingsDataStore.knownWriters.first())
+            }.getOrDefault(emptyList())
+        }
+    }
+
+    fun adoptHomeLayout(offer: com.eumeter.app.domain.usecase.RoomLayoutUseCase.Offer) {
+        viewModelScope.launch {
+            runCatching { roomLayouts.adoptHome(offer) }
+                .onSuccess { _homeLayoutOffers.value = emptyList() }
+        }
+    }
+
     fun setCurrentPage(page: Int) { activeRoomStore.setPage(page) }
 
     /** Distinct sorted pages of the given top-level panel list (always contains 0). */

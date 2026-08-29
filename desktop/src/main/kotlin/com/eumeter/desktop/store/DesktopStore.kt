@@ -4,6 +4,9 @@ import com.eumeter.app.domain.sync.IngestPlanner
 import com.eumeter.app.domain.sync.Journal
 import com.eumeter.app.domain.sync.MergeCore
 import com.eumeter.app.domain.sync.SyncStamp
+import com.eumeter.desktop.model.T
+import com.eumeter.desktop.model.isLive
+import com.eumeter.desktop.model.strOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONArray
@@ -85,7 +88,7 @@ class DesktopStore(
         tableKeys.associateWith { LinkedHashMap() }
 
     /** Newest parsed canonical snapshot — source of the arrays the desktop
-     *  doesn't model (device layout, tag registry, panel goal history). */
+     *  doesn't model (device layout, panel goal history). */
     private var latestSnapshot: JSONObject? = null
 
     private val dirty: Map<String, MutableSet<String>> =
@@ -260,6 +263,137 @@ class DesktopStore(
     fun tombstone(table: String, uid: String): Boolean =
         editRow(table, uid) { put("deletedAt", System.currentTimeMillis()) }
 
+    /**
+     * Every table that records who wrote a row — the phone's
+     * PurgeWriterUseCase.tables, one for one.
+     *
+     * Deliberately explicit rather than derived: a table added later should
+     * make someone decide whether purging it is right, not be swept in
+     * silently. Child rows (questions, answers, survey versions, goal
+     * history) are absent for the phone's reason — they belong to a parent
+     * and go with it; an orphaned answer whose response is gone is already
+     * invisible. Sync history is absent because it is the log OF the
+     * syncing, and erasing the evidence that a device ever wrote would make
+     * the purge itself unauditable.
+     */
+    private val purgeableTables = listOf(
+        T.PULSES, T.NOTES, T.HUES, T.AUDIO,
+        T.METRICS, T.ENTRIES, T.TAGS,
+        T.SURVEYS, T.RESPONSES,
+        T.ANNOTATIONS, T.ROOMS,
+    )
+
+    /** How many live rows [writerId] wrote, per table. Empty = nothing. */
+    fun purgePreview(writerId: String): Map<String, Int> {
+        if (writerId.isBlank()) return emptyMap()
+        val out = LinkedHashMap<String, Int>()
+        for (t in purgeableTables) {
+            val n = rows(t).count { it.isLive && it.optString("writerId") == writerId }
+            if (n > 0) out[t] = n
+        }
+        return out
+    }
+
+    /**
+     * REMOVE EVERYTHING ONE DEVICE WROTE — the phone's PurgeWriterUseCase.
+     *
+     * TOMBSTONES, NOT DELETES. Each affected row gets `deletedAt` set and
+     * its `updatedAt` bumped, which is precisely how an ordinary deletion
+     * travels: every other device sees a newer version of that row saying
+     * "gone" and follows. A hard delete would do the opposite — the row
+     * would simply be missing here, and the next sync would helpfully
+     * restore it from whichever device still had it.
+     *
+     * Returns the per-table counts actually affected.
+     */
+    fun purgeWriter(writerId: String): Map<String, Int> {
+        if (writerId.isBlank()) return emptyMap()
+        // A device must never purge ITSELF: that is not recovery, it is
+        // erasing your own record, and no confirmation on the way in makes
+        // that the thing the user meant.
+        if (writerId == this.writerId) return emptyMap()
+        val out = LinkedHashMap<String, Int>()
+        for (t in purgeableTables) {
+            val victims = rows(t)
+                .filter { it.isLive && it.optString("writerId") == writerId }
+                .mapNotNull { it.strOrNull("uid") }
+            var n = 0
+            for (uid in victims) {
+                // editRow stamps writerId with OURS, which is right: this
+                // device authored the deletion, and the tombstone must
+                // carry an author that is still trusted.
+                if (editRow(t, uid) { put("deletedAt", System.currentTimeMillis()) }) n++
+            }
+            if (n > 0) out[t] = n
+        }
+        return out
+    }
+
+    // ── Tag vocabulary ───────────────────────────────────────────────────
+    //
+    // The phone's TagRepositoryImpl, against the folder instead of Room.
+    // Tags are an ordinary synced table (`tags`, uid-keyed like every other),
+    // so add / rename / delete go through newRow / editRow / tombstone.
+    //
+    // These do EXACTLY what the phone's do and nothing more. In particular a
+    // rename touches only the tag row: entries keep the tag text they were
+    // written with, which is the phone's behaviour and what its delete
+    // dialog already promises about deletion.
+
+    /** The tag vocabulary, ordered as the phone orders it (name COLLATE NOCASE). */
+    fun tags(): List<String> = synchronized(this) {
+        liveTagRows().map { it.optString("name") }
+            .sortedWith(String.CASE_INSENSITIVE_ORDER)
+    }
+
+    private fun liveTagRows(): List<JSONObject> =
+        rows(T.TAGS).filter { it.isLive && it.optString("name").isNotBlank() }
+
+    private fun tagRowNamed(name: String): JSONObject? =
+        liveTagRows().firstOrNull { it.optString("name").equals(name.trim(), ignoreCase = true) }
+
+    /** The phone's TagRepositoryImpl.insert. */
+    fun addTag(name: String): Boolean {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return false
+        synchronized(this) {
+            if (tagRowNamed(trimmed) != null) return false
+            // A name the user previously DELETED comes back by lifting its
+            // tombstone rather than as a second row, so the two devices do
+            // not end up holding one tag under two identities.
+            val buried = rows(T.TAGS).firstOrNull {
+                !it.isLive && it.optString("name").equals(trimmed, ignoreCase = true)
+            }
+            if (buried != null) {
+                editRow(T.TAGS, buried.optString("uid")) {
+                    put("deletedAt", JSONObject.NULL)
+                    put("name", trimmed)
+                }
+                return true
+            }
+        }
+        newRow(T.TAGS) { put("name", trimmed) }
+        return true
+    }
+
+    /** The phone's TagRepositoryImpl.deleteByName. Entries that carry the
+     *  tag KEEP their text — what the phone's delete dialog promises. */
+    fun deleteTag(name: String): Boolean {
+        val row = synchronized(this) { tagRowNamed(name) } ?: return false
+        return tombstone(T.TAGS, row.optString("uid"))
+    }
+
+    /** The phone's TagRepositoryImpl.rename: the tag ROW is renamed, keeping
+     *  its uid, so the other device sees one tag whose name changed. */
+    fun renameTag(oldName: String, newName: String): Boolean {
+        val to = newName.trim()
+        if (to.isEmpty()) return false
+        val row = synchronized(this) { tagRowNamed(oldName) } ?: return false
+        if (row.optString("name") == to) return false
+        return editRow(T.TAGS, row.optString("uid")) { put("name", to) }
+    }
+
+
     // ── Writing ──────────────────────────────────────────────────────────
 
     @Synchronized
@@ -292,7 +426,7 @@ class DesktopStore(
             fresh.put(t, arr)
         }
         if (!roomMode) {
-            for (k in listOf("panels", "panelMetrics", "tags", "panelGoalExprHistory")) {
+            for (k in listOf("panels", "panelMetrics", "panelGoalExprHistory")) {
                 fresh.put(k, latestSnapshot?.optJSONArray(k) ?: JSONArray())
             }
         }
@@ -456,24 +590,6 @@ class DesktopStore(
     // ── Layouts (SYNC_ENGINE_SPEC.md §7) ─────────────────────────────────
 
     /** This device's own layout row, if it has adopted/diverged one. */
-    /**
-     * Every tag name in the record, sorted.
-     *
-     * Tags are a PASSTHROUGH table: not merged row-by-row like the data
-     * tables, but carried through every save so they survive. They were
-     * never read back, so the desktop offered no tags at all and every tag
-     * field was blind free-text — a tag made on the phone could not be
-     * chosen here, and one typed here would not match it if the spelling
-     * slipped.
-     */
-    fun allTags(): List<String> = synchronized(this) {
-        val arr = latestSnapshot?.optJSONArray("tags") ?: return emptyList()
-        (0 until arr.length())
-            .mapNotNull { arr.optJSONObject(it)?.optString("name")?.takeIf { n -> n.isNotBlank() } }
-            .distinctBy { it.lowercase() }
-            .sortedBy { it.lowercase() }
-    }
-
     fun ownLayout(): JSONObject? = row("layouts", writerId)
 
     /** Other devices' layout rows, newest first — the adoption menu. */

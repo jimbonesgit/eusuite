@@ -305,6 +305,98 @@ fun NoteEditorScreen(
             // informational surface in the app — a normal decision, not an
             // alarm — with the three ordinary answers offered directly.
             val forkVersions by viewModel.forks.collectAsStateWithLifecycle()
+
+            // ── Picking what the note should keep ────────────────────────
+            // The alternative to writing both versions into the document and
+            // making the user delete half of it. Each run of lines only one
+            // side has is a tick; the note is saved as exactly what is
+            // ticked, so no merge bookkeeping ever lands in the prose.
+            val pick by viewModel.picking.collectAsStateWithLifecycle()
+            pick?.let { p ->
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { viewModel.cancelPicking() },
+                    title = { Text("What should this note keep?") },
+                    text = {
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 420.dp)
+                                .verticalScroll(rememberScrollState()),
+                        ) {
+                            Text(
+                                "Everything is kept by default. Untick anything " +
+                                    "that shouldn't be in the note.",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.padding(vertical = 4.dp),
+                            ) {
+                                TextButton(onClick = { viewModel.pickAll() }) {
+                                    Text("All", style = MaterialTheme.typography.labelMedium)
+                                }
+                                TextButton(onClick = { viewModel.pickSide(mine = true) }) {
+                                    Text("Only this one",
+                                        style = MaterialTheme.typography.labelMedium)
+                                }
+                                TextButton(onClick = { viewModel.pickSide(mine = false) }) {
+                                    Text("Only ${p.fork.deviceName}'s",
+                                        style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                            p.pieces.forEachIndexed { i, piece ->
+                                when (piece.side) {
+                                    com.eumeter.app.domain.sync.TextPieces.Side.BOTH ->
+                                        piece.lines.forEach { line ->
+                                            Text(
+                                                line.ifBlank { " " },
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme
+                                                    .onSurfaceVariant,
+                                                modifier = Modifier.padding(start = 40.dp),
+                                            )
+                                        }
+                                    else -> Row(
+                                        verticalAlignment = Alignment.Top,
+                                        modifier = Modifier.fillMaxWidth()
+                                            .padding(vertical = 2.dp),
+                                    ) {
+                                        androidx.compose.material3.Checkbox(
+                                            checked = piece.chosen,
+                                            onCheckedChange = {
+                                                viewModel.togglePiece(i, it)
+                                            },
+                                        )
+                                        Column(Modifier.weight(1f)) {
+                                            Text(
+                                                if (piece.side == com.eumeter.app.domain.sync
+                                                        .TextPieces.Side.MINE
+                                                ) "only here"
+                                                else "only on ${p.fork.deviceName}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary,
+                                            )
+                                            piece.lines.forEach { line ->
+                                                Text(
+                                                    line.ifBlank { " " },
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { viewModel.commitPicking() }) { Text("Save") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { viewModel.cancelPicking() }) { Text("Cancel") }
+                    },
+                )
+            }
             forkVersions.forEach { fork ->
                 var expanded by remember(fork.uid) { mutableStateOf(false) }
                 androidx.compose.material3.Surface(
@@ -315,10 +407,22 @@ fun NoteEditorScreen(
                         .padding(horizontal = 16.dp, vertical = 4.dp),
                 ) {
                     Column(Modifier.padding(12.dp)) {
+                        // WHO and WHEN, not "yours" and "theirs". These are
+                        // usually the same person's own two devices, so the
+                        // only facts that identify a version are where it
+                        // was written and at what time.
+                        val whenText = remember(fork.timestamp) {
+                            runCatching {
+                                java.text.SimpleDateFormat(
+                                    "d MMM, HH:mm", java.util.Locale.getDefault(),
+                                ).format(java.util.Date(fork.timestamp))
+                            }.getOrDefault("")
+                        }
                         Text(
-                            text = "${fork.deviceName} edited some of the same lines. " +
-                                "Both versions are saved — pick the one you want, or " +
-                                "combine them.",
+                            text = "Another version of this note was written on " +
+                                "${fork.deviceName} at $whenText, and edits the same " +
+                                "lines as the one here. Both are saved — keep one, or " +
+                                "put them side by side to edit down.",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
@@ -337,13 +441,17 @@ fun NoteEditorScreen(
                             modifier = Modifier.padding(top = 4.dp),
                         ) {
                             TextButton(onClick = { viewModel.resolveForkTakeTheirs(fork) }) {
-                                Text("Use theirs", style = MaterialTheme.typography.labelMedium)
+                                Text(
+                                    "Keep ${fork.deviceName}'s",
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
                             }
                             TextButton(onClick = { viewModel.resolveForkKeepMine(fork) }) {
-                                Text("Keep mine", style = MaterialTheme.typography.labelMedium)
+                                Text("Keep this one", style = MaterialTheme.typography.labelMedium)
                             }
-                            TextButton(onClick = { viewModel.resolveForkShowBoth(fork) }) {
-                                Text("Combine", style = MaterialTheme.typography.labelMedium)
+                            TextButton(onClick = { viewModel.openForkPicker(fork) }) {
+                                Text("Pick what to keep",
+                                    style = MaterialTheme.typography.labelMedium)
                             }
                         }
                     }

@@ -160,16 +160,25 @@ class SettingsDataStore @Inject constructor(
         context.dataStore.edit { it[lastBackupReportKey] = report }
     }
 
-    // ── Backup schedule ───────────────────────────────────────────────────
-    // Values: "manual" | "on_open" | "daily"
+    // ── Sync mode ─────────────────────────────────────────────────────────
+    // What the sync button asks eusync for. Values: "quick" | "full".
+    //
+    // WHEN it syncs is not here and never should be — that is eusync's job,
+    // through and through (James). eumeter has one convenience control that
+    // CALLS eusync, and this is the only knob it needs: which of the two
+    // speeds that call means.
+    //
+    // Quick is the default because it is the one wanted many times a day —
+    // "I just wrote a note, get it across". A full check compares every file
+    // on both sides and is a deliberate act.
 
-    private val backupScheduleKey = stringPreferencesKey("backup_schedule")
+    private val syncModeKey = stringPreferencesKey("sync_mode")
 
-    val backupSchedule: Flow<String> = context.dataStore.data
-        .map { prefs -> prefs[backupScheduleKey] ?: "manual" }
+    val syncMode: Flow<String> = context.dataStore.data
+        .map { prefs -> prefs[syncModeKey] ?: "quick" }
 
-    suspend fun setBackupSchedule(schedule: String) {
-        context.dataStore.edit { it[backupScheduleKey] = schedule }
+    suspend fun setSyncMode(mode: String) {
+        context.dataStore.edit { it[syncModeKey] = mode }
     }
 
     // ── Week start day ────────────────────────────────────────────────────

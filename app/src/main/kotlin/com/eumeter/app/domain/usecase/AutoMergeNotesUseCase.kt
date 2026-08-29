@@ -43,8 +43,17 @@ class AutoMergeNotesUseCase @Inject constructor(
                     it.inputType == Metric.InputType.TODO.name)
         }
         if (noteMetrics.isEmpty()) return 0
-        val entriesByMetric = metricEntryDao.getAllForBackup()
-            .filter { it.deletedAt == null && !it.isReset && !it.isSummary && it.uid.isNotBlank() }
+        val liveRows = metricEntryDao.getAllForBackup().filter { it.deletedAt == null }
+        val entriesByMetric = liveRows
+            .filter { !it.isReset && !it.isSummary && it.uid.isNotBlank() }
+            .groupBy { it.metricId }
+        // Reset boundaries, per metric. A reset row carries no uid and no
+        // parents, so it is invisible to the version DAG — yet it is the
+        // one thing that says "this period is finished, the next starts
+        // blank". Without it, two periods' versions look like two branches
+        // of one document and get merged into a mess.
+        val resetsByMetric = liveRows
+            .filter { it.isReset }
             .groupBy { it.metricId }
 
         var merged = 0
@@ -57,15 +66,23 @@ class AutoMergeNotesUseCase @Inject constructor(
                     parents = VersionGraph.parentsOf(it.basedOnUids),
                     stamp = it.timestamp,
                     writerId = it.writerId,
+                    syncStamp = it.updatedAt,
                 )
             }
-            val analysis = VersionGraph.analyze(graph)
+            // Only ever consider versions from the SAME period: versions
+            // on opposite sides of a reset are separate documents, not
+            // rival takes on one, and merging them is always wrong.
+            val scoped = VersionGraph.inCurrentPeriod(
+                graph, resetsByMetric[metric.id].orEmpty().map { it.timestamp },
+            )
+            if (scoped.size < 2) continue
+            val analysis = VersionGraph.analyze(scoped)
             val currentUid = analysis.currentUid ?: continue
             val forkUid = analysis.buriedTipUids.firstOrNull() ?: continue
             val byUid = versions.associateBy { it.uid }
             val current = byUid[currentUid] ?: continue
             val fork = byUid[forkUid] ?: continue
-            val baseUid = VersionGraph.commonAncestor(graph, currentUid, forkUid) ?: continue
+            val baseUid = VersionGraph.commonAncestor(scoped, currentUid, forkUid) ?: continue
             val base = byUid[baseUid] ?: continue
 
             val result = TextMerge.merge(

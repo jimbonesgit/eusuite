@@ -32,16 +32,14 @@ import org.json.JSONObject
 class SurveyAdapter(private val store: DesktopStore) {
 
     /** Every live survey, questions attached, newest first. */
-    fun surveys(): List<Survey> {
-        val questionsBySurveyUid = liveRows(T.QUESTIONS).groupBy { it.strOrNull("surveyUid") }
-        return liveRows(T.SURVEYS)
+    fun surveys(): List<Survey> =
+        liveRows(T.SURVEYS)
             .sortedByDescending { it.lngOrNull("createdAt") ?: 0L }
-            .map { row -> toSurvey(row, questionsBySurveyUid[row.optString("uid")].orEmpty()) }
-    }
+            .map { row -> toSurvey(row, questionRowsFor(row.optString("uid"), row.optLong("id"))) }
 
     fun surveyByUid(uid: String): Survey? =
         liveRows(T.SURVEYS).firstOrNull { it.optString("uid") == uid }?.let { row ->
-            toSurvey(row, questionRowsFor(uid))
+            toSurvey(row, questionRowsFor(uid, row.optLong("id")))
         }
 
     /**
@@ -56,12 +54,12 @@ class SurveyAdapter(private val store: DesktopStore) {
         metric.strOrNull("surveyUid")?.let { uid -> surveyByUid(uid)?.let { return it } }
         val id = metric.lngOrNull("surveyId") ?: return null
         return liveRows(T.SURVEYS).firstOrNull { it.optLong("id") == id }
-            ?.let { toSurvey(it, questionRowsFor(it.optString("uid"))) }
+            ?.let { toSurvey(it, questionRowsFor(it.optString("uid"), it.optLong("id"))) }
     }
 
     fun surveyById(id: Long): Survey? =
         liveRows(T.SURVEYS).firstOrNull { it.optLong("id") == id }
-            ?.let { toSurvey(it, questionRowsFor(it.optString("uid"))) }
+            ?.let { toSurvey(it, questionRowsFor(it.optString("uid"), it.optLong("id"))) }
 
     /** The row behind a survey, for writes. */
     fun rowOf(survey: Survey): JSONObject? =
@@ -97,8 +95,26 @@ class SurveyAdapter(private val store: DesktopStore) {
 
     private fun liveRows(table: String): List<JSONObject> = store.rows(table).filter { it.isLive }
 
-    private fun questionRowsFor(surveyUid: String): List<JSONObject> =
-        liveRows(T.QUESTIONS).filter { it.strOrNull("surveyUid") == surveyUid }
+    /**
+     * A survey's questions, by uid where the record has one and by the
+     * numeric id where it does not.
+     *
+     * `surveyUid` is the portable twin and is preferred — the numeric id is
+     * a per-device autoincrement. But matching ONLY on the uid silently
+     * lost every question in a record written before that twin existed:
+     * the survey appeared with no questions and nothing said why. Falling
+     * back keeps those readable, which is the whole reason the numeric id
+     * is still exported.
+     */
+    private fun questionRowsFor(surveyUid: String, surveyId: Long? = null): List<JSONObject> {
+        val byUid = liveRows(T.QUESTIONS).filter {
+            surveyUid.isNotBlank() && it.strOrNull("surveyUid") == surveyUid
+        }
+        if (byUid.isNotEmpty() || surveyId == null) return byUid
+        return liveRows(T.QUESTIONS).filter {
+            it.strOrNull("surveyUid").isNullOrBlank() && it.lngOrNull("surveyId") == surveyId
+        }
+    }
 
     private fun toSurvey(row: JSONObject, questionRows: List<JSONObject>): Survey = Survey(
         id          = row.optLong("id"),

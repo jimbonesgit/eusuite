@@ -40,17 +40,26 @@ fun PageIndicatorDots(
     ) {
         pages.forEach { page ->
             val active = page == currentPage
+            // The DOT is 5-7dp, but the target around it is 20dp: a thumb
+            // finds a small dot by feel, a cursor has to hit it exactly, and
+            // a 5dp target is not something anyone can reliably click.
             Box(
                 modifier = Modifier
-                    .padding(horizontal = 5.dp)
-                    .size(if (active) 7.dp else 5.dp)
+                    .size(20.dp)
                     .clip(CircleShape)
-                    .background(
-                        if (active) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
-                    )
                     .clickable { onSelect(page) },
-            )
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier
+                        .size(if (active) 7.dp else 5.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (active) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
+                        ),
+                )
+            }
         }
     }
 }

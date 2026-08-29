@@ -61,7 +61,7 @@ import com.eumeter.app.data.local.entity.TagEntity
         PanelGoalExprHistoryEntity::class,
         SyncHistoryEntity::class,
     ],
-    version = 34,
+    version = 35,
     exportSchema = true,
 )
 abstract class EumeterDatabase : RoomDatabase() {
@@ -605,6 +605,29 @@ val MIGRATION_31_32 = object : Migration(31, 32) {
                 "`writerId` TEXT NOT NULL)",
         )
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_sync_history_uid` ON `sync_history` (`uid`)")
+    }
+}
+
+val MIGRATION_34_35 = object : Migration(34, 35) {
+    // TAGS BECOME AN ORDINARY SYNCED TABLE.
+    //
+    // `tag_list` was the one table missed by the stage-1 sync migration
+    // (MIGRATION_31_32), so its rows exported as bare {id, name} with no
+    // identity. Consequences, all of them real: uid-keyed readers (the
+    // desktop) dropped every tag on the floor; the merge could only fall
+    // back to the legacy (id, name) key, so a RENAME read as "delete one
+    // tag, add another" and a DELETE read as "this device hasn't heard of
+    // it yet" and came straight back on the next sync.
+    //
+    // Existing rows get a uid here and a stamp of 0, so any stamped
+    // version from another device wins over them — the same rule every
+    // other table's legacy rows follow.
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `tag_list` ADD COLUMN `deletedAt` INTEGER")
+        db.execSQL("ALTER TABLE `tag_list` ADD COLUMN `uid` TEXT NOT NULL DEFAULT ''")
+        db.execSQL("ALTER TABLE `tag_list` ADD COLUMN `updatedAt` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE `tag_list` ADD COLUMN `writerId` TEXT NOT NULL DEFAULT ''")
+        db.execSQL("UPDATE `tag_list` SET `uid` = lower(hex(randomblob(16)))")
     }
 }
 

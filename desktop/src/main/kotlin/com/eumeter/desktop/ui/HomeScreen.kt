@@ -15,13 +15,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.focusable
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -40,6 +44,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.eumeter.desktop.model.formatAt
+import com.eumeter.desktop.model.intOrNull
+import com.eumeter.desktop.model.timestampMs
 import com.eumeter.desktop.model.isLive
 import com.eumeter.desktop.model.lngOrNull
 import com.eumeter.desktop.store.DesktopStore
@@ -119,6 +125,22 @@ fun LayoutGridScreen(
     onTimerTap: (metricId: Long) -> Unit = {},
     /** Open one metric's history. */
     onViewMetric: (metricUid: String) -> Unit = {},
+    /** Open Settings — the rail has a tab for it, but the phone puts a gear
+     *  in this row and the two should not disagree about where it is. */
+    onOpenSettings: () -> Unit = {},
+    /**
+     * The home controls live in the GREETING STRIP now (App.kt), beside the
+     * sync circle, exactly as the phone has them — one row of icons rather
+     * than two. They still act on this screen's own state, so the strip
+     * raises these flags and this screen owns what they mean.
+     */
+    openNewMetric: Boolean = false,
+    onNewMetricHandled: () -> Unit = {},
+    openLayoutMenu: Boolean = false,
+    onLayoutMenuHandled: () -> Unit = {},
+    /** What was just recorded, so the grid can acknowledge it and offer
+     *  the way back out. Null = nothing to show. */
+    recent: com.eumeter.desktop.store.RecentActions? = null,
 ) {
     val inRoom = roomStore != null
     // Hold-to-slide and type-a-value both open over the whole surface, so
@@ -193,16 +215,26 @@ fun LayoutGridScreen(
     var creating by remember { mutableStateOf(false) }
     var confirmAdopt by remember { mutableStateOf<JSONObject?>(null) }
 
+    // The strip's + and gear act on THIS screen. Raised there, handled here.
+    androidx.compose.runtime.LaunchedEffect(openNewMetric) {
+        if (openNewMetric) { creating = true; onNewMetricHandled() }
+    }
+    androidx.compose.runtime.LaunchedEffect(openLayoutMenu) {
+        if (openLayoutMenu) { layoutMenu = true; onLayoutMenuHandled() }
+    }
+
     Column(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
-        // ONE thin header line. Page dots centre it; the layout control is a
-        // small icon at the end, because it is reached rarely and a labelled
-        // button in its own row was a band of dead space above every panel.
-        // (The dots were also being drawn twice — once here, once below.)
-        // Only as tall as it needs to be: with one page there are no dots,
-        // so the row shrinks to the icon rather than holding a fixed band
-        // of empty space above every panel.
-        Box(Modifier.fillMaxWidth().height(if (pages.size > 1) 30.dp else 26.dp)) {
-            if (pages.size > 1) {
+        // JUST THE PAGE DOTS. The +, sync and gear used to sit at the end of
+        // this line, which meant the sync circle appeared TWICE on screen —
+        // once here and once in the greeting strip above — and gave the home
+        // area two rows of chrome where the phone has one. They now live in
+        // the greeting strip beside the sync that was already there.
+        //
+        // With nothing but dots left, this row only needs their height, and
+        // on a single-page grid it collapses away entirely rather than
+        // holding a band of empty space above every panel.
+        if (pages.size > 1) {
+            Box(Modifier.fillMaxWidth().height(22.dp)) {
                 PageIndicatorDots(
                     pages = pages,
                     currentPage = page,
@@ -210,34 +242,31 @@ fun LayoutGridScreen(
                     modifier = Modifier.align(Alignment.Center),
                 )
             }
-            Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
-                // Where a new metric comes from. Without this the desktop
-                // could only ever show what the phone had made, with no
-                // indication that was the case.
-                IconButton(onClick = { creating = true }, modifier = Modifier.size(28.dp)) {
-                    Icon(
-                        Icons.Outlined.Add,
-                        contentDescription = "New metric",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Box {
-                IconButton(
-                    onClick = { layoutMenu = true },
-                    modifier = Modifier.size(28.dp),
-                ) {
-                    Icon(
-                        Icons.Outlined.MoreVert,
-                        contentDescription = "Layout",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+        } else {
+            Spacer(Modifier.height(4.dp))
+        }
+        // WHAT JUST HAPPENED. The phone answers this with an undo chip that
+        // fades after four seconds; a desktop window is large and often left
+        // alone, so something that disappears while you look elsewhere is
+        // worse than useless. A short standing list says the same thing and
+        // stays put — and each line still offers the way back out.
+        recent?.let { RecentActionsStrip(it) }
+        // The gear's menu, anchored where the strip's gear is — top right.
+        Box(Modifier.fillMaxWidth()) {
+            Box(Modifier.align(Alignment.TopEnd)) {
                 DropdownMenu(expanded = layoutMenu, onDismissRequest = { layoutMenu = false }) {
                     others.forEach { other ->
                         DropdownMenuItem(
                             text = {
+                                // In a room these are PEOPLE's arrangements
+                                // of a shared space, not a device's copy of
+                                // your own grid — the confirm dialog already
+                                // makes that distinction, so the menu that
+                                // opens it should not contradict it.
                                 Text(
-                                    "Import from ${store.displayNameFor(other.optString("writerId"))}" +
+                                    (if (inRoom) "Use " else "Import layout from ") +
+                                        store.displayNameFor(other.optString("writerId")) +
+                                        (if (inRoom) "'s arrangement" else "") +
                                         " · ${formatAt(other.optLong("updatedAt"), null)}",
                                 )
                             },
@@ -255,7 +284,14 @@ fun LayoutGridScreen(
                             onClick = {},
                         )
                     }
-                }
+                    androidx.compose.material3.HorizontalDivider()
+                    // Settings itself, last — the gear must still be the way
+                    // to Settings, or moving it here would have taken a door
+                    // away rather than tidying one.
+                    DropdownMenuItem(
+                        text = { Text("Settings") },
+                        onClick = { layoutMenu = false; onOpenSettings() },
+                    )
                 }
             }
         }
@@ -275,10 +311,47 @@ fun LayoutGridScreen(
         }
 
         val gridScroll = rememberScrollState()
+        // ARROW KEYS SCROLL THE GRID. On a desktop the keyboard is right
+        // there, and a page that only moves by wheel or drag feels broken.
+        // Up/Down step, Page Up/Down jump, Home/End go to the ends.
+        val gridFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+        val gridScope = rememberCoroutineScope()
+        LaunchedEffect(Unit) { runCatching { gridFocus.requestFocus() } }
         Box(Modifier.fillMaxSize()) {
             Box(
                 Modifier
                     .fillMaxSize()
+                    .focusRequester(gridFocus)
+                    .focusable()
+                    .onPreviewKeyEvent { e ->
+                        if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        val step = 120f
+                        val page = 600f
+                        val by = when (e.key) {
+                            Key.DirectionUp -> -step
+                            Key.DirectionDown -> step
+                            Key.PageUp -> -page
+                            Key.PageDown -> page
+                            else -> 0f
+                        }
+                        when {
+                            by != 0f -> {
+                                gridScope.launch { gridScroll.animateScrollBy(by) }
+                                true
+                            }
+                            e.key == Key.MoveHome -> {
+                                gridScope.launch { gridScroll.animateScrollTo(0) }
+                                true
+                            }
+                            e.key == Key.MoveEnd -> {
+                                gridScope.launch {
+                                    gridScroll.animateScrollTo(gridScroll.maxValue)
+                                }
+                                true
+                            }
+                            else -> false
+                        }
+                    }
                     // pageSwipe FIRST: modifier order is outside-in, so this
                     // node wraps the scroll container rather than sitting
                     // inside it. Listening on the Initial pass is not enough
@@ -798,5 +871,134 @@ private fun NewMetricDialog(
             ) { Text("Create") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+
+/**
+ * The last few things recorded, newest first, each still undoable.
+ *
+ * Deliberately quiet: one line per capture, no surface of its own, and it
+ * disappears entirely when there is nothing to say. It is an acknowledgement,
+ * not a second Log — the Log is one click away and holds everything.
+ */
+@Composable
+private fun RecentActionsStrip(recent: com.eumeter.desktop.store.RecentActions) {
+    val entries by recent.entries.collectAsState()
+    var editing by remember {
+        mutableStateOf<com.eumeter.desktop.store.RecentActions.Entry?>(null)
+    }
+    editing?.let { e ->
+        RecentEditDialog(e) { editing = null }
+    }
+    if (entries.isEmpty()) return
+    Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+        entries.forEach { e ->
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 1.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    if (e.undone) "${e.label} — undone" else "${e.label} · recorded",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (e.undone) MaterialTheme.colorScheme.onSurfaceVariant
+                    else MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                // Undone lines keep their place but lose their buttons: the
+                // record already says what happened, and a second press
+                // would have nothing left to do.
+                if (!e.undone) {
+                    // EDIT, not just undo. Undo is the blunt answer ("that
+                    // shouldn't be there"); most of the time what you
+                    // actually want is to add the note or tag you meant to
+                    // put on it, or fix the time. The phone offers both from
+                    // its chip, and so should this.
+                    androidx.compose.material3.TextButton(
+                        onClick = { editing = e },
+                        modifier = Modifier.handCursor(),
+                    ) {
+                        Text("Edit", style = MaterialTheme.typography.labelSmall)
+                    }
+                    androidx.compose.material3.TextButton(
+                        onClick = { recent.undo(e.id) },
+                        modifier = Modifier.handCursor(),
+                    ) {
+                        Text("Undo", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+        }
+        androidx.compose.material3.TextButton(
+            onClick = { recent.clear() },
+            modifier = Modifier.handCursor(),
+        ) {
+            Text(
+                "Clear",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+
+/**
+ * Edit a just-recorded capture, straight from the acknowledgement line.
+ *
+ * The same dialog the Log uses — value, note, tags, recorded time, delete —
+ * because "I meant to tag that" should not require finding the entry again
+ * in a list of everything.
+ */
+@Composable
+private fun RecentEditDialog(
+    e: com.eumeter.desktop.store.RecentActions.Entry,
+    onClose: () -> Unit,
+) {
+    val store = e.store
+    val row = store.row(e.table, e.uid) ?: return onClose()
+    val textField = when (e.table) {
+        com.eumeter.desktop.model.T.PULSES, com.eumeter.desktop.model.T.ENTRIES -> "note"
+        com.eumeter.desktop.model.T.NOTES, com.eumeter.desktop.model.T.AUDIO -> "text"
+        else -> null
+    }
+    val pulseScore = if (e.table == com.eumeter.desktop.model.T.PULSES) {
+        row.optInt("score")
+    } else null
+    EditCaptureDialog(
+        knownTags = store.tags(),
+        onCreateTag = { store.addTag(it) },
+        title = e.label,
+        textLabel = textField?.let { "note" },
+        initialText = textField?.let { row.optString(it) } ?: "",
+        initialTags = row.optString("tags"),
+        valueLabel = if (pulseScore != null) "score (1–100)" else null,
+        initialValue = pulseScore?.toString() ?: "",
+        initialTimestamp = row.timestampMs.takeIf { it > 0L },
+        tzOffsetMin = row.intOrNull("tzOffsetMin"),
+        onDismiss = onClose,
+        onDelete = { store.tombstone(e.table, e.uid); onClose() },
+        onSave = { text, tags, value, timestamp ->
+            store.editRow(e.table, e.uid) {
+                if (textField != null) {
+                    when {
+                        text.isNotBlank() -> put(textField, text)
+                        // notes.text is REQUIRED — a blank note is a delete,
+                        // not an empty field.
+                        e.table != com.eumeter.desktop.model.T.NOTES ->
+                            put(textField, org.json.JSONObject.NULL)
+                    }
+                }
+                if (tags.isBlank()) put("tags", org.json.JSONObject.NULL)
+                else put("tags", tags)
+                if (pulseScore != null) {
+                    value.trim().toIntOrNull()?.let { put("score", it.coerceIn(1, 100)) }
+                }
+                timestamp?.takeIf { it > 0L }?.let { put("timestamp", it) }
+            }
+            onClose()
+        },
     )
 }

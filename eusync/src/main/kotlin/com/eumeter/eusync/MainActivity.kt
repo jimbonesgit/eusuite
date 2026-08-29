@@ -28,6 +28,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -52,6 +53,8 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.eumeter.eusync.core.DriveEndpoint
 import com.eumeter.eusync.core.DriveRest
+import com.eumeter.eusync.core.ConflictSet
+import com.eumeter.eusync.core.WriterNames
 import com.eumeter.eusync.core.Endpoint
 import com.eumeter.eusync.core.InviteCodec
 import com.eumeter.eusync.core.WebDavClient
@@ -84,6 +87,8 @@ class MainActivity : ComponentActivity() {
             intent.getStringExtra("eusync_drive_name")?.let { store.pendingDriveName = it }
         }
         EusyncWorker.schedule(this)
+        // Opening the app is its own trigger: a full pass, once.
+        EusyncWorker.scheduleOnOpen(this)
         setContent {
             EusyncTheme {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -218,10 +223,15 @@ private fun EusyncApp(store: EusyncStore) {
         }.onFailure {
             val code = (it as? com.google.android.gms.common.api.ApiException)?.statusCode
             error = when (code) {
-                10 -> "Google doesn't recognise this build yet — a one-time " +
-                    "developer step is missing: register the app's package + " +
-                    "signing SHA-1 as an Android OAuth client " +
-                    "(eusync/README.md \u2192 One-time Google Cloud setup)."
+                // statusCode 10 is always a packaging fault, never the
+                // user's — so give them the door that needs no Google
+                // account first, and leave the developer detail after it.
+                10 -> "Google sign-in isn't switched on in this build of " +
+                    "eusync, so Drive can't be used here. You can still sync " +
+                    "with your own server, which needs no account \u2014 or ask " +
+                    "whoever gave you eusync for an updated build.\n\n" +
+                    "(Developer: register this package + signing SHA-1 as an " +
+                    "Android OAuth client \u2014 eusync/README.md.)"
                 12501 -> null  // user backed out — not an error
                 else -> "Sign-in failed: ${it.message}"
             }
@@ -374,43 +384,88 @@ private fun EusyncApp(store: EusyncStore) {
     // Any sync in this process — a background worker run included — must be
     // VISIBLE: an idle-looking screen refusing a tap reads as broken.
     var bgOp by remember { mutableStateOf("") }
+    /** Bumped whenever a sync run ends, so the conflict count refreshes. */
+    var syncJustFinished by remember { mutableStateOf(0) }
     LaunchedEffect(Unit) {
         var wasRunning = false
         while (true) {
             val running = RoomSync.runningSince != 0L
-            bgOp = if (running) RoomSync.currentOp else ""
-            if (wasRunning && !running) refresh()
+            bgOp = when {
+                running -> RoomSync.currentOp
+                // A hand-asked sync is a WORKER now, and there is a gap
+                // between "enqueued" and "started" — waiting on network, or
+                // on the OS scheduling it. Saying so keeps the screen
+                // honest during that gap; going blank would read as the tap
+                // having done nothing.
+                EusyncWorker.manualPending(context) ->
+                    "waiting for a connection to carry your files"
+                else -> ""
+            }
+            if (wasRunning && !running) {
+                refresh()
+                // A run that just ended may have written conflict copies.
+                // Re-counting here is what makes the home banner tell the
+                // truth without anyone going looking for it.
+                syncJustFinished++
+            }
             wasRunning = running
             kotlinx.coroutines.delay(500)
         }
     }
 
-    fun syncRoom(room: EusyncStore.Room) {
+    /**
+     * Hands a hand-asked sync to the WORKER instead of running it here.
+     *
+     * This screen's coroutine scope dies with the screen, so the old
+     * in-place run was cancelled mid-transfer by nothing more than the
+     * phone going to sleep in a pocket — exactly when a long first carry
+     * most needs to survive. The worker holds a wakelock and keeps going
+     * through screen-off, the app being swiped away, even this process
+     * being killed. Progress still shows: the watcher above reads
+     * [RoomSync]'s live state, and the worker runs in this same process.
+     *
+     * The one thing a worker CANNOT do is bounce the user through Google's
+     * consent screen — that needs an activity. So consent is settled here
+     * first, while a UI still exists, and only then is the carry handed
+     * over.
+     */
+    fun startSync(needsDrive: Boolean, retry: () -> Unit) {
         if (RoomSync.runningSince != 0L) return  // already visible via bgOp
-        runJob("Syncing ${room.name}…", retry = { syncRoom(room) }) {
-            val result = RoomSync(context, endpointFor(room), store).sync(room) { op ->
-                busy = "${room.name}: $op"
-            }
-            store.putRoom(
-                room.copy(lastSyncAt = System.currentTimeMillis(), lastSyncNote = result.note()),
-            )
+        if (!needsDrive) {
+            EusyncWorker.syncNow(context)
+            return
+        }
+        // Drive: ask for a token now, purely so that any consent prompt
+        // happens in front of the user. Cheap, and it settles the one thing
+        // the background run has no way to ask for.
+        runJob("Starting sync\u2026", retry = retry) {
+            val acct = account ?: throw IllegalStateException("Sign in with Google first.")
+            DriveClient(context, acct).warmToken()
+            EusyncWorker.syncNow(context)
         }
     }
 
+    fun syncRoom(room: EusyncStore.Room) {
+        startSync(needsDrive = room.recipe != "webdav", retry = { syncRoom(room) })
+    }
+
+    /**
+     * The cheap exchange, on demand. Same work the periodic one does, run
+     * because the user asked — typically right after writing something they
+     * want on another device now.
+     */
+    fun quickSync() {
+        if (RoomSync.runningSince != 0L) return
+        EusyncWorker.quickSyncNow(context)
+    }
+
     fun syncAll() {
-        if (RoomSync.runningSince != 0L) return  // already visible via bgOp
         val mirrored = rooms.filter { it.mirrored }
         if (mirrored.isEmpty()) return
-        runJob("Syncing ${mirrored.size} room(s)\u2026", retry = { syncAll() }) {
-            for (room in mirrored) {
-                val result = RoomSync(context, endpointFor(room), store).sync(room) { op ->
-                    busy = "${room.name}: $op"
-                }
-                store.putRoom(
-                    room.copy(lastSyncAt = System.currentTimeMillis(), lastSyncNote = result.note()),
-                )
-            }
-        }
+        startSync(
+            needsDrive = mirrored.any { it.recipe != "webdav" },
+            retry = { syncAll() },
+        )
     }
 
     fun switchAccount() {
@@ -611,6 +666,10 @@ private fun EusyncApp(store: EusyncStore) {
         runCatching {
             val i = Intent("com.eumeter.app.action.EUSYNC_IDENTITY")
                 .setPackage("com.eumeter.app")
+                // eumeter is usually closed when a name is saved here, and a
+                // broadcast to a stopped package is dropped unless the sender
+                // opts in — the name would then never reach it.
+                .addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
                 .putExtra("at", System.currentTimeMillis())
             extras.forEach { (k, v) -> i.putExtra(k, v) }
             context.sendBroadcast(i)
@@ -800,10 +859,191 @@ private fun EusyncApp(store: EusyncStore) {
         refresh()
     }
 
+    // ── Conflicts ─────────────────────────────────────────────────────────
+    // Scanning reads the FOLDERS, not the sync log: a conflict copy is a
+    // file, and the file is the only record that cannot drift. That is what
+    // lets this screen say "no conflicts" and mean it.
+    var showConflicts by remember { mutableStateOf(false) }
+    var showDevices by remember { mutableStateOf(false) }
+    /** Set when another screen asks for the names dialog — HomeScreen owns
+     *  that dialog, so the request has to travel back with the navigation. */
+    var openNamesOnHome by remember { mutableStateOf(false) }
+    var devices by remember { mutableStateOf<List<WriterNames.Device>>(emptyList()) }
+    var scanningDevices by remember { mutableStateOf(false) }
+    var conflicts by remember { mutableStateOf<List<ConflictSet.Item>>(emptyList()) }
+    var scanningConflicts by remember { mutableStateOf(false) }
+
+    /** The mirror tree for a room, or null when it has no local mirror. */
+    fun treeFor(room: EusyncStore.Room): com.eumeter.eusync.core.LocalTree? {
+        if (!room.mirrored) return null
+        val root = androidx.documentfile.provider.DocumentFile.fromTreeUri(
+            context, android.net.Uri.parse(room.localDirUri),
+        ) ?: return null
+        return SafTree(context, root)
+    }
+
+    /**
+     * Who has written to the record. Read from the MAIN record's folder —
+     * shared rooms hold other people's devices, which is a different
+     * question from "what of mine is connected".
+     */
+    /**
+     * Remove another device from the record.
+     *
+     * Writes it into the shared revocation list, which every eusync reads
+     * before it syncs. Merged, never replaced: two devices revoking
+     * different people at once must not clobber each other, and a dropped
+     * revocation is a device that quietly keeps syncing.
+     */
+    fun revokeDevice(d: WriterNames.Device, wipeLocal: Boolean) {
+        val main = rooms.firstOrNull { it.kind == "main" && it.mirrored } ?: run {
+            error = "No record folder to write the change into."
+            return
+        }
+        if (!com.eumeter.eusync.core.Revocations.canRevoke(store.writerId, d.writerId)) {
+            error = "A device can't remove itself."
+            return
+        }
+        runJob("Removing ${d.label}") {
+            val tree = treeFor(main) ?: throw IllegalStateException("no local mirror")
+            val existing = com.eumeter.eusync.core.Revocations.parse(
+                runCatching {
+                    tree.read(com.eumeter.eusync.core.Revocations.FILE_NAME)?.let { String(it) }
+                }.getOrNull(),
+            )
+            val merged = com.eumeter.eusync.core.Revocations.merge(
+                existing,
+                listOf(
+                    com.eumeter.eusync.core.Revocations.Entry(
+                        writerId = d.writerId,
+                        at = System.currentTimeMillis(),
+                        byWriterId = store.writerId ?: "",
+                        byName = store.deviceName ?: android.os.Build.MODEL ?: "",
+                        wipeLocal = wipeLocal,
+                    ),
+                ),
+            )
+            tree.write(
+                com.eumeter.eusync.core.Revocations.FILE_NAME,
+                com.eumeter.eusync.core.Revocations.render(merged).toByteArray(),
+            )
+            // The folder changed, so the cheap check must not skip the push.
+            store.setSyncSignature(main.key, null)
+        }
+        // Carry it up now — a revocation that sits locally has revoked
+        // nobody.
+        syncRoom(main)
+    }
+
+    fun rescanDevices() {
+        scanningDevices = true
+        scope.launch {
+            val found = withContext(Dispatchers.IO) {
+                val main = store.rooms().firstOrNull { it.kind == "main" && it.mirrored }
+                val tree = main?.let { treeFor(it) }
+                if (tree == null) emptyList()
+                else runCatching { WriterNames.devicesIn(tree) }.getOrDefault(emptyList())
+            }
+            devices = found
+            scanningDevices = false
+        }
+    }
+
+    fun rescanConflicts() {
+        scanningConflicts = true
+        scope.launch {
+            val found = withContext(Dispatchers.IO) {
+                store.rooms().flatMap { room ->
+                    val tree = treeFor(room) ?: return@flatMap emptyList()
+                    runCatching {
+                        ConflictSet.scan(tree, room.key, room.name)
+                    }.getOrDefault(emptyList())
+                }
+            }
+            conflicts = found
+            scanningConflicts = false
+        }
+    }
+
+    /**
+     * Write the resolved text to the ORIGINAL path and delete the copy.
+     *
+     * Both halves matter. Writing without deleting leaves the conflict
+     * copy to be rediscovered later as if nothing had been decided; the
+     * whole point of this screen is that a resolved conflict is GONE.
+     */
+    fun resolveConflict(item: ConflictSet.Item, text: String) {
+        val room = store.rooms().firstOrNull { it.key == item.roomKey } ?: return
+        runJob("Saving ${item.originalPath.substringAfterLast('/')}") {
+            val tree = treeFor(room) ?: throw IllegalStateException("room has no local mirror")
+            tree.write(item.originalPath, text.toByteArray())
+            tree.delete(item.conflictPath)
+            // The file changed underneath the mirror, so its recorded
+            // agreement is stale — the next run must look properly.
+            store.setSyncSignature(room.key, null)
+        }
+        conflicts = conflicts.filterNot { it.conflictPath == item.conflictPath }
+    }
+
+    fun discardConflictCopy(item: ConflictSet.Item) {
+        val room = store.rooms().firstOrNull { it.key == item.roomKey } ?: return
+        val label = item.conflictPath.substringAfterLast('/')
+        runJob(if (item.selfResolving) "Combining $label" else "Removing $label") {
+            val tree = treeFor(room)
+            // Self-resolving files are combined before the copy goes —
+            // deleting one side of an append-only log would drop rows that
+            // side alone had seen.
+            item.resolvedText()?.let { merged ->
+                tree?.write(item.originalPath, merged.toByteArray())
+            }
+            tree?.delete(item.conflictPath)
+            store.setSyncSignature(room.key, null)
+        }
+        conflicts = conflicts.filterNot { it.conflictPath == item.conflictPath }
+    }
+
+
+    // Count conflicts on the way in, and again after any run ends. Cheap
+    // (a folder walk, no network) and it is the difference between the
+    // banner being informative and being decorative.
+    LaunchedEffect(syncJustFinished) { rescanConflicts() }
+    // The roster too: a sync may have brought a new device's first write.
+    LaunchedEffect(syncJustFinished) { rescanDevices() }
+
     // ── Screens ───────────────────────────────────────────────────────────
 
     val openRoom = rooms.firstOrNull { it.key == openRoomKey }
-    if (openRoom != null) {
+    if (showDevices) {
+        BackHandler { showDevices = false }
+        DevicesScreen(
+            devices = devices,
+            scanning = scanningDevices,
+            busy = busy,
+            error = error,
+            myDeviceName = store.deviceName ?: android.os.Build.MODEL ?: "",
+            onRescan = { rescanDevices() },
+            onRename = { showDevices = false; openNamesOnHome = true },
+            onRevoke = { d, wipe -> revokeDevice(d, wipe) },
+            onPurge = { d ->
+                // eumeter owns the data, so it does the removing. eusync's
+                // job was the confirmation.
+                sendToEumeter("eusync_purge_writer_id", d.writerId)
+            },
+            onBack = { showDevices = false },
+        )
+    } else if (showConflicts) {
+        BackHandler { showConflicts = false }
+        ConflictsScreen(
+            items = conflicts,
+            scanning = scanningConflicts,
+            busy = busy,
+            error = error,
+            onRescan = { rescanConflicts() },
+            onResolve = { item, text -> resolveConflict(item, text) },
+            onDiscardCopy = { discardConflictCopy(it) },
+            onBack = { showConflicts = false },
+        )
+    } else if (openRoom != null) {
         BackHandler { openRoomKey = null; pendingInviteKey = null }
         RoomScreen(
             room = openRoom,
@@ -811,6 +1051,7 @@ private fun EusyncApp(store: EusyncStore) {
             error = error,
             initialShowInvite = pendingInviteKey == openRoom.key,
             conflictPaths = store.conflictPaths(openRoom.key),
+            onOpenConflicts = { showConflicts = true; rescanConflicts() },
             onClearConflicts = { store.clearConflictPaths(openRoom.key); refresh() },
             defaultYourName = store.defaultUserName ?: "",
             onSetYourName = { newName ->
@@ -877,6 +1118,7 @@ private fun EusyncApp(store: EusyncStore) {
             syncLog = { store.syncLog() },
             onSetupRecord = { startRecordSetup() },
             onSyncRecord = { rooms.firstOrNull { it.kind == "main" }?.let { syncRoom(it) } },
+            onQuickSync = { quickSync() },
             onStopCarryRecord = {
                 rooms.firstOrNull { it.kind == "main" }?.let {
                     store.removeRoom(it.key)
@@ -904,6 +1146,26 @@ private fun EusyncApp(store: EusyncStore) {
             onOpenRoom = { openRoomKey = it },
             onJoin = { payload, yourName -> joinRoom(payload, yourName) },
             onError = { error = it },
+            conflictsWaiting = conflicts.count { it.needsChoice || it.soleSurvivor },
+            onOpenConflicts = { showConflicts = true; rescanConflicts() },
+            deviceCount = devices.size,
+            onOpenDevices = { showDevices = true; rescanDevices() },
+            revokedNotice = rooms.firstNotNullOfOrNull { r ->
+                store.revoked(r.key)?.let { r.name to it }
+            },
+            onForgetRevokedRecord = {
+                // Stop carrying it. The local files are eumeter's, not
+                // eusync's, so this removes the CARRY — it never reaches in
+                // and deletes someone's record behind their back.
+                rooms.forEach { r -> if (store.revoked(r.key) != null) store.removeRoom(r.key) }
+                refresh()
+            },
+            onDismissRevoked = {
+                rooms.forEach { r -> store.revoked(r.key)?.let { _ -> store.clearRevoked(r.key) } }
+                refresh()
+            },
+            openNames = openNamesOnHome,
+            onOpenNamesHandled = { openNamesOnHome = false },
             onSyncAll = { syncAll() },
             onChangeBaseFolder = { launchFolderPicker() },
             onConnCheck = { runConnCheck() },
@@ -1011,8 +1273,10 @@ private fun EusyncApp(store: EusyncStore) {
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("Google Drive") }
                     Hint(
-                        "eusync keeps one \u201Ceumeter\u201D folder it creates itself — " +
-                            "it can never see or touch anything else in your Drive.",
+                        "Sign in and you're done \u2014 eusync finds the " +
+                            "\u201Ceumeter\u201D folder your other device already made " +
+                            "(or makes it) and starts carrying your record. It can " +
+                            "never see or touch anything else in your Drive.",
                     )
                     Button(
                         onClick = {
@@ -1200,6 +1464,8 @@ private fun HomeScreen(
     syncLog: () -> List<EusyncStore.SyncEvent>,
     onSetupRecord: () -> Unit,
     onSyncRecord: () -> Unit,
+    /** Journals only — fast, and safe to press often. */
+    onQuickSync: () -> Unit,
     onStopCarryRecord: () -> Unit,
     onChangeCarrier: () -> Unit,
     onShareExisting: (name: String, yourName: String) -> Unit,
@@ -1217,6 +1483,19 @@ private fun HomeScreen(
     onChangeBaseFolder: () -> Unit,
     onSwitchAccount: () -> Unit,
     onConnCheck: () -> Unit,
+    /** How many files are waiting on a decision, as of the last scan. A
+     *  conflict nobody can see is a conflict nobody resolves. */
+    conflictsWaiting: Int,
+    onOpenConflicts: () -> Unit,
+    deviceCount: Int,
+    onOpenDevices: () -> Unit,
+    /** Set when this device has been removed from a record it carries. */
+    revokedNotice: Pair<String, EusyncStore.Revoked>?,
+    onForgetRevokedRecord: () -> Unit,
+    onDismissRevoked: () -> Unit,
+    /** One-shot: open the names dialog on arrival (asked for elsewhere). */
+    openNames: Boolean,
+    onOpenNamesHandled: () -> Unit,
 ) {
     var showJoin by remember { mutableStateOf(false) }
     var showShare by remember { mutableStateOf(false) }
@@ -1224,6 +1503,9 @@ private fun HomeScreen(
     var davPrefillName by remember { mutableStateOf("") }
     var davYourName by remember { mutableStateOf("") }
     var showIdentity by remember { mutableStateOf(false) }
+    LaunchedEffect(openNames) {
+        if (openNames) { showIdentity = true; onOpenNamesHandled() }
+    }
     var showSyncLog by remember { mutableStateOf(false) }
     var openEvent by remember { mutableStateOf<EusyncStore.SyncEvent?>(null) }
     var confirmStopCarry by remember { mutableStateOf(false) }
@@ -1273,6 +1555,65 @@ private fun HomeScreen(
 
         StatusLines(busy, error)
 
+        // ── Removed from this record ─────────────────────────────────────
+        // The loudest thing on the screen, because every sync from here on
+        // will refuse and the user deserves to know why rather than
+        // watching failures pile up.
+        revokedNotice?.let { (roomName, r) ->
+            SectionCard {
+                Text(
+                    "This device was removed",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = EuColors.WarmError,
+                )
+                Hint(
+                    buildString {
+                        append("It no longer carries $roomName")
+                        if (r.byName.isNotBlank()) append(", removed by ${r.byName}")
+                        append(". Everything it wrote before is still in the record.")
+                    },
+                )
+                Hint(
+                    "The copy on this device is still here and still yours to read. " +
+                        if (r.wipeLocal) {
+                            "You were asked to delete it."
+                        } else {
+                            "Nothing has been deleted."
+                        },
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = onForgetRevokedRecord) {
+                        Text("Remove it from this device", color = EuColors.WarmError)
+                    }
+                    TextButton(onClick = onDismissRevoked) { Text("Keep it for now") }
+                }
+            }
+        }
+
+        // Only when there is something a PERSON must do. Duplicate copies
+        // and eusync's own logs are tidied during the sync that finds them,
+        // so a standing "Conflicts" entry with nothing behind it would be
+        // an errand the app invents for itself.
+        if (conflictsWaiting > 0) {
+            SectionCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "$conflictsWaiting to sort out",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = EuColors.GoldBright,
+                        )
+                        Hint(
+                            "Files that ended up with two versions, or that went " +
+                                "missing and can be brought back. Nothing has been " +
+                                "deleted — these are the ones only you can answer.",
+                        )
+                    }
+                    TextButton(onClick = onOpenConflicts) { Text("Sort out") }
+                }
+            }
+        }
+
         if (accountName != null) Hint("Signed in: $accountName")
 
         // ── Your record: everything about it RIGHT HERE — no screen to
@@ -1319,12 +1660,23 @@ private fun HomeScreen(
                     )
                     Chip(if (room.recipe == "webdav") "server" else "drive")
                 }
-                Button(onClick = onSyncRecord) { Text("Sync now") }
+                // TWO SPEEDS, because the two intentions are different.
+                // "I just wrote a note, get it across" wants seconds and
+                // touches one folder. "Is everything really in step?" wants
+                // the thorough pass and takes as long as it takes.
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = onQuickSync) { Text("Quick sync") }
+                    OutlinedButton(onClick = onSyncRecord) { Text("Full check") }
+                }
                 if (room.lastSyncNote.isNotBlank()) Hint("Last sync: " + room.lastSyncNote)
                 Hint(
-                    "Private — carried only between your own devices, never " +
-                        "shared. Every sync carries your latest saves up and " +
-                        "other devices' changes back.",
+                    "Quick sync exchanges just what changed recently — a few " +
+                        "seconds, and it runs on its own every so often too. " +
+                        "A full check compares every file on both sides; use it " +
+                        "when you want to be certain nothing is missing.",
+                )
+                Hint(
+                    "Private — carried only between your own devices, never shared.",
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(onClick = onChangeCarrier) {
@@ -1351,6 +1703,12 @@ private fun HomeScreen(
                 }
             }
         }
+
+        // ── Anything the record needs you to settle ─────────────────────
+        // Part of the record, not a peer of it: a conflict is an OUTCOME of
+        // backing up, so it belongs under the thing it happened to rather
+        // than above it. Still unmissable when it matters, because it only
+        // appears when something genuinely needs a person.
 
         // ── Shared rooms: ONE compact section, quiet until used — most
         // users arrive for their record; rooms are the later, social layer.
@@ -1395,6 +1753,27 @@ private fun HomeScreen(
         }
 
         // ── Quiet maintenance (power users; invisible until needed) ──
+        // Devices lives down here with the other occasional things. It is a
+        // reference — "what is connected" — not something demanding action,
+        // so it does not belong at the top competing with the record.
+        SectionCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Devices", style = MaterialTheme.typography.titleMedium)
+                    Hint(
+                        if (deviceCount > 0) {
+                            "$deviceCount ${if (deviceCount == 1) "device has" else "devices have"} " +
+                                "written to your record."
+                        } else {
+                            "Everything that carries your record, by name."
+                        },
+                    )
+                }
+                TextButton(onClick = onOpenDevices) { Text("See them") }
+            }
+        }
+
+
         run {
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1640,7 +2019,35 @@ private fun HomeScreen(
                         Modifier.verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        events.forEach { e ->
+                        // The eumeter record and shared rooms are both
+                        // carried and both logged. Group by surface so the
+                        // record's own history is findable instead of
+                        // interleaved with every room's timer ticks.
+                        val bySurface = events.groupBy { it.room }
+                        val order = bySurface.keys.sortedBy { name ->
+                            // The record first — it is the thing most
+                            // people opened this screen to check.
+                            if (name.contains("record", ignoreCase = true)) "" else name.lowercase()
+                        }
+                        order.forEach { surface ->
+                            val rows = bySurface[surface].orEmpty()
+                            Text(
+                                surface,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = EuColors.GoldBright,
+                            )
+                            Hint(
+                                rows.firstOrNull()?.let { newest ->
+                                    "last checked " + java.text.SimpleDateFormat(
+                                        "MMM d, HH:mm", java.util.Locale.getDefault(),
+                                    ).format(
+                                        java.util.Date(
+                                            if (newest.lastAt > 0) newest.lastAt else newest.at,
+                                        ),
+                                    )
+                                } ?: "",
+                            )
+                        rows.forEach { e ->
                             // Tap for the whole story: the summary line is
                             // truncated by design, and a failure's real
                             // message is exactly what a user needs to read.
@@ -1651,13 +2058,22 @@ private fun HomeScreen(
                                     .padding(vertical = 2.dp),
                             ) {
                                 Text(
+                                    // The surface is the group heading, so
+                                    // the row says WHEN, HOW LONG, and — the
+                                    // moment there is more than one device —
+                                    // WHICH ONE did it.
                                     java.text.SimpleDateFormat("MMM d, HH:mm", java.util.Locale.getDefault())
-                                        .format(java.util.Date(e.at)) + " · " + e.room,
+                                        .format(java.util.Date(e.at)) +
+                                        (if (e.device.isNotBlank()) " · ${e.device}" else "") +
+                                        (if (e.tookMs > 0) " · ${"%.1f".format(e.tookMs / 1000.0)}s" else ""),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = EuColors.OnSurfaceMuted,
                                 )
                                 Text(
-                                    e.note,
+                                    // Rendered from the run's counts, not a
+                                    // stored sentence — so this line and the
+                                    // detail view can never disagree.
+                                    e.displayNote(),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = if (e.ok) EuColors.OnSurfaceWarm
                                     else MaterialTheme.colorScheme.error,
@@ -1665,6 +2081,8 @@ private fun HomeScreen(
                                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                 )
                             }
+                        }
+                            Spacer(Modifier.height(4.dp))
                         }
                     }
                 }
@@ -1688,8 +2106,22 @@ private fun HomeScreen(
                         java.text.SimpleDateFormat(
                             "EEEE d MMMM, HH:mm:ss", java.util.Locale.getDefault(),
                         ).format(java.util.Date(e.at)) + " · " + e.room +
+                            (if (e.device.isNotBlank()) " · on ${e.device}" else "") +
                             (if (e.tookMs > 0) " · took ${"%.1f".format(e.tookMs / 1000.0)}s" else ""),
                     )
+                    // A folded row stands for several runs — say how many
+                    // and over what span, or the single timestamp above
+                    // would misrepresent it.
+                    if (e.repeats > 1) {
+                        Hint(
+                            "${e.repeats} consecutive runs with the same result, " +
+                                "most recently " +
+                                java.text.SimpleDateFormat(
+                                    "EEEE d MMMM, HH:mm:ss", java.util.Locale.getDefault(),
+                                ).format(java.util.Date(if (e.lastAt > 0) e.lastAt else e.at)) +
+                                ". Runs that carried something are never folded together.",
+                        )
+                    }
                     if (!e.ok) {
                         androidx.compose.foundation.text.selection.SelectionContainer {
                             Text(
@@ -1704,37 +2136,108 @@ private fun HomeScreen(
                         )
                     }
                     // THE POINT OF OPENING AN ENTRY: which files, not the
-                    // same count again. Sections appear only when they have
-                    // something in them.
+                    // same count again.
+                    //
+                    // Each section takes its HEADLINE COUNT from the run's
+                    // own counter and its list from the stored paths. Those
+                    // two can legitimately differ — the paths are capped per
+                    // run, and old entries have none — so the section says
+                    // so out loud instead of letting an empty list read as
+                    // "nothing happened". That mismatch is exactly what made
+                    // an entry claim "pushed 2" and "nothing needed moving"
+                    // at the same time.
                     @Composable
-                    fun files(label: String, paths: List<String>, tint: androidx.compose.ui.graphics.Color) {
-                        if (paths.isEmpty()) return
+                    fun files(
+                        label: String,
+                        paths: List<String>,
+                        count: Int,
+                        tint: androidx.compose.ui.graphics.Color,
+                    ) {
+                        val shown = if (count >= 0) count else paths.size
+                        if (shown == 0 && paths.isEmpty()) return
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                "$label (${paths.size})",
+                                "$label ($shown)",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = tint,
                             )
                             paths.take(60).forEach { p ->
+                                // WHAT it was, then the path underneath. A
+                                // journal file is named after an install id,
+                                // so the path alone is the least useful true
+                                // thing this could show.
                                 Text(
-                                    p,
+                                    com.eumeter.eusync.core.ChangeSummary.describePath(p),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = EuColors.OnSurfaceWarm,
                                 )
+                                Text(
+                                    p,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = EuColors.OnSurfaceMuted,
+                                )
                             }
-                            if (paths.size > 60) {
-                                Hint("+ ${paths.size - 60} more")
+                            when {
+                                paths.size > 60 -> Hint("+ ${paths.size - 60} more not listed")
+                                // Counted more than we kept names for.
+                                shown > paths.size && paths.isNotEmpty() ->
+                                    Hint("+ ${shown - paths.size} more — the list is capped at 200 per run")
+                                shown > 0 && paths.isEmpty() ->
+                                    Hint("File names weren't kept for this run")
                             }
                         }
                     }
-                    files("Brought down to this device", e.pulled, EuColors.GoldBright)
-                    files("Sent up from this device", e.pushed, EuColors.GoldBright)
-                    files("Removed (already gone on the other side)", e.deleted, EuColors.OnSurfaceMuted)
-                    files("Both versions kept", e.conflicts, EuColors.AmberGlow)
-                    if (e.ok && e.pulled.isEmpty() && e.pushed.isEmpty() &&
-                        e.deleted.isEmpty() && e.conflicts.isEmpty()
-                    ) {
-                        Hint("Nothing needed moving — both sides already matched.")
+                    if (e.ok) {
+                        files("Brought down to this device", e.pulled, e.pulledCount, EuColors.GoldBright)
+                        files("Sent up from this device", e.pushed, e.pushedCount, EuColors.GoldBright)
+                        files(
+                            "Removed (already gone on the other side)",
+                            e.deleted, e.deletedCount, EuColors.OnSurfaceMuted,
+                        )
+                        files("Both versions kept", e.conflicts, e.conflictCount, EuColors.AmberGlow)
+
+                        // One honest sentence when there are no files to
+                        // list — and it distinguishes the three reasons.
+                        val storedPaths = e.pulled.size + e.pushed.size +
+                            e.deleted.size + e.conflicts.size
+                        if (e.hasCounts) {
+                            com.eumeter.eusync.core.SyncNote.missingPathsReason(
+                                e.pulledCount, e.pushedCount, e.conflictCount,
+                                e.deletedCount, storedPaths, e.skipped,
+                            )?.let { Hint(it) }
+                        } else if (storedPaths == 0) {
+                            Hint(
+                                "This entry was recorded before eusync kept " +
+                                    "file-level detail. The summary above is what " +
+                                    "it stored: \u201C${e.note}\u201D",
+                            )
+                        }
+
+                        // What the run cost, for the technically curious —
+                        // this screen is several taps deep on purpose.
+                        if (e.hasCounts) {
+                            Hint(
+                                if (e.skipped) {
+                                    "Nothing to do: the folder's fingerprint and the " +
+                                        "server's listing both matched the last run, so " +
+                                        "no listing was needed at all."
+                                } else {
+                                    // Not "every file was compared" any more: files
+                                    // whose size and time still match the last
+                                    // agreement are recognised from the listing and
+                                    // never opened, so a run costs what CHANGED.
+                                    "Checked both sides. Only files that had changed " +
+                                        "were opened" +
+                                        (
+                                            if (e.movedCount > 0) {
+                                                " — ${e.movedCount} needed carrying."
+                                            } else {
+                                                "; none had."
+                                            }
+                                            )
+                                },
+                            )
+                        }
                     }
                 }
             },
@@ -1787,7 +2290,7 @@ private fun HomeScreen(
 }
 
 @Composable
-private fun StatusLines(busy: String?, error: String?) {
+internal fun StatusLines(busy: String?, error: String?) {
     busy?.let {
         Row(verticalAlignment = Alignment.CenterVertically) {
             CircularProgressIndicator(Modifier.size(16.dp))
@@ -1812,6 +2315,7 @@ private fun RoomScreen(
     /** Files kept in BOTH versions because two devices changed them at
      *  once. Shown by name — a count alone hides what happened. */
     conflictPaths: List<String>,
+    onOpenConflicts: () -> Unit,
     onClearConflicts: () -> Unit,
     defaultYourName: String,
     onSetYourName: (String) -> Unit,
@@ -1920,9 +2424,9 @@ private fun RoomScreen(
             SectionCard {
                 Text("Both versions kept", style = MaterialTheme.typography.titleMedium)
                 Hint(
-                    "These files changed on two devices at once, so the other " +
-                        "device's version was saved alongside yours. Open them in " +
-                        "eumeter (or any file browser) and keep what you want.",
+                    "These files changed on two devices at once, so both versions " +
+                        "were saved. The Conflicts area shows what each version " +
+                        "says and lets you pick what the file should keep.",
                 )
                 conflictPaths.forEach { p ->
                     Text(
@@ -1931,12 +2435,20 @@ private fun RoomScreen(
                         color = EuColors.OnSurfaceWarm,
                     )
                 }
-                TextButton(onClick = onClearConflicts) {
-                    Text(
-                        "Done with these",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = EuColors.OnSurfaceMuted,
-                    )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = onOpenConflicts) {
+                        Text("Resolve them", color = EuColors.GoldBright)
+                    }
+                    // Clears only this room's NOTICE. The files themselves
+                    // are untouched — the Conflicts area still finds them,
+                    // because it reads the folder rather than this list.
+                    TextButton(onClick = onClearConflicts) {
+                        Text(
+                            "Hide this notice",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = EuColors.OnSurfaceMuted,
+                        )
+                    }
                 }
             }
         }

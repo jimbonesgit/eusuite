@@ -81,11 +81,26 @@ fun main() {
                 field.set(toolkit, "eumeter")
             }
         }
+        // Reopen at whatever size it was left at.
+        val windowState = rememberWindowState(
+            width = com.eumeter.desktop.store.Prefs.windowWidth().dp,
+            height = com.eumeter.desktop.store.Prefs.windowHeight().dp,
+        )
+        // Persist as it changes, so a crash or a kill still remembers.
+        androidx.compose.runtime.LaunchedEffect(windowState) {
+            androidx.compose.runtime.snapshotFlow { windowState.size }
+                .collect { size ->
+                    com.eumeter.desktop.store.Prefs.setWindowSize(
+                        size.width.value.toInt(),
+                        size.height.value.toInt(),
+                    )
+                }
+        }
         Window(
             onCloseRequest = ::exitApplication,
             title = "eumeter",
             icon = painterResource("eumeter-icon.png"),
-            state = rememberWindowState(width = 1240.dp, height = 840.dp),
+            state = windowState,
             onPreviewKeyEvent = { event ->
                 // Escape first: it belongs to whatever overlay is open, and
                 // only reaches the app's own hotkeys when nothing claims it.

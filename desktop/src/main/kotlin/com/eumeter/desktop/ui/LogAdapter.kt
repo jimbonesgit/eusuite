@@ -66,6 +66,8 @@ class LogAdapter(private val store: DesktopStore) {
                 tags = row.strOrNull("tags"),
                 isArchived = row.optBoolean("isArchived"),
                 lifecycleLog = row.strOrNull("lifecycleLog"),
+                editLockMode = row.strOrNull("editLockMode"),
+                editGraceMinutes = row.intOrNull("editGraceMinutes"),
             )
         }
         return list to idByUid
@@ -111,6 +113,7 @@ class LogAdapter(private val store: DesktopStore) {
                 sessionId = row.lngOrNull("sessionId"),
                 tzOffsetMin = row.intOrNull("tzOffsetMin"),
                 uid = row.strOrNull("uid"),
+                editLockedAt = row.lngOrNull("editLockedAt"),
             )
         }
 
@@ -171,7 +174,12 @@ class LogAdapter(private val store: DesktopStore) {
                 id = idOf(row, i),
                 uid = row.optString("uid"),
                 timestamp = row.timestampMs,
-                value = row.opt("value")?.takeIf { !row.isNull("value") }
+                editLockedAt = row.lngOrNull("editLockedAt"),
+                // "score" is the field name every writer uses — the phone's
+                // export (BackupUseCase) and Ops.logPulse here. Reading
+                // "value" meant no pulse in the desktop log ever showed the
+                // score it was logged with.
+                value = row.opt("score")?.takeIf { !row.isNull("score") }
                     ?.let { (it as? Number)?.toDouble() },
                 note = row.strOrNull("note"),
                 tags = row.strOrNull("tags"),
@@ -196,9 +204,21 @@ class LogAdapter(private val store: DesktopStore) {
             roomSessionsFromFolders(roomIdByUid, roomNames)
         }
 
+        val surveyIdByUid = mutableMapOf<String, Long>()
         val surveyTitles = store.rows("surveys").filter { it.isLive }
-            .mapIndexed { i, row -> idOf(row, i) to row.optString("title") }
+            .mapIndexed { i, row ->
+                val id = idOf(row, i)
+                row.strOrNull("uid")?.let { surveyIdByUid[it] = id }
+                id to row.optString("title")
+            }
             .toMap()
+        // Surveys a room uses as its START SURVEY. Their sittings are room
+        // data — the engine keeps them out of the general streams, the same
+        // way it keeps a room's metric entries out.
+        val roomStartSurveyIds = store.rows(T.ROOMS)
+            .filter { it.isLive }
+            .mapNotNull { room -> room.strOrNull("startSurveyUid")?.let { surveyIdByUid[it] } }
+            .toSet()
         val responses = store.rows("surveyResponses").filter { it.isLive }
             .mapIndexed { i, row ->
                 val surveyId = row.lngOrNull("surveyId") ?: 0L
@@ -217,10 +237,15 @@ class LogAdapter(private val store: DesktopStore) {
             LogAnnotation(
                 id = idOf(row, i),
                 uid = row.optString("uid"),
-                targetKind = row.optString("targetKind"),
-                targetId = row.optLong("targetId"),
+                // The export's field names are entryKind/entryId (see
+                // AnnotationEntity and BackupUseCase) — reading target*
+                // matched nothing, so the desktop's annotation count was
+                // permanently zero however many annotations existed.
+                targetKind = row.optString("entryKind"),
+                targetId = row.optLong("entryId"),
                 text = row.optString("text"),
-                timestamp = row.timestampMs,
+                // Annotations carry createdAt, not timestamp.
+                timestamp = row.lngOrNull("createdAt") ?: row.timestampMs,
             )
         }
 
@@ -235,6 +260,7 @@ class LogAdapter(private val store: DesktopStore) {
             surveyResponses = responses,
             annotations = annotations,
             roomNames = roomNames,
+            roomStartSurveyIds = roomStartSurveyIds,
         )
     }
 
@@ -248,6 +274,9 @@ class LogAdapter(private val store: DesktopStore) {
             endedAt = row.lngOrNull("endedAt"),
             note = row.strOrNull("note"),
             tzOffsetMin = row.intOrNull("tzOffsetMin"),
+            pausedAccumMs = row.lngOrNull("pausedAccumMs") ?: 0L,
+            paramsJson = row.strOrNull("paramsJson"),
+            pauseStartedAt = row.lngOrNull("pauseStartedAt"),
         )
 
     /**

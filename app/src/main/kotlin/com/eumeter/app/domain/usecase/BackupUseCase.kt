@@ -926,6 +926,12 @@ class BackupUseCase @Inject constructor(
                         put("timestamp", n.timestamp)
                         put("type", n.type)
                         put("tags", n.tags ?: JSONObject.NULL)
+                        // The period SHAPE a report covers. SyncRowCodec has
+                        // always read this back and PeriodReportsScreen groups
+                        // by it, but it was never written — so a period report
+                        // that travelled between devices arrived shapeless and
+                        // fell into the "unlabelled" group on the far side.
+                        put("periodAnchor", n.periodAnchor ?: JSONObject.NULL)
                         put("tzOffsetMin", n.tzOffsetMin ?: JSONObject.NULL)
                         put("tzId", n.tzId ?: JSONObject.NULL)
                         put("sessionId", n.sessionId ?: JSONObject.NULL)
@@ -1043,6 +1049,13 @@ class BackupUseCase @Inject constructor(
                     arr.put(JSONObject().apply {
                         put("id", t.id)
                         put("name", t.name)
+                        // A tag is a synced row like any other: it carries
+                        // its identity and its tombstone, so a rename or a
+                        // deletion reaches the other devices instead of
+                        // being re-derived (and undone) from the tag names
+                        // sitting on other rows.
+                        put("deletedAt", t.deletedAt ?: JSONObject.NULL)
+                        sync(t.uid, t.updatedAt, t.writerId)
                     })
                 }
             })
@@ -2947,7 +2960,20 @@ class BackupUseCase @Inject constructor(
         runCatching {
             context.sendBroadcast(
                 android.content.Intent("com.eumeter.eusync.action.SYNC_NOW")
-                    .setPackage("com.eumeter.eusync"),
+                    .setPackage("com.eumeter.eusync")
+                    // REACH IT EVEN WHEN IT IS CLOSED. eusync runs no
+                    // service of its own, so between runs its process is not
+                    // alive — and Android silently DROPS broadcasts to a
+                    // stopped package unless the sender opts in. Without this
+                    // flag a backup finished while eusync was closed handed
+                    // off to nobody, and the carry waited for eusync's own
+                    // timer or for the user to open it.
+                    .addFlags(android.content.Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
+                    // WHO this install is. eusync needs its own writer id to
+                    // answer "has this device been revoked?" — the revocation
+                    // list names writer ids, and without knowing its own a
+                    // device cannot recognise itself in it.
+                    .putExtra("writer_id", writerInstallId),
             )
         }
 

@@ -68,9 +68,24 @@ of the final version:
   in eumeter use **Manage → Rooms → "Share via folder…"** on your room and
   pick the mirror — eumeter fills it, eusync carries it.
 - **Joiner = mirror** on both recipes: mirrored into your rooms folder,
-  linked in eumeter (Manage → Rooms → Join a shared room). Sync is manual
-  ("Sync now") for now — automation (intent ping from eumeter + gentle
-  periodic) comes next.
+  linked in eumeter (Manage → Rooms → Join a shared room).
+- **Carrying never depends on the screen.** Every sync — the gentle 6-hourly
+  pass, eumeter's "just wrote, carry now" ping, and "Sync now" tapped by
+  hand — runs as a WorkManager job, which holds a wakelock for the whole
+  run. Screen off, app swiped away, process killed mid-transfer: the carry
+  survives, and a reboot re-schedules it. ("Sync now" is *expedited*, so it
+  starts immediately rather than at Doze's convenience.) The one thing that
+  still runs on-screen is the Google consent bounce, which needs an
+  activity — so a Drive sync settles consent first, then hands the transfer
+  to the worker.
+- **No network is not a failure, and costs nothing.** Before touching the
+  radio, a run asks `Net` what is actually wrong — no connection, a
+  connected-but-dead network (captive portal), Data Saver, a background
+  restriction — and if the answer is "offline" it ENDS rather than
+  retrying. Retry would be a timer waking the phone to rediscover the same
+  thing; instead WorkManager's network constraint restarts the work the
+  moment a usable network appears, at zero cost until then. Real failures
+  (server down, half-finished transfer) do back off and retry.
 - Invites travel as text codes or QR; bare Drive links and plain server
   URLs also parse. Drive invites only NAME the room (permissions decide);
   WebDAV invites CARRY access and the UI says so.
@@ -80,15 +95,6 @@ of the final version:
 - Not yet: QR scanning (paste works), invite-window auto-conversion to
   named grants, S3 recipe, per-room E2E.
 
-## Baking Drive credentials into the desktop build (do once)
-
-Copy `eusync-desktop/src/main/resources/drive-client.properties.example` to
-`drive-client.properties` beside it and fill in the DESKTOP-type OAuth
-client's id + secret from the Cloud project. From then on, no user of the
-build ever sees credential fields — "Connect Google Drive" just opens the
-browser. (The file is gitignored; installed-app secrets are not
-confidential per Google's docs, but there's no need to publish them.)
-
 ## eusync-desktop (tray)
 
 The desktop courier lives in `:eusync-desktop` (run: `:eusync-desktop:run`,
@@ -97,11 +103,33 @@ all rooms on a timer (default 10 min; close-to-tray, "Sync now" in the
 menu), and accepts the SAME invite codes as the phone. Sync algorithm and
 recipes are shared via `:eusync-core` — one implementation, two platforms.
 
-Drive on desktop uses Google's standard loopback OAuth: in the same Cloud
-project, create a second OAuth client of type **Desktop app**, paste its
-client id + secret into eusync-desktop's Google Drive card, and hit
-Connect — the browser opens, consent lands back on 127.0.0.1, done. WebDAV
-rooms need no setup at all.
+### Desktop Drive setup (do once, developer only)
+
+The Android client can't be reused here: Android clients authenticate by
+package + SHA-1, while desktop uses Google's loopback OAuth, which needs a
+client id **and secret**. So the Cloud project needs a SECOND client.
+
+1. console.cloud.google.com → the same project as the Android client.
+2. APIs & Services → **Credentials** → Create credentials → **OAuth client
+   ID** → type **Desktop app** → name it e.g. "eusync desktop" → Create.
+3. Copy the client id and client secret from the dialog.
+4. Copy `eusync-desktop/src/main/resources/drive-client.properties.example`
+   to `drive-client.properties` beside it and paste both values in.
+5. Rebuild. `:eusync-desktop:packageDeb` prints a loud warning whenever
+   this file is missing or blank, so a keyless build can't ship silently.
+
+No redirect URI to configure — loopback is implicit for Desktop-app
+clients. The file is gitignored; installed-app "secrets" are not
+confidential per Google's OAuth docs, but there's no need to publish them.
+
+**Why it matters for users:** with the key baked in, "Connect Google
+Drive" opens the browser, the user signs in, and eusync finds or creates
+the one `eumeter` folder by itself — no folder to pick, no link to paste,
+no fields. WITHOUT the key, the desktop app says plainly that this build
+was packaged without Google sign-in and points at WebDAV (which needs no
+account at all); it never asks an ordinary user for an OAuth client id.
+
+WebDAV rooms need no setup of any kind, on either platform.
 
 Desktop eumeter links each room mirror from its Rooms tab ("Link a shared
 room folder"), exactly like the phone links a courier mirror.

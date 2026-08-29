@@ -150,29 +150,20 @@ class EumeterApplication : Application() {
                 }
             }
         }, "eumeter-anr-watchdog").apply { isDaemon = true; start() }
-        // The backup schedule the user chose must be TRUE, not just chosen:
-        // WorkManager state can be lost (force-stop quirks, OS restores, a
-        // crash between toggle and enqueue), and nothing else re-asserts it.
-        // Reconcile on every launch — KEEP makes this a no-op when healthy.
+        // NO SCHEDULE HERE. All sync and backup timing belongs to eusync,
+        // through and through (Jim): eumeter writes its record when it has
+        // something to write — opening, leaving, or the sync button — and
+        // calls eusync to carry it. A second scheduler in eumeter would be a
+        // rival to the one that actually owns the job.
+        //
+        // Cancelled rather than merely not-enqueued: installs that ran the
+        // old "daily"/"sync" schedules already have periodic work registered
+        // with WorkManager, and that survives upgrades. Without this it would
+        // keep firing forever with nothing left in the app that chose it.
         appScope.launch {
-            val wm = androidx.work.WorkManager.getInstance(this@EumeterApplication)
-            when (settings.backupSchedule.first()) {
-                "daily" -> wm.enqueueUniquePeriodicWork(
-                    com.eumeter.app.domain.usecase.BackupWorker.WORK_NAME,
-                    androidx.work.ExistingPeriodicWorkPolicy.KEEP,
-                    androidx.work.PeriodicWorkRequestBuilder<com.eumeter.app.domain.usecase.BackupWorker>(
-                        1, java.util.concurrent.TimeUnit.DAYS,
-                    ).build(),
-                )
-                // Multi-device sync mode: WorkManager's 15-minute floor.
-                "sync" -> wm.enqueueUniquePeriodicWork(
-                    com.eumeter.app.domain.usecase.BackupWorker.WORK_NAME,
-                    androidx.work.ExistingPeriodicWorkPolicy.KEEP,
-                    androidx.work.PeriodicWorkRequestBuilder<com.eumeter.app.domain.usecase.BackupWorker>(
-                        15, java.util.concurrent.TimeUnit.MINUTES,
-                    ).build(),
-                )
-                else -> wm.cancelUniqueWork(com.eumeter.app.domain.usecase.BackupWorker.WORK_NAME)
+            runCatching {
+                androidx.work.WorkManager.getInstance(this@EumeterApplication)
+                    .cancelUniqueWork(com.eumeter.app.domain.usecase.BackupWorker.WORK_NAME)
             }
         }
 

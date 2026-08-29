@@ -63,7 +63,17 @@ private sealed interface SurveyRoute {
  * the same survey on both devices.
  */
 @Composable
-fun SurveysScreen(store: DesktopStore, initialSurveyId: Long? = null, onConsumedInitial: () -> Unit = {}) {
+fun SurveysScreen(
+    store: DesktopStore,
+    initialSurveyId: Long? = null,
+    onConsumedInitial: () -> Unit = {},
+    /**
+     * How to leave the sub-screen this is showing (builder, a survey being
+     * taken, a response list), or null on the hub. The app's back button
+     * uses it, so back leaves the survey before it leaves the tab.
+     */
+    onInnerBackChange: ((() -> Unit)?) -> Unit = {},
+) {
     val revision by store.revision.collectAsState()
     val adapter = remember(store) { SurveyAdapter(store) }
     var route by remember { mutableStateOf<SurveyRoute>(SurveyRoute.Hub) }
@@ -74,6 +84,14 @@ fun SurveysScreen(store: DesktopStore, initialSurveyId: Long? = null, onConsumed
     }
 
     val surveys = remember(revision) { adapter.surveys() }
+
+    // Report the way out to the app's back button — anywhere but the hub,
+    // back means "return to the list of surveys".
+    val onHub = route is SurveyRoute.Hub
+    androidx.compose.runtime.DisposableEffect(onHub) {
+        onInnerBackChange(if (onHub) null else ({ route = SurveyRoute.Hub }))
+        onDispose { onInnerBackChange(null) }
+    }
 
     when (val r = route) {
         is SurveyRoute.Hub -> SurveyHub(
@@ -126,7 +144,12 @@ private fun SurveyHub(
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Surveys", style = MaterialTheme.typography.titleMedium)
+            // The phone calls this "manage surveys", and it is the same
+            // thing: EVERY survey in the record, not the ones a metric
+            // happens to point at. Matching the name matters — "Surveys"
+            // beside a "Tags" screen that does mean manage-tags reads as a
+            // different, narrower thing.
+            Text("Manage surveys", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.width(12.dp))
             IconButton(onClick = onNew, modifier = Modifier.size(28.dp).handCursor()) {
                 Icon(Icons.Outlined.Add, contentDescription = "New survey")
@@ -139,9 +162,20 @@ private fun SurveyHub(
         Spacer(Modifier.height(12.dp))
 
         if (surveys.isEmpty()) {
+            // Says what was actually looked at, so a missing survey is
+            // diagnosable instead of just absent.
+            val surveyRows = store.rows(com.eumeter.desktop.model.T.SURVEYS).size
             EmptyHint(
-                "No surveys yet. Build one, or paste a shared survey with “Import…” — " +
-                    "a questionnaire pasted here is the same survey on your phone.",
+                if (surveyRows > 0) {
+                    "This record contains $surveyRows survey" +
+                        (if (surveyRows == 1) "" else "s") +
+                        " that could not be read — deleted, or missing the sync id " +
+                        "every row needs. Backing up once from the phone rewrites them."
+                } else {
+                    "No surveys in this record. Build one, or paste a shared survey " +
+                        "with “Import…”. A survey made on the phone appears here once " +
+                        "the phone has backed up and this device has synced."
+                },
             )
             return@Column
         }

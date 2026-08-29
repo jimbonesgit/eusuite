@@ -322,7 +322,17 @@ class MirrorSyncTest {
         assertEquals("local note", String(remote.files.getValue("local.md")))
 
         val second = sync()
-        assertEquals("up to date", second.note())
+        // The WORDING is SyncNote's business (and now distinguishes a fast
+        // path from a full pass that found nothing); what matters here is
+        // that a steady state carries nothing and says as much.
+        assertEquals(0, second.pulled)
+        assertEquals(0, second.pushed)
+        assertEquals(0, second.conflicts)
+        assertEquals(0, second.deleted)
+        assertEquals(
+            SyncNote.summarise(0, 0, 0, 0, second.skipped),
+            second.note(),
+        )
     }
 
     @Test

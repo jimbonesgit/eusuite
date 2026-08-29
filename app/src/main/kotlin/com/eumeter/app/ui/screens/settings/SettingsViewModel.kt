@@ -3,18 +3,13 @@ package com.eumeter.app.ui.screens.settings
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.PeriodicWorkRequestBuilder
-import androidx.work.WorkManager
 import com.eumeter.app.data.local.SettingsDataStore
-import com.eumeter.app.domain.usecase.BackupWorker
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 
 @HiltViewModel
@@ -35,8 +30,9 @@ class SettingsViewModel @Inject constructor(
     val storageFolderUri: StateFlow<String?> = settings.storageFolderUri
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    val backupSchedule: StateFlow<String> = settings.backupSchedule
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "manual")
+    /** What the sync button asks eusync for: "quick" (default) or "full". */
+    val syncMode: StateFlow<String> = settings.syncMode
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "quick")
 
     val lastBackupReport: StateFlow<String?> = settings.lastBackupReport
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -57,27 +53,8 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { settings.setStorageFolderUri(uri) }
     }
 
-    fun setBackupSchedule(schedule: String) {
-        viewModelScope.launch { settings.setBackupSchedule(schedule) }
-        val wm = WorkManager.getInstance(context)
-        // "sync" = multi-device mode: 15 min is WorkManager's periodic floor;
-        // on-open and on-close triggers (MainActivity) cover the foreground.
-        // REPLACE, not KEEP: the user just chose — a leftover request with the
-        // OLD period must not survive the switch.
-        val request = when (schedule) {
-            "daily" -> PeriodicWorkRequestBuilder<BackupWorker>(1, TimeUnit.DAYS).build()
-            "sync" -> PeriodicWorkRequestBuilder<BackupWorker>(15, TimeUnit.MINUTES).build()
-            else -> null
-        }
-        if (request != null) {
-            wm.enqueueUniquePeriodicWork(
-                BackupWorker.WORK_NAME,
-                ExistingPeriodicWorkPolicy.REPLACE,
-                request,
-            )
-        } else {
-            wm.cancelUniqueWork(BackupWorker.WORK_NAME)
-        }
+    fun setSyncMode(mode: String) {
+        viewModelScope.launch { settings.setSyncMode(mode) }
     }
 
     val deviceName: StateFlow<String> = settings.deviceName

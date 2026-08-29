@@ -217,6 +217,7 @@ class MetricRepositoryImpl @Inject constructor(
         uid = uid,
         basedOnUids = basedOnUids,
         writerId = writerId,
+        updatedAt = updatedAt
     )
 
     private fun MetricEntry.toEntity() = MetricEntryEntity(

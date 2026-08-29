@@ -126,8 +126,13 @@ fun NotePanelContent(
         runCatching { JSONObject(metric.config ?: "{}").optBoolean("showValue", true) }
             .getOrDefault(true)
     }
-    val previewLines = remember(latestEntry?.valueText, showPreview) {
-        if (showPreview) parsePreview(latestEntry?.valueText) else emptyList()
+    // A RESET row is the cleared state, not content: its text (if any) is
+    // the reset value, never the last period's writing. Everything else in
+    // this panel already tests `isReset` — the preview did not, so a note
+    // that had just rolled over still showed the previous period's text.
+    val previewLines = remember(latestEntry?.valueText, latestEntry?.isReset, showPreview) {
+        if (showPreview) parsePreview(latestEntry?.takeIf { !it.isReset }?.valueText)
+        else emptyList()
     }
 
     // The editor GROWS out of this panel — record where it sits on screen.
@@ -257,7 +262,18 @@ private fun parsePreview(markdown: String?): List<PreviewLine> {
 
     return markdown.lines()
         .filter { it.isNotBlank() }
-        .filterNot { it.startsWith("## ") }
+        // "## " page headings are editor tabs, not content. A note whose
+        // pages are all named but empty is an EMPTY note, and must render
+        // as nothing at all — not as a run of blank rows that pushes the
+        // panel open with dead space above the writing.
+        .filterNot { it.trimEnd().startsWith("## ") }
+        // A heading marker with no words after it ("# ", "### ") is an
+        // empty optional title. It reserves a line and shows nothing —
+        // exactly the dead space at the top of most note panels.
+        .filterNot { line ->
+            val t = line.trim()
+            t.all { it == '#' } || (t.startsWith("#") && t.dropWhile { it == '#' }.isBlank())
+        }
         .map { line ->
             val task = TASK_LINE.matchEntire(line)
             when {

@@ -32,6 +32,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -80,7 +82,7 @@ fun SettingsScreen(
     val defaultEditLockMode by viewModel.defaultEditLockMode.collectAsStateWithLifecycle()
     val isDarkTheme         by viewModel.isDarkTheme.collectAsStateWithLifecycle()
     val storageFolderUri    by viewModel.storageFolderUri.collectAsStateWithLifecycle()
-    val backupSchedule      by viewModel.backupSchedule.collectAsStateWithLifecycle()
+    val syncMode            by viewModel.syncMode.collectAsStateWithLifecycle()
     val dayChangeTime       by viewModel.dayChangeTime.collectAsStateWithLifecycle()
     val backupState         by backupViewModel.state.collectAsStateWithLifecycle()
 
@@ -568,27 +570,152 @@ fun SettingsScreen(
         )
         Spacer(Modifier.height(8.dp))
 
-        // Schedule
+        // ── What the sync button does ────────────────────────────────────
+        // NO SCHEDULE HERE, deliberately. WHEN syncing happens is eusync's
+        // job through and through (Jim) — it runs its own timer, and it is
+        // the app that knows about carriers, rooms and endpoints. eumeter
+        // kept a rival schedule (manual / on open / daily / every 15 min)
+        // that quietly enqueued its OWN periodic worker, so two things were
+        // scheduling the same job with different ideas about it.
+        //
+        // What is left is the one thing eumeter's own button needs to know:
+        // which of the two speeds it means.
+        Text(
+            text  = "The sync button",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            text  = "eumeter records; eusync carries. Your record is written " +
+                "as you use the app and whenever you leave it, and eusync " +
+                "picks it up on its own schedule — set that in eusync. This " +
+                "only chooses what the sync button on the home screen asks " +
+                "for.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(4.dp))
         listOf(
-            "manual"   to "Manual only",
-            "on_open"  to "On app open",
-            "daily"    to "Daily (background)",
-            "sync"     to "Sync — every 15 min + on open/close (multi-device)",
-        ).forEach { (value, label) ->
+            "quick" to ("Quick sync" to
+                "Exchanges just what changed recently — a few seconds."),
+            "full" to ("Full check" to
+                "Compares every file on both sides. Use it when you want to " +
+                    "be certain nothing is missing."),
+        ).forEach { (value, text) ->
+            val (label, blurb) = text
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier          = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+                modifier          = Modifier
+                    .fillMaxWidth()
+                    .clickable { viewModel.setSyncMode(value) },
             ) {
                 RadioButton(
-                    selected = backupSchedule == value,
-                    onClick  = { viewModel.setBackupSchedule(value) },
+                    selected = syncMode == value,
+                    onClick  = { viewModel.setSyncMode(value) },
                 )
-                Text(
-                    text  = label,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
+                Column(Modifier.padding(top = 12.dp)) {
+                    Text(
+                        text  = label,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text  = blurb,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
+        }
+        Spacer(Modifier.height(8.dp))
+        // BOTH SPEEDS, always reachable — whichever is the default, the other
+        // is one press away. Same pair eusync itself offers.
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { backupViewModel.requestQuickSync() }) {
+                Text("Quick sync now")
+            }
+            OutlinedButton(onClick = { backupViewModel.startBackup() }) {
+                Text("Full check now")
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        // IS EUSYNC ACTUALLY CARRYING? Say so plainly.
+        //
+        // Everything above talks TO eusync, and until now eumeter never
+        // stated whether there was anything on the other end. A sync button
+        // that quietly does nothing because the carrier was never set up is
+        // indistinguishable from one that is working — which is exactly the
+        // doubt that sent us looking for this bug in the first place.
+        //
+        // Three honest states, each with the action that fits it.
+        run {
+            val carriedAt by produceState(0L to "") {
+                while (true) {
+                    val p = context.getSharedPreferences(
+                        "eusync_status", android.content.Context.MODE_PRIVATE,
+                    )
+                    value = p.getLong("at", 0L) to (p.getString("note", "") ?: "")
+                    kotlinx.coroutines.delay(2_000)
+                }
+            }
+            val (lastAt, _) = carriedAt
+            val everCarried = lastAt > 0L
+            val openEusync = {
+                context.packageManager
+                    .getLaunchIntentForPackage("com.eumeter.eusync")
+                    ?.let { context.startActivity(it) }
+                Unit
+            }
+            when {
+                !eusyncInstalled -> {
+                    Text(
+                        text  = "eusync isn't installed, so nothing is carrying " +
+                            "your record — it stays on this phone only. " +
+                            "Everything you record is safe; it just doesn't " +
+                            "travel yet.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                // Installed but it has never reported a carry: almost always
+                // "opened once, never set a carrier up". Naming that is far
+                // more use than a silent button.
+                !everCarried -> {
+                    Text(
+                        text  = "eusync is installed but hasn't carried anything " +
+                            "yet — it may still need a carrier (Drive, or your " +
+                            "own server) choosing. Open it to finish setting up.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Button(onClick = openEusync) { Text("Open eusync\u2026") }
+                }
+                else -> {
+                    val mins = (System.currentTimeMillis() - lastAt) / 60_000
+                    Text(
+                        text  = "eusync is carrying your record \u2014 last " +
+                            when {
+                                mins < 1 -> "moments ago"
+                                mins < 60 -> "$mins min ago"
+                                mins < 60 * 24 -> "${mins / 60} h ago"
+                                else -> "${mins / (60 * 24)} d ago"
+                            } +
+                            ". It runs on its own in the background; you don't " +
+                            "need to open it.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedButton(onClick = openEusync) { Text("Open eusync") }
+                }
+            }
+            Text(
+                text  = "Carriers, shared rooms, devices, conflicts and the " +
+                    "sync schedule all live there.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
 
         Spacer(Modifier.height(8.dp))
@@ -705,11 +832,6 @@ fun SettingsScreen(
                         else MaterialTheme.colorScheme.error,
                 )
             }
-            TextButton(onClick = {
-                context.packageManager
-                    .getLaunchIntentForPackage("com.eumeter.eusync")
-                    ?.let { context.startActivity(it) }
-            }) { Text("Open eusync") }
         }
 
         // What the most recent backup (manual OR nightly worker) actually

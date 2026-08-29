@@ -45,6 +45,11 @@ data class PanelMetric(
      *  history of being created, archived, unarchived or retyped. The log
      *  renders these as lifecycle rows. */
     val lifecycleLog: String? = null,
+    /** How long this metric's entries stay editable. "ALWAYS_EDITABLE" means
+     *  no window at all; anything else uses [editGraceMinutes]. */
+    val editLockMode: String? = null,
+    /** Minutes an entry stays editable after it was logged. Null = 5. */
+    val editGraceMinutes: Int? = null,
 )
 
 /** One recorded value. */
@@ -67,6 +72,9 @@ data class PanelEntry(
     val sessionId: Long? = null,
     val tzOffsetMin: Int? = null,
     val uid: String? = null,
+    /** Set once this entry's edit window was closed for good — a locked
+     *  entry is never editable again, whatever the grace window says. */
+    val editLockedAt: Long? = null,
 )
 
 /** A panel's placement on the grid. */

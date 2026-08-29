@@ -105,6 +105,9 @@ data class LogPulse(
     val id: Long,
     val uid: String,
     val timestamp: Long,
+    /** Set once the capture's edit grace window was closed for good. A
+     *  locked pulse is never editable again, whatever the window says. */
+    val editLockedAt: Long? = null,
     val value: Double? = null,
     val note: String? = null,
     val tags: String? = null,
@@ -124,6 +127,15 @@ data class LogSession(
     val endedAt: Long? = null,
     val note: String? = null,
     val tzOffsetMin: Int? = null,
+    /** Time the visit spent paused — subtracted from its wall duration, so a
+     *  visit that was paused reports the time actually spent in the room. */
+    val pausedAccumMs: Long = 0L,
+    /** Answers to the room's start prompts, as a JSON object {prompt: answer}.
+     *  Shown as the visit's preview line: what this visit was FOR. */
+    val paramsJson: String? = null,
+    /** Set while the visit is paused — a running visit that is paused says so
+     *  rather than counting time it is not spending. */
+    val pauseStartedAt: Long? = null,
 )
 
 /** A completed survey sitting. */
@@ -298,6 +310,14 @@ data class LogSource(
     val annotations: List<LogAnnotation> = emptyList(),
     /** Room id → name, for session rows and browse folders. */
     val roomNames: Map<Long, String> = emptyMap(),
+    /**
+     * Surveys serving as some room's START SURVEY.
+     *
+     * Their sittings are room data — they belong with the room's sessions,
+     * not in the general timeline — so they are dropped from the streams the
+     * same way a room's metric entries are.
+     */
+    val roomStartSurveyIds: Set<Long> = emptySet(),
 )
 
 /** What the log screen renders. */

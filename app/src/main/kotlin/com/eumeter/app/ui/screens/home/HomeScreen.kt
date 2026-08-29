@@ -19,6 +19,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.ui.draw.rotate
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -1007,6 +1010,65 @@ private fun HomeHeader(
                 tint               = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        // SYNC, between the + and the gear — the same place, and the same
+        // circular arrows, the desktop puts it. It is the one control eumeter
+        // needs for the carrying: eusync owns the schedule, this is "do it
+        // now". Quick by default (Settings can make it a full check), because
+        // "get what I just wrote across" is the daily intention and it lands
+        // in seconds.
+        val backupVm: com.eumeter.app.ui.screens.settings.BackupViewModel = hiltViewModel()
+        val syncMode by settingsVm.syncMode.collectAsStateWithLifecycle()
+        // A spin while it works, so the press visibly did something — a
+        // silent icon reads as a dead button.
+        val syncing by backupVm.state.collectAsStateWithLifecycle()
+        val spinning = syncing is com.eumeter.app.ui.screens.settings.BackupState.InProgress
+        val spin = rememberInfiniteTransition(label = "sync-spin")
+        val angle by spin.animateFloat(
+            initialValue  = 0f,
+            targetValue   = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1100, easing = LinearEasing),
+            ),
+            label = "sync-angle",
+        )
+        IconButton(
+            onClick = {
+                if (syncMode == "full") backupVm.startBackup() else backupVm.requestQuickSync()
+            },
+        ) {
+            Icon(
+                imageVector        = Icons.Outlined.Sync,
+                contentDescription = if (syncMode == "full") "Full check" else "Quick sync",
+                tint               = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier           = if (spinning) Modifier.rotate(angle) else Modifier,
+            )
+        }
+        // ANOTHER DEVICE'S ARRANGEMENT of this same home grid, reached
+        // through the gear rather than a button of its own.
+        //
+        // It had a ⋮ beside the gear, which gave a rarely-used action the
+        // same weight as the four daily ones and pushed the gear off the end
+        // of the row. Importing a layout is a settings-shaped act — you do
+        // it once, when a device is new — so it belongs behind the gear with
+        // the other manage-and-configure entries.
+        //
+        // The phone has written its own layout row into the record on every
+        // backup since layouts existed, and could never read anybody else's:
+        // a new phone started on an empty grid with the arrangement it
+        // wanted already sitting in the folder. This is that missing half.
+        //
+        // Offered, never imposed, and a ONE-TIME COPY — from here the grids
+        // drift freely, which is a legitimate way to use two devices.
+        val homeVm: HomeViewModel = hiltViewModel()
+        val layoutOffers by homeVm.homeLayoutOffers.collectAsStateWithLifecycle()
+        var layoutSheet by remember { mutableStateOf(false) }
+        var confirmAdopt by remember {
+            mutableStateOf<com.eumeter.app.domain.usecase.RoomLayoutUseCase.Offer?>(null)
+        }
+        BackHandler(enabled = layoutSheet) { layoutSheet = false }
+        // THE GEAR IS LAST. It is the row's escape hatch — everything that
+        // isn't a daily action lives behind it — and the far right is where
+        // a hand reaches for that on both platforms.
         Box {
             IconButton(onClick = { menuExpanded = true }) {
                 Icon(
@@ -1035,11 +1097,88 @@ private fun HomeHeader(
                     text    = { Text("View log") },
                     onClick = { menuExpanded = false; onNavigate("log") },
                 )
+                HorizontalDivider()
+                DropdownMenuItem(
+                    text    = { Text("Import a layout\u2026") },
+                    onClick = {
+                        menuExpanded = false
+                        layoutSheet = true
+                        homeVm.loadHomeLayoutOffers()
+                    },
+                )
+                HorizontalDivider()
                 DropdownMenuItem(
                     text    = { Text("Settings") },
                     onClick = { menuExpanded = false; onNavigate("settings") },
                 )
             }
+        }
+        // The offers, as their own step. A submenu would have hidden the
+        // whole feature behind a hover on a device with no hover, and an
+        // empty one would have read as a broken menu item.
+        if (layoutSheet) {
+            AlertDialog(
+                onDismissRequest = { layoutSheet = false },
+                title = { Text("Import a layout") },
+                text  = {
+                    Column {
+                        Text(
+                            text  = "Take another device's arrangement of this " +
+                                "home grid as a starting point. A one-time copy " +
+                                "\u2014 the grids stay independent afterwards.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        if (layoutOffers.isEmpty()) {
+                            Text(
+                                text  = "No other device has arranged this grid " +
+                                    "yet. Once one does and its backup reaches " +
+                                    "here, it appears in this list.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        layoutOffers.forEach { offer ->
+                            TextButton(onClick = {
+                                layoutSheet = false
+                                confirmAdopt = offer
+                            }) {
+                                Text(
+                                    "${offer.by ?: "Another device"} \u00b7 " +
+                                        "${offer.panelCount} panel" +
+                                        (if (offer.panelCount == 1) "" else "s"),
+                                )
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { layoutSheet = false }) { Text("Close") }
+                },
+            )
+        }
+        confirmAdopt?.let { offer ->
+            AlertDialog(
+                onDismissRequest = { confirmAdopt = null },
+                title = { Text("Import layout from ${offer.by ?: "that device"}?") },
+                text  = {
+                    Text(
+                        "Replaces this device's current arrangement with that " +
+                            "device's. A one-time copy — the grids stay " +
+                            "independent afterwards. Nothing recorded changes, " +
+                            "and rooms are left alone.",
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        homeVm.adoptHomeLayout(offer); confirmAdopt = null
+                    }) { Text("Import") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmAdopt = null }) { Text("Cancel") }
+                },
+            )
         }
     }
 }

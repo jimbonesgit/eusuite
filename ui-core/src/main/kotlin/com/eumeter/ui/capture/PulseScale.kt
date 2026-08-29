@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
@@ -56,8 +55,10 @@ fun PulseScale(
     }
 
     Box(
+        // Width is the CALLER's to decide — a row that puts a button beside
+        // the bar needs to hand it a weight, and fillMaxWidth here would
+        // overrule that.
         modifier = modifier
-            .fillMaxWidth()
             .height(height)
             .clip(RoundedCornerShape(10.dp))
             .background(Brush.horizontalGradient(listOf(ArcLow, ArcMid, ArcHigh)))

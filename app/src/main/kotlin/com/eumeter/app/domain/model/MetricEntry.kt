@@ -32,4 +32,8 @@ data class MetricEntry(
     /** Read path only: which device wrote the current version ("" = this
      *  device pre-sync, or unknown). Never set by callers. */
     val writerId: String? = null,
+    /** Read path only: the row's sync stamp. Monotonic per writer, so it
+     *  settles which of two versions saved in the SAME millisecond is the
+     *  later one — see VersionGraph. Never set by callers. */
+    val updatedAt: Long = 0L,
 )

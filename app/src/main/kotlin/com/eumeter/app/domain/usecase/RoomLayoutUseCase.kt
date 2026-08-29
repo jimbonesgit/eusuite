@@ -10,6 +10,7 @@ import com.eumeter.app.data.local.entity.PanelEntity
 import com.eumeter.app.data.local.entity.PanelMetricEntity
 import com.eumeter.app.domain.sync.MergeCore
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.first
 import org.json.JSONObject
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -159,6 +160,141 @@ class RoomLayoutUseCase @Inject constructor(
             }
         }
         return placed
+    }
+
+    // ── THE HOME GRID, across devices ────────────────────────────────────
+    // The same offer-never-impose rule, one level out. The desktop has had
+    // this since it shipped ("Import layout" on its home header); the phone
+    // EXPORTED its layout row every backup and could never read anyone
+    // else's, so a new phone started on an empty grid with no hint that the
+    // arrangement it wanted was already in the record.
+
+    /**
+     * Home-grid layouts on offer, newest first, excluding this device's own.
+     *
+     * Read from the MAIN record — the home grid is a device's own view of
+     * your general space, and the devices that hold one meet in data.json.
+     */
+    suspend fun homeOffersFor(knownWriters: String): List<Offer> {
+        val record = readMainRecord() ?: return emptyList()
+        val arr = record.optJSONArray("layouts") ?: return emptyList()
+        val known = runCatching { JSONObject(knownWriters) }.getOrDefault(JSONObject())
+        val own = com.eumeter.app.domain.sync.SyncStamp.writerId
+        val ownUserUid = settings.getOrCreateUserUid()
+        return (0 until arr.length()).mapNotNull { i ->
+            val row = arr.optJSONObject(i) ?: return@mapNotNull null
+            val writer = row.optString("writerId").takeIf { it.isNotBlank() }
+                ?: return@mapNotNull null
+            if (writer == own) return@mapNotNull null
+            Offer(
+                writerId = writer,
+                roomUid = "",
+                updatedAt = MergeCore.stampOf(row),
+                by = RoomSyncSupport.writerDisplay(known, writer),
+                panelCount = row.optJSONArray("panels")?.length() ?: 0,
+                isOwnDevice = known.optJSONObject(writer)?.optString("userUid")
+                    ?.takeIf { it.isNotBlank() } == ownUserUid,
+                row = row,
+            )
+        }
+            .filter { it.panelCount > 0 }
+            .sortedByDescending { it.updatedAt }
+    }
+
+    /**
+     * Adopt [offer] as THIS device's home grid — a one-time copy, exactly
+     * like the room version and like the desktop's adoptLayout.
+     *
+     * Only the MAIN grid is replaced: panels that belong to a room are left
+     * alone, because a home layout says nothing about a room's interior and
+     * silently wiping room arrangements would be a data-shaped surprise from
+     * something the user asked to change their home screen.
+     */
+    suspend fun adoptHome(offer: Offer): Int {
+        val row = offer.raw()
+        val panelsArr = row.optJSONArray("panels") ?: return 0
+        val metricsByUid = metricDao.getAllForBackup()
+            .filter { it.deletedAt == null }
+            .associateBy { it.uid }
+        val roomsByUid = roomDao.getAllRoomsForBackup()
+            .filter { it.deletedAt == null }
+            .associateBy { it.uid }
+
+        // Out with this device's current MAIN grid only (roomId == null).
+        panelDao.getAllPanelsSuspend().filter { it.roomId == null }
+            .forEach { panelDao.deletePanel(it) }
+
+        val idMap = mutableMapOf<Long, Long>()
+        // Parents before children, so a child's remapped parent id exists.
+        val ordered = (0 until panelsArr.length()).mapNotNull { panelsArr.optJSONObject(it) }
+            .sortedBy { if (it.isNull("parentPanelId")) 0 else 1 }
+        var placed = 0
+        for (p in ordered) {
+            // A layout row carries EVERY panel this device had, rooms
+            // included. Only the main grid is being replaced, so anything
+            // belonging to a room is skipped rather than dragged onto home.
+            //
+            // BOTH markers are checked. roomUid is the portable one, but a
+            // room whose uid the exporter could not resolve writes null
+            // there while still carrying roomId — and a room panel that slid
+            // onto the home grid would put room data on the general surface,
+            // which is the one thing separation forbids.
+            val foreignRoomUid = if (p.isNull("roomUid")) "" else p.optString("roomUid")
+            val foreignRoomId = if (p.isNull("roomId")) 0L else p.optLong("roomId")
+            if (foreignRoomUid.isNotBlank() || foreignRoomId > 0L) continue
+            val foreignId = p.optLong("id")
+            val parentForeign = if (p.isNull("parentPanelId")) null else p.optLong("parentPanelId")
+            val display = remapDoor(p.optString("displayConfig", "{}"), p, roomsByUid)
+            val newId = panelDao.insertPanel(
+                PanelEntity(
+                    gridCol = p.optInt("gridCol"),
+                    gridRow = p.optInt("gridRow"),
+                    gridColSpan = p.optInt("gridColSpan", 1).coerceAtLeast(1),
+                    gridRowSpan = p.optInt("gridRowSpan", 1).coerceAtLeast(1),
+                    gridPage = p.optInt("gridPage"),
+                    displayConfig = display,
+                    sortOrder = p.optInt("sortOrder"),
+                    parentPanelId = parentForeign?.let { idMap[it] },
+                    positionInParent = p.optInt("positionInParent"),
+                    roomId = null,
+                ),
+            )
+            idMap[foreignId] = newId
+            placed++
+        }
+
+        row.optJSONArray("panelMetrics")?.let { pmArr ->
+            for (i in 0 until pmArr.length()) {
+                val pm = pmArr.optJSONObject(i) ?: continue
+                val panelId = idMap[pm.optLong("panelId")] ?: continue
+                val metric = pm.optString("metricUid").takeIf { it.isNotBlank() }
+                    ?.let { metricsByUid[it] } ?: continue
+                runCatching {
+                    panelDao.insertPanelMetric(
+                        PanelMetricEntity(
+                            panelId = panelId,
+                            metricId = metric.id,
+                            position = pm.optInt("position"),
+                        ),
+                    )
+                }
+            }
+        }
+        return placed
+    }
+
+    /** The main record, wherever this device writes it. */
+    private suspend fun readMainRecord(): JSONObject? {
+        val folder = settings.storageFolderUri.first() ?: return null
+        val dir = runCatching { DocumentFile.fromTreeUri(context, Uri.parse(folder)) }
+            .getOrNull() ?: return null
+        val file = dir.listFiles().firstOrNull { !it.isDirectory && it.name == "data.json" }
+            ?: return null
+        return runCatching {
+            context.contentResolver.openInputStream(file.uri)
+                ?.use { it.readBytes().toString(Charsets.UTF_8) }
+                ?.let { JSONObject(it) }
+        }.getOrNull()
     }
 
     /** A door in someone else's layout names its room by uid; point it at

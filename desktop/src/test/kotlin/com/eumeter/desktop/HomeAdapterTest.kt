@@ -165,7 +165,10 @@ class HomeAdapterTest {
         seed {
             put("rooms", JSONArray().put(JSONObject().apply {
                 put("id", 7L); put("uid", "room-a"); put("name", "Study")
-                put("bannerColorHex", "#3AA6A0")
+                // The real export carries a room's colour INSIDE its config
+                // blob, never as a column. Seeding it flat is what let the
+                // old top-level read pass here while failing on real data.
+                put("config", """{"bannerColorHex":"#3AA6A0"}""")
                 put("updatedAt", 5L); put("writerId", "phone"); put("createdAt", 1L)
             }))
         }

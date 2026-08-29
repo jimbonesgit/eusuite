@@ -418,7 +418,7 @@ fun RoomsManageContent(
                         }
                         com.eumeter.app.ui.screens.home.HomeViewModel.roomTags(room)?.let { t ->
                             Text(
-                                text  = t.split(" ").filter { it.isNotBlank() }.joinToString(" ") { "#$it" },
+                                text  = com.eumeter.ui.model.tagsDisplay(t).orEmpty(),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary.copy(alpha = 0.75f),
                             )

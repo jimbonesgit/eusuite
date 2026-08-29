@@ -46,10 +46,29 @@ class NoteEditorViewModel @Inject constructor(
     /** uid of the version row whose text the editor currently descends from. */
     private var headUid: String? = null
 
+    /**
+     * Live version rows for this note, SCOPED TO THE CURRENT PERIOD.
+     *
+     * A fixed-period note is reset at each boundary — the old text is
+     * closed off and the next period starts blank. Versions on opposite
+     * sides of a reset are separate documents, so they must never be
+     * offered as a fork or fed to a merge. Reset rows carry no uid and no
+     * parents, so the DAG cannot see them; they are applied here instead.
+     */
+    private suspend fun periodVersions(): List<com.eumeter.app.domain.model.MetricEntry> {
+        val all = metricRepository.getRawEntriesInRange(metricId, 0, Long.MAX_VALUE)
+        val boundaries = all.filter { it.isReset }.map { it.timestamp }
+        val versions = all.filter { !it.isReset && !it.isSummary && it.uid != null }
+        if (boundaries.isEmpty()) return versions
+        val sorted = boundaries.sorted()
+        fun periodOf(stamp: Long): Int = sorted.count { it <= stamp }
+        val newest = versions.maxByOrNull { it.timestamp } ?: return versions
+        val currentPeriod = periodOf(newest.timestamp)
+        return versions.filter { periodOf(it.timestamp) == currentPeriod }
+    }
+
     private suspend fun refreshForks() {
-        val versions = metricRepository
-            .getRawEntriesInRange(metricId, 0, Long.MAX_VALUE)
-            .filter { !it.isReset && !it.isSummary && it.uid != null }
+        val versions = periodVersions()
         val analysis = com.eumeter.app.domain.sync.VersionGraph.analyze(
             versions.map {
                 com.eumeter.app.domain.sync.VersionGraph.V(
@@ -57,6 +76,7 @@ class NoteEditorViewModel @Inject constructor(
                     parents = com.eumeter.app.domain.sync.VersionGraph.parentsOf(it.basedOnUids),
                     stamp = it.timestamp,
                     writerId = it.writerId ?: "",
+                    syncStamp = it.updatedAt,
                 )
             },
         )
@@ -106,21 +126,89 @@ class NoteEditorViewModel @Inject constructor(
     }
 
     /**
-     * Both readings, inline, marked the way git marks them — for when the
-     * answer is "some of each" and the user wants to edit it down. Not an
-     * error, just the raw material.
+     * PICK WHAT BELONGS, rather than pasting both versions into the note.
+     *
+     * The old "combine" wrote both readings into the document — with git's
+     * markers at first, then with labels — and left the user to delete the
+     * half they did not want. Either way the note ends up holding merge
+     * bookkeeping as literal text, in the middle of their own writing, and
+     * the tidying is manual work that is easy to leave half-done.
+     *
+     * Instead the two versions are split into runs of lines and offered as
+     * choices ([TextPieces]). The document is only ever written with the
+     * lines the user kept — no markers, no labels, no junk to clean up
+     * afterwards.
      */
-    fun resolveForkShowBoth(fork: ForkVersion) {
-        val mineText = buildDoc(_pages.value)
-        val combined = buildString {
-            append(com.eumeter.app.domain.sync.TextMerge.MINE_START).append('\n')
-            append(mineText).append('\n')
-            append(com.eumeter.app.domain.sync.TextMerge.SEPARATOR).append('\n')
-            append(fork.text).append('\n')
-            append(com.eumeter.app.domain.sync.TextMerge.THEIRS_END)
-        }
-        applyResolution(fork, combined)
+    fun openForkPicker(fork: ForkVersion) {
+        _picking.value = ForkPick(
+            fork = fork,
+            pieces = com.eumeter.app.domain.sync.TextPieces.of(
+                mine = buildDoc(_pages.value),
+                theirs = fork.text,
+            ),
+        )
     }
+
+    /** The fork currently being picked apart, with its live choices. */
+    data class ForkPick(
+        val fork: ForkVersion,
+        val pieces: List<com.eumeter.app.domain.sync.TextPieces.Piece>,
+    ) {
+        /** The note exactly as it would be saved right now. */
+        val preview: String get() = com.eumeter.app.domain.sync.TextPieces.apply(pieces)
+    }
+
+    private val _picking = MutableStateFlow<ForkPick?>(null)
+    val picking: StateFlow<ForkPick?> = _picking.asStateFlow()
+
+    fun togglePiece(index: Int, chosen: Boolean) {
+        val cur = _picking.value ?: return
+        _picking.value = cur.copy(
+            pieces = cur.pieces.toMutableList().also {
+                it[index] = it[index].copy(chosen = chosen)
+            },
+        )
+    }
+
+    fun pickAll() {
+        val cur = _picking.value ?: return
+        _picking.value = cur.copy(
+            pieces = com.eumeter.app.domain.sync.TextPieces.keepEverything(cur.pieces),
+        )
+    }
+
+    fun pickSide(mine: Boolean) {
+        val cur = _picking.value ?: return
+        _picking.value = cur.copy(
+            pieces = com.eumeter.app.domain.sync.TextPieces.keepOnly(
+                cur.pieces,
+                if (mine) com.eumeter.app.domain.sync.TextPieces.Side.MINE
+                else com.eumeter.app.domain.sync.TextPieces.Side.THEIRS,
+            ),
+        )
+    }
+
+    fun cancelPicking() { _picking.value = null }
+
+    /** Save the note as the choices describe it, resolving the fork. */
+    fun commitPicking() {
+        val cur = _picking.value ?: return
+        _picking.value = null
+        applyResolution(cur.fork, cur.preview)
+    }
+
+    /** When the editor's current text was saved — for labelling a combine. */
+    private var headSavedAt: Long = 0L
+
+    private fun savedAtForHead(): Long =
+        if (headSavedAt > 0L) headSavedAt else System.currentTimeMillis()
+
+    /** "26 Aug, 14:03" — a date and time, which is what actually tells the
+     *  user which version is which. */
+    private fun shortWhen(ts: Long): String = runCatching {
+        java.text.SimpleDateFormat("d MMM, HH:mm", java.util.Locale.getDefault())
+            .format(java.util.Date(ts))
+    }.getOrDefault("")
 
     private fun applyResolution(fork: ForkVersion, text: String) {
         val parents = com.eumeter.app.domain.sync.VersionGraph.parentsCsv(
@@ -128,6 +216,7 @@ class NoteEditorViewModel @Inject constructor(
         )
         val newUid = com.eumeter.app.domain.sync.SyncStamp.newUid()
         headUid = newUid
+        headSavedAt = System.currentTimeMillis()
         savedContent = text
         _pages.value = parsePages(text)
         _selectedPageIndex.value = _selectedPageIndex.value.coerceIn(0, _pages.value.lastIndex)
@@ -237,6 +326,7 @@ class NoteEditorViewModel @Inject constructor(
             _periodTags.value = latest?.takeIf { !it.isReset }?.tags
             _entryName.value  = latest?.takeIf { !it.isReset }?.note
             headUid = latest?.takeIf { !it.isReset }?.uid
+            headSavedAt = latest?.takeIf { !it.isReset }?.timestamp ?: 0L
             savedContent = text
             _pages.value = parsePages(text)
             _contentLoaded.value = true
@@ -277,15 +367,14 @@ class NoteEditorViewModel @Inject constructor(
      */
     private suspend fun tryAutoMerge(): Boolean {
         if (isDirty) return false
-        val versions = metricRepository
-            .getRawEntriesInRange(metricId, 0, Long.MAX_VALUE)
-            .filter { !it.isReset && !it.isSummary && it.uid != null }
+        val versions = periodVersions()
         val graphVersions = versions.map {
             com.eumeter.app.domain.sync.VersionGraph.V(
                 uid = it.uid!!,
                 parents = com.eumeter.app.domain.sync.VersionGraph.parentsOf(it.basedOnUids),
                 stamp = it.timestamp,
                 writerId = it.writerId ?: "",
+                syncStamp = it.updatedAt,
             )
         }
         val analysis = com.eumeter.app.domain.sync.VersionGraph.analyze(graphVersions)
@@ -312,6 +401,7 @@ class NoteEditorViewModel @Inject constructor(
         )
         val newUid = com.eumeter.app.domain.sync.SyncStamp.newUid()
         headUid = newUid
+        headSavedAt = System.currentTimeMillis()
         savedContent = result.merged
         _pages.value = parsePages(result.merged)
         _selectedPageIndex.value = _selectedPageIndex.value.coerceIn(0, _pages.value.lastIndex)
@@ -351,6 +441,7 @@ class NoteEditorViewModel @Inject constructor(
         if (text != savedContent) {
             savedContent = text
             headUid = latest?.uid
+            headSavedAt = latest?.timestamp ?: 0L
             _periodTags.value = latest?.tags
             _entryName.value = latest?.note
             _pages.value = parsePages(text)

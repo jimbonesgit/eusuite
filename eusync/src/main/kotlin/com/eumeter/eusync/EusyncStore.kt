@@ -91,6 +91,12 @@ class EusyncStore(private val context: Context) {
         get() = load().optString("defaultUserName").takeIf { it.isNotBlank() }
         set(v) = edit { it.put("defaultUserName", v ?: "") }
 
+    /** This install's writer id, as eumeter reports it. Blank until the
+     *  first record write — eusync has no id of its own to invent. */
+    var writerId: String?
+        get() = load().optString("writerId").takeIf { it.isNotBlank() }
+        set(v) = edit { it.put("writerId", v ?: "") }
+
     var deviceName: String?
         get() = load().optString("deviceName").takeIf { it.isNotBlank() }
         set(v) = edit { it.put("deviceName", v ?: "") }
@@ -170,6 +176,9 @@ class EusyncStore(private val context: Context) {
                 ref = e.optString("ref"),
                 remoteSig = e.optString("remoteSig"),
                 localMd5 = e.optString("localMd5"),
+                // Absent in state written before incremental sync existed:
+                // those files are simply re-read once, then recorded.
+                localStat = e.optString("localStat"),
             )
         }
         return out
@@ -185,8 +194,17 @@ class EusyncStore(private val context: Context) {
         val at: Long,
         val room: String,
         val ok: Boolean,
+        /** WHICH device made this run. Obvious with one device, essential
+         *  the moment there are two — "pushed 3" means something different
+         *  depending on who did the pushing. Blank for entries written
+         *  before this was recorded. */
+        val device: String = "",
+        /** The note as it was rendered WHEN THE RUN HAPPENED. Kept for
+         *  failures (it carries the error text) and for entries written by
+         *  older builds; successful runs re-render from the counts so the
+         *  wording can never contradict the detail view. */
         val note: String,
-        /** WHAT moved. The note says "2 pushed"; these say which two —
+        /** WHAT moved. The counts say how many; these say which —
          *  the only reason to open an entry at all. */
         val pulled: List<String> = emptyList(),
         val pushed: List<String> = emptyList(),
@@ -194,7 +212,76 @@ class EusyncStore(private val context: Context) {
         val conflicts: List<String> = emptyList(),
         /** How long the run took, in ms. */
         val tookMs: Long = 0L,
-    )
+        /**
+         * The RUN'S OWN COUNTS — the authoritative record of what happened.
+         *
+         * Path lists are lossy on purpose (capped per run) and absent
+         * entirely on entries from older builds, so any text derived from
+         * them drifts away from the summary. Counts never do. -1 marks an
+         * entry stored before counts were recorded, so the UI can fall back
+         * to the note instead of rendering a confident zero.
+         */
+        val pulledCount: Int = -1,
+        val pushedCount: Int = -1,
+        val deletedCount: Int = -1,
+        val conflictCount: Int = -1,
+        /** True when the run ended on the fast path without walking. */
+        val skipped: Boolean = false,
+        /**
+         * How many consecutive identical quiet runs this entry stands for.
+         *
+         * Every run is worth recording — a user checking "is it running?"
+         * needs to see that it is. But a 10-minute timer finding nothing
+         * would push every real event out of a 100-entry log within a day.
+         * Consecutive no-op runs of the same sync surface therefore fold
+         * into one row that counts them, so the log shows both the activity
+         * and the events that matter.
+         *
+         * "Surface" means the eumeter record just as much as a shared room:
+         * both are carried, both are logged, and the record is the one most
+         * users care about most.
+         */
+        val repeats: Int = 1,
+        /** When the most recent run in a folded run happened. */
+        val lastAt: Long = 0L,
+    ) {
+        /** Counts were recorded for this entry (not an old-format one). */
+        val hasCounts: Boolean get() = pulledCount >= 0
+
+        /** Total files this run touched. Only meaningful with [hasCounts]. */
+        val movedCount: Int
+            get() = maxOf(pulledCount, 0) + maxOf(pushedCount, 0) +
+                maxOf(deletedCount, 0) + maxOf(conflictCount, 0)
+
+        /**
+         * What to SHOW as the one-line summary. Re-rendered from counts for
+         * successful runs so every screen agrees; failures keep their real
+         * message, and old entries keep whatever they stored.
+         */
+        fun displayNote(): String {
+            val base = when {
+                !ok -> note
+                !hasCounts -> note
+                else -> com.eumeter.eusync.core.SyncNote.summarise(
+                    pulledCount, pushedCount, conflictCount, deletedCount, skipped,
+                )
+            }
+            return if (repeats > 1) "$base (x$repeats)" else base
+        }
+
+        /** A quiet run: succeeded and moved nothing. Only these fold. */
+        val isQuiet: Boolean
+            get() = ok && hasCounts &&
+                com.eumeter.eusync.core.SyncNote.isQuiet(
+                    pulledCount, pushedCount, conflictCount, deletedCount,
+                )
+    }
+
+    // Retention. Per-surface so a busy shared room cannot evict the
+    // eumeter record's history, plus a global ceiling so the store file
+    // stays bounded no matter how many surfaces are being carried.
+    private val PER_SURFACE_LOG = 40
+    private val TOTAL_LOG = 200
 
     fun syncLog(): List<SyncEvent> = parseLog(load())
 
@@ -215,7 +302,16 @@ class EusyncStore(private val context: Context) {
                 pushed = list("pushed"),
                 deleted = list("deleted"),
                 conflicts = list("conflicts"),
+                device = o.optString("device"),
                 tookMs = o.optLong("tookMs"),
+                // -1 when absent: an entry from before counts were stored.
+                pulledCount = o.optInt("nPulled", -1),
+                pushedCount = o.optInt("nPushed", -1),
+                deletedCount = o.optInt("nDeleted", -1),
+                conflictCount = o.optInt("nConflicts", -1),
+                skipped = o.optBoolean("skipped", false),
+                repeats = o.optInt("repeats", 1),
+                lastAt = o.optLong("lastAt", o.optLong("at")),
             )
         }
     }.getOrDefault(emptyList())
@@ -229,31 +325,84 @@ class EusyncStore(private val context: Context) {
         deleted: List<String> = emptyList(),
         conflicts: List<String> = emptyList(),
         tookMs: Long = 0L,
+        skipped: Boolean = false,
     ) {
+        // Recorded at write time from this install's own name — the history
+        // is shared through the folder, so a row must say who wrote it.
+        val thisDevice = deviceName ?: android.os.Build.MODEL ?: ""
         fun obj(e: SyncEvent) = JSONObject()
             .put("at", e.at).put("room", e.room).put("ok", e.ok).put("note", e.note)
+            .put("device", e.device)
             .put("tookMs", e.tookMs)
             .put("pulled", JSONArray().also { a -> e.pulled.forEach { a.put(it) } })
             .put("pushed", JSONArray().also { a -> e.pushed.forEach { a.put(it) } })
             .put("deleted", JSONArray().also { a -> e.deleted.forEach { a.put(it) } })
             .put("conflicts", JSONArray().also { a -> e.conflicts.forEach { a.put(it) } })
-        val arr = JSONArray()
-        arr.put(
-            obj(
-                SyncEvent(
-                    System.currentTimeMillis(), room, ok, note,
-                    // Cap the stored lists: a first sync moves everything,
-                    // and the log is a record of what happened, not a
-                    // second copy of the folder listing.
-                    pulled.take(200), pushed.take(200), deleted.take(200),
-                    conflicts.take(200), tookMs,
-                ),
-            ),
+            // Counts are stored SEPARATELY from the paths, and are never
+            // capped. The paths are a sample; these are the record.
+            .put("nPulled", e.pulledCount).put("nPushed", e.pushedCount)
+            .put("nDeleted", e.deletedCount).put("nConflicts", e.conflictCount)
+            .put("skipped", e.skipped)
+            .put("repeats", e.repeats).put("lastAt", e.lastAt)
+
+        val now = System.currentTimeMillis()
+        val fresh = SyncEvent(
+            now, room, ok, thisDevice, note,
+            // Cap the stored lists: a first sync moves everything, and the
+            // log is a record of what happened, not a second copy of the
+            // folder listing. The counts stay exact, so a trimmed list
+            // never reads as "nothing happened" — the detail view says it
+            // was trimmed.
+            pulled.take(200), pushed.take(200), deleted.take(200),
+            conflicts.take(200), tookMs,
+            pulledCount = pulled.size, pushedCount = pushed.size,
+            deletedCount = deleted.size, conflictCount = conflicts.size,
+            skipped = skipped,
+            repeats = 1, lastAt = now,
         )
+
         // Read the existing log from the SAME snapshot being written — a
         // separate read could miss a write made moments ago and overwrite it.
         edit { o ->
-            parseLog(o).take(99).forEach { arr.put(obj(it)) }
+            val existing = parseLog(o)
+            val head = existing.firstOrNull()
+            val arr = JSONArray()
+            // Fold consecutive quiet runs of the SAME surface — the
+            // eumeter record or one shared room — into the newest entry
+            // instead of adding a row per timer tick. Only quiet runs fold,
+            // and only into another quiet run of the same shape: a run that
+            // moved anything, or failed, always gets its own row.
+            if (head != null && head.isQuiet && fresh.isQuiet &&
+                head.room == fresh.room && head.skipped == fresh.skipped
+            ) {
+                arr.put(
+                    obj(
+                        head.copy(
+                            repeats = head.repeats + 1,
+                            lastAt = now,
+                            tookMs = fresh.tookMs,
+                        ),
+                    ),
+                )
+                existing.drop(1).take(99).forEach { arr.put(obj(it)) }
+            } else {
+                arr.put(obj(fresh))
+                // Retain PER SURFACE, not as one global 100. A shared room
+                // syncing often must never push the eumeter record's own
+                // history out of the log — the record is the thing most
+                // users came here to check on. Each surface keeps its own
+                // recent entries, with a global ceiling so the file stays
+                // bounded however many surfaces exist.
+                val perSurface = mutableMapOf<String, Int>()
+                perSurface[fresh.room] = 1
+                existing.forEach { e ->
+                    val n = perSurface.getOrDefault(e.room, 0)
+                    if (n < PER_SURFACE_LOG && arr.length() < TOTAL_LOG) {
+                        perSurface[e.room] = n + 1
+                        arr.put(obj(e))
+                    }
+                }
+            }
             o.put("syncLog", arr)
         }
     }
@@ -281,6 +430,49 @@ class EusyncStore(private val context: Context) {
                 JSONArray().also { arr -> merged.forEach { arr.put(it) } },
             )
         }
+    }
+
+    /**
+     * Replace the notice list with what a scan ACTUALLY found.
+     *
+     * addConflictPaths only ever accumulates, so a conflict resolved (or
+     * swept, or combined) stayed advertised forever. After a run has read
+     * the folder it knows the truth, and the truth replaces the guess —
+     * otherwise the count keeps claiming work that no longer exists.
+     */
+    fun replaceConflictPaths(key: String, paths: List<String>) {
+        edit { o ->
+            o.put(
+                "conflicts-${key.hashCode()}",
+                JSONArray().also { arr -> paths.distinct().take(50).forEach { arr.put(it) } },
+            )
+        }
+    }
+
+    // ── Revocation (this device removed from a record) ───────────────────
+    // Remembered LOCALLY once seen, so a stood-down device stays stood down
+    // even if the folder later becomes unreadable — otherwise "I can't read
+    // the list" would quietly restore access.
+
+    data class Revoked(val byName: String, val at: Long, val wipeLocal: Boolean)
+
+    fun revoked(key: String): Revoked? {
+        val o = load().optJSONObject("revoked-${key.hashCode()}") ?: return null
+        if (o.optLong("at") <= 0L) return null
+        return Revoked(o.optString("byName"), o.optLong("at"), o.optBoolean("wipeLocal"))
+    }
+
+    fun setRevoked(key: String, byName: String, at: Long, wipeLocal: Boolean) {
+        edit {
+            it.put(
+                "revoked-${key.hashCode()}",
+                JSONObject().put("byName", byName).put("at", at).put("wipeLocal", wipeLocal),
+            )
+        }
+    }
+
+    fun clearRevoked(key: String) {
+        edit { it.remove("revoked-${key.hashCode()}") }
     }
 
     fun clearConflictPaths(key: String) {
@@ -316,7 +508,8 @@ class EusyncStore(private val context: Context) {
                 JSONObject()
                     .put("ref", v.ref)
                     .put("remoteSig", v.remoteSig)
-                    .put("localMd5", v.localMd5),
+                    .put("localMd5", v.localMd5)
+                    .put("localStat", v.localStat),
             )
         }
         syncStateFile(key).writeText(o.toString())

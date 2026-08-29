@@ -1,6 +1,8 @@
 package com.eumeter.desktop.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -8,23 +10,33 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.SwapVert
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.eumeter.desktop.model.T
 import com.eumeter.desktop.model.formatAt
@@ -35,17 +47,55 @@ import com.eumeter.desktop.model.strOrNull
 import com.eumeter.desktop.model.timestampMs
 import com.eumeter.desktop.store.DesktopStore
 import com.eumeter.desktop.store.Ops
+import com.eumeter.ui.model.containsTag
+import com.eumeter.ui.model.parseTags
+import com.eumeter.ui.model.tagsDisplay
 import org.json.JSONObject
 
-/** How many recent notes stay visible before "History" is asked for. */
-private const val RECENT_COUNT = 5
+/**
+ * The quick-notes navigator — a port of the phone's QuickNotesScreen
+ * (app/ui/screens/log/QuickNotesScreen.kt), which is the spec.
+ *
+ * Same everything: the search field, the time-window chips, the room-kept
+ * toggle and its release-all action, the #tag filter chips, the sort
+ * toggle, the staggered grid of stickies, and the read-first note dialog
+ * that opens locked and warns before editing past the grace window.
+ *
+ * Two things this adds, and only because the desktop needs them: a composer
+ * at the top (the phone captures from its floating note button, which the
+ * desktop reaches through the capture bar too, but this screen is where a
+ * keyboard makes writing natural), and Ctrl+Enter to capture.
+ *
+ * If the phone's screen changes, change this to match.
+ */
+
+/** Time windows, the phone's QuickNotesViewModel.Window. */
+private enum class NoteWindow(val label: String, val ms: Long?) {
+    ALL("All time", null),
+    MONTH("30 days", 30L * 86_400_000L),
+    WEEK("7 days", 7L * 86_400_000L),
+    DAY("24 h", 86_400_000L),
+}
+
+/** The capture grace window — the phone's default of 5 minutes. */
+private const val GRACE_MS = 5L * 60_000L
 
 @Composable
 fun QuickNotesScreen(store: DesktopStore) {
     var draft by remember { mutableStateOf("") }
     var draftTags by remember { mutableStateOf("") }
-    var editing by remember { mutableStateOf<JSONObject?>(null) }
-    var showHistory by remember { mutableStateOf(false) }
+    var openNote by remember { mutableStateOf<JSONObject?>(null) }
+
+    // The phone's Filters, one for one.
+    var query by remember { mutableStateOf("") }
+    var tagFilter by remember { mutableStateOf(emptySet<String>()) }
+    var window by remember { mutableStateOf(NoteWindow.ALL) }
+    var newestFirst by remember { mutableStateOf(true) }
+    var includeRoomKept by remember { mutableStateOf(false) }
+
+    val revision by store.revision.collectAsState()
+    val tagList = remember(revision) { store.tags() }
+
     val capture = {
         if (draft.isNotBlank()) {
             Ops.addQuickNote(store, draft.trim(), draftTags)
@@ -53,104 +103,358 @@ fun QuickNotesScreen(store: DesktopStore) {
         }
     }
 
-    val notes = store.rows(T.NOTES)
-        .filter { it.isLive && it.optString("type") == "FREE_NOTE" && !it.optBoolean("inRoomOnly") }
-        .sortedByDescending { it.timestampMs }
+    // Loose thoughts ONLY. Period reports are machine-generated summaries —
+    // they live in the log timeline, never among the stickies.
+    val sourceNotes = remember(revision) {
+        store.rows(T.NOTES).filter { it.isLive && it.optString("type") == "FREE_NOTE" }
+    }
+
+    fun tagsOf(n: JSONObject): List<String> = parseTags(n.strOrNull("tags"))
+    fun inRoomOnly(n: JSONObject): Boolean = n.optBoolean("inRoomOnly")
+
+    val allTags = remember(sourceNotes) {
+        sourceNotes.flatMap { tagsOf(it) }.distinctBy { it.lowercase() }
+            .sortedWith(String.CASE_INSENSITIVE_ORDER)
+    }
+    val totalCount = remember(sourceNotes) { sourceNotes.count { !inRoomOnly(it) } }
+    val roomKeptCount = remember(sourceNotes) { sourceNotes.count { inRoomOnly(it) } }
+
+    val notes = remember(sourceNotes, query, tagFilter, window, newestFirst, includeRoomKept) {
+        val cutoff = window.ms?.let { System.currentTimeMillis() - it }
+        val q = query.trim()
+        sourceNotes
+            .filter { n ->
+                // Room-only notes live with their room unless deliberately revealed.
+                (includeRoomKept || !inRoomOnly(n)) &&
+                    (cutoff == null || n.timestampMs >= cutoff) &&
+                    (q.isBlank() || n.optString("text").contains(q, ignoreCase = true) ||
+                        tagsOf(n).any { it.contains(q, ignoreCase = true) }) &&
+                    (tagFilter.isEmpty() || tagFilter.all { t -> tagsOf(n).containsTag(t) })
+            }
+            .let { list ->
+                if (newestFirst) list.sortedByDescending { it.timestampMs }
+                else list.sortedBy { it.timestampMs }
+            }
+    }
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
-        // Composer — capture first, exactly like the phone.
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = "quick notes",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = "${notes.size} of $totalCount — every loose thought in one place",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            IconButton(onClick = { newestFirst = !newestFirst }) {
+                Icon(
+                    Icons.Outlined.SwapVert,
+                    contentDescription = if (newestFirst) "Newest first" else "Oldest first",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        // Composer — capture first.
         Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(12.dp)) {
             Column(Modifier.padding(12.dp)) {
                 OutlinedTextField(
                     value = draft,
                     onValueChange = { draft = it },
-                    label = { Text("quick note  ·  Ctrl+Enter captures") },
+                    label = { Text("quick note") },
                     modifier = Modifier.fillMaxWidth().height(96.dp)
                         .onCommitKey(enabled = draft.isNotBlank()) { capture() },
                 )
                 Spacer(Modifier.height(8.dp))
+                TagField(
+                    value = draftTags,
+                    onValueChange = { draftTags = it },
+                    known = tagList,
+                    onCreateTag = { store.addTag(it) },
+                )
+                Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = draftTags,
-                        onValueChange = { draftTags = it },
-                        label = { Text("tags") },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true,
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Button(
-                        enabled = draft.isNotBlank(),
-                        onClick = capture,
-                    ) { Text("Capture") }
+                    Spacer(Modifier.weight(1f))
+                    Button(enabled = draft.isNotBlank(), onClick = capture) { Text("Capture") }
                 }
             }
         }
         Spacer(Modifier.height(12.dp))
-        // Capturing is the point of this screen; history is a reference you
-        // ask for. Showing the whole log always put the past in front of the
-        // thing you came here to do. A few recent notes stay visible for
-        // context, and "History" opens the rest.
-        if (notes.isNotEmpty()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    if (showHistory) "History" else "Recent",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary,
+
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = { Text("Search notes and tags…") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(6.dp))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+        ) {
+            NoteWindow.entries.forEach { w ->
+                FilterChip(
+                    selected = window == w,
+                    onClick = { window = w },
+                    label = { Text(w.label) },
+                    modifier = Modifier.handCursor(),
                 )
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = { showHistory = !showHistory }) {
-                    Text(if (showHistory) "Hide history" else "History (${notes.size})")
+            }
+            if (roomKeptCount > 0) {
+                FilterChip(
+                    selected = includeRoomKept,
+                    onClick = { includeRoomKept = !includeRoomKept },
+                    label = { Text("room-kept ($roomKeptCount)") },
+                    modifier = Modifier.handCursor(),
+                )
+            }
+        }
+        if (includeRoomKept && roomKeptCount > 0) {
+            var confirmRelease by remember { mutableStateOf(false) }
+            TextButton(onClick = {
+                if (confirmRelease) {
+                    // Bulk recovery from the silent room-stamping era: every
+                    // room-kept note becomes "both" — visible in the general
+                    // streams AND still linked to its room.
+                    sourceNotes.filter { inRoomOnly(it) }.forEach { n ->
+                        store.editRow(T.NOTES, n.rowUid) { put("inRoomOnly", false) }
+                    }
+                    confirmRelease = false
+                } else confirmRelease = true
+            }) {
+                Text(
+                    text = if (confirmRelease)
+                        "Click again — all $roomKeptCount room-kept notes become visible everywhere (room links kept)"
+                    else "Release all $roomKeptCount room-kept notes to general",
+                )
+            }
+        }
+        if (allTags.isNotEmpty()) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+            ) {
+                allTags.forEach { tag ->
+                    FilterChip(
+                        selected = tagFilter.containsTag(tag),
+                        onClick = {
+                            tagFilter = if (tagFilter.containsTag(tag)) {
+                                tagFilter.filterNot { it.equals(tag, true) }.toSet()
+                            } else tagFilter + tag
+                        },
+                        label = { Text("#$tag") },
+                        modifier = Modifier.handCursor(),
+                    )
                 }
             }
-            Spacer(Modifier.height(4.dp))
         }
-        val shown = if (showHistory) notes else notes.take(RECENT_COUNT)
+        Spacer(Modifier.height(8.dp))
+
         if (notes.isEmpty()) {
-            EmptyHint("No quick notes yet.")
-        } else {
-            ScrollableList(
-                if (showHistory) Modifier.fillMaxSize() else Modifier.fillMaxWidth(),
-            ) {
-                items(shown, key = { it.rowUid }) { n ->
-                    Surface(
-                        color = MaterialTheme.colorScheme.surface,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
-                            .handCursor()
-                            .clickable { editing = n },
-                    ) {
-                        Column(Modifier.padding(12.dp)) {
-                            Text(
-                                formatAt(n.timestampMs, n.intOrNull("tzOffsetMin")),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                            Text(n.optString("text"), style = MaterialTheme.typography.bodyMedium)
-                            n.strOrNull("tags")?.let {
-                                Text(it, style = MaterialTheme.typography.bodySmall, color = AmberGlowDim)
-                            }
-                        }
-                    }
-                }
+            Text(
+                text = if (totalCount == 0)
+                    "No quick notes yet — the note button beside the pulse captures them from anywhere."
+                else "Nothing matches these filters.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 24.dp),
+            )
+        }
+        LazyVerticalStaggeredGrid(
+            columns = StaggeredGridCells.Fixed(2),
+            verticalItemSpacing = 8.dp,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.weight(1f),
+        ) {
+            items(notes, key = { it.rowUid }) { note ->
+                StickyNoteCard(note = note, onOpen = { openNote = note })
             }
         }
     }
 
-    editing?.let { n ->
-        EditCaptureDialog(
-            title = "Quick note",
-            textLabel = "note",
-            initialText = n.optString("text"),
-            initialTags = n.strOrNull("tags") ?: "",
-            onDismiss = { editing = null },
-            onDelete = { store.tombstone(T.NOTES, n.rowUid); editing = null },
+    openNote?.let { note ->
+        QuickNoteDialog(
+            note = note,
+            lockRequired = System.currentTimeMillis() - note.timestampMs > GRACE_MS,
+            availableTags = tagList,
+            onCreateTag = { store.addTag(it) },
             onSave = { text, tags ->
-                store.editRow(T.NOTES, n.rowUid) {
+                store.editRow(T.NOTES, note.rowUid) {
                     if (text.isNotBlank()) put("text", text)
-                    if (tags.isBlank()) put("tags", JSONObject.NULL) else put("tags", tags)
+                    if (tags.isNullOrBlank()) put("tags", JSONObject.NULL) else put("tags", tags)
                 }
-                editing = null
+                openNote = null
+            },
+            onDelete = { store.tombstone(T.NOTES, note.rowUid); openNote = null },
+            onDismiss = { openNote = null },
+            onReleaseToGeneral = {
+                store.editRow(T.NOTES, note.rowUid) { put("inRoomOnly", false) }
+                openNote = null
             },
         )
     }
+}
+
+@Composable
+private fun StickyNoteCard(note: JSONObject, onOpen: () -> Unit) {
+    val roomKept = note.optBoolean("inRoomOnly")
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.fillMaxWidth().handCursor().clickable(onClick = onOpen),
+    ) {
+        Column(Modifier.padding(10.dp)) {
+            Text(
+                text = note.optString("text"),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 10,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = formatAt(note.timestampMs, note.intOrNull("tzOffsetMin"), "MMM d, HH:mm") +
+                    (if (roomKept) "  ·  room-kept" else ""),
+                style = MaterialTheme.typography.labelSmall,
+                color = if (roomKept) MaterialTheme.colorScheme.tertiary
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            tagsDisplay(note.strOrNull("tags"))?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickNoteDialog(
+    note: JSONObject,
+    /** Past the capture grace window: warn before unlocking, like metrics. */
+    lockRequired: Boolean,
+    availableTags: List<String>,
+    onCreateTag: (String) -> Unit,
+    onSave: (text: String, tags: String?) -> Unit,
+    onDelete: () -> Unit,
+    onDismiss: () -> Unit,
+    onReleaseToGeneral: () -> Unit = {},
+) {
+    val uid = note.rowUid
+    var text by remember(uid) { mutableStateOf(note.optString("text")) }
+    var tags by remember(uid) { mutableStateOf(note.strOrNull("tags").orEmpty()) }
+    var confirmDelete by remember(uid) { mutableStateOf(false) }
+    // Read first, edit deliberately: the sticky opens locked and editing is
+    // an explicit choice — a captured thought must never change by accident.
+    var editing by remember(uid) { mutableStateOf(false) }
+    var lockPrompt by remember(uid) { mutableStateOf(false) }
+    // Choosing "Edit" means the user wants to type NOW. Without this the
+    // field appeared unfocused and the caret sat at the start, so every
+    // edit began with a click into the box and a Ctrl+End — two moves the
+    // phone never asks for.
+    val editFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    // The edit field's own value: held as a TextFieldValue so the caret is
+    // state, not something recomputed on every recomposition (that would
+    // pin it to the end and make editing mid-text impossible).
+    var field by remember(uid) {
+        mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(text))
+    }
+    androidx.compose.runtime.LaunchedEffect(editing) {
+        if (!editing) return@LaunchedEffect
+        field = androidx.compose.ui.text.input.TextFieldValue(
+            text = text,
+            selection = androidx.compose.ui.text.TextRange(text.length),
+        )
+        runCatching { editFocus.requestFocus() }
+    }
+    if (lockPrompt) {
+        AlertDialog(
+            onDismissRequest = { lockPrompt = false },
+            title = { Text("Locked note") },
+            text = {
+                Text(
+                    "This note is past the edit window. Edit it anyway? " +
+                        "The change is recorded like any other edit.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { lockPrompt = false; editing = true }) { Text("Edit anyway") }
+            },
+            dismissButton = { TextButton(onClick = { lockPrompt = false }) { Text("Cancel") } },
+        )
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(formatAt(note.timestampMs, note.intOrNull("tzOffsetMin"), "MMM d yyyy, HH:mm"))
+        },
+        text = {
+            Column {
+                if (editing) {
+                    OutlinedTextField(
+                        value = field,
+                        onValueChange = { field = it; text = it.text },
+                        singleLine = false,
+                        modifier = Modifier.fillMaxWidth()
+                            .focusRequester(editFocus),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    TagField(
+                        value = tags,
+                        onValueChange = { tags = it },
+                        known = availableTags,
+                        onCreateTag = onCreateTag,
+                    )
+                } else {
+                    Text(
+                        text = note.optString("text"),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    tagsDisplay(note.strOrNull("tags"))?.let {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = it,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
+                        )
+                    }
+                }
+                if (note.optBoolean("inRoomOnly")) {
+                    TextButton(onClick = onReleaseToGeneral) {
+                        Text("Show in general too — keeps its room link")
+                    }
+                }
+                if (editing) {
+                    TextButton(onClick = { if (confirmDelete) onDelete() else confirmDelete = true }) {
+                        Text(
+                            text = if (confirmDelete) "Click again — marks deleted, never erased"
+                            else "Delete note",
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (editing) {
+                TextButton(onClick = { onSave(text, tags) }) { Text("Save") }
+            } else {
+                TextButton(onClick = {
+                    if (lockRequired) lockPrompt = true else editing = true
+                }) { Text("Edit") }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(if (editing) "Cancel" else "Close") }
+        },
+    )
 }

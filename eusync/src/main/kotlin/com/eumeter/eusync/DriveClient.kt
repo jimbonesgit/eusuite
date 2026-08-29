@@ -46,6 +46,13 @@ class DriveClient(
         throw NeedsConsent(e.intent!!)
     }
 
+    /** Force the consent bounce (if any) to happen NOW, while an activity
+     *  is on screen to host it. The background carry that follows can then
+     *  run token-in-hand — a worker has no way to show Google's screen. */
+    fun warmToken() {
+        token()
+    }
+
     fun listChildren(folderId: String) = rest.listChildren(folderId)
     fun getMeta(fileId: String) = rest.getMeta(fileId)
     fun listGrants(fileId: String) = rest.listGrants(fileId)

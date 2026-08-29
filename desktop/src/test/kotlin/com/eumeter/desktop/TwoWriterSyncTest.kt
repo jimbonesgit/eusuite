@@ -145,6 +145,7 @@ class TwoWriterSyncTest {
                     parents = com.eumeter.app.domain.sync.VersionGraph.parentsOf(v.strOrNull("basedOnUids")),
                     stamp = v.optLong("timestamp"),
                     writerId = v.strOrNull("writerId") ?: "",
+                    syncStamp = v.optLong("updatedAt"),
                 )
             },
         )
@@ -251,4 +252,118 @@ class TwoWriterSyncTest {
         a.load()
         assertNotNull(a.row(T.NOTES, foreign.getString("uid")))
     }
+
+    // ── Tags across two writers ─────────────────────────────────────────────
+    //
+    // The three operations a tag list has to survive. Each failed before
+    // tags carried a sync identity: with only an (id, name) legacy key, a
+    // rename read as "one tag gone, another appeared" and a delete read as
+    // "that device simply hasn't heard of it", so both came back.
+
+    @Test
+    fun `a tag made on one device reaches the other`() {
+        val a = store("writer-a")
+        a.addTag("health")
+
+        val b = store("writer-b")
+        assertEquals(listOf("health"), b.tags())
+    }
+
+    @Test
+    fun `a rename on one device reaches the other as a rename`() {
+        val a = store("writer-a")
+        a.addTag("health")
+
+        val b = store("writer-b")
+        assertEquals(listOf("health"), b.tags())
+
+        a.renameTag("health", "wellbeing")
+
+        val c = store("writer-c")
+        // One tag, renamed — NOT two tags, and not the old name resurrected.
+        assertEquals(listOf("wellbeing"), c.tags())
+    }
+
+    @Test
+    fun `a delete on one device stays deleted on the other`() {
+        val a = store("writer-a")
+        a.addTag("health")
+        a.addTag("work")
+
+        val b = store("writer-b")
+        assertEquals(listOf("health", "work"), b.tags())
+
+        a.deleteTag("health")
+
+        val c = store("writer-c")
+        // The retention merge keeps every row it has ever seen, so the
+        // deletion only survives because it travels AS a row: a tombstone.
+        assertEquals(listOf("work"), c.tags())
+    }
+
+    @Test
+    fun `the later edit wins when two devices rename the same tag`() {
+        val a = store("writer-a")
+        a.addTag("health")
+
+        val b = store("writer-b")
+        b.renameTag("health", "from-b")
+        val a2 = store("writer-a")
+        a2.renameTag("from-b", "from-a")
+
+        val c = store("writer-c")
+        // Same uid on both sides, so this is one row settling by stamp —
+        // never two tags left side by side for the user to reconcile.
+        assertEquals(listOf("from-a"), c.tags())
+    }
+
+
+    @Test
+    fun `a capture tagged here is tagged the same way the phone writes it`() {
+        val a = store("writer-a")
+        a.addTag("walk")
+        a.addTag("outdoors")
+        val note = a.newRow("notes") {
+            put("text", "went out")
+            put("timestamp", 1_000L)
+            put("type", "FREE_NOTE")
+            put("tags", com.eumeter.ui.model.formatTags(listOf("walk", "outdoors")))
+        }
+
+        val onDisk = org.json.JSONObject(java.io.File(folder, "data.json").readText())
+        val row = (0 until onDisk.getJSONArray("notes").length())
+            .map { onDisk.getJSONArray("notes").getJSONObject(it) }
+            .first { it.optString("uid") == note.optString("uid") }
+
+        // SPACE-separated, which is what the phone's TagPickerSection reads.
+        // Written with commas (as the desktop used to) this arrives on the
+        // phone as ONE tag called "walk," — the whole cross-device bug.
+        assertEquals("walk outdoors", row.optString("tags"))
+        assertEquals(
+            listOf("walk", "outdoors"),
+            com.eumeter.ui.model.parseTags(row.optString("tags")),
+        )
+    }
+
+    @Test
+    fun `a tag the phone wrote is read back as separate tags here`() {
+        java.io.File(folder, "data.json").writeText(
+            org.json.JSONObject()
+                .put("version", 1)
+                .put("kind", "eumeter-data")
+                .put("notes", org.json.JSONArray().put(
+                    org.json.JSONObject()
+                        .put("uid", "n1").put("id", 1).put("text", "went out")
+                        .put("timestamp", 1_000L).put("type", "FREE_NOTE")
+                        // exactly as the phone writes it
+                        .put("tags", "walk outdoors")
+                        .put("updatedAt", 5L).put("writerId", "phone"),
+                ))
+                .toString(),
+        )
+        val s = store("writer-a")
+        val note = s.rows("notes").first { it.optString("uid") == "n1" }
+        assertEquals(listOf("walk", "outdoors"), com.eumeter.desktop.model.tagsOf(note))
+    }
+
 }

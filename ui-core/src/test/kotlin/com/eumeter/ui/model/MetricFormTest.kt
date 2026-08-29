@@ -1,5 +1,6 @@
 package com.eumeter.ui.model
 
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -360,4 +361,58 @@ class MetricFormTest {
         assertEquals("night", back.tags)
         assertEquals(4L, back.surveyId)
     }
+
+    // ── Unknown config keys survive an edit ─────────────────────────────────
+    //
+    // toConfigJson() rebuilds the config from the form's own fields, so any
+    // key the form has no field for used to be DELETED by the act of saving.
+    // goalExpr is the live case: the evaluator already honours one
+    // (PanelValueEngine), but no editor authors one yet, so the first goal
+    // ever built would have been erased by the next visit to the editor.
+
+    @Test
+    fun `a goalExpr survives a round trip through the editor`() {
+        val config = JSONObject()
+            .put("accumulate", true)
+            .put("goalExpr", JSONObject().put("kind", "all").put("of", JSONArray()))
+            .toString()
+
+        val saved = JSONObject(
+            metricFormOf("Water", PanelInputType.NUMERIC, config).toConfigJson(),
+        )
+
+        assertTrue("the editor must not delete a goal it cannot show", saved.has("goalExpr"))
+        assertEquals("all", saved.getJSONObject("goalExpr").getString("kind"))
+    }
+
+    @Test
+    fun `an unknown key from a newer build survives a round trip`() {
+        val config = JSONObject().put("somethingFromTheFuture", 42).toString()
+        val saved = JSONObject(
+            metricFormOf("Water", PanelInputType.NUMERIC, config).toConfigJson(),
+        )
+        assertEquals(42, saved.getInt("somethingFromTheFuture"))
+    }
+
+    @Test
+    fun `an edited key is not overwritten by its carried copy`() {
+        // accumulate IS modelled, so the form's value must win — the carry
+        // must never resurrect the value the user just changed away from.
+        val config = JSONObject().put("accumulate", true).toString()
+        val form = metricFormOf("Water", PanelInputType.NUMERIC, config)
+        val saved = JSONObject(form.copy(accumulate = false).toConfigJson())
+
+        assertFalse(saved.getBoolean("accumulate"))
+    }
+
+    @Test
+    fun `a config with only known keys carries nothing extra`() {
+        val config = JSONObject().put("accumulate", true).put("showValue", false).toString()
+        val form = metricFormOf("Water", PanelInputType.NUMERIC, config)
+        assertTrue(
+            "known keys must not be carried — they would shadow later edits",
+            form.unknownConfigKeys.isEmpty(),
+        )
+    }
+
 }

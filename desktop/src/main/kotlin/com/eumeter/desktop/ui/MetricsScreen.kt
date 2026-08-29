@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -57,6 +59,12 @@ fun MetricsScreen(
     /** A panel elsewhere asked for this metric's history. */
     initialDataUid: String? = null,
     onConsumedInitial: () -> Unit = {},
+    /**
+     * How to leave the sub-screen this is currently showing, or null when
+     * it is showing its own list. The app's back button uses it, so back
+     * means "out of this history/editor" before it means "previous tab".
+     */
+    onInnerBackChange: ((() -> Unit)?) -> Unit = {},
 ) {
     val revision by store.revision.collectAsState()
     val adapter = remember(store) { HomeAdapter(store) }
@@ -74,6 +82,21 @@ fun MetricsScreen(
 
     androidx.compose.runtime.LaunchedEffect(initialDataUid) {
         initialDataUid?.let { dataUid = it; onConsumedInitial() }
+    }
+
+    // Report which way is "out" to the app's back button. Keyed on what is
+    // actually open, so it is cleared the moment the sub-screen closes.
+    val leaveData = dataUid
+    val leaveEditor = editingForm
+    androidx.compose.runtime.DisposableEffect(leaveData, leaveEditor != null) {
+        onInnerBackChange(
+            when {
+                leaveData != null -> ({ dataUid = null })
+                leaveEditor != null -> ({ editingForm = null; editingUid = null })
+                else -> null
+            },
+        )
+        onDispose { onInnerBackChange(null) }
     }
 
     dataUid?.let { uid ->
@@ -232,42 +255,70 @@ fun MetricsScreen(
                     // separate management screen: this list already IS every
                     // metric, so a second one would only be somewhere else to
                     // look for the same thing.
+                    // ONE three-dot menu, not three buttons. This window is
+                    // usually run narrow, and a row of labelled buttons per
+                    // metric ate the width the panel itself needs — the list
+                    // is for seeing your metrics, not for managing them.
                     metric?.let { m ->
                         val row = store.rows(com.eumeter.desktop.model.T.METRICS)
                             .firstOrNull { it.optLong("id") == m.id && it.isLive }
                         val archived = row?.optBoolean("isArchived") == true
-                        androidx.compose.material3.TextButton(
-                            onClick = {
-                                row ?: return@TextButton
-                                editingUid = row.optString("uid")
-                                editingForm = com.eumeter.ui.model.metricFormOf(
-                                    name = row.optString("name"),
-                                    inputType = m.inputType,
-                                    config = row.strOrNull("config"),
-                                    unit = row.strOrNull("unit"),
-                                    icon = row.strOrNull("icon"),
-                                    completeColorHex = row.strOrNull("completeColorHex"),
-                                    incompleteColorHex = row.strOrNull("incompleteColorHex"),
-                                    description = row.strOrNull("description"),
-                                    groupTag = row.strOrNull("groupTag"),
-                                    tags = row.strOrNull("tags"),
-                                    surveyId = row.lngOrNull("surveyId"),
+                        var menu by remember(m.id) { mutableStateOf(false) }
+                        Box {
+                            androidx.compose.material3.IconButton(
+                                onClick = { menu = true },
+                                modifier = Modifier.handCursor(),
+                            ) {
+                                androidx.compose.material3.Icon(
+                                    Icons.Outlined.MoreVert,
+                                    contentDescription = "More",
                                 )
-                            },
-                            modifier = Modifier.handCursor(),
-                        ) { Text("Edit") }
-                        androidx.compose.material3.TextButton(
-                            onClick = {
-                                row?.let {
-                                    com.eumeter.desktop.store.Ops.setMetricArchived(store, it, !archived)
-                                }
-                            },
-                            modifier = Modifier.handCursor(),
-                        ) { Text(if (archived) "Unarchive" else "Archive") }
-                        androidx.compose.material3.TextButton(
-                            onClick = { row?.let { dataUid = it.optString("uid") } },
-                            modifier = Modifier.handCursor(),
-                        ) { Text("Data") }
+                            }
+                            androidx.compose.material3.DropdownMenu(
+                                expanded = menu,
+                                onDismissRequest = { menu = false },
+                            ) {
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text("Data") },
+                                    onClick = {
+                                        menu = false
+                                        row?.let { dataUid = it.optString("uid") }
+                                    },
+                                )
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text("Edit") },
+                                    onClick = {
+                                        menu = false
+                                        row ?: return@DropdownMenuItem
+                                        editingUid = row.optString("uid")
+                                        editingForm = com.eumeter.ui.model.metricFormOf(
+                                            name = row.optString("name"),
+                                            inputType = m.inputType,
+                                            config = row.strOrNull("config"),
+                                            unit = row.strOrNull("unit"),
+                                            icon = row.strOrNull("icon"),
+                                            completeColorHex = row.strOrNull("completeColorHex"),
+                                            incompleteColorHex =
+                                                row.strOrNull("incompleteColorHex"),
+                                            description = row.strOrNull("description"),
+                                            groupTag = row.strOrNull("groupTag"),
+                                            tags = row.strOrNull("tags"),
+                                            surveyId = row.lngOrNull("surveyId"),
+                                        )
+                                    },
+                                )
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text(if (archived) "Unarchive" else "Archive") },
+                                    onClick = {
+                                        menu = false
+                                        row?.let {
+                                            com.eumeter.desktop.store.Ops
+                                                .setMetricArchived(store, it, !archived)
+                                        }
+                                    },
+                                )
+                            }
+                        }
                     }
                 }
             }

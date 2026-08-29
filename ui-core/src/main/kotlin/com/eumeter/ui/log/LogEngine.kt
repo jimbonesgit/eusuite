@@ -42,8 +42,7 @@ private fun PanelInputType.displayName(): String = when (this) {
     PanelInputType.ALARM -> "Alarm"
 }
 
-private fun tagsOf(raw: String?): List<String> =
-    raw?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
+private fun tagsOf(raw: String?): List<String> = com.eumeter.ui.model.parseTags(raw)
 
 /** Text a search query is matched against, per entry kind. */
 private fun LogEntry.searchText(): String = when (this) {
@@ -138,7 +137,11 @@ private fun LogSource.allEntries(
         audio.forEach { add(LogEntry.AudioLogEntry(it)) }
         pulses.forEach { add(LogEntry.PulseLogEntry(it)) }
         sessions.forEach { add(LogEntry.SessionLogEntry(it)) }
-        surveyResponses.forEach { add(LogEntry.SurveyLogEntry(it)) }
+        surveyResponses.forEach {
+            // A room's start-survey sittings live with that room's sessions.
+            if (it.surveyId in roomStartSurveyIds) return@forEach
+            add(LogEntry.SurveyLogEntry(it))
+        }
 
         entries.forEach { e ->
             val metric = metricsById[e.metricId] ?: return@forEach
@@ -157,6 +160,11 @@ private fun LogSource.allEntries(
         }
 
         metrics.forEach { m ->
+            // A room-owned metric's lifecycle belongs to its room, like
+            // everything else about it. Without this its created/archived
+            // rows surfaced in the GENERAL timeline — the one place a room's
+            // existence is not supposed to show.
+            if (m.id in roomOwnedMetricIds) return@forEach
             lifecycleEventsOf(m).forEach { add(it) }
         }
     }

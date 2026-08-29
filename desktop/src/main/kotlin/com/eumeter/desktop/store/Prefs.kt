@@ -103,6 +103,22 @@ object Prefs {
 
     /** Whether the nav rail shows labels. Collapsed gives the record the
      *  window; remembered so the choice sticks. */
+    /**
+     * What the sync button asks eusync for: "quick" (default) or "full".
+     *
+     * The only sync knob eumeter keeps. WHEN carrying happens is eusync's
+     * job through and through (Jim) — this just says which of the two
+     * speeds eumeter's own button means.
+     */
+    fun syncMode(): String =
+        load().getProperty("syncMode")?.takeIf { it == "full" } ?: "quick"
+
+    fun setSyncMode(mode: String) {
+        val p = load()
+        p.setProperty("syncMode", if (mode == "full") "full" else "quick")
+        store(p)
+    }
+
     fun railExpanded(): Boolean = load().getProperty("railExpanded") != "false"
 
     fun setRailExpanded(on: Boolean) {

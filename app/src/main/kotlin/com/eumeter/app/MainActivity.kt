@@ -82,6 +82,8 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var alarmEngine: AlarmEngine
     @Inject lateinit var leaveRoom: com.eumeter.app.domain.usecase.LeaveRoomUseCase
     @Inject lateinit var repairDoors: com.eumeter.app.domain.usecase.RepairMissingDoorsUseCase
+    @Inject lateinit var purgeWriter: com.eumeter.app.domain.usecase.PurgeWriterUseCase
+    @Inject lateinit var quickPush: com.eumeter.app.domain.usecase.QuickPushUseCase
     @Inject lateinit var roomDaoForEusync: com.eumeter.app.data.local.dao.RoomDao
     @Inject lateinit var sharedRoomSyncForEusync:
         com.eumeter.app.domain.usecase.SharedRoomSyncUseCase
@@ -137,6 +139,26 @@ class MainActivity : ComponentActivity() {
                     roomDaoForEusync.getAllRoomsForBackup()
                         .firstOrNull { it.deletedAt == null && it.name.equals(nm, true) }
                         ?.let { unshareRoomByUid(it.uid) }
+                }
+            }
+        }
+        // PURGE A WRITER (recovery, not tidying): remove everything one
+        // device ever wrote. Tombstones, so the removal travels to every
+        // other device the way an ordinary deletion does. eusync confirms
+        // before sending this; eumeter simply carries it out.
+        intent?.getStringExtra("eusync_purge_writer_id")?.takeIf { it.isNotBlank() }?.let { wid ->
+            intent.removeExtra("eusync_purge_writer_id")
+            lifecycleScope.launch(Dispatchers.IO) {
+                val affected = runCatching { purgeWriter.purge(wid) }.getOrDefault(emptyMap())
+                val total = affected.values.sum()
+                kotlinx.coroutines.withContext(Dispatchers.Main) {
+                    android.widget.Toast.makeText(
+                        this@MainActivity,
+                        if (total == 0) "Nothing from that device was in the record."
+                        else "Removed $total ${if (total == 1) "entry" else "entries"} " +
+                            "written by that device.",
+                        android.widget.Toast.LENGTH_LONG,
+                    ).show()
                 }
             }
         }
@@ -204,8 +226,33 @@ class MainActivity : ComponentActivity() {
             // The RUNNER owns execution (process scope): rotating or leaving
             // the activity must never cancel a backup mid-run.
             lifecycleScope.launch {
-                if (settings.backupSchedule.first() in setOf("on_open", "sync")) {
-                    backupRunner.start("on-open")
+                // ALWAYS, no setting. eumeter's job is to write its record
+                // promptly and call eusync; WHEN syncing happens is eusync's
+                // job through and through (Jim), so there is no schedule
+                // here to consult — only the two moments eumeter itself
+                // knows about, opening and leaving.
+                run {
+                    // PULL FIRST, and cheaply: what another device wrote
+                    // since you last looked is the thing you are about to
+                    // read, so it must not wait behind a full pass. Two
+                    // requests against one folder — it lands in seconds.
+                    quickPush.requestPull("on-open")
+                    // ORDER MATTERS HERE. A full pass REBUILDS data.json
+                    // from the local database, so starting it before the
+                    // incoming journals have been ingested writes a
+                    // snapshot from a stale database — correct in the end
+                    // (the merge heals it) but it churns the whole record
+                    // for nothing. The pull is a broadcast to another app,
+                    // so give it a moment to land rather than racing it.
+                    //
+                    // And it is now OCCASIONAL: the quick exchange carries
+                    // every real change, so the thorough pass is only for
+                    // data.json and the readable projections.
+                    kotlinx.coroutines.delay(4_000)
+                    if (System.currentTimeMillis() - lastOnCloseSync > FULL_PASS_EVERY_MS) {
+                        lastOnCloseSync = System.currentTimeMillis()
+                        backupRunner.start("on-open")
+                    }
                 }
             }
         }
@@ -251,9 +298,24 @@ class MainActivity : ComponentActivity() {
         // execution; backgrounding never cancels a run mid-flight.
         if (!isChangingConfigurations) {
             lifecycleScope.launch {
-                if (settings.backupSchedule.first() == "sync" &&
-                    System.currentTimeMillis() - lastOnCloseSync > 120_000
-                ) {
+                // Always — see the on-open note above. A quick push is a
+                // journal append plus a couple of requests, cheap enough
+                // that app switches do not matter.
+                // ALWAYS the cheap one on the way out: whatever you just
+                // did should leave now, and a quick push is a journal
+                // append plus a couple of requests. Undebounced on purpose
+                // — it is cheap enough that app switches do not matter, and
+                // debouncing it is what left a just-written note sitting
+                // here.
+                quickPush.request("on-close")
+                // The thorough pass is now RARE. It walks the whole record
+                // and can take minutes on a real dataset, so running it
+                // every couple of minutes was near-continuous — exactly
+                // what the quick path exists to make unnecessary. Every
+                // change is already carried by the quick push above; this
+                // only rebuilds data.json and the readable projections, and
+                // an hour of lag there costs nothing.
+                if (System.currentTimeMillis() - lastOnCloseSync > FULL_PASS_EVERY_MS) {
                     lastOnCloseSync = System.currentTimeMillis()
                     backupRunner.start("on-close")
                 }
@@ -262,6 +324,11 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        /** How rarely the thorough pass runs on leaving the app. The quick
+         *  push carries every actual change; this is only for data.json and
+         *  the readable projections, so it can be infrequent. */
+        private const val FULL_PASS_EVERY_MS = 60 * 60_000L
+
         const val EXTRA_OPEN_SURVEY_ID = "openSurveyId"
         const val EXTRA_RESPOND_ALARM_METRIC_ID = "respondAlarmMetricId"
         const val EXTRA_ALARM_RINGING = "alarmRinging"

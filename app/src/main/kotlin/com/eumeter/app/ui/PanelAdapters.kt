@@ -89,6 +89,8 @@ fun Metric.toPanelMetric(): PanelMetric = PanelMetric(
     tags               = tags,
     isArchived         = isArchived,
     lifecycleLog       = lifecycleLog,
+    editLockMode       = editLockMode.name,
+    editGraceMinutes   = editGraceMinutes,
 )
 
 fun List<Metric>.toPanelMetrics(): List<PanelMetric> = map { it.toPanelMetric() }
@@ -133,6 +135,7 @@ fun MetricEntry.toPanelEntry(): PanelEntry = PanelEntry(
     sessionId    = sessionId,
     tzOffsetMin  = tzOffsetMin,
     uid          = uid,
+    editLockedAt = editLockedAt,
 )
 
 // ── Goal result ─────────────────────────────────────────────────────────────
