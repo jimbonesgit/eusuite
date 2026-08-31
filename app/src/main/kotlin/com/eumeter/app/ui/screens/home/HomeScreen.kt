@@ -407,6 +407,7 @@ fun HomeScreen(
                 }
             },
         )
+        EusyncClosedNudge()
         } // end !inRoom header gate
         Spacer(Modifier.height(8.dp))
 
@@ -822,6 +823,20 @@ fun HomeScreen(
                 onBack                  = { folderNavStack = folderNavStack.dropLast(1) },
                 onClose                 = { folderNavStack = emptyList() },
                 onPushChildPanel        = { childId -> folderNavStack = folderNavStack + childId },
+                roomDoorInfo            = { roomId ->
+                    rooms[roomId]?.let { room ->
+                        RoomDoorInfo(
+                            name           = room.name,
+                            bannerColorHex = HomeViewModel.roomBannerColor(room),
+                            sessionActive  = activeSessions.containsKey(roomId),
+                            sessionPaused  = activeSessions[roomId]?.pauseStartedAt != null,
+                        )
+                    }
+                },
+                onOpenRoom              = { roomId ->
+                    folderNavStack = emptyList()
+                    viewModel.enterRoomView(roomId)
+                },
                 onTapBoolean            = { metricId, explicitValue ->
                     viewModel.tapBoolean(metricId, target.latestEntries[metricId]?.valueBool, explicitValue)
                 },
@@ -973,6 +988,24 @@ fun HomeScreen(
             }
         }
     } // end blank-tap Box
+
+    // ── Add-to-room: a panel was dropped on a door ──────────────────────
+    // Rendered at screen root like the other dialogs; the request carries
+    // everything already resolved, so nothing is looked up here.
+    val addToRoomReq by viewModel.addToRoomRequest.collectAsStateWithLifecycle()
+    addToRoomReq?.let { req ->
+        com.eumeter.app.ui.components.AddToRoomDialog(
+            panelLabel = req.panelLabel,
+            metricCount = req.metricIds.size,
+            canMove = req.singleMetricId != null,
+            roomName = req.roomName,
+            shared = req.shared,
+            onWindow = { viewModel.addRoomWindowPanels(req) },
+            onMove = { viewModel.moveMetricPanelToRoom(req) },
+            onCompound = { viewModel.compoundWithDoor(req) },
+            onDismiss = { viewModel.clearAddToRoom() },
+        )
+    }
 }
 
 @Composable
@@ -1021,7 +1054,32 @@ private fun HomeHeader(
         // A spin while it works, so the press visibly did something — a
         // silent icon reads as a dead button.
         val syncing by backupVm.state.collectAsStateWithLifecycle()
-        val spinning = syncing is com.eumeter.app.ui.screens.settings.BackupState.InProgress
+        // THE ARROW IS SYNC STATUS (Jim): people read it as "is my
+        // change across yet". So it spins through the whole exchange —
+        // eumeter's own write, the handoff, and eusync's carry — and stops
+        // when the carry does. eusync pings its status every ~2s while
+        // carrying, so "running and freshly heard from" is the live truth;
+        // a short grace after the press covers the broadcast-to-worker gap
+        // without letting a dead eusync pin the arrow forever (the Home
+        // nudge owns that story).
+        val context = androidx.compose.ui.platform.LocalContext.current
+        var pressedAt by remember { mutableStateOf(0L) }
+        val carryStatus by androidx.compose.runtime.produceState(0L to false) {
+            while (true) {
+                val p = context.getSharedPreferences(
+                    "eusync_status", android.content.Context.MODE_PRIVATE,
+                )
+                value = p.getLong("at", 0L) to p.getBoolean("running", false)
+                kotlinx.coroutines.delay(1_000)
+            }
+        }
+        val (carryAt, carryRunning) = carryStatus
+        val now = System.currentTimeMillis()
+        val carrying = carryRunning && now - carryAt < 10_000
+        val handoffGrace = now - pressedAt < 12_000 && carryAt < pressedAt
+        val spinning =
+            syncing is com.eumeter.app.ui.screens.settings.BackupState.InProgress ||
+                carrying || handoffGrace
         val spin = rememberInfiniteTransition(label = "sync-spin")
         val angle by spin.animateFloat(
             initialValue  = 0f,
@@ -1033,6 +1091,7 @@ private fun HomeHeader(
         )
         IconButton(
             onClick = {
+                pressedAt = System.currentTimeMillis()
                 if (syncMode == "full") backupVm.startBackup() else backupVm.requestQuickSync()
             },
         ) {
@@ -1121,7 +1180,11 @@ private fun HomeHeader(
                 onDismissRequest = { layoutSheet = false },
                 title = { Text("Import a layout") },
                 text  = {
-                    Column {
+                    Column(
+                        Modifier
+                            .heightIn(max = 360.dp)
+                            .verticalScroll(rememberScrollState()),
+                    ) {
                         Text(
                             text  = "Take another device's arrangement of this " +
                                 "home grid as a starting point. A one-time copy " +
@@ -1530,6 +1593,20 @@ private fun HomePanelGrid(
                                                             editFolderNavStack   = emptyList()
                                                         }
                                                     }
+                                                    // Dropped ON A DOOR: the add-to-room
+                                                    // gesture. Nothing moves yet — the
+                                                    // informed flow decides (and can
+                                                    // decline). The panel snaps back
+                                                    // meanwhile.
+                                                    PanelGhostState.ROOM_DROP -> {
+                                                        val tgt = panelDisplaceTargetFor(
+                                                            pid, landCol, landRow, pcs, prs, panelsLatest,
+                                                        )
+                                                        val rid = tgt?.let { doorRoomIdOf(panelsLatest, it) }
+                                                        if (rid != null && tgt != null) {
+                                                            viewModel.requestAddToRoom(pid, rid, tgt)
+                                                        }
+                                                    }
                                                     PanelGhostState.INVALID -> { /* snap back */ }
                                                 }
                                                 tDragId = null
@@ -1707,6 +1784,9 @@ private fun HomePanelGrid(
                     viewModel.resizePanelWithPush(panelId, pcol, prow, finCs, finRs, pushes)
                 },
                 onMoveToPage      = { id, dir -> viewModel.movePanelToAdjacentPage(id, dir) },
+                onDropOnDoor      = { pid, doorId ->
+                    doorRoomIdOf(panels, doorId)?.let { viewModel.requestAddToRoom(pid, it, doorId) }
+                },
                 onEdgeHover       = { viewModel.setDragEdgeDir(it) },
                 onDeadSpaceTap    = { viewModel.exitEditMode() },
                 openFolderPanelId = editFolderNavStack.lastOrNull(),
@@ -1793,10 +1873,12 @@ private fun HomePanelGrid(
             val gr = (wy / rowStride).roundToInt().coerceAtLeast(0)
             val gs = panelGhostStateFor(tid, gc, gr, tDragColSpan, tDragRowSpan, panelsLatest, tFingerX, tFingerY, colStride, rowStride, cellWidthPx, cellHeightPx, gapPx)
             val ghostColor = when (gs) {
-                PanelGhostState.VALID    -> MaterialTheme.colorScheme.primary
-                PanelGhostState.DISPLACE -> MaterialTheme.colorScheme.secondary
-                PanelGhostState.COMPOUND -> MaterialTheme.colorScheme.tertiary
-                PanelGhostState.INVALID  -> MaterialTheme.colorScheme.error
+                PanelGhostState.VALID     -> MaterialTheme.colorScheme.primary
+                PanelGhostState.DISPLACE  -> MaterialTheme.colorScheme.secondary
+                PanelGhostState.COMPOUND  -> MaterialTheme.colorScheme.tertiary
+                // A door under the drag: "release to put this into the room".
+                PanelGhostState.ROOM_DROP -> MaterialTheme.colorScheme.tertiary
+                PanelGhostState.INVALID   -> MaterialTheme.colorScheme.error
             }
             val tileW = tDragColSpan * cellWidthPx + (tDragColSpan - 1) * gapPx
             val tileH = tDragRowSpan * cellHeightPx + (tDragRowSpan - 1) * gapPx
@@ -2075,6 +2157,8 @@ private fun CompoundFolderAccessOverlay(
     onBack           : () -> Unit = {},
     onClose          : () -> Unit,
     onPushChildPanel : (panelId: Long) -> Unit = {},
+    roomDoorInfo     : (Long) -> RoomDoorInfo? = { null },
+    onOpenRoom       : (roomId: Long) -> Unit = {},
     onTapBoolean     : (metricId: Long, current: Boolean?) -> Unit,
     onTapIncrement   : (metricId: Long, current: Double?, increment: Double) -> Unit,
     onTapIncrementInt: (metricId: Long, current: Long?, increment: Long) -> Unit,
@@ -2217,13 +2301,35 @@ private fun CompoundFolderAccessOverlay(
                                 onTakeSurvey  = onTakeSurvey,
                                 modifier      = Modifier.fillMaxSize(),
                             )
-                            is PanelWithMetrics -> CompoundFrontFace(
-                                panelWithMetrics = item.toPanelWithContent(),
-                                displayConfig    = item.panel.displayConfig,
-                                onLongPress      = onClose,
-                                onTap            = { onPushChildPanel(item.panel.id) },
-                                modifier         = Modifier.fillMaxSize(),
-                            )
+                            is PanelWithMetrics -> {
+                                val doorRoomId = if (item.metrics.isEmpty()) runCatching {
+                                    org.json.JSONObject(item.panel.displayConfig)
+                                        .optLong("roomDoorFor", -1L).takeIf { it > 0 }
+                                }.getOrNull() else null
+                                if (doorRoomId != null) {
+                                    // A door nested in this compound: render it
+                                    // as the door it is — tappable, opens the
+                                    // room — never as an empty compound face.
+                                    val info = roomDoorInfo(doorRoomId)
+                                    com.eumeter.ui.panel.RoomPanelContent(
+                                        roomId         = doorRoomId,
+                                        roomName       = info?.name ?: "Room",
+                                        bannerColorHex = info?.bannerColorHex,
+                                        sessionActive  = info?.sessionActive == true,
+                                        sessionPaused  = info?.sessionPaused == true,
+                                        onOpenRoom     = { rid -> onClose(); onOpenRoom(rid) },
+                                        onViewRoomData = {},
+                                        onLongPress    = onClose,
+                                        modifier       = Modifier.fillMaxSize(),
+                                    )
+                                } else CompoundFrontFace(
+                                    panelWithMetrics = item.toPanelWithContent(),
+                                    displayConfig    = item.panel.displayConfig,
+                                    onLongPress      = onClose,
+                                    onTap            = { onPushChildPanel(item.panel.id) },
+                                    modifier         = Modifier.fillMaxSize(),
+                                )
+                            }
                         }
                         }
                       }
@@ -2257,6 +2363,8 @@ private fun EditPanelGrid(
     onOpenSettings   : (id: Long) -> Unit,
     onResizeWithPush  : (panelId: Long, pcol: Int, prow: Int, finCs: Int, finRs: Int, pushes: List<Triple<Long, Int, Int>>) -> Unit = { _, _, _, _, _, _ -> },
     onMoveToPage      : (id: Long, direction: Int) -> Unit = { _, _ -> },
+    /** A panel was dropped on a room door — open the informed flow. */
+    onDropOnDoor      : (panelId: Long, doorPanelId: Long) -> Unit = { _, _ -> },
     onEdgeHover       : (Int?) -> Unit = {},
     externalDragId    : Long? = null,
     onDeadSpaceTap    : () -> Unit = {},
@@ -2411,6 +2519,8 @@ private fun EditPanelGrid(
                     PanelGhostState.VALID     -> MaterialTheme.colorScheme.primary
                     PanelGhostState.DISPLACE  -> MaterialTheme.colorScheme.secondary
                     PanelGhostState.COMPOUND  -> MaterialTheme.colorScheme.tertiary
+                    // A door under the drag: release = into the room.
+                    PanelGhostState.ROOM_DROP -> MaterialTheme.colorScheme.tertiary
                     PanelGhostState.INVALID   -> MaterialTheme.colorScheme.error
                 }
                 Box(
@@ -2695,6 +2805,12 @@ private fun EditPanelGrid(
                                                 PanelGhostState.COMPOUND -> {
                                                     val tgt = panelDisplaceTargetFor(pid, landCol, landRow, pcs, prs, panelsLatest)
                                                     if (tgt != null) onCompound(pid, tgt)
+                                                }
+                                                // Dropped on a DOOR: hand up — the
+                                                // informed add-to-room flow owns it.
+                                                PanelGhostState.ROOM_DROP -> {
+                                                    val tgt = panelDisplaceTargetFor(pid, landCol, landRow, pcs, prs, panelsLatest)
+                                                    if (tgt != null) onDropOnDoor(pid, tgt)
                                                 }
                                                 PanelGhostState.INVALID -> { /* snap back */ }
                                             }
@@ -3151,15 +3267,52 @@ private fun todayDateString(): String =
 // ── Panel grid drag helpers ───────────────────────────────────────────────────
 
 /** Indicates the outcome of dropping a dragged panel at a given grid position. */
-private enum class PanelGhostState { VALID, DISPLACE, COMPOUND, INVALID }
+/** The room behind a door panel, or null when the panel is not a door. */
+private fun doorRoomIdOf(
+    panels: List<com.eumeter.app.domain.model.PanelWithMetrics>,
+    panelId: Long,
+): Long? = panels.firstOrNull { it.panel.id == panelId }?.let { doorRoomIdIn(it) }
 
-/**
- * Returns the drop state for a panel being dragged to (col, row) with the given span.
- *  VALID    — position is unoccupied and in-bounds
- *  COMPOUND — overlaps exactly one panel AND the drag center is close to the target center
- *  DISPLACE — overlaps exactly one panel (edge overlap; bump it aside)
- *  INVALID  — out of bounds or overlaps 2+ panels
- */
+/** The room behind a panel: its own door config, or a nested door child's. */
+private fun doorRoomIdIn(pwm: com.eumeter.app.domain.model.PanelWithMetrics): Long? {
+    runCatching {
+        org.json.JSONObject(pwm.panel.displayConfig)
+            .optLong("roomDoorFor", -1L).takeIf { it > 0 }
+    }.getOrNull()?.let { return it }
+    pwm.childPanels.forEach { c -> doorRoomIdIn(c)?.let { return it } }
+    return null
+}
+
+// THE PLACEMENT RULES LIVE IN :ui-core (GridEdit) — one implementation,
+// shared with the desktop's edit mode, so a drop resolves identically on
+// every device. These wrappers only translate the app's PanelWithMetrics
+// into GridEdit's plain boxes.
+private typealias PanelGhostState = com.eumeter.ui.grid.GridEdit.GhostState
+
+private fun List<com.eumeter.app.domain.model.PanelWithMetrics>.toGridBoxes():
+    List<com.eumeter.ui.grid.GridEdit.Box> = map { pwm ->
+    val cfg = runCatching { org.json.JSONObject(pwm.panel.displayConfig) }
+        .getOrDefault(org.json.JSONObject())
+    com.eumeter.ui.grid.GridEdit.Box(
+        id = pwm.panel.id,
+        col = pwm.panel.gridCol,
+        row = pwm.panel.gridRow,
+        colSpan = pwm.panel.gridColSpan,
+        rowSpan = pwm.panel.gridRowSpan,
+        isSpacer = pwm.metrics.isEmpty() && cfg.optBoolean("spacer", false),
+        isDoor = pwm.metrics.isEmpty() && cfg.optLong("roomDoorFor", -1L) > 0,
+        doorInside = hasDoorInside(pwm),
+    )
+}
+
+/** Does this panel hold a nested door child (at any depth)? */
+private fun hasDoorInside(pwm: com.eumeter.app.domain.model.PanelWithMetrics): Boolean =
+    pwm.childPanels.any { c ->
+        (c.metrics.isEmpty() && runCatching {
+            org.json.JSONObject(c.panel.displayConfig).optLong("roomDoorFor", -1L) > 0
+        }.getOrDefault(false)) || hasDoorInside(c)
+    }
+
 private fun panelGhostStateFor(
     movingId    : Long,
     col         : Int, row         : Int,
@@ -3172,114 +3325,28 @@ private fun panelGhostStateFor(
     cellWidthPx : Float = 0f,
     cellHeightPx: Float = 0f,
     gapPx       : Float = 0f,
-): PanelGhostState {
-    if (col < 0 || col + colSpan > com.eumeter.ui.grid.GRID_COLUMNS || row < 0) return PanelGhostState.INVALID
-    val overlapping = panels.filter { p ->
-        if (p.panel.id == movingId) return@filter false
-        val cp = col < p.panel.gridCol + p.panel.gridColSpan && col + colSpan > p.panel.gridCol
-        val rp = row < p.panel.gridRow + p.panel.gridRowSpan && row + rowSpan > p.panel.gridRow
-        cp && rp
-    }
-    if (overlapping.size > 1) return PanelGhostState.INVALID
-    if (overlapping.isEmpty()) return PanelGhostState.VALID
-    // Spacers can never be part of a compound — always DISPLACE in both directions.
-    val movingIsSpacerPanel = panels.firstOrNull { it.panel.id == movingId }
-        ?.let { p -> p.metrics.isEmpty() && runCatching {
-            org.json.JSONObject(p.panel.displayConfig).optBoolean("spacer", false)
-        }.getOrDefault(false) } ?: false
-    val targetIsSpacerPanel = overlapping[0].metrics.isEmpty() && runCatching {
-        org.json.JSONObject(overlapping[0].panel.displayConfig).optBoolean("spacer", false)
-    }.getOrDefault(false)
-    if (movingIsSpacerPanel || targetIsSpacerPanel) return PanelGhostState.DISPLACE
+): PanelGhostState = com.eumeter.ui.grid.GridEdit.ghostStateFor(
+    movingId, col, row, colSpan, rowSpan, panels.toGridBoxes(),
+    fingerX, fingerY, colStride, rowStride, cellWidthPx, cellHeightPx, gapPx,
+)
 
-    // Exactly one overlap — COMPOUND only if finger is near the target tile's pixel center.
-    // Default to DISPLACE when finger info is unavailable.
-    if (fingerX < 0f || colStride <= 0f) return PanelGhostState.DISPLACE
-    val tgt      = overlapping[0].panel
-    val tgtW     = tgt.gridColSpan * cellWidthPx + (tgt.gridColSpan - 1) * gapPx
-    val tgtH     = tgt.gridRowSpan * cellHeightPx + (tgt.gridRowSpan - 1) * gapPx
-    val tgtCx    = tgt.gridCol * colStride + tgtW / 2f
-    val tgtCy    = tgt.gridRow * rowStride + tgtH / 2f
-    val dx       = fingerX - tgtCx
-    val dy       = fingerY - tgtCy
-    val threshold = minOf(cellWidthPx, cellHeightPx) * 0.3f
-    return if (dx * dx + dy * dy <= threshold * threshold) PanelGhostState.COMPOUND
-           else PanelGhostState.DISPLACE
-}
-
-/**
- * Returns the ID of the single panel that overlaps the given position, or null
- * if the overlap count is not exactly 1.
- */
 private fun panelDisplaceTargetFor(
     movingId : Long,
     col      : Int, row     : Int,
     colSpan  : Int, rowSpan : Int,
     panels   : List<com.eumeter.app.domain.model.PanelWithMetrics>,
-): Long? {
-    val overlapping = panels.filter { p ->
-        if (p.panel.id == movingId) return@filter false
-        val cp = col < p.panel.gridCol + p.panel.gridColSpan && col + colSpan > p.panel.gridCol
-        val rp = row < p.panel.gridRow + p.panel.gridRowSpan && row + rowSpan > p.panel.gridRow
-        cp && rp
-    }
-    return if (overlapping.size == 1) overlapping[0].panel.id else null
-}
+): Long? = com.eumeter.ui.grid.GridEdit.displaceTargetFor(
+    movingId, col, row, colSpan, rowSpan, panels.toGridBoxes(),
+)
 
-/**
- * For a panel being resized to (finCs, finRs) at (pcol, prow), returns the list of
- * (panelId, newCol, newRow) for every panel that must be displaced to make room.
- * Panels are moved to the nearest free cell outside the resized footprint.
- */
 private fun panelResizePushFor(
     resizePanelId : Long,
     pcol          : Int, prow  : Int,
     finCs         : Int, finRs : Int,
     panels        : List<com.eumeter.app.domain.model.PanelWithMetrics>,
-): List<Triple<Long, Int, Int>> {
-    val G = com.eumeter.ui.grid.GRID_COLUMNS
-    val overlapping = panels.filter { p ->
-        if (p.panel.id == resizePanelId) return@filter false
-        val cp = pcol < p.panel.gridCol + p.panel.gridColSpan && pcol + finCs > p.panel.gridCol
-        val rp = prow < p.panel.gridRow + p.panel.gridRowSpan && prow + finRs > p.panel.gridRow
-        cp && rp
-    }
-    if (overlapping.isEmpty()) return emptyList()
-
-    // Build occupied set: all panels except the resized one and those being displaced.
-    val occupied = mutableSetOf<Pair<Int, Int>>()
-    panels.forEach { p ->
-        if (p.panel.id == resizePanelId) return@forEach
-        if (overlapping.any { it.panel.id == p.panel.id }) return@forEach
-        for (r in 0 until p.panel.gridRowSpan)
-            for (c in 0 until p.panel.gridColSpan)
-                occupied.add((p.panel.gridCol + c) to (p.panel.gridRow + r))
-    }
-    // Reserve the resized panel's new footprint.
-    for (r in 0 until finRs) for (c in 0 until finCs) occupied.add((pcol + c) to (prow + r))
-
-    val result = mutableListOf<Triple<Long, Int, Int>>()
-    overlapping.forEach { pwm ->
-        val p  = pwm.panel
-        val cs = p.gridColSpan; val rs = p.gridRowSpan
-        var bestDist = Int.MAX_VALUE
-        var freeCol = 0; var freeRow = 0
-        for (row in 0..999) {
-            for (col in 0..(G - cs)) {
-                val fits = (0 until rs).all { dr -> (0 until cs).all { dc -> ((col + dc) to (row + dr)) !in occupied } }
-                if (fits) {
-                    val dist = kotlin.math.abs(col - p.gridCol) + kotlin.math.abs(row - p.gridRow)
-                    if (dist < bestDist) { bestDist = dist; freeCol = col; freeRow = row }
-                }
-            }
-            if (row - p.gridRow > bestDist) break
-        }
-        result.add(Triple(p.id, freeCol, freeRow))
-        // Mark the displaced panel's new position as occupied for subsequent pushes.
-        for (r in 0 until rs) for (c in 0 until cs) occupied.add((freeCol + c) to (freeRow + r))
-    }
-    return result
-}
+): List<Triple<Long, Int, Int>> = com.eumeter.ui.grid.GridEdit.resizePushesFor(
+    resizePanelId, pcol, prow, finCs, finRs, panels.toGridBoxes(),
+)
 
 // ── Edit-mode folder popup ────────────────────────────────────────────────────────────────────
 // Appears anchored below a compound panel when it is tapped in edit mode.
@@ -3310,7 +3377,13 @@ private fun EditFolderPopup(
         val childEntries = pwm.childPanels.map { c ->
             val childName = runCatching {
                 org.json.JSONObject(c.panel.displayConfig).optString("panelName", "")
-            }.getOrDefault("").ifBlank { c.metrics.firstOrNull()?.label() ?: "Panel" }
+            }.getOrDefault("").ifBlank {
+                c.metrics.firstOrNull()?.label() ?: if (runCatching {
+                        org.json.JSONObject(c.panel.displayConfig)
+                            .optLong("roomDoorFor", -1L) > 0
+                    }.getOrDefault(false)
+                ) "Room" else "Panel"
+            }
             FolderEntry(c.panel.id, true, childName, c.panel.positionInParent)
         }
         mutableStateOf((metricEntries + childEntries).sortedBy { it.pos })
@@ -3376,6 +3449,15 @@ private fun EditFolderPopup(
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
                 modifier = Modifier.padding(bottom = 8.dp),
             )
+            Column(
+                Modifier.then(
+                    if (order.size > 8) {
+                        Modifier
+                            .heightIn(max = 420.dp)
+                            .verticalScroll(rememberScrollState())
+                    } else Modifier,
+                ),
+            ) {
             order.forEachIndexed { visIndex, entry ->
                 val isDragging = dragIndex == visIndex
                 // Compute where the dragged row would land and shift others to make room.
@@ -3513,6 +3595,7 @@ private fun EditFolderPopup(
                             },
                     )
                 }
+            }
             }
             HorizontalDivider(modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
             Row(
@@ -3791,7 +3874,15 @@ private fun RoomParamsDialog(
         onDismissRequest = onDismiss,
         title            = { Text("${room.name} — new session") },
         text             = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            // MUST SCROLL — same defect, same fix, as the room-settings
+            // dialog below: one block per prompt, unbounded, and everything
+            // past the dialog's cap was unreachable while the confirm
+            // button stayed live. Starting a session could silently skip
+            // the prompts the user never saw.
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+            ) {
                 prompts.forEach { prompt ->
                     val label   = prompt.substringBefore(":").trim()
                     val options = prompt.substringAfter(":", "").split("|")
@@ -3922,7 +4013,19 @@ private fun RoomSettingsDialog(
         onDismissRequest = onDismiss,
         title            = { Text("Room settings") },
         text             = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            // THIS COLUMN MUST SCROLL. It holds the name, the colour, tags,
+            // the start survey, sharing, capture scope, the session rules and
+            // archive/delete — far taller than a dialog on a phone. Without a
+            // scroll it is not merely awkward, it is CLIPPED: everything from
+            // roughly the survey block downwards simply could not be reached,
+            // which is how the per-kind capture-scope choice (super-room / in
+            // room / both) came to look like it had been removed from the app.
+            // It was there the whole time, below the fold, with no way to get
+            // to it.
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+            ) {
                 OutlinedTextField(
                     value         = name,
                     onValueChange = { name = it },
@@ -4191,4 +4294,60 @@ private fun RoomSettingsDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+/**
+ * A GENTLE NUDGE at the top of Home when nothing is carrying the record.
+ *
+ * eusync on Android runs no service of its own — its process being dead
+ * between WorkManager runs is HEALTHY, so "closed" cannot mean "no
+ * process". The honest phone signals are: never set up (installed but no
+ * carry ever reported), or gone quiet for a long time (its own quick pass
+ * runs every 15 minutes, so a day of silence means stopped or restricted —
+ * the force-stop / battery-manager cases). Both get one small line and the
+ * one-tap fix; neither wears the error colour, because nothing recorded is
+ * ever at risk — it just isn't travelling yet.
+ */
+@Composable
+private fun EusyncClosedNudge() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val installed = remember {
+        runCatching {
+            context.packageManager.getPackageInfo("com.eumeter.eusync", 0)
+        }.isSuccess
+    }
+    if (!installed) return // Settings owns the not-installed story.
+    val lastCarry by androidx.compose.runtime.produceState(Long.MAX_VALUE) {
+        while (true) {
+            value = context
+                .getSharedPreferences("eusync_status", android.content.Context.MODE_PRIVATE)
+                .getLong("at", 0L)
+            kotlinx.coroutines.delay(5_000)
+        }
+    }
+    val neverCarried = lastCarry == 0L
+    val staleDay = lastCarry in 1 until System.currentTimeMillis() - 24 * 60 * 60_000L
+    if (!neverCarried && !staleDay) return
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+    ) {
+        Text(
+            text = if (neverCarried) {
+                "eusync isn't carrying yet — your record stays on this phone."
+            } else {
+                "eusync hasn't carried in over a day — it may have been stopped."
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = {
+            context.packageManager
+                .getLaunchIntentForPackage("com.eumeter.eusync")
+                ?.let { context.startActivity(it) }
+        }) {
+            Text("Open eusync", style = MaterialTheme.typography.labelSmall)
+        }
+    }
 }

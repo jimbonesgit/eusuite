@@ -3,6 +3,7 @@ package com.eumeter.eusync
 import android.accounts.Account
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -89,6 +90,48 @@ class MainActivity : ComponentActivity() {
         EusyncWorker.schedule(this)
         // Opening the app is its own trigger: a full pass, once.
         EusyncWorker.scheduleOnOpen(this)
+
+        // THE ONE THING EUSYNC NEEDS A PERMISSION FOR: being able to say
+        // "syncing has stopped and needs you". This app is supposed to be
+        // invisible, which means the rare moment it CANNOT carry on alone is
+        // the moment it must be able to reach the user — and without this
+        // grant that message goes nowhere. Asked here, on an open app, once;
+        // declining costs only the message, never the syncing.
+        //
+        // Before the revive bail-out below, so a fresh install that happens
+        // to be opened by a revive still gets asked exactly once.
+        if (Build.VERSION.SDK_INT >= 33) {
+            val granted = checkSelfPermission(
+                android.Manifest.permission.POST_NOTIFICATIONS,
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                runCatching {
+                    requestPermissions(
+                        arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 4711,
+                    )
+                }
+            }
+        }
+
+        // OPENED ONLY TO BE REVIVED. eumeter noticed the record had gone
+        // days written-but-not-carried — the signature of a force-stop,
+        // which blocks the broadcasts that would otherwise have healed
+        // things — and launched this app, because launching is the only
+        // thing that clears a stopped app's flag.
+        //
+        // The scheduling above has already done the entire job: the schedule
+        // is re-asserted and a full pass is queued. Nobody asked to LOOK at
+        // eusync, so it does not stay — it hands the screen straight back to
+        // where the user actually was. finish() rather than a launch intent,
+        // so eumeter is simply revealed underneath rather than restarted: no
+        // flicker, no lost place, no second copy on the back stack.
+        //
+        // Bailing out before setContent means this path never draws a frame.
+        if (intent?.getBooleanExtra("eusync_revive", false) == true) {
+            finish()
+            return
+        }
+
         setContent {
             EusyncTheme {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -1250,7 +1293,10 @@ private fun EusyncApp(store: EusyncStore) {
                 )
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                     Text(
                         if (changingCarrier) {
                             "Pick the new place. Your record on this phone is never " +
@@ -1554,6 +1600,55 @@ private fun HomeScreen(
         }
 
         StatusLines(busy, error)
+
+        // ── Android is holding eusync back ───────────────────────────────
+        //
+        // The single biggest reason a correctly-configured install still
+        // fails to carry anything on its own. eusync is meant to be an app
+        // you set up once and forget, which means it lives permanently in
+        // the background — exactly the profile Android's battery management treats
+        // as a candidate for deferring into never. All the scheduling in the
+        // world cannot outrun a restriction, and the restriction is
+        // invisible unless someone goes looking for it.
+        //
+        // Shown only when it is ACTUALLY set, and it takes you straight to
+        // the screen that fixes it rather than describing where to look.
+        val restrictCtx = LocalContext.current
+        var restricted by remember {
+            mutableStateOf(Net.backgroundRestricted(restrictCtx))
+        }
+        if (restricted) {
+            SectionCard {
+                Text(
+                    "Android is restricting eusync",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = EuColors.WarmError,
+                )
+                Hint(
+                    "Background syncing is being held back, so your record may " +
+                        "sit unsent for days. Allow eusync to run in the " +
+                        "background and it will carry on its own from then on.",
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = {
+                        runCatching {
+                            restrictCtx.startActivity(
+                                android.content.Intent(
+                                    android.provider.Settings
+                                        .ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    android.net.Uri.parse(
+                                        "package:" + restrictCtx.packageName,
+                                    ),
+                                ),
+                            )
+                        }
+                    }) { Text("Open settings") }
+                    TextButton(onClick = {
+                        restricted = Net.backgroundRestricted(restrictCtx)
+                    }) { Text("Re-check") }
+                }
+            }
+        }
 
         // ── Removed from this record ─────────────────────────────────────
         // The loudest thing on the screen, because every sync from here on
@@ -2188,6 +2283,23 @@ private fun HomeScreen(
                         }
                     }
                     if (e.ok) {
+                        // WHAT IT WAS, before which files it was in. The file
+                        // list describes the transport; this describes the
+                        // day. Same shared reader as the desktop, so both
+                        // devices word a sync identically.
+                        e.digest?.let { d ->
+                            Text(
+                                "Changes",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = EuColors.GoldBright,
+                            )
+                            Text(
+                                d,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = EuColors.OnSurfaceWarm,
+                            )
+                            Spacer(Modifier.height(6.dp))
+                        }
                         files("Brought down to this device", e.pulled, e.pulledCount, EuColors.GoldBright)
                         files("Sent up from this device", e.pushed, e.pushedCount, EuColors.GoldBright)
                         files(
@@ -2254,7 +2366,10 @@ private fun HomeScreen(
             onDismissRequest = { showIdentity = false },
             title = { Text("Names & identity") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                     Hint(
                         "Names live here in eusync — eumeter itself stays " +
                             "nameless. The default name is what rooms suggest; " +
@@ -2820,7 +2935,10 @@ private fun WebDavSetupDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Text(
                     "Any WebDAV folder works (Nextcloud, most storage providers). " +
                         "The folder is created if it doesn't exist.",

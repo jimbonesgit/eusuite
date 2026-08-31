@@ -1,64 +1,66 @@
 package com.eumeter.ui.model
 
 /**
- * A TIME WHEEL THAT CARRIES.
+ * A TIME WHEEL IS A GEAR (Jim: "it just is a gear with 60 rotation reset").
  *
- * Scrolling a minute column past :59 should reach the next hour, the way a
- * real clock does and the way Google Maps' picker does — not stop dead at the
- * end of the list and leave the user to go and fix the hour by hand. The
- * common edit is nudging a few minutes across an hour boundary, which is
- * exactly the case a hard stop makes worst.
+ * The previous design rendered three laps of the values with a "home"
+ * position in the middle, guessed how a settled scroll related to the value
+ * the column used to show, and snapped the wheel back home after every
+ * carry. Three real bugs lived in that: the guess compared against a STALE
+ * previous value (so a scroll from :01 could "carry" some arbitrary
+ * distance), the snap-home was an instant visible jump, and the whole
+ * settle/laps arithmetic existed only to serve the home position nobody
+ * needed.
  *
- * The wheel renders three laps of its values (one below, the real range, one
- * above), so scrolling off either end is physically possible. Where the
- * scroll lands is then translated here into either a plain new value or a
- * signed number of STEPS to add — and adding is what makes it correct, since
- * Calendar already knows that a minute past 23:59 is tomorrow.
+ * A gear has none of those parts. The strip is effectively endless — many
+ * laps of the values — and:
  *
- * Kept out of the composable and away from Android so it can be tested:
- * off-by-one here is a picker that silently records the wrong time.
+ *  - the VALUE is the physical position, mod the tooth count. Nothing to
+ *    reconcile, nothing to guess: what the centre row shows IS the value;
+ *  - a settled scroll reports HOW FAR THE GEAR TURNED since it last rested
+ *    (plain index difference). Turning +3 from :58 lands on :01 with the
+ *    hour up one — Calendar.add() already knows that, all the way through
+ *    days, months and DST;
+ *  - the gear NEVER snaps home, because there is no home. It rests where
+ *    the finger left it, exactly like the picker in every modern app.
+ *
+ * Pure arithmetic, kept out of the composable so it stays under test: an
+ * off-by-one here silently records the wrong time.
  */
-object WheelCarry {
-
-    /** What a settled scroll means. */
-    sealed interface Result {
-        /** The scroll stayed inside the real range: just this value. */
-        data class Value(val index: Int) : Result
-        /** The scroll went past an end: add this many steps to the unit. */
-        data class Carry(val steps: Int) : Result
-        /** Nothing moved. */
-        data object None : Result
-    }
+object WheelGear {
 
     /**
-     * Read a settled wheel position.
-     *
-     * @param rawIndex where the scroll came to rest, in the padded list
-     * @param size how many real values the column has (24, 60, …)
-     * @param selected the value the column showed before this scroll
-     * @param carry false for columns that must not roll (day, month, year)
+     * How many laps an endless column renders. Odd, so a middle lap exists
+     * to start in; large enough that no human scrolls to an edge (at 60
+     * values a lap, reaching an end takes tens of thousands of flicks), and
+     * far below anything LazyColumn would notice — items are virtual.
      */
-    fun settle(rawIndex: Int, size: Int, selected: Int, carry: Boolean): Result {
-        if (size <= 0) return Result.None
-        if (!carry) {
-            val idx = rawIndex.coerceIn(0, size - 1)
-            return if (idx == selected) Result.None else Result.Value(idx)
-        }
-        // The real range sits one lap in, so subtracting the pad gives a
-        // position relative to it: negative below, >= size above.
-        val rel = rawIndex - size
-        val laps = Math.floorDiv(rel, size)
-        val value = Math.floorMod(rel, size)
-        return when {
-            // Past an end: the distance travelled IS the carry. Going from
-            // :58 to a landing of :01 one lap up is +3 minutes, not -57.
-            laps != 0 -> Result.Carry((value - selected) + laps * size)
-            value != selected -> Result.Value(value)
-            else -> Result.None
-        }
-    }
+    const val LAPS = 2001
 
-    /** Where a value sits in the padded list — the middle lap. */
-    fun indexOf(value: Int, size: Int, carry: Boolean): Int =
-        if (carry) value + size else value
+    /** Total rendered rows for a column of [size] values. */
+    fun itemCount(size: Int, endless: Boolean): Int =
+        if (endless) size * LAPS else size
+
+    /** Where value [value] sits at first composition — the middle lap. */
+    fun startIndex(value: Int, size: Int, endless: Boolean): Int =
+        if (endless) size * (LAPS / 2) + value.coerceIn(0, size - 1)
+        else value.coerceIn(0, size - 1)
+
+    /** The value a rendered row shows: position mod the tooth count. */
+    fun valueAt(index: Int, size: Int, endless: Boolean): Int =
+        if (endless) Math.floorMod(index, size) else index.coerceIn(0, size - 1)
+
+    /**
+     * The shortest rotation that turns a gear resting at [restIndex] until
+     * it shows [targetValue] — for when ANOTHER wheel changed this one's
+     * value (seconds carrying into minutes, minutes into hours). Signed
+     * steps in (-size/2, size/2]: the gear visibly ticks over the few teeth
+     * it actually moved, instead of teleporting.
+     */
+    fun align(restIndex: Int, size: Int, targetValue: Int): Int {
+        var d = targetValue.coerceIn(0, size - 1) - Math.floorMod(restIndex, size)
+        if (d > size / 2) d -= size
+        if (d < -size / 2) d += size
+        return restIndex + d
+    }
 }

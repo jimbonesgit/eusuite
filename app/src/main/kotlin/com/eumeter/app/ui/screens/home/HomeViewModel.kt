@@ -884,6 +884,20 @@ class HomeViewModel @Inject constructor(
                     }
                 }
             }
+            // NESTED DOORS ARE SACRED: removing a compound must never take a
+            // room's door down with it. Every door in the subtree detaches
+            // back onto the grid before the panel goes.
+            suspend fun detachDoors(p: com.eumeter.app.domain.model.PanelWithMetrics) {
+                p.childPanels.forEach { c ->
+                    val cDoor = c.metrics.isEmpty() && runCatching {
+                        org.json.JSONObject(c.panel.displayConfig)
+                            .optLong("roomDoorFor", -1L) > 0
+                    }.getOrDefault(false)
+                    if (cDoor) panelRepository.detachChildPanel(c.panel.id)
+                    else detachDoors(c)
+                }
+            }
+            detachDoors(pwm)
             // Collect ALL metric IDs in this panel's subtree (direct + nested children).
             val idsInSubtree = pwm.allMetricIds()
             // Metrics that exist in at least one other panel (including other nested panels)
@@ -1035,6 +1049,8 @@ class HomeViewModel @Inject constructor(
     )
 
     private var lastMergeUndo: MergeUndoState? = null
+    /** Set instead of [lastMergeUndo] when the merge NESTED the mover. */
+    private var lastNestUndo: Long? = null
 
     /**
      * Merges all metrics from [movingId] into [targetId], then deletes [movingId].
@@ -1050,12 +1066,25 @@ class HomeViewModel @Inject constructor(
             val movingPwm = allPwm.firstOrNull { it.panel.id == movingId } ?: return@launch
             val targetPwm = allPwm.firstOrNull { it.panel.id == targetId } ?: return@launch
 
-            val movingIsCompound = movingPwm.metrics.size > 1 || movingPwm.childPanels.isNotEmpty()
+            // A door has no metrics: the flat-merge path below would carry
+            // nothing over and then DELETE the door panel. Doors always
+            // nest — that is how a door joins a compound and survives it.
+            val movingIsDoor = movingPwm.metrics.isEmpty() && runCatching {
+                org.json.JSONObject(movingPwm.panel.displayConfig)
+                    .optLong("roomDoorFor", -1L) > 0
+            }.getOrDefault(false)
+            val movingIsCompound = movingPwm.metrics.size > 1 ||
+                movingPwm.childPanels.isNotEmpty() || movingIsDoor
             if (movingIsCompound) {
                 panelRepository.nestPanelInside(movingId, targetId)
+                // The undo chip must undo THIS nest — never replay an older
+                // flat-merge's stored undo.
+                lastMergeUndo = null
+                lastNestUndo = movingId
                 return@launch
             }
 
+            lastNestUndo = null
             lastMergeUndo = MergeUndoState(
                 deletedPanel           = movingPwm.panel,
                 deletedPanelMetricIds  = movingPwm.metrics.map { it.id },
@@ -1071,6 +1100,11 @@ class HomeViewModel @Inject constructor(
 
     /** Undoes the last compound (merge) action. No-op if there is nothing to undo. */
     fun undoLastMerge() {
+        lastNestUndo?.let { childId ->
+            lastNestUndo = null
+            viewModelScope.launch { panelRepository.detachChildPanel(childId) }
+            return
+        }
         val undo = lastMergeUndo ?: return
         lastMergeUndo = null
         viewModelScope.launch {
@@ -1406,6 +1440,127 @@ class HomeViewModel @Inject constructor(
 
     // ── Edit mode ──────────────────────────────────────────────────────────
 
+    // ── Add-to-room (drag a panel onto a door — the informed flow) ──────
+    /** Everything the dialog needs, resolved at request time so the UI
+     *  layer does no lookups of its own. */
+    data class AddToRoomRequest(
+        val panelId: Long,
+        val roomId: Long,
+        val roomName: String,
+        val panelLabel: String,
+        val metricIds: List<Long>,
+        /** Set when the panel holds exactly one metric — the only shape
+         *  that can be MOVED into a room. */
+        val singleMetricId: Long?,
+        /** Room is shared or joined — the visibility warnings apply. */
+        val shared: Boolean,
+        /** The door (or door-holding compound) panel that was dropped on. */
+        val doorPanelId: Long,
+        /** True when the target is the bare door — the compound outcome
+         *  then nests the DOOR into the dropped panel, not the reverse. */
+        val targetIsPureDoor: Boolean,
+    )
+
+    private val _addToRoomRequest = MutableStateFlow<AddToRoomRequest?>(null)
+    val addToRoomRequest: StateFlow<AddToRoomRequest?> = _addToRoomRequest.asStateFlow()
+
+    fun clearAddToRoom() { _addToRoomRequest.value = null }
+
+    /** A panel was dropped on a room's door. Resolve the facts and put the
+     *  question to the person — nothing moves until they answer. */
+    fun requestAddToRoom(panelId: Long, roomId: Long, doorPanelId: Long) {
+        viewModelScope.launch {
+            val all = panelRepository.observePanelsWithMetrics().first()
+            val pwm = all.firstOrNull { it.panel.id == panelId } ?: return@launch
+            // Spacers and bare doors have nothing to offer a room. A compound
+            // holding ONLY child panels still gets the dialog — its compound
+            // option is real; window/move need direct metrics and hide.
+            if (pwm.metrics.isEmpty() && pwm.childPanels.isEmpty()) return@launch
+            val doorPwm = all.firstOrNull { it.panel.id == doorPanelId }
+            val room = roomDao.getRoomById(roomId) ?: return@launch
+            // Shared = marked shared, configured live-shared, or joined —
+            // err toward TRUE: over-warning is a nuisance, under-warning is
+            // a breach of the "fully informed" rule.
+            val sharedMarks = runCatching {
+                settingsDataStore.sharedRoomUids.first()
+            }.getOrDefault(emptySet())
+            val cfgShared = runCatching {
+                org.json.JSONObject(room.config).optBoolean("sharedLive", false)
+            }.getOrDefault(true)
+            _addToRoomRequest.value = AddToRoomRequest(
+                panelId = panelId,
+                roomId = roomId,
+                roomName = room.name,
+                panelLabel = pwm.metrics.firstOrNull()?.label() ?: "panel",
+                metricIds = pwm.metrics.map { it.id },
+                singleMetricId = pwm.metrics.singleOrNull()?.id,
+                shared = cfgShared || room.uid in sharedMarks,
+                doorPanelId = doorPanelId,
+                targetIsPureDoor = doorPwm != null && doorPwm.metrics.isEmpty() &&
+                    doorPwm.childPanels.isEmpty(),
+            )
+        }
+    }
+
+    /** The WINDOW outcome: super-room panels in the room, metric stays
+     *  personal — the room never owns it. */
+    fun addRoomWindowPanels(req: AddToRoomRequest) {
+        viewModelScope.launch {
+            var maxRow = panelRepository.observePanelsWithMetrics().first()
+                .filter { it.panel.roomId == req.roomId && it.panel.parentPanelId == null }
+                .maxOfOrNull { it.panel.gridRow + it.panel.gridRowSpan } ?: 0
+            req.metricIds.forEach { metricId ->
+                panelRepository.insertPanel(
+                    com.eumeter.app.domain.model.Panel(
+                        gridCol = 0, gridRow = maxRow,
+                        gridColSpan = 2, gridRowSpan = 2, gridPage = 0,
+                        roomId = req.roomId,
+                        displayConfig = org.json.JSONObject().put("superRoom", true).toString(),
+                    ),
+                    listOf(metricId),
+                )
+                maxRow += 2
+            }
+            _addToRoomRequest.value = null
+        }
+    }
+
+    /** The MOVE outcome: an in-room panel makes the metric ROOM-OWNED —
+     *  the next backup's separation strip moves the metric and its whole
+     *  history into the room's folder. The home panel goes with it (the
+     *  archive ⇔ home agreement rule: a metric that left the personal
+     *  record must not keep a live panel claiming otherwise). */
+    fun moveMetricPanelToRoom(req: AddToRoomRequest) {
+        val metricId = req.singleMetricId ?: return
+        viewModelScope.launch {
+            val maxRow = panelRepository.observePanelsWithMetrics().first()
+                .filter { it.panel.roomId == req.roomId && it.panel.parentPanelId == null }
+                .maxOfOrNull { it.panel.gridRow + it.panel.gridRowSpan } ?: 0
+            panelRepository.insertPanel(
+                com.eumeter.app.domain.model.Panel(
+                    gridCol = 0, gridRow = maxRow,
+                    gridColSpan = 2, gridRowSpan = 2, gridPage = 0,
+                    roomId = req.roomId,
+                    displayConfig = "{}",
+                ),
+                listOf(metricId),
+            )
+            removePanel(req.panelId, skipDoorPrompt = true)
+            _addToRoomRequest.value = null
+        }
+    }
+
+    /** The COMPOUND outcome of a door drop: the panels join on the home
+     *  grid and NOTHING enters the room. Dropped on a bare door, the DOOR
+     *  nests into the dropped panel (nesting into a door would hide it
+     *  behind its own face); dropped on a door-holding compound, the
+     *  dropped panel joins that compound like any centre-drop. */
+    fun compoundWithDoor(req: AddToRoomRequest) {
+        if (req.targetIsPureDoor) mergePanelInto(req.doorPanelId, req.panelId)
+        else mergePanelInto(req.panelId, req.doorPanelId)
+        _addToRoomRequest.value = null
+    }
+
     private val _editModeActive = MutableStateFlow(false)
     val editModeActive: StateFlow<Boolean> = _editModeActive.asStateFlow()
 
@@ -1421,6 +1576,20 @@ class HomeViewModel @Inject constructor(
 
     private fun markRecentlyLogged(metricId: Long, entryId: Long) {
         recordLastEntry(metricId, entryId)
+        // A CAPTURE IS A CHANGE WORTH CARRYING. Every other push in the app
+        // hangs off a lifecycle or navigation moment — opening, leaving,
+        // closing a note, exiting a room — so tapping a counter or sliding a
+        // value while simply sitting on the grid wrote to the database and
+        // stopped there. The record only reached the folder when the app was
+        // next closed, which is what made syncing look like it was waiting
+        // for the user to switch apps.
+        //
+        // Cheap enough to sit on this path: quickPush.request returns at once
+        // when nothing is newer than the journal's watermark, and holds its
+        // own 5-second floor besides, so a burst of taps costs one append.
+        // The pushPending guard below keeps even the call itself off the
+        // per-tap path while a push is already coming.
+        schedulePushAfterCapture()
         _recentlyLoggedMetricIds.value = _recentlyLoggedMetricIds.value + metricId
         recentlyLoggedJobs[metricId]?.cancel()
         recentlyLoggedJobs[metricId] = viewModelScope.launch {
@@ -1431,6 +1600,27 @@ class HomeViewModel @Inject constructor(
             delay(50L)
             _recentlyLoggedMetricIds.value = _recentlyLoggedMetricIds.value - metricId
             recentlyLoggedJobs.remove(metricId)
+        }
+    }
+
+    /** One pending post-capture push at a time. */
+    private var pushJob: Job? = null
+
+    /**
+     * Carry what was just captured, shortly.
+     *
+     * DELIBERATELY NOT IMMEDIATE. Capturing comes in bursts — ticking four
+     * things off a grid in ten seconds is the ordinary way this app is used —
+     * and each push wakes eusync's process. Waiting a few seconds for the
+     * burst to finish turns those four wakeups into one, and still gets the
+     * entries onto the other device long before the foreground ticker or
+     * closing the app would have.
+     */
+    private fun schedulePushAfterCapture() {
+        pushJob?.cancel()
+        pushJob = viewModelScope.launch {
+            delay(8_000L)
+            quickPush.request("capture")
         }
     }
 

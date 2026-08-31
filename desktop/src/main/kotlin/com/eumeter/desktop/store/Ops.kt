@@ -4,6 +4,8 @@ import com.eumeter.desktop.model.T
 import com.eumeter.ui.model.toConfigJson
 import com.eumeter.desktop.model.isLive
 import com.eumeter.desktop.model.lngOrNull
+import com.eumeter.desktop.model.strOrNull
+import com.eumeter.desktop.model.timestampMs
 import com.eumeter.desktop.model.nowTz
 import org.json.JSONObject
 
@@ -13,6 +15,23 @@ import org.json.JSONObject
  * included, so the phone's ingestion never has to guess a reference).
  */
 object Ops {
+
+    /**
+     * SESSION LINK — the phone's rule (LogMetricEntryUseCase): anything
+     * recorded live while a room has a session running BELONGS to that
+     * session, by explicit id, never by a time-window join. On the desktop
+     * a room-mode store IS that room's record, so "metric belongs to the
+     * room" is true by construction; only "is a session running" remains.
+     * Written as the portable `sessionUid` twin — the numeric sessionId is a
+     * per-device autoincrement the phone resolves on ingest.
+     */
+    private fun JSONObject.stampSession(store: DesktopStore): JSONObject {
+        if (!store.roomMode) return this
+        activeSession(store)?.optString("uid")?.takeIf { it.isNotBlank() }?.let {
+            put("sessionUid", it)
+        }
+        return this
+    }
 
     private fun JSONObject.stampCapture(): JSONObject {
         val (offMin, zone) = nowTz()
@@ -315,6 +334,7 @@ object Ops {
         stampCapture()
         put("metricId", metric.optLong("id"))
         put("metricUid", metric.optString("uid"))
+        stampSession(store)
         valueNumeric?.let { put("valueNumeric", it) }
         valueInt?.let { put("valueInt", it) }
         valueBool?.let { put("valueBool", it) }
@@ -337,16 +357,46 @@ object Ops {
         parents: List<String> = emptyList(),
         /** The entry's own title, logged with the version that carries it. */
         note: String? = null,
-    ): JSONObject = store.newRow(T.ENTRIES) {
+        /** The period's TAGS, riding every version exactly as on the phone
+         *  (NoteEditorViewModel._periodTags). Dropped here, a desktop save
+         *  silently stripped the tags off the note's newest version. */
+        tags: String? = null,
+    ): JSONObject {
+        // AN IDENTICAL SAVE IS A NO-OP. Two presses of a Save button that
+        // gave no feedback wrote two IDENTICAL versions two seconds apart —
+        // twins with the same parent, which the version graph then reported
+        // as a fork, and the editor presented as a conflict over a note
+        // whose two "sides" were the same words. A save that changes
+        // nothing — same text, same title, same parents as the newest
+        // version — records nothing.
+        val newest = store.rows(T.ENTRIES)
+            .filter {
+                it.isLive && it.optString("metricUid") == metric.optString("uid") &&
+                    !it.optBoolean("isReset") && !it.optBoolean("isSummary")
+            }
+            .maxByOrNull { it.timestampMs }
+        if (newest != null &&
+            (newest.strOrNull("valueText") ?: "") == text &&
+            (newest.strOrNull("note") ?: "") == (note?.trim() ?: "") &&
+            (newest.strOrNull("tags") ?: "") == (tags?.trim() ?: "") &&
+            com.eumeter.app.domain.sync.VersionGraph.parentsOf(newest.strOrNull("basedOnUids"))
+                .toSet() == parents.toSet()
+        ) {
+            return newest
+        }
+        return store.newRow(T.ENTRIES) {
         stampCapture()
         put("metricId", metric.optLong("id"))
         put("metricUid", metric.optString("uid"))
         put("valueText", text)
+        stampSession(store)
         if (!note.isNullOrBlank()) put("note", note.trim())
+        if (!tags.isNullOrBlank()) put("tags", tags.trim())
         com.eumeter.app.domain.sync.VersionGraph.parentsCsv(parents)?.let { put("basedOnUids", it) }
         put("isSummary", false)
         put("isReset", false)
         put("isBackfill", false)
+        }
     }
 
     /**
@@ -364,15 +414,30 @@ object Ops {
         text: String,
         parents: List<String> = emptyList(),
         note: String? = null,
+        tags: String? = null,
     ) {
-        if (text.isNotBlank()) appendStandingVersion(store, metric, text, parents, note)
+        val submitted =
+            if (text.isNotBlank()) appendStandingVersion(store, metric, text, parents, note, tags)
+            else null
         store.newRow(T.ENTRIES) {
             stampCapture()
+            // STRICTLY AFTER the submitted version — the phone writes the
+            // reset at t+1 for this reason. Period scoping counts a stamp
+            // equal to the boundary as the NEW period, so a reset sharing
+            // the version's millisecond would file the submitted text under
+            // the period that follows it.
+            submitted?.let { v ->
+                val after = v.optLong("timestamp") + 1
+                if (optLong("timestamp") < after) put("timestamp", after)
+            }
             put("metricId", metric.optLong("id"))
             put("metricUid", metric.optString("uid"))
             put("isSummary", false)
             put("isReset", true)
             put("isBackfill", false)
+            // The phone marks a hand submit with note="submit"; its History
+            // reads that to say "Submitted" rather than "Auto-submit · reset".
+            put("note", "submit")
         }
     }
 }

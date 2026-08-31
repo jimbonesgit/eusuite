@@ -47,6 +47,20 @@ object Net {
      * transient and worth retrying). [background] = no UI in front (worker
      * runs): only then do Data Saver and background restrictions apply.
      */
+    /**
+     * Is Android holding this app back in the background?
+     *
+     * Separated from [problem] so a SCREEN can ask it too. [problem] answers
+     * "why did this run fail", which is a question only a failing run asks —
+     * and a restriction is precisely the condition where runs stop happening
+     * at all, so nothing was ever left to notice it.
+     */
+    fun backgroundRestricted(context: Context): Boolean = runCatching {
+        android.os.Build.VERSION.SDK_INT >= 28 &&
+            context.getSystemService(android.app.ActivityManager::class.java)
+                ?.isBackgroundRestricted == true
+    }.getOrDefault(false)
+
     fun problem(context: Context, background: Boolean): String? {
         val cm = manager(context) ?: return null
         val active = cm.activeNetwork

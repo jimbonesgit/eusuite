@@ -101,32 +101,108 @@ class EusyncWorker(
             }
             return Result.success()
         }
+        // ASK EUMETER FOR ANYTHING NEW, first — but only on the UNPROMPTED
+        // runs, the timers nobody is waiting on.
+        //
+        // eumeter keeps no scheduler: it writes its journal when something
+        // happens (opening, capturing, leaving, closing a note) and nothing
+        // otherwise. A phone left alone for days would therefore be carried
+        // punctually and carried STALE — eusync healthy, the record old.
+        // One broadcast fixes that, and eumeter answers it by appending
+        // whatever the database holds that the journal does not.
+        //
+        // Skipped when eumeter is the one who asked for this run (a request
+        // carries KEY_THOROUGH or a changed path or is the quick one-shot):
+        // it has just written, so asking it to write again is a wakeup for
+        // nothing. Only the periodic passes go through here.
+        if (isPeriodic()) {
+            runCatching {
+                applicationContext.sendBroadcast(
+                    android.content.Intent("com.eumeter.app.action.EUSYNC_FLUSH")
+                        .setPackage("com.eumeter.app")
+                        // eumeter's process is usually not alive between
+                        // runs, and Android drops broadcasts to a stopped
+                        // package unless the sender opts in — the same rule
+                        // that governs every message in the other direction.
+                        .addFlags(android.content.Intent.FLAG_INCLUDE_STOPPED_PACKAGES),
+                )
+            }
+            // Give it a moment to land and append. The carry is about to
+            // walk the folder either way, so waiting a beat costs nothing
+            // and is the difference between carrying today's rows and
+            // carrying them next cycle. If it does not answer in time the
+            // run proceeds regardless — nothing here depends on it.
+            kotlinx.coroutines.delay(3_000)
+        }
         val account = GoogleSignIn.getLastSignedInAccount(applicationContext)?.account
         var networkFailed = false
+        // Did anything actually break? A run that ends in failure must not
+        // report success: WorkManager's backoff is the only thing that
+        // retries a transient server error sooner than the next timer, and
+        // a permanent `success()` also means nothing can ever observe a
+        // FAILED state.
+        var anyFailed = false
         for (room in store.rooms()) {
             if (!room.mirrored) continue
             // Already stood down for this record: don't touch the network
-            // at all, and don't log a "failure" every cycle. The notice on
-            // screen is the standing explanation.
-            if (store.revoked(room.key) != null) continue
+            // at all, and don't log a "failure" every cycle.
+            //
+            // But DO say so once per run. The old comment said "the notice on
+            // screen is the standing explanation", and that assumed someone
+            // opens eusync — the whole point of this app is that they never
+            // have to. A revoked record was skipped in total silence forever,
+            // which looks exactly like a record that is up to date.
+            val rev = store.revoked(room.key)
+            if (rev != null) {
+                val who = rev.byName.takeIf { it.isNotBlank() }?.let { " by $it" } ?: ""
+                val why = "stopped syncing — this device was removed$who"
+                store.putRoom(room.copy(lastSyncNote = why))
+                reportToEumeter(
+                    applicationContext, false,
+                    if (room.kind == "main") why else "${room.name}: $why",
+                )
+                continue
+            }
+            // NO ACCOUNT = NOTHING CAN BE CARRIED, and silence about it is
+            // the worst possible answer. Signing out, clearing Play Services
+            // data, or a profile change all land here, and this used to skip
+            // the room without a word — so eusync went on running its timers
+            // faithfully, carrying nothing, while eumeter's last status still
+            // said "up to date". The network path above already reports its
+            // reason; this one must too.
+            if (room.recipe != "webdav" && account == null) {
+                if (room.kind == "main") {
+                    reportToEumeter(
+                        applicationContext, false,
+                        "not signed in — open eusync once to reconnect the account",
+                    )
+                }
+                store.putRoom(room.copy(lastSyncNote = "failed: not signed in"))
+                // Same class of problem as a consent bounce, same answer: it
+                // will never clear on its own, so say so once rather than
+                // retry in silence forever.
+                notifyNeedsAttention(applicationContext)
+                anyFailed = true
+                continue
+            }
             val endpoint: Endpoint = when (room.recipe) {
                 "webdav" -> WebDavClient(
                     baseUrl = room.endpoint.optString("url"),
                     user = room.endpoint.optString("user").takeIf { it.isNotBlank() },
                     secret = room.endpoint.optString("secret").takeIf { it.isNotBlank() },
                 )
-                else -> {
-                    val acct = account ?: continue
-                    DriveEndpoint(
-                        DriveClient(applicationContext, acct, background = true).rest,
-                        room.endpoint.optString("folderId"),
-                    )
-                }
+                else -> DriveEndpoint(
+                    DriveClient(applicationContext, account!!, background = true).rest,
+                    room.endpoint.optString("folderId"),
+                )
             }
             runCatching {
                 val result = RoomSync(applicationContext, endpoint, store, background = true)
                     .sync(
                         room, thorough = thorough, changedPath = changedPath, quick = quick,
+                        // Hand-asked and eumeter-triggered runs QUEUE behind
+                        // a sync already in flight; only the timers skip.
+                        waitIfBusy = !isPeriodic(),
                     )
                 store.putRoom(
                     room.copy(
@@ -138,19 +214,162 @@ class EusyncWorker(
                 // Colliding with a running sync is normal — skip quietly.
                 // A REAL failure must not leave the previous "up to date"
                 // note standing as if this run had worked.
-                if (e !is IllegalStateException) {
-                    store.putRoom(
-                        room.copy(
-                            lastSyncNote =
-                                "failed: " + Net.describeFailure(applicationContext, e, true),
-                        ),
-                    )
+                //
+                // The test is SyncBusyException, not IllegalStateException:
+                // the broad catch also swallowed a revocation, a vanished
+                // mirror folder and every write error, so those left the
+                // previous note standing and reported nothing — a record
+                // could stop syncing for good and still read "up to date".
+                if (e !is SyncBusyException) {
+                    val why = Net.describeFailure(applicationContext, e, true)
+                    store.putRoom(room.copy(lastSyncNote = "failed: $why"))
+                    // NEEDS A PERSON — the one failure class that will never
+                    // clear itself. Google has asked for consent again (a
+                    // password change, an access revocation, a scope or
+                    // policy change), and a worker cannot show Google's
+                    // screen. Left alone this retried every cycle forever
+                    // while reporting success, so syncing simply stopped and
+                    // nothing ever said so. This is the reason eusync holds
+                    // POST_NOTIFICATIONS: to be able to say "I need you" the
+                    // one time it is true.
+                    if (rootIsConsent(e)) notifyNeedsAttention(applicationContext)
+                    // TELL EUMETER. RoomSync reports failures that escape its
+                    // own try, but only for the main record — so a shared
+                    // room could be broken for months with the user's only
+                    // clue being a line inside eusync, an app they are not
+                    // supposed to need to open. Say which room it was.
+                    if (room.kind != "main") {
+                        reportToEumeter(
+                            applicationContext, false, "${room.name}: $why",
+                        )
+                    }
+                    anyFailed = true
                 }
                 if (isNetworkTrouble(e)) networkFailed = true
             }
         }
-        return if (networkFailed) Result.retry() else Result.success()
+        // HAS IT SIMPLY STOPPED? Every failure above is one this run could
+        // see. The dangerous case is the one no run can see, because no run
+        // is happening: a force-stop that cleared the schedule, an OEM
+        // "cleaner", a battery restriction that deferred the timers into
+        // never. eusync cannot notice its own absence — but the NEXT run,
+        // whenever it finally lands, can notice how long it has been.
+        //
+        // Checked only on the timers, and only for the main record, which is
+        // the one whose staleness actually costs the user something.
+        if (isPeriodic()) checkStaleness(store)
+
+        // Retry on any real failure, not only a network one. Offline is
+        // still the exception: there the NETWORK CONSTRAINT does the waiting
+        // for free, and a retry timer would only wake the phone to
+        // rediscover there is no network (see the note at the top).
+        return if (networkFailed || anyFailed) Result.retry() else Result.success()
     }
+
+    /**
+     * Warn when the record has not been carried for a long time.
+     *
+     * THREE DAYS, and once per stale spell rather than once per run — a
+     * warning that repeats every cycle is one the user turns off, and then
+     * it is worse than nothing. The mark is cleared by any successful carry,
+     * so a phone that comes back to life goes quiet again by itself.
+     *
+     * Deliberately conservative about what counts: a record that has NEVER
+     * synced is not stale, it is unconfigured, and telling someone their
+     * sync has stopped when they never started it is just wrong.
+     */
+    private fun checkStaleness(store: EusyncStore) = runCatching {
+        val main = store.rooms().firstOrNull { it.mirrored && it.kind == "main" }
+            ?: return@runCatching
+        if (main.lastSyncAt <= 0L) return@runCatching
+        val days = (System.currentTimeMillis() - main.lastSyncAt) / 86_400_000L
+        val prefs = applicationContext
+            .getSharedPreferences("eusync_sched", Context.MODE_PRIVATE)
+        if (days < STALE_DAYS) {
+            // Back in touch — forget the warning so a future spell can warn
+            // again.
+            if (prefs.getBoolean("staleWarned", false)) {
+                prefs.edit().putBoolean("staleWarned", false).apply()
+            }
+            return@runCatching
+        }
+        if (prefs.getBoolean("staleWarned", false)) return@runCatching
+        prefs.edit().putBoolean("staleWarned", true).apply()
+        reportToEumeter(
+            applicationContext, false,
+            "nothing has synced for $days days — open eusync to check",
+        )
+        notifyNeedsAttention(
+            applicationContext,
+            title = "eusync hasn't synced in $days days",
+            body = "Tap to check — it may have been stopped by battery settings.",
+        )
+    }
+
+    /** Is a consent bounce at the root of this? */
+    private fun rootIsConsent(e: Throwable): Boolean {
+        var cur: Throwable? = e
+        while (cur != null) {
+            if (cur is DriveClient.NeedsConsent) return true
+            cur = cur.cause?.takeIf { it !== cur }
+        }
+        return false
+    }
+
+    /**
+     * The ONLY notification eusync ever posts of its own accord.
+     *
+     * Deliberately rationed: a background carrier that chirps is one the
+     * user silences, and then the one message that mattered is silenced too.
+     * So this fires for the single case that cannot resolve itself and that
+     * no other surface would reveal — tapping it opens eusync, where the
+     * consent bounce can actually be hosted.
+     *
+     * Best-effort throughout: without the runtime POST_NOTIFICATIONS grant
+     * this does nothing, which is no worse than the silence it replaces.
+     */
+    private fun notifyNeedsAttention(
+        context: Context,
+        title: String = "eusync has stopped syncing",
+        body: String = "Google needs you to sign in again — tap to reconnect.",
+    ) = runCatching {
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return@runCatching
+        if (Build.VERSION.SDK_INT >= 26) {
+            nm.createNotificationChannel(
+                NotificationChannel(
+                    ATTENTION_CHANNEL, "Needs attention",
+                    NotificationManager.IMPORTANCE_DEFAULT,
+                ).apply {
+                    description = "Shown only when syncing has stopped and needs you."
+                },
+            )
+        }
+        val open = context.packageManager.getLaunchIntentForPackage(context.packageName)
+        val pi = open?.let {
+            android.app.PendingIntent.getActivity(
+                context, 0, it,
+                android.app.PendingIntent.FLAG_UPDATE_CURRENT or
+                    android.app.PendingIntent.FLAG_IMMUTABLE,
+            )
+        }
+        val note = Notification.Builder(context, ATTENTION_CHANNEL)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setSmallIcon(R.drawable.ic_plane)
+            .setAutoCancel(true)
+            .also { b -> pi?.let { b.setContentIntent(it) } }
+            .build()
+        nm.notify(ATTENTION_ID, note)
+    }
+
+    /**
+     * Is this one of the timers, rather than a run someone asked for?
+     *
+     * The periodic passes carry no input data at all; every requested run
+     * sets at least one of these. Distinguishing them is what keeps the
+     * flush broadcast off the path eumeter itself just triggered.
+     */
+    private fun isPeriodic(): Boolean = inputData.getBoolean(KEY_PERIODIC, false)
 
     private fun isNetworkTrouble(e: Throwable): Boolean {
         var cur: Throwable? = e
@@ -207,8 +426,28 @@ class EusyncWorker(
         /** Journals only, both ways — cheap enough to run often. */
         const val KEY_QUICK = "quick"
 
+        /**
+         * Set ONLY by the two periodic schedules.
+         *
+         * Inferring "is this a timer?" from the other flags does not work:
+         * the 15-minute quick pass sets KEY_QUICK and so does a one-shot
+         * someone asked for, and those two need opposite treatment. The
+         * frequent quiet pass is precisely the one that must ask eumeter for
+         * new rows, so it has to be told apart by name.
+         */
+        const val KEY_PERIODIC = "periodic"
+
         private const val CHANNEL = "eusync-sync"
         private const val NOTE_ID = 4711
+
+        /** The "syncing has stopped and needs you" channel — see
+         *  notifyNeedsAttention. Separate from the transient carrying line so
+         *  a user can silence one without losing the other. */
+        private const val ATTENTION_CHANNEL = "eusync-attention"
+        private const val ATTENTION_ID = 4712
+
+        /** How long a silence is long enough to be worth mentioning. */
+        private const val STALE_DAYS = 3L
 
         /** A real failure (server down, half-finished transfer) IS worth
          *  retrying on a timer — unlike being offline, which the network
@@ -216,13 +455,33 @@ class EusyncWorker(
         private fun <B : androidx.work.WorkRequest.Builder<B, *>> B.gentleRetry(): B =
             setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES)
 
+        /**
+         * True when BOTH periodic schedules are actually registered and not
+         * cancelled — the question a "have we set this up?" check should ask.
+         *
+         * A timestamp cannot answer it. A schedule can be cleared by a
+         * force-stop or lost with an app-data wipe long after it was last
+         * asserted, and any check that trusts its own note about the past
+         * will happily report health while nothing is enqueued.
+         */
+        fun scheduled(context: Context): Boolean = runCatching {
+            val wm = WorkManager.getInstance(context)
+            listOf("eusync-periodic", "eusync-quick-periodic").all { name ->
+                wm.getWorkInfosForUniqueWork(name).get().any { !it.state.isFinished }
+            }
+        }.getOrDefault(false)
+
         fun schedule(context: Context) {
             val wm = WorkManager.getInstance(context)
             wm.enqueueUniquePeriodicWork(
                 "eusync-periodic",
                 ExistingPeriodicWorkPolicy.KEEP,
                 PeriodicWorkRequestBuilder<EusyncWorker>(6, TimeUnit.HOURS)
-                    .setConstraints(NET_IDLE).gentleRetry().build(),
+                    .setConstraints(NET_IDLE).gentleRetry()
+                    .setInputData(
+                        androidx.work.Data.Builder().putBoolean(KEY_PERIODIC, true).build(),
+                    )
+                    .build(),
             )
             // A FREQUENT CHEAP EXCHANGE alongside the thorough one. Two
             // requests against a single folder, so running it every 15
@@ -239,7 +498,10 @@ class EusyncWorker(
                     .setConstraints(NET_IDLE)
                     .gentleRetry()
                     .setInputData(
-                        androidx.work.Data.Builder().putBoolean(KEY_QUICK, true).build(),
+                        androidx.work.Data.Builder()
+                            .putBoolean(KEY_QUICK, true)
+                            .putBoolean(KEY_PERIODIC, true)
+                            .build(),
                     )
                     .build(),
             )
@@ -282,9 +544,16 @@ class EusyncWorker(
                     .setConstraints(NET).gentleRetry()
                     .setInputData(
                         androidx.work.Data.Builder()
-                            // A named single file does NOT need a thorough
-                            // walk — that is the whole point of naming it.
-                            .putBoolean(KEY_THOROUGH, changedPath == null)
+                            // NEVER thorough from an automatic trigger. The
+                            // rewritten record still travels — data.json
+                            // changed, so the cheap signature check cannot
+                            // skip it — and forcing a full listing walk here
+                            // is what parked hour-long reconciliations in
+                            // front of people's quick syncs in the middle of
+                            // the day. Full-walk timing belongs to the
+                            // night-gated backstop (WalkSchedule); the
+                            // hand-pressed Full check stays immediate.
+                            .putBoolean(KEY_THOROUGH, false)
                             .putString(KEY_CHANGED_PATH, changedPath ?: "")
                             .build(),
                     )

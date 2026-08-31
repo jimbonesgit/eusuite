@@ -133,7 +133,26 @@ class QuickPushUseCase @Inject constructor(
         scope.launch { runCatching { push(reason) } }
     }
 
-    private suspend fun push(reason: String): Unit = lock.withLock {
+    /**
+     * Write the journal, and DO NOT ask eusync to carry it.
+     *
+     * For the one caller that is eusync itself: it is about to carry, and
+     * has broadcast to ask whether there is anything new first. Sending the
+     * usual "please carry this" back at that moment would wake the app that
+     * is already awake and enqueue work behind work already running.
+     *
+     * Runs on this class's own process scope, not the caller's — a broadcast
+     * receiver's lifetime ends when onReceive returns, and the append must
+     * outlive it.
+     */
+    fun flushOnly(reason: String) {
+        scope.launch { runCatching { push(reason, tellEusync = false) } }
+    }
+
+    private suspend fun push(
+        reason: String,
+        tellEusync: Boolean = true,
+    ): Unit = lock.withLock {
         // No schedule gate: eumeter always commits what it has written.
         // Timing belongs to eusync; this is only "get what I just did out
         // of this process and into the folder".
@@ -190,6 +209,7 @@ class QuickPushUseCase @Inject constructor(
         // desktop" took minutes instead of seconds, and why the cheap path
         // looked like it never worked. The whole point of a quick push is
         // that it arrives quickly.
+        if (!tellEusync) return
         runCatching {
             context.sendBroadcast(
                 eusyncIntent()

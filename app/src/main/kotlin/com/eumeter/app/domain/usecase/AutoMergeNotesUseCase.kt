@@ -82,11 +82,13 @@ class AutoMergeNotesUseCase @Inject constructor(
             val byUid = versions.associateBy { it.uid }
             val current = byUid[currentUid] ?: continue
             val fork = byUid[forkUid] ?: continue
-            val baseUid = VersionGraph.commonAncestor(scoped, currentUid, forkUid) ?: continue
-            val base = byUid[baseUid] ?: continue
+            // No shared ancestor = the empty document (two chain roots —
+            // both wrote the note's first lines). See tryAutoMerge.
+            val baseUid = VersionGraph.commonAncestor(scoped, currentUid, forkUid)
+            val base = baseUid?.let { byUid[it] }
 
             val result = TextMerge.merge(
-                base = base.valueText ?: "",
+                base = base?.valueText ?: "",
                 mine = current.valueText ?: "",
                 theirs = fork.valueText ?: "",
             )

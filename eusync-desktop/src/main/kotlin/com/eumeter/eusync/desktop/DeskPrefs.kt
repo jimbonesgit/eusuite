@@ -390,6 +390,10 @@ object DeskPrefs {
         val conflictCount: Int = -1,
         /** True when the run ended on the fast path without walking. */
         val skipped: Boolean = false,
+        /** WHAT changed, in the user's own nouns — "3 for “coffee”, 2 quick
+         *  notes". Read out of the journals the run carried. Null for a run
+         *  that moved no journals, or an entry from before this existed. */
+        val digest: String? = null,
         /** How many consecutive identical quiet runs this row stands for. */
         val repeats: Int = 1,
         val lastAt: Long = 0L,
@@ -450,6 +454,7 @@ object DeskPrefs {
                 skipped = o.optBoolean("skipped", false),
                 repeats = o.optInt("repeats", 1),
                 lastAt = o.optLong("lastAt", o.optLong("at")),
+                digest = o.optString("digest").takeIf { it.isNotBlank() },
             )
         }
     }.getOrDefault(emptyList())
@@ -464,6 +469,7 @@ object DeskPrefs {
         conflicts: List<String> = emptyList(),
         tookMs: Long = 0L,
         skipped: Boolean = false,
+        digest: String? = null,
     ) {
         runCatching {
             fun obj(e: SyncEvent) = JSONObject()
@@ -478,6 +484,7 @@ object DeskPrefs {
                 .put("nDeleted", e.deletedCount).put("nConflicts", e.conflictCount)
                 .put("skipped", e.skipped)
                 .put("repeats", e.repeats).put("lastAt", e.lastAt)
+                .put("digest", e.digest ?: JSONObject.NULL)
 
             val now = System.currentTimeMillis()
             val fresh = SyncEvent(
@@ -487,6 +494,7 @@ object DeskPrefs {
                 pulledCount = pulled.size, pushedCount = pushed.size,
                 deletedCount = deleted.size, conflictCount = conflicts.size,
                 skipped = skipped, repeats = 1, lastAt = now,
+                digest = digest,
             )
 
             val existing = syncLog()

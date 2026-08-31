@@ -1,5 +1,8 @@
 package com.eumeter.desktop.ui
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -141,6 +144,33 @@ private fun SurveyHub(
     var importing by remember { mutableStateOf(false) }
     var exporting by remember { mutableStateOf<Pair<String, String>?>(null) }
     var confirmDelete by remember { mutableStateOf<Survey?>(null) }
+    // EVERY SURVEY, WHEREVER IT LIVES.
+    //
+    // Under full physical separation a room folder is the sole record of its
+    // room, so a questionnaire used inside one is genuinely not in the main
+    // record. That is right, and it is also no reason for this screen to
+    // pretend those surveys do not exist: "manage surveys" that shows a
+    // fraction of your surveys is the thing that sent someone hunting for a
+    // survey they could plainly see on the phone.
+    //
+    // So the list is consolidated and SAYS WHERE EACH ONE LIVES — yours
+    // first, then a section per room — and each row carries its own action
+    // to copy itself into the main record. Nothing is hidden behind a
+    // toggle and nothing is taken in bulk.
+    var roomSurveys by remember { mutableStateOf<List<RoomSurveyScan.Found>>(emptyList()) }
+    // Re-scanned whenever the main record's surveys change, so a copy just
+    // taken is reflected on both sides without a manual refresh.
+    androidx.compose.runtime.LaunchedEffect(store, surveys.size) {
+        roomSurveys = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { RoomSurveyScan.scan(store) }.getOrDefault(emptyList())
+        }
+    }
+    // Titles already in the main record. Used ONLY to label a room survey as
+    // already copied — never to hide it. Matching on title rather than uid
+    // because a copy is a new survey with a new uid by design, so uid could
+    // never match; the label is a hint, and copying again is allowed.
+    val haveTitles = remember(surveys) { surveys.map { it.title.trim().lowercase() }.toSet() }
+    val byRoom = remember(roomSurveys) { roomSurveys.groupBy { it.roomName } }
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -161,7 +191,8 @@ private fun SurveyHub(
         }
         Spacer(Modifier.height(12.dp))
 
-        if (surveys.isEmpty()) {
+        // NOTHING AT ALL, anywhere — the only genuinely empty case.
+        if (surveys.isEmpty() && roomSurveys.isEmpty()) {
             // Says what was actually looked at, so a missing survey is
             // diagnosable instead of just absent.
             val surveyRows = store.rows(com.eumeter.desktop.model.T.SURVEYS).size
@@ -172,15 +203,34 @@ private fun SurveyHub(
                         " that could not be read — deleted, or missing the sync id " +
                         "every row needs. Backing up once from the phone rewrites them."
                 } else {
-                    "No surveys in this record. Build one, or paste a shared survey " +
-                        "with “Import…”. A survey made on the phone appears here once " +
-                        "the phone has backed up and this device has synced."
+                    "No surveys here or in any room. Build one, or paste a shared " +
+                        "survey with “Import…”. A survey made on the phone appears " +
+                        "here once the phone has backed up and this device has synced."
                 },
             )
             return@Column
         }
 
         ScrollableList {
+          // WHERE THIS ONE LIVES, said once per group rather than repeated
+          // on every row. The heading is what turns a flat list into an
+          // answer to "where is it?".
+          if (roomSurveys.isNotEmpty()) {
+              item {
+                  SurveyPlaceHeading(
+                      "Yours",
+                      "In your own record — usable anywhere, on every device.",
+                  )
+              }
+          }
+          if (surveys.isEmpty()) {
+              item {
+                  EmptyHint(
+                      "None of your own yet — the surveys below live in rooms. " +
+                          "“Copy to mine” takes one into your record.",
+                  )
+              }
+          }
           items(surveys) { survey ->
             val uid = adapter.rowOf(survey)?.optString("uid").orEmpty()
             val taken = if (uid.isBlank()) 0 else responseCount(uid)
@@ -263,6 +313,102 @@ private fun SurveyHub(
                 }
             }
         }
+
+          // ── One section per room ────────────────────────────────────────
+          //
+          // Each room's surveys under that room's name, each row with its own
+          // "Copy to mine". A room's questionnaire is shown whether or not
+          // you already hold a copy — this screen's job is to say what exists
+          // and where, and hiding a room's survey because a same-named one
+          // sits in your record would be answering a different question.
+          byRoom.forEach { (roomName, found) ->
+              item {
+                  val joined = found.any { it.joined }
+                  SurveyPlaceHeading(
+                      roomName + if (joined) " · joined" else "",
+                      "In this room's own record. Its sittings stay in the room; " +
+                          "a copy of the questionnaire can live in yours too.",
+                  )
+              }
+              items(found) { f ->
+                  val already = f.survey.title.trim().lowercase() in haveTitles
+                  Surface(
+                      color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                      shape = MaterialTheme.shapes.small,
+                      modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                  ) {
+                      Row(
+                          Modifier.padding(12.dp),
+                          verticalAlignment = Alignment.CenterVertically,
+                      ) {
+                          Column(Modifier.weight(1f)) {
+                              Text(
+                                  f.survey.title.ifBlank { "(untitled)" },
+                                  style = MaterialTheme.typography.bodyLarge,
+                              )
+                              Text(
+                                  buildString {
+                                      append(f.survey.questions.size)
+                                      append(
+                                          if (f.survey.questions.size == 1) " question"
+                                          else " questions",
+                                      )
+                                      append(" · ")
+                                      append(
+                                          if (f.responses == 0) "never taken"
+                                          else "taken ${f.responses}× here",
+                                      )
+                                      if (f.isStartSurvey) append(" · starts a visit")
+                                      if (already) append(" · you have a copy")
+                                  },
+                                  style = MaterialTheme.typography.bodySmall,
+                                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                              )
+                          }
+                          // THE SAME DOOR AS IMPORT. The copy travels as the
+                          // portable "eumeter.survey" string, so one taken
+                          // from a room and one pasted from a friend arrive
+                          // by a single code path — and the copy is a NEW
+                          // survey with its own uid, never a second claim on
+                          // the room's row, which is what keeps "which one am
+                          // I editing?" answerable.
+                          OutlinedButton(
+                              onClick = {
+                                  SurveyOps.importSurvey(
+                                      store, SurveyCodec.encode(f.survey),
+                                  )
+                              },
+                              modifier = Modifier.handCursor(),
+                          ) { Text(if (already) "Copy again" else "Copy to mine") }
+                          Spacer(Modifier.width(8.dp))
+                          // Sharing a room's survey onward needs no copy in
+                          // your record first — it is the same portable text.
+                          var rmenu by remember(f.sourceUid) { mutableStateOf(false) }
+                          Box {
+                              IconButton(
+                                  onClick = { rmenu = true },
+                                  modifier = Modifier.handCursor(),
+                              ) {
+                                  Icon(Icons.Outlined.MoreVert, contentDescription = "More")
+                              }
+                              DropdownMenu(
+                                  expanded = rmenu,
+                                  onDismissRequest = { rmenu = false },
+                              ) {
+                                  DropdownMenuItem(
+                                      text = { Text("Copy shareable text") },
+                                      onClick = {
+                                          rmenu = false
+                                          exporting = f.survey.title to
+                                              SurveyCodec.encode(f.survey)
+                                      },
+                                  )
+                              }
+                          }
+                      }
+                  }
+              }
+          }
         }
     }
 
@@ -305,6 +451,29 @@ private fun SurveyHub(
     }
 }
 
+/**
+ * A group heading naming WHERE the surveys under it live.
+ *
+ * Its whole job is to make the consolidated list answer "where is it?" —
+ * a survey in a room and one in your own record are different things, and a
+ * flat list of titles would say they were the same.
+ */
+@Composable
+private fun SurveyPlaceHeading(title: String, subtitle: String) {
+    Column(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp)) {
+        Text(
+            title,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        Text(
+            subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
 @Composable
 private fun ImportSurveyDialog(onDismiss: () -> Unit, onImport: (String) -> Boolean) {
     var text by remember { mutableStateOf("") }
@@ -313,7 +482,11 @@ private fun ImportSurveyDialog(onDismiss: () -> Unit, onImport: (String) -> Bool
         onDismissRequest = onDismiss,
         title = { Text("Import a survey") },
         text = {
-            Column {
+            Column(
+                Modifier
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
                 Text(
                     "Paste a shared survey. It arrives as its own copy — editing it " +
                         "here does not change anyone else's.",
@@ -351,7 +524,11 @@ private fun ShareSurveyDialog(title: String, text: String, onDismiss: () -> Unit
         onDismissRequest = onDismiss,
         title = { Text("Share “$title”") },
         text = {
-            Column {
+            Column(
+                Modifier
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
                 Text(
                     "Anyone can paste this into their own eumeter to get the same survey.",
                     style = MaterialTheme.typography.bodySmall,

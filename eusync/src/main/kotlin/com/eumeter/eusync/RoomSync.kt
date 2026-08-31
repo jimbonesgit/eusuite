@@ -57,12 +57,37 @@ class RoomSync(
          *  anyone else's that did. A couple of requests against one folder,
          *  so it can run often; it never reconciles the whole record. */
         quick: Boolean = false,
+        /**
+         * What to do when another sync already holds the lock. A run someone
+         * ASKED for waits its turn — "quick sync" pressed during a long
+         * first-install full walk used to be silently dropped as a
+         * "collision", so the press did nothing and nothing said so; the
+         * user stared at a stopped spinner while their note sat uncarried
+         * until the walk ended. Only the unattended periodic ticks still
+         * skip: they come round again on their own, and letting them stack
+         * up behind a slow walk would serve nobody.
+         */
+        waitIfBusy: Boolean = false,
     ): MirrorSync.Result {
         if (!LOCK.tryLock()) {
-            val secs = (System.currentTimeMillis() - runningSince) / 1000
-            throw IllegalStateException(
-                "a sync is already running (${secs}s, now: $currentOp)",
-            )
+            if (waitIfBusy) {
+                // Queue, don't drop: the walk ahead of us finishes, then
+                // this (usually journals-only, seconds) runs immediately.
+                LOCK.lock()
+            } else {
+                val secs = (System.currentTimeMillis() - runningSince) / 1000
+                // ITS OWN TYPE, because this is the ONE failure that is not a
+                // failure. The worker silences it so a collision does not
+                // overwrite a good "up to date" note with noise — and it used
+                // to silence `IllegalStateException`, which this shared with a
+                // REVOCATION, a vanished mirror folder and three write errors.
+                // Every one of those is a real breakage that then went
+                // unrecorded and unreported, indistinguishable from two runs
+                // overlapping.
+                throw SyncBusyException(
+                    "a sync is already running (${secs}s, now: $currentOp)",
+                )
+            }
         }
         try {
             runningSince = System.currentTimeMillis()
@@ -96,6 +121,28 @@ class RoomSync(
             // user watching for "did it check?" saw nothing at all, which
             // reads as eusync not running rather than eusync finding
             // nothing to do. The entry names the fast path explicitly.
+            // WHAT actually moved, in the user's own nouns. The journals
+            // this run carried are sitting in the mirror right now and each
+            // line names its table and carries its row, so "3 for “coffee”,
+            // 2 quick notes" costs one read of files we just wrote. Reported
+            // by the SAME shared code the desktop uses, so the two devices
+            // describe a sync identically.
+            val digest = runCatching {
+                val dir = DocumentFile.fromTreeUri(
+                    context, android.net.Uri.parse(room.localDirUri),
+                ) ?: return@runCatching null
+                val tree = SafTree(context, dir)
+                com.eumeter.eusync.core.JournalDigest.ofBytes(
+                    paths = result.pulledPaths + result.pushedPaths,
+                    read = { rel -> tree.read(rel) },
+                    metricNames = tree.read("data.json")
+                        ?.let {
+                            com.eumeter.eusync.core.JournalDigest
+                                .metricNamesFrom(String(it, Charsets.UTF_8))
+                        }
+                        ?: emptyMap(),
+                )
+            }.getOrNull()
             store.addSyncEvent(
                 room.name, ok = true, note = result.note(),
                 pulled = result.pulledPaths,
@@ -104,6 +151,7 @@ class RoomSync(
                 conflicts = result.conflictPaths,
                 tookMs = System.currentTimeMillis() - runningSince,
                 skipped = result.skipped,
+                digest = digest,
             )
             if (room.kind == "main") reportToEumeter(true, result.note())
             return result
@@ -249,7 +297,12 @@ class RoomSync(
             // one.
             priorSignature = if (thorough) null else store.syncSignature(room.key)
                 ?.takeIf {
-                    System.currentTimeMillis() - store.lastFullWalkAt(room.key) < FULL_WALK_EVERY_MS
+                    // Night-gated daily backstop (WalkSchedule): the full
+                    // walk waits for the quiet hours — a quick sync must
+                    // not queue behind a surprise afternoon reconciliation.
+                    // Badly overdue still walks whatever the hour.
+                    !com.eumeter.eusync.core.WalkSchedule
+                        .due(store.lastFullWalkAt(room.key))
                 },
         )
         store.saveSyncState(room.key, state)
@@ -506,6 +559,12 @@ internal class SafTree(
         out
     }.getOrNull()
 }
+
+/**
+ * Two runs overlapped — the benign case, and the ONLY one worth passing over
+ * in silence. Everything else that goes wrong is worth recording.
+ */
+class SyncBusyException(message: String) : IllegalStateException(message)
 
 /**
  * Thrown when this device has been removed from a record. Carries who did

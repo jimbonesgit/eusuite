@@ -2,12 +2,19 @@ package com.eumeter.desktop.ui
 
 import androidx.compose.foundation.LocalScrollbarStyle
 import androidx.compose.foundation.defaultScrollbarStyle
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.eumeter.ui.DismissHandler
 import com.eumeter.ui.LocalDismissHandler
 import com.eumeter.ui.gesture.LocalPointerDialect
@@ -84,9 +91,73 @@ private object EscapeDismissHandler : DismissHandler {
  *  Returns true when something handled it. */
 fun dispatchEscape(): Boolean = EscapeDismissHandler.dismissTopmost()
 
+// MOBILE'S TYPE SCALE AND SHAPES, verbatim (app/ui/theme/Type.kt and
+// Shape.kt) — mobile is the refined reference, and the desktop was silently
+// falling back to Material3's stock Typography and Shapes: titles a weight
+// lighter, corners a different radius, the same shared panel drawn with
+// different rounding on the two machines. The same instrument must set its
+// type the same way.
+// THE PHONE'S TYPEFACE FAMILY, or the closest thing to it. Android renders
+// everything in Roboto; the desktop JVM's default on Linux is usually
+// DejaVu Sans — wide, round, and the reason the editor read as "cartoony,
+// somehow unprofessional" next to the phone. Noto Sans is Roboto's sibling
+// (same design programme, near-identical metrics), ships under the OFL
+// (fonts/NOTO-LICENSE.txt), and is bundled so every install looks the
+// same rather than inheriting whatever the distro chose.
+private val NotoSans = androidx.compose.ui.text.font.FontFamily(
+    androidx.compose.ui.text.platform.Font("fonts/NotoSans-Light.ttf", weight = FontWeight.W300),
+    androidx.compose.ui.text.platform.Font("fonts/NotoSans-Regular.ttf", weight = FontWeight.W400),
+    androidx.compose.ui.text.platform.Font("fonts/NotoSans-Medium.ttf", weight = FontWeight.W500),
+    androidx.compose.ui.text.platform.Font("fonts/NotoSans-SemiBold.ttf", weight = FontWeight.W600),
+    androidx.compose.ui.text.platform.Font("fonts/NotoSans-Bold.ttf", weight = FontWeight.W700),
+)
+
+private fun style(
+    weight: FontWeight,
+    size: androidx.compose.ui.unit.TextUnit,
+    height: androidx.compose.ui.unit.TextUnit,
+    spacing: androidx.compose.ui.unit.TextUnit,
+) = TextStyle(
+    fontFamily = NotoSans, fontWeight = weight,
+    fontSize = size, lineHeight = height, letterSpacing = spacing,
+)
+
+private val EumeterTypography = Typography(
+    displayMedium = style(FontWeight.W300, 45.sp, 52.sp, 0.sp),
+    headlineMedium = style(FontWeight.W400, 28.sp, 36.sp, 0.sp),
+    titleLarge = style(FontWeight.W500, 22.sp, 28.sp, 0.sp),
+    titleMedium = style(FontWeight.W500, 16.sp, 24.sp, 0.15.sp),
+    bodyLarge = style(FontWeight.W400, 16.sp, 24.sp, 0.5.sp),
+    bodyMedium = style(FontWeight.W400, 14.sp, 20.sp, 0.25.sp),
+    labelLarge = style(FontWeight.W500, 14.sp, 20.sp, 0.1.sp),
+    labelSmall = style(FontWeight.W500, 11.sp, 16.sp, 0.5.sp),
+    // The rest of the scale keeps Material3's metrics but must carry the
+    // same family — half the app in Noto and half in the distro default
+    // would be worse than either alone.
+    displayLarge = style(FontWeight.W400, 57.sp, 64.sp, 0.sp),
+    displaySmall = style(FontWeight.W400, 36.sp, 44.sp, 0.sp),
+    headlineLarge = style(FontWeight.W400, 32.sp, 40.sp, 0.sp),
+    headlineSmall = style(FontWeight.W400, 24.sp, 32.sp, 0.sp),
+    titleSmall = style(FontWeight.W500, 14.sp, 20.sp, 0.1.sp),
+    bodySmall = style(FontWeight.W400, 12.sp, 16.sp, 0.4.sp),
+    labelMedium = style(FontWeight.W500, 12.sp, 16.sp, 0.5.sp),
+)
+
+private val EumeterShapes = Shapes(
+    extraSmall = RoundedCornerShape(4.dp),   // chips, badges
+    small       = RoundedCornerShape(8.dp),
+    medium      = RoundedCornerShape(12.dp), // panels, cards
+    large       = RoundedCornerShape(20.dp), // bottom sheets, overlays
+    extraLarge  = RoundedCornerShape(28.dp), // full-screen sheets
+)
+
 @Composable
 fun EumeterTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = EumeterColors) {
+    MaterialTheme(
+        colorScheme = EumeterColors,
+        typography = EumeterTypography,
+        shapes = EumeterShapes,
+    ) {
         CompositionLocalProvider(
             LocalScrollbarStyle provides defaultScrollbarStyle().copy(
                 unhoverColor = OutlineSubtle.copy(alpha = 0.9f),

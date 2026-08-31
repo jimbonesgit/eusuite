@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.items
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.SwapVert
@@ -397,7 +399,13 @@ private fun QuickNoteDialog(
             Text(formatAt(note.timestampMs, note.intOrNull("tzOffsetMin"), "MMM d yyyy, HH:mm"))
         },
         text = {
-            Column {
+            // A long note, or the tag picker expanded, must scroll rather
+            // than push the dialog's buttons offscreen.
+            Column(
+                Modifier
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
                 if (editing) {
                     OutlinedTextField(
                         value = field,

@@ -40,15 +40,18 @@ object EumeterAutostart {
 fun main() {
     // Companion launch: bring the eusync tray up with eumeter (setting, not
     // forced). Plain process work — touches no AWT, so it is safe pre-UI.
+    //
+    // "Is it running?" is answered by KNOCKING ON ITS SOCKET, never by
+    // grepping the process table. The old `pgrep -f /opt/eusync` matched
+    // any process whose command line happened to contain that string —
+    // one such bystander at startup and the launch was silently skipped,
+    // which is exactly the "it's checked but eusync doesn't start" report.
+    // The socket has no such failure mode: a live listener answers, a
+    // stale port file or a half-dead process does not, and then we start
+    // it. ensureRunningHidden also swallows the double-start case —
+    // eusync's own single-instance lock makes a redundant launch exit.
     if (com.eumeter.desktop.store.Prefs.launchEusync()) {
-        runCatching {
-            val bin = java.io.File("/opt/eusync/bin/eusync")
-            val running = ProcessBuilder("pgrep", "-f", "/opt/eusync")
-                .start().waitFor() == 0
-            if (bin.exists() && !running) {
-                ProcessBuilder(bin.absolutePath, "--hidden").start()
-            }
-        }
+        runCatching { com.eumeter.desktop.store.EusyncCall.ensureRunningHidden() }
     }
 
     // Display scaling: Java's detection of Linux fractional scaling can land
@@ -97,7 +100,13 @@ fun main() {
                 }
         }
         Window(
-            onCloseRequest = ::exitApplication,
+            // The phone saves on ON_PAUSE; closing the window is the
+            // desktop's pause. Flush every open editor BEFORE exiting —
+            // exitApplication() does not promise the composition a dispose.
+            onCloseRequest = {
+                com.eumeter.desktop.ui.EditorFlush.all()
+                exitApplication()
+            },
             title = "eumeter",
             icon = painterResource("eumeter-icon.png"),
             state = windowState,

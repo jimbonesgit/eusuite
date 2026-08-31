@@ -1,6 +1,8 @@
 package com.eumeter.app.ui.components
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -108,7 +110,11 @@ fun EntryEditSheet(
         onDismissRequest = onDismiss,
         title            = { Text("Edit — ${metric.name}") },
         text             = {
-            Column {
+            // The tallest dialog in the app — value, note, tags, the time
+            // wheels, annotation — and it was clipped with no scroll on any
+            // phone with a handful of tags. Same defect as the room-settings
+            // incident, same one-line cure.
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (hasValueField) {
                     OutlinedTextField(
                         value         = valueText,

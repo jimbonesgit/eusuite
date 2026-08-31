@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -1472,6 +1474,18 @@ fun PulseOverlay(
                     .padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                // The WRITING scrolls; Save stays PINNED below it. A long
+                // note or a grown tag list used to push the Save button off
+                // the bottom of the sheet — the one control a capture sheet
+                // must never lose. weight(fill = false) caps the scrolled
+                // region at the leftover space without stretching a short
+                // sheet.
+                Column(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                 OutlinedTextField(
                     value         = wordText,
                     onValueChange = { wordText = it },
@@ -1487,6 +1501,7 @@ fun PulseOverlay(
                     onCreateTag   = { viewModel.addTag(it) },
                     modifier      = Modifier.fillMaxWidth(),
                 )
+                }
                 Row(
                     horizontalArrangement = Arrangement.End,
                     modifier = Modifier.fillMaxWidth(),
@@ -1524,6 +1539,13 @@ fun PulseOverlay(
                     .padding(top = 16.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                // Same pinned-Save rule as the word sheet — see there.
+                Column(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                 OutlinedTextField(
                     value         = freeNoteText,
                     onValueChange = { freeNoteText = it },
@@ -1540,6 +1562,7 @@ fun PulseOverlay(
                     onCreateTag   = { viewModel.addTag(it) },
                     modifier      = Modifier.fillMaxWidth(),
                 )
+                }
                 Row(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth(),
@@ -1648,6 +1671,13 @@ fun PulseOverlay(
                     .padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                // Same pinned-Save rule as the word sheet — see there.
+                Column(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                 TagPickerSection(
                     currentTags   = noteEditTags,
                     availableTags = availableTagNames,
@@ -1666,6 +1696,7 @@ fun PulseOverlay(
                     maxLines      = 10,
                     modifier      = Modifier.fillMaxWidth().focusRequester(noteEditFocus),
                 )
+                }
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                     modifier = Modifier.fillMaxWidth(),

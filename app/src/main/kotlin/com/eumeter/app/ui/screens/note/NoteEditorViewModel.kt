@@ -17,6 +17,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import com.eumeter.ui.note.NotePage
+import com.eumeter.ui.note.buildDoc
+import com.eumeter.ui.note.parsePages
 import javax.inject.Inject
 
 @HiltViewModel
@@ -383,12 +386,18 @@ class NoteEditorViewModel @Inject constructor(
         val byUid = versions.associateBy { it.uid }
         val current = byUid[currentUid] ?: return false
         val fork = byUid[forkUid] ?: return false
+        // NO SHARED ANCESTOR = the empty document is the ancestor. Two
+        // people starting a fresh note simultaneously produce two chain
+        // roots; refusing to merge them presented "you both wrote your
+        // first lines" as a conflict, when it is the cleanest merge there
+        // is — every line on both sides is a pure insertion, and the merge
+        // keeps them all (Jim: no deletion of any kind; just add both).
         val baseUid = com.eumeter.app.domain.sync.VersionGraph
-            .commonAncestor(graphVersions, currentUid, forkUid) ?: return false
-        val base = byUid[baseUid] ?: return false
+            .commonAncestor(graphVersions, currentUid, forkUid)
+        val base = baseUid?.let { byUid[it] }
 
         val result = com.eumeter.app.domain.sync.TextMerge.merge(
-            base = base.valueText ?: "",
+            base = base?.valueText ?: "",
             mine = current.valueText ?: "",
             theirs = fork.valueText ?: "",
         )
@@ -583,33 +592,5 @@ class NoteEditorViewModel @Inject constructor(
     }
 }
 
-data class NotePage(val name: String, val content: String)
-
-internal fun parsePages(markdown: String): List<NotePage> {
-    if (markdown.isBlank()) return listOf(NotePage("", ""))
-
-    val lines = markdown.lines()
-    val headingIndices = lines.indices.filter { lines[it].startsWith("## ") }
-
-    if (headingIndices.isEmpty()) return listOf(NotePage("", markdown))
-
-    return buildList {
-        val beforeFirst = lines.take(headingIndices.first()).joinToString("\n").trim()
-        if (beforeFirst.isNotBlank()) add(NotePage("", beforeFirst))
-
-        headingIndices.forEachIndexed { i, headIdx ->
-            val name = lines[headIdx].removePrefix("## ").trim()
-            val end = if (i + 1 < headingIndices.size) headingIndices[i + 1] else lines.size
-            val content = lines.subList(headIdx + 1, end).joinToString("\n").trim()
-            add(NotePage(name, content))
-        }
-    }.ifEmpty { listOf(NotePage("", "")) }
-}
-
-internal fun buildDoc(pages: List<NotePage>): String = buildString {
-    pages.forEachIndexed { i, page ->
-        if (page.name.isNotBlank()) append("## ${page.name}\n")
-        if (page.content.isNotBlank()) append(page.content)
-        if (i < pages.lastIndex) append("\n\n")
-    }
-}
+// NotePage / parsePages / buildDoc live in :ui-core (com.eumeter.ui.note)
+// — one definition of the page format, shared with the desktop editor.

@@ -100,6 +100,17 @@ class MirrorSync(
         val pulledPaths: List<String> = emptyList(),
         val pushedPaths: List<String> = emptyList(),
         val deletedPaths: List<String> = emptyList(),
+        /**
+         * WHAT changed, in the user's nouns — "3 for “coffee”, 2 quick
+         * notes" — read out of the journals this run carried.
+         *
+         * Filled in by the caller, which is the layer that knows where the
+         * local mirror lives. Null when it could not be worked out (no
+         * journals moved, an unreadable file, an entry from an older
+         * build); every screen must therefore be able to show the counts
+         * alone, and a missing digest is never an error.
+         */
+        val digest: String? = null,
         /** True when the run ended early because nothing had changed on
          *  either side — no folder walk was needed. */
         val skipped: Boolean = false,

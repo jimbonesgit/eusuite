@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.SwapVert
@@ -404,12 +405,16 @@ private fun QuickNoteDialog(
             )
         },
         text             = {
-            Column {
+            // A long note grew the field without limit and pushed the tag
+            // picker and Delete below the dialog's cap — scroll, and cap
+            // the field itself so the controls stay in reach.
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (editing) {
                     OutlinedTextField(
                         value         = text,
                         onValueChange = { text = it },
                         singleLine    = false,
+                        maxLines      = 12,
                         modifier      = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(8.dp))

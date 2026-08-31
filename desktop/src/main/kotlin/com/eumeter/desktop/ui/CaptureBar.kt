@@ -1021,7 +1021,15 @@ private fun CaptureSheet(
             Column(Modifier.padding(20.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMedium, color = AmberGlow)
                 Spacer(Modifier.height(12.dp))
-                content()
+                // Whatever the sheet holds can EXPAND — tag chips, earlier
+                // notes, a long draft. The content scrolls inside the window
+                // while the title and the footer buttons stay on screen; a
+                // sheet must never push its own Save out of reach.
+                Column(
+                    Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                ) { content() }
                 if (showFooter) {
                     Spacer(Modifier.height(16.dp))
                     Row(

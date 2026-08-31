@@ -135,4 +135,56 @@ class TextMergeTest {
         assertTrue(r.clean)
         assertEquals("", r.merged.trim())
     }
+
+    // ── The append cases Jim pinned down explicitly ────────────────────
+
+    @Test
+    fun `both appending below the same last line keeps both sets, mine first`() {
+        val base = "one\ntwo"
+        val r = TextMerge.merge(
+            base = base,
+            mine = "one\ntwo\nmine A\nmine B",
+            theirs = "one\ntwo\ntheirs A",
+        )
+        assertTrue(r.clean)
+        assertEquals("one\ntwo\nmine A\nmine B\ntheirs A", r.merged)
+    }
+
+    @Test
+    fun `two people writing the first lines of an empty note both survive`() {
+        val r = TextMerge.merge(
+            base = "",
+            mine = "anna's opening\nanna's second",
+            theirs = "ben's opening",
+        )
+        assertTrue(r.clean)
+        assertEquals("anna's opening\nanna's second\nben's opening", r.merged)
+    }
+
+    /** Both devices call merge with the SAME mine/theirs assignment (the
+     *  graph's deterministic current/fork), so the concatenation order —
+     *  and therefore the merged text — is identical everywhere. This pins
+     *  that the order is stable, not incidental. */
+    @Test
+    fun `concatenation order is stable across repeated merges`() {
+        val a = TextMerge.merge("x", "x\np", "x\nq").merged
+        val b = TextMerge.merge("x", "x\np", "x\nq").merged
+        assertEquals(a, b)
+        assertEquals("x\np\nq", a)
+    }
+
+    @Test
+    fun `appending never deletes anything on either side`() {
+        val base = "keep me\nand me"
+        val r = TextMerge.merge(
+            base = base,
+            mine = "keep me\nand me\nnew from mine",
+            theirs = "keep me\nand me\nnew from theirs",
+        )
+        assertTrue(r.clean)
+        assertTrue(r.merged.contains("keep me"))
+        assertTrue(r.merged.contains("and me"))
+        assertTrue(r.merged.contains("new from mine"))
+        assertTrue(r.merged.contains("new from theirs"))
+    }
 }

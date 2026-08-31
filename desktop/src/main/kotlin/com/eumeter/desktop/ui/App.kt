@@ -29,6 +29,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.ChevronLeft
+import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.StickyNote2
@@ -391,10 +392,22 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                 // Hand eusync everything written so far, then let it carry.
                 runCatching { store.save() }
                 val asked = EusyncCall.requestSync(thorough)
-                // Give the carry a moment to land before reading back, so a
-                // quick exchange shows the other device's work on THIS press
-                // rather than the next one.
-                if (asked) kotlinx.coroutines.delay(1500)
+                // THE ARROW IS SYNC STATUS (Jim): people read it as "is my
+                // change across yet", so it must spin until the CARRY ends,
+                // not just until our own write did. Follow eusync's status
+                // until it reports idle — capped, so a wedged carry cannot
+                // pin the arrow forever — then read the folder back so
+                // whatever arrived is on screen for THIS press.
+                if (asked) {
+                    kotlinx.coroutines.delay(1200)
+                    val deadline = System.currentTimeMillis() +
+                        if (thorough) 15 * 60_000L else 3 * 60_000L
+                    while (System.currentTimeMillis() < deadline &&
+                        runCatching { EusyncCall.carrying() }.getOrDefault(false)
+                    ) {
+                        kotlinx.coroutines.delay(500)
+                    }
+                }
                 runCatching { store.load() }
             }
             syncing = false
@@ -450,8 +463,11 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
             )
         }
     }
-    fun openRoomDir(dir: File, name: String) {
-        val rs = roomStores.getOrPut(dir.absolutePath) {
+    /** Open (or reuse) a room folder's store — WITHOUT navigating. The
+     *  add-to-room drop writes into a room's arrangement from the home
+     *  grid; entering the room is a separate act. */
+    fun acquireRoomStore(dir: File, name: String): DesktopStore =
+        roomStores.getOrPut(dir.absolutePath) {
             DesktopStore(
                 dir, Prefs.writerId, store.deviceName, store.deviceNameStamp,
                 userUid = store.userUid, userName = store.userName,
@@ -470,6 +486,9 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                 s.startWatching()
             }
         }
+
+    fun openRoomDir(dir: File, name: String) {
+        val rs = acquireRoomStore(dir, name)
         // A room is a ROOM, not its history. Entering one lands on that
         // room's own home grid — the arrangement its participants made —
         // exactly as walking into it does on the phone. Previously this
@@ -595,6 +614,25 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                        // HOME, findable. The eumeter logo in the rail is
+                        // the home button, but with the rail collapsed
+                        // people look for home up here beside back — so it
+                        // is up here beside back. Hidden while already on
+                        // Home with nothing to leave: a lit control that
+                        // does nothing teaches people controls do nothing.
+                        if (tab != Tab.HOME || activeInnerBack != null) {
+                            IconButton(
+                                onClick = { goTo(Tab.HOME) },
+                                modifier = Modifier.size(36.dp).handCursor(),
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Home,
+                                    contentDescription = "Home",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
                         Spacer(Modifier.width(8.dp))
                     }
                     // BACK — one step, to wherever you actually came from.
@@ -711,6 +749,43 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                         }
                     }
                 }
+                // A GENTLE NUDGE when the carrier is closed. eusync does
+                // all the carrying, and it being shut is the one quiet state
+                // where everything still LOOKS fine while nothing travels.
+                // Not an error — just a small line at the top of Home with
+                // the one-click fix, for whoever didn't know.
+                if (tab == Tab.HOME) {
+                    val eusyncUp by androidx.compose.runtime.produceState(true) {
+                        while (true) {
+                            // "Closed" = installed but not listening. Not
+                            // installed is Settings' story, not a nag here.
+                            value = !com.eumeter.desktop.store.EusyncCall.installed() ||
+                                com.eumeter.desktop.store.EusyncCall.available()
+                            kotlinx.coroutines.delay(5_000)
+                        }
+                    }
+                    if (!eusyncUp) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        ) {
+                            Text(
+                                "eusync isn't running — what you record stays " +
+                                    "on this machine until it carries it.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            androidx.compose.material3.TextButton(
+                                onClick = {
+                                    runCatching { com.eumeter.desktop.store.EusyncCall.open() }
+                                },
+                                modifier = Modifier.handCursor(),
+                            ) {
+                                Text("Open eusync", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
                 // A pre-sync warning is real and must not be silent, but it
                 // only appears when there IS one.
                 if (store.uidlessRows > 0) {
@@ -791,6 +866,10 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                             openLayoutMenu = openLayoutMenu,
                             onLayoutMenuHandled = { openLayoutMenu = false },
                             recent = recent,
+                            onResolveRoomStore = { roomUid, roomName ->
+                                roomFolderFor(contentStore, roomUid)
+                                    ?.let { acquireRoomStore(it, roomName) }
+                            },
                             // Reading a room's record means opening THAT ROOM'S
                             // folder — under full physical separation the room
                             // folder is the sole record of its room, so the main
@@ -816,6 +895,29 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                         )
                         Tab.METRICS -> MetricsScreen(
                             contentStore,
+                            // The panels in this list are the real thing, so
+                            // they go the same places the grid's panels go.
+                            onOpenNote = { metricUid ->
+                                openStandingUid = metricUid
+                                goTo(Tab.STANDING)
+                            },
+                            onTakeSurvey = { surveyId ->
+                                openSurveyId = surveyId
+                                goTo(Tab.SURVEYS)
+                            },
+                            onEnterRoom = { roomUid, name ->
+                                roomFolderFor(contentStore, roomUid)
+                                    ?.let { openRoomDir(it, name) }
+                            },
+                            onViewRoomData = { roomUid ->
+                                roomFolderFor(contentStore, roomUid)?.let { dir ->
+                                    val name = contentStore.rows(com.eumeter.desktop.model.T.ROOMS)
+                                        .firstOrNull { it.optString("uid") == roomUid }
+                                        ?.optString("name").orEmpty().ifBlank { "room" }
+                                    openRoomDir(dir, name)
+                                    tab = Tab.LOG
+                                }
+                            },
                             initialDataUid = openDataUid,
                             onConsumedInitial = { openDataUid = null },
                             onInnerBackChange = { cb ->

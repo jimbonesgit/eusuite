@@ -27,8 +27,57 @@ object EusyncCall {
         "eusync/instance.port",
     )
 
-    /** True when eusync is running here and listening for commands. */
-    fun available(): Boolean = portFile().isFile
+    /**
+     * True when eusync is running here and listening for commands.
+     *
+     * THE SOCKET IS THE TRUTH, not the port file alone and never a process
+     * listing. A stale port file (eusync died without clearing it) said
+     * "running" to anyone who only stat()ed it, and `pgrep -f` said
+     * "running" for ANY process whose command line merely contained the
+     * path — which is how "start eusync alongside eumeter" could silently
+     * decide there was nothing to start. A ping either reaches a live
+     * listener or it does not; there is no third state.
+     */
+    fun available(): Boolean = portFile().isFile && ping()
+
+    /** Is a carry in flight over there right now? False when idle, not
+     *  running, or too old to know the question. The sync arrow spins on
+     *  this — people read that arrow as SYNC status, so it must cover the
+     *  carry, not just eumeter's own write. */
+    fun carrying(): Boolean = runCatching {
+        val port = portFile().readText().trim().toInt()
+        java.net.Socket(java.net.InetAddress.getLoopbackAddress(), port).use { sock ->
+            sock.soTimeout = 1_000
+            sock.getOutputStream().apply { write("status\n".toByteArray()); flush() }
+            sock.getInputStream().bufferedReader().readLine()?.trim() == "running"
+        }
+    }.getOrDefault(false)
+
+    /** One quiet knock: "are you alive?". Never shows the window — the
+     *  running instance answers a ping by doing nothing at all. */
+    fun ping(): Boolean = runCatching {
+        val port = portFile().readText().trim().toInt()
+        java.net.Socket(java.net.InetAddress.getLoopbackAddress(), port).use { sock ->
+            sock.soTimeout = 1_000
+            sock.getOutputStream().apply { write("ping\n".toByteArray()); flush() }
+        }
+        true
+    }.getOrDefault(false)
+
+    /**
+     * Make sure the carrier is up, WITHOUT showing its window — the
+     * companion launch ("start eusync alongside eumeter"). Alive already =
+     * done; otherwise start it into the tray. Returns false only when it
+     * is not installed or would not start.
+     */
+    fun ensureRunningHidden(): Boolean {
+        if (ping()) return true
+        if (!installed()) return false
+        return runCatching {
+            ProcessBuilder(binary.absolutePath, "--hidden").start()
+            true
+        }.getOrDefault(false)
+    }
 
     /** Where the packaged eusync lives, when it is installed. */
     private val binary = File("/opt/eusync/bin/eusync")

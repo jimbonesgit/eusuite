@@ -92,6 +92,16 @@ object Prefs {
         store(p)
     }
 
+    /** The standing-notes list strip's width, as the user last dragged it. */
+    fun standingListWidth(): Int =
+        load().getProperty("standingListWidth")?.toIntOrNull()?.coerceIn(140, 460) ?: 260
+
+    fun setStandingListWidth(w: Int) {
+        val p = load()
+        p.setProperty("standingListWidth", w.toString())
+        store(p)
+    }
+
     /** Launch the eusync tray app alongside eumeter (if installed). */
     fun launchEusync(): Boolean = load().getProperty("launchEusync") == "true"
 

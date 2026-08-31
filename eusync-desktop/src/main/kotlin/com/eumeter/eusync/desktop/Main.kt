@@ -1,5 +1,7 @@
 package com.eumeter.eusync.desktop
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
@@ -51,6 +53,7 @@ import com.eumeter.eusync.core.DriveRest
 import com.eumeter.eusync.core.Endpoint
 import com.eumeter.eusync.core.FileTree
 import com.eumeter.eusync.core.InviteCodec
+import com.eumeter.eusync.core.JournalDigest
 import com.eumeter.eusync.core.MirrorSync
 import com.eumeter.eusync.core.WebDavClient
 import com.google.zxing.BarcodeFormat
@@ -127,6 +130,8 @@ class SyncManager {
         // keeps them fresh; a mirror run against "" would write into the
         // process's working directory.
         if (room.localDir.isBlank()) return "shared in place"
+        carryingNow = true
+        try {
         val startedAt = System.currentTimeMillis()
         val state = DeskPrefs.loadSyncState(room.key)
         // Same cheap check as the phone: an untouched mirror whose remote
@@ -137,12 +142,16 @@ class SyncManager {
                 onCheckpoint = { DeskPrefs.saveSyncState(room.key, it) },
             ).sync(
                 state,
-                // Same backstop as the phone: once a day the room is walked
-                // in full, whatever the cheap metadata check says.
+                // Same backstop as the phone — and NIGHT-GATED the same
+                // way (WalkSchedule): the daily reconciliation waits for the
+                // quiet hours, because a walk in the middle of the afternoon
+                // is exactly what a hand-asked quick sync gets stuck behind.
+                // Hand-asked thorough still walks NOW, and a badly overdue
+                // walk runs whatever the hour.
                 priorSignature = if (thorough) null else {
                     DeskPrefs.syncSignature(room.key)?.takeIf {
-                        System.currentTimeMillis() - DeskPrefs.lastFullWalkAt(room.key) <
-                            24 * 60 * 60_000L
+                        !com.eumeter.eusync.core.WalkSchedule
+                            .due(DeskPrefs.lastFullWalkAt(room.key))
                     }
                 },
             )
@@ -156,6 +165,15 @@ class SyncManager {
         DeskPrefs.saveSyncState(room.key, state)
         result.signature?.let { DeskPrefs.setSyncSignature(room.key, it) }
         if (!result.skipped) DeskPrefs.setLastFullWalkAt(room.key, System.currentTimeMillis())
+        // WHAT actually moved, not just which files. Read after the transfer,
+        // from the journals now sitting in the mirror — the same files this
+        // run carried, so the digest describes exactly this run's work.
+        val mirrorRoot = File(room.localDir)
+        val digest = JournalDigest.of(
+            root = mirrorRoot,
+            paths = result.pulledPaths + result.pushedPaths,
+            metricNames = JournalDigest.metricNames(mirrorRoot),
+        )
         DeskPrefs.putRoom(room.copy(lastSyncNote = result.note()))
         // Every run recorded, not just the latest — a success must never
         // erase the failure before it.
@@ -171,10 +189,14 @@ class SyncManager {
             conflicts = result.conflictPaths,
             tookMs = System.currentTimeMillis() - startedAt,
             skipped = result.skipped,
+            digest = digest,
         )
         DeskPrefs.addConflictPaths(room.key, result.conflictPaths)
         refresh()
         return result.note()
+        } finally {
+            carryingNow = false
+        }
     }
 
     /** Owns the tray state: amber while carrying, red if ANY surface failed
@@ -429,7 +451,13 @@ private val showWindowRequests = MutableStateFlow(0L)
 private val syncRequests = MutableStateFlow(0L to true)
 
 /** What a line arriving on the instance socket asks this process to do. */
-internal enum class InstanceCommand { SHOW_WINDOW, SYNC_QUICK, SYNC_FULL }
+internal enum class InstanceCommand { SHOW_WINDOW, SYNC_QUICK, SYNC_FULL, PING, STATUS }
+
+/** Is a carry in flight right now? Written by [SyncManager.syncRoom],
+ *  read by the socket thread to answer STATUS — so eumeter's sync arrow
+ *  can keep spinning until the CARRY is done, not just its own write. */
+@Volatile
+internal var carryingNow: Boolean = false
 
 /**
  * Read one socket line as a command.
@@ -443,6 +471,14 @@ internal fun parseInstanceCommand(line: String?): InstanceCommand =
     when (line?.trim()) {
         "sync-quick" -> InstanceCommand.SYNC_QUICK
         "sync-full" -> InstanceCommand.SYNC_FULL
+        // "Are you alive?" — answered by the connect having succeeded at
+        // all. It must do NOTHING visible: eumeter asks it at startup to
+        // decide whether to launch the tray, and an aliveness check that
+        // yanked the window up would be worse than the pgrep guess it
+        // replaces.
+        "ping" -> InstanceCommand.PING
+        // "Are you carrying right now?" — answered with a line back.
+        "status" -> InstanceCommand.STATUS
         else -> InstanceCommand.SHOW_WINDOW
     }
 
@@ -493,6 +529,16 @@ fun main(args: Array<String>) {
                         InstanceCommand.SYNC_FULL ->
                             syncRequests.value = syncRequests.value.first + 1 to false
                         InstanceCommand.SHOW_WINDOW -> showWindowRequests.value += 1
+                        InstanceCommand.PING -> Unit
+                        InstanceCommand.STATUS -> runCatching {
+                            sock.getOutputStream().apply {
+                                write(
+                                    (if (carryingNow) "running" else "idle")
+                                        .plus("\n").toByteArray(),
+                                )
+                                flush()
+                            }
+                        }
                     }
                 }.onFailure { showWindowRequests.value += 1 }
                 runCatching { sock.close() }
@@ -569,20 +615,30 @@ private fun runApp(args: Array<String>) = application {
     val syncRequest by syncRequests.collectAsState()
     LaunchedEffect(syncRequest) {
         if (syncRequest.first <= 0L) return@LaunchedEffect
-        withContext(Dispatchers.IO) {
+        // SAY SO WHILE IT RUNS, and say how it ended. This path is now what
+        // the tray's "Sync now" uses too, and a press that left the status
+        // line reading whatever it said before looked like a dead button.
+        manager.status.value = "syncing…"
+        val note = withContext(Dispatchers.IO) {
             runCatching { manager.syncAll(thorough = !syncRequest.second) }
+                .getOrElse { "sync failed: ${it.message}" }
         }
+        manager.status.value = note
     }
     val status by manager.status.collectAsState()
     val kind by manager.kind.collectAsState()
     // While carrying, the trail dots fill one by one — monochrome, motion
     // says "working" instead of colour.
+    // FOUR frames now (Jim): the trail builds FAR → NEAR — the way a
+    // loading trail reads — and the plane itself lands as the fourth and
+    // final beat. The old cycle kept the plane permanently visible and grew
+    // the trail outward from it, which read backwards.
     var syncFrame by remember { mutableStateOf(1) }
     LaunchedEffect(kind) {
         if (kind == TrayKind.SYNCING) {
             while (true) {
                 delay(350)
-                syncFrame = syncFrame % 3 + 1
+                syncFrame = syncFrame % 4 + 1
             }
         }
     }
@@ -638,22 +694,92 @@ private fun runApp(args: Array<String>) = application {
         TrayKind.ERROR -> "tray-error.png"
         else -> "tray-idle.png"
     }
-    val doSyncNow = {
-        manager.status.value = "syncing…"
-        Thread {
-            val note = runCatching { manager.syncAll() }
-                .getOrElse { "sync failed: ${it.message}" }
-            manager.status.value = note
-        }.start()
+    // TWO SPEEDS, because the two intentions are different — the phone's
+    // own pair, same names, same meanings: "Quick sync" for "I just wrote
+    // something, get it across", "Full check" for "is everything really in
+    // step?". The tray menu is a submenu with room in it, so offering both
+    // costs no clutter and saves opening the window to choose.
+    //
+    // Both routed through syncRequests rather than starting their own
+    // thread, so a tray press and eumeter's own request share ONE path: one
+    // run at a time, the spinner animates, and the status line updates the
+    // same way whichever asked. The bare Thread this used to start raced
+    // that path — two syncs could walk the same folder at once.
+    //
+    // The flag is inverted at the far end (thorough = !second), so `true`
+    // here is the quick pass and `false` the thorough one.
+    val doQuickSync = {
+        syncRequests.value = syncRequests.value.first + 1 to true
+        Unit
+    }
+    val doFullCheck = {
+        syncRequests.value = syncRequests.value.first + 1 to false
         Unit
     }
     val dorkTray = remember {
         // Any failure — no SNI host, missing native, packaging gap — lands on
         // the AWT fallback below instead of crashing at startup.
         runCatching {
-            val t = dorkbox.systemTray.SystemTray.get() ?: return@runCatching null
+            // ASK FOR THE NATIVE MENU, EXPLICITLY.
+            //
+            // The menu was rendering in Java's own Swing look-and-feel —
+            // grey chrome, Java's font and metrics — while every other tray
+            // app on the system draws a proper GTK menu in the desktop's
+            // theme. eusync was the odd one out on its own taskbar.
+            //
+            // The cause is a library-name gap, not a missing feature.
+            // dorkbox's AppIndicator backend loads `libappindicator3` by
+            // name; modern Ubuntu ships the ayatana fork, and while
+            // /lib/x86_64-linux-gnu/libappindicator3.so.1 does exist as a
+            // symlink to it, it is NOT in the ldconfig cache — which is what
+            // JNA consults. The load fails, dorkbox quietly falls back to
+            // its Swing tray, and the menu stops looking like anything else
+            // on the machine.
+            //
+            // Naming the type we want makes it try the native path properly
+            // rather than settling for the fallback. AutoDetect is what
+            // produced the wrong answer, so it is exactly the thing not to
+            // leave in place. If the native path genuinely cannot run, the
+            // whole block still fails into the AWT Tray below — the same
+            // safety net as before, just no longer reached by default.
+            //
+            // AUTO_FIX_INCONSISTENCIES is the setting dorkbox itself names in
+            // the errors it raises here, and this app hits two of them: it
+            // runs Compose, which initialises Swing (the build passes
+            // -Dcompose.application.configure.swing.globals=true), and it
+            // runs on Ubuntu. dorkbox's own messages are explicit —
+            //   "Unable to use the SystemTray when Swing is configured to use
+            //    GTK3 and the SystemTray is configured to use GTK2. Aborting."
+            //   "Unable to use the GtkStatusIcons when running on Ubuntu ...
+            //    Please set SystemTray.AUTO_FIX_INCONSISTENCIES=true"
+            // — and without it dorkbox aborts its native path entirely and
+            // the AWT/Swing tray takes over, drawing a Java-looking menu
+            // instead of the GTK one every other app on the taskbar shows.
+            //
+            // Confirmed on this machine: the running eusync had libgtk-3
+            // mapped but NO JNA, NO appindicator and NO dbusmenu, i.e. the
+            // native backend never started at all.
+            dorkbox.systemTray.SystemTray.AUTO_FIX_INCONSISTENCIES = true
+            // Prefer GTK3, matching the Swing that Compose has already set
+            // up — the mismatch above is precisely GTK2-vs-GTK3.
+            dorkbox.systemTray.SystemTray.FORCE_GTK2 = false
+            dorkbox.systemTray.SystemTray.PREFER_GTK3 = true
+            // AppIndicator is what GNOME's ubuntu-appindicators extension
+            // renders, and rendering THROUGH the desktop's own indicator is
+            // what makes the menu look like everyone else's. Undone if it
+            // cannot load: a matching menu is not worth having no tray.
+            dorkbox.systemTray.SystemTray.FORCE_TRAY_TYPE =
+                dorkbox.systemTray.SystemTray.TrayType.AppIndicator
+            val t = runCatching { dorkbox.systemTray.SystemTray.get() }.getOrNull()
+                ?: run {
+                    dorkbox.systemTray.SystemTray.FORCE_TRAY_TYPE =
+                        dorkbox.systemTray.SystemTray.TrayType.AutoDetect
+                    runCatching { dorkbox.systemTray.SystemTray.get() }.getOrNull()
+                }
+                ?: return@runCatching null
             t.setImage(javaClass.getResource("/tray-idle.png"))
-            t.menu.add(dorkbox.systemTray.MenuItem("Sync now") { doSyncNow() })
+            t.menu.add(dorkbox.systemTray.MenuItem("Quick sync") { doQuickSync() })
+            t.menu.add(dorkbox.systemTray.MenuItem("Full check") { doFullCheck() })
             t.menu.add(
                 dorkbox.systemTray.MenuItem("Show / hide window") {
                     windowVisible = !windowVisible
@@ -680,7 +806,8 @@ private fun runApp(args: Array<String>) = application {
             icon = painterResource(trayIconName()),
             tooltip = "eusync — $status",
             menu = {
-                Item("Sync now") { doSyncNow() }
+                Item("Quick sync") { doQuickSync() }
+                Item("Full check") { doFullCheck() }
                 Item(if (windowVisible) "Hide window" else "Show window") {
                     windowVisible = !windowVisible
                 }
@@ -917,7 +1044,12 @@ private fun EusyncWindow(manager: SyncManager) {
             onDismissRequest = { recordWizard = 0 },
             title = { Text("Where does your eumeter sync?") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp2p())) {
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 420.dp2p())
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp2p()),
+                ) {
                     Text(
                         "Already carrying on another device? Pick the same place " +
                             "(its eusync \u201CYour record\u201D card names it) and your " +
@@ -1066,7 +1198,12 @@ private fun EusyncWindow(manager: SyncManager) {
                 Text(if (picked == null) "Share a room" else "Share \u201C${picked}\u201D?")
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp2p())) {
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 420.dp2p())
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp2p()),
+                ) {
                     if (picked == null) {
                         if (candidates.isEmpty()) {
                             Text(
@@ -1226,7 +1363,12 @@ private fun EusyncWindow(manager: SyncManager) {
             onDismissRequest = { nameFor = null },
             title = { Text("You in “${room.name}”") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp2p())) {
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 420.dp2p())
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp2p()),
+                ) {
                     OutlinedTextField(draft, { draft = it },
                         label = { Text("Your name here") },
                         singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -1652,6 +1794,25 @@ private fun MainView(
                                     // old entries have none), so say which
                                     // rather than letting an empty list read
                                     // as "nothing happened".
+                                    // WHAT IT WAS, before which files it was
+                                    // in. A file list answers a question
+                                    // about the transport; this answers the
+                                    // one the user actually asked, and it
+                                    // costs nothing to say because the
+                                    // journals were already carried.
+                                    e.digest?.let { d ->
+                                        Text(
+                                            "Changes",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Eu.GoldBright,
+                                        )
+                                        Text(
+                                            d,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = Eu.OnSurfaceWarm,
+                                        )
+                                        Spacer(Modifier.height(6.dp2p()))
+                                    }
                                     listOf(
                                         Triple("Brought down", e.pulled, e.pulledCount),
                                         Triple("Sent up", e.pushed, e.pushedCount),
@@ -1813,9 +1974,19 @@ private fun RoomCard(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp2p())) {
                 if (room.localDir.isNotBlank()) {
+                    // TWO SPEEDS, the same pair as the tray and the phone:
+                    // "get my change across" and "compare everything". The
+                    // window only offering a nameless "Sync now" while the
+                    // tray offered both was the two surfaces disagreeing
+                    // about what this app can do.
                     TextButton(onClick = {
-                        job("syncing ${room.name}…") { manager.syncRoom(room) }
-                    }) { Text("Sync now") }
+                        job("quick sync ${room.name}…") { manager.syncRoom(room) }
+                    }) { Text("Quick sync") }
+                    TextButton(onClick = {
+                        job("full check ${room.name}…") {
+                            manager.syncRoom(room, thorough = true)
+                        }
+                    }) { Text("Full check") }
                 }
                 if (room.kind != "main" && (room.recipe == "webdav" || room.hosting)) {
                     TextButton(onClick = { onInvite(room) }) { Text("Invite") }
@@ -2001,7 +2172,12 @@ private fun ConnectDriveDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (baked) "Connect Google Drive" else "This build can't open Google Drive yet") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp2p())) {
+            Column(
+                    modifier = Modifier
+                        .heightIn(max = 420.dp2p())
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp2p()),
+                ) {
                 if (baked) {
                     Text(
                         "Your browser will open. Sign in with the same Google " +
@@ -2163,7 +2339,12 @@ private fun WebDavFormDialog(
         onDismissRequest = onDismiss,
         title = { Text("Your server") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp2p())) {
+            Column(
+                    modifier = Modifier
+                        .heightIn(max = 420.dp2p())
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp2p()),
+                ) {
                 OutlinedTextField(url, { url = it },
                     label = { Text("Folder URL (https://…/eumeter)") }, singleLine = true,
                     modifier = Modifier.fillMaxWidth())
@@ -2240,7 +2421,12 @@ private fun JoinDialog(
         onDismissRequest = onDismiss,
         title = { Text("Join a shared room") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp2p())) {
+            Column(
+                    modifier = Modifier
+                        .heightIn(max = 420.dp2p())
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp2p()),
+                ) {
                 Text(
                     "Paste the invite — a eusync code, a Drive folder link, or a " +
                         "server URL all work.",
@@ -2285,7 +2471,12 @@ private fun HostDialog(
         onDismissRequest = onDismiss,
         title = { Text("Host a room on a server") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp2p())) {
+            Column(
+                    modifier = Modifier
+                        .heightIn(max = 420.dp2p())
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp2p()),
+                ) {
                 Text(
                     "Any WebDAV folder works (Nextcloud, most storage providers). " +
                         "The folder is created if it doesn't exist; joiners need " +
@@ -2294,7 +2485,10 @@ private fun HostDialog(
                 )
                 if (existing.isNotEmpty()) {
                     Text("Which of your rooms?", style = MaterialTheme.typography.labelSmall)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp2p())) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp2p()),
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    ) {
                         existing.forEach { rn ->
                             TextButton(onClick = { name = rn }) {
                                 Text(if (name == rn) "● $rn" else rn)

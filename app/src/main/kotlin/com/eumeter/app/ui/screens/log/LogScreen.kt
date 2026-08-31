@@ -23,6 +23,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -510,7 +511,7 @@ private fun AnnotationDialog(
         onDismissRequest = onDismiss,
         title            = { Text(title) },
         text             = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(
                     value         = noteText,
                     onValueChange = { noteText = it },
@@ -2426,7 +2427,15 @@ private fun BackfillEntrySheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
-                .padding(bottom = 32.dp),
+                .padding(bottom = 32.dp)
+                // Ten-plus children and a keyboard: without a scroll the
+                // Save button sat below the sheet's fold, and with the
+                // manifest's adjustNothing the IME covered whichever field
+                // was being typed into. imePadding is the ONLY thing that
+                // moves content off the keyboard in this app.
+                .verticalScroll(rememberScrollState())
+                .imePadding()
+                .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text("Add past entry", style = MaterialTheme.typography.titleMedium)

@@ -227,6 +227,11 @@ class EusyncStore(private val context: Context) {
         val conflictCount: Int = -1,
         /** True when the run ended on the fast path without walking. */
         val skipped: Boolean = false,
+        /** WHAT changed, in the user's own nouns — "3 for “coffee”, 2 quick
+         *  notes". Read from the journals the run carried, by the same
+         *  shared code the desktop uses. Null when no journal moved, or for
+         *  an entry written before this existed. */
+        val digest: String? = null,
         /**
          * How many consecutive identical quiet runs this entry stands for.
          *
@@ -312,6 +317,7 @@ class EusyncStore(private val context: Context) {
                 skipped = o.optBoolean("skipped", false),
                 repeats = o.optInt("repeats", 1),
                 lastAt = o.optLong("lastAt", o.optLong("at")),
+                digest = o.optString("digest").takeIf { it.isNotBlank() },
             )
         }
     }.getOrDefault(emptyList())
@@ -326,6 +332,7 @@ class EusyncStore(private val context: Context) {
         conflicts: List<String> = emptyList(),
         tookMs: Long = 0L,
         skipped: Boolean = false,
+        digest: String? = null,
     ) {
         // Recorded at write time from this install's own name — the history
         // is shared through the folder, so a row must say who wrote it.
@@ -344,6 +351,7 @@ class EusyncStore(private val context: Context) {
             .put("nDeleted", e.deletedCount).put("nConflicts", e.conflictCount)
             .put("skipped", e.skipped)
             .put("repeats", e.repeats).put("lastAt", e.lastAt)
+            .put("digest", e.digest ?: JSONObject.NULL)
 
         val now = System.currentTimeMillis()
         val fresh = SyncEvent(
@@ -359,6 +367,7 @@ class EusyncStore(private val context: Context) {
             deletedCount = deleted.size, conflictCount = conflicts.size,
             skipped = skipped,
             repeats = 1, lastAt = now,
+            digest = digest,
         )
 
         // Read the existing log from the SAME snapshot being written — a

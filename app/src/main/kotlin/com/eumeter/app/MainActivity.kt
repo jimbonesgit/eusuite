@@ -84,6 +84,8 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var repairDoors: com.eumeter.app.domain.usecase.RepairMissingDoorsUseCase
     @Inject lateinit var purgeWriter: com.eumeter.app.domain.usecase.PurgeWriterUseCase
     @Inject lateinit var quickPush: com.eumeter.app.domain.usecase.QuickPushUseCase
+    @Inject lateinit var eusyncRevival:
+        com.eumeter.app.domain.usecase.EusyncRevivalUseCase
     @Inject lateinit var roomDaoForEusync: com.eumeter.app.data.local.dao.RoomDao
     @Inject lateinit var sharedRoomSyncForEusync:
         com.eumeter.app.domain.usecase.SharedRoomSyncUseCase
@@ -232,6 +234,15 @@ class MainActivity : ComponentActivity() {
                 // here to consult — only the two moments eumeter itself
                 // knows about, opening and leaving.
                 run {
+                    // HAS CARRYING STOPPED ALTOGETHER? Asked here because
+                    // this is the one moment eumeter is certainly on screen,
+                    // and Android only permits an app to launch another from
+                    // the foreground. If the record has gone days written-
+                    // but-not-carried, eusync has almost certainly been
+                    // force-stopped — in which case broadcasts to it are
+                    // being dropped and only LAUNCHING it can bring it back.
+                    // It carries, then hands the screen straight back.
+                    runCatching { eusyncRevival.reviveIfStalled() }
                     // PULL FIRST, and cheaply: what another device wrote
                     // since you last looked is the thing you are about to
                     // read, so it must not wait behind a full pass. Two
@@ -257,14 +268,32 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // Foreground freshness ticker (sync mode): while the app is visible,
-        // nudge an inbound check every few minutes — the fingerprint fast
-        // path makes an unchanged check near-free, so panels and notes stay
-        // current without the user thinking about it.
+        // Foreground ticker (sync mode): while the app is visible, keep the
+        // exchange going in BOTH DIRECTIONS every few minutes.
+        //
+        // The push half was missing, and that was the whole of "it doesn't
+        // sync until I open eusync". Every other trigger in the app is a
+        // lifecycle or navigation moment — opening, leaving, closing a note,
+        // exiting a room — so a capture made while simply sitting on the home
+        // grid (tap a counter, log a pulse, slide a value) had nothing to
+        // carry it. It stayed in the database until the app was next closed,
+        // and eusync's own periodic pass, however faithfully it ran, was
+        // carrying a folder those rows had never reached.
+        //
+        // quickPush.request writes this device's journal and then asks eusync
+        // to carry it; it is a journal append plus a couple of requests, has
+        // its own 5-second floor, and returns immediately when nothing has
+        // been recorded since the last one. On a quiet three minutes it costs
+        // a single SQLite max() and stops there.
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (true) {
                     kotlinx.coroutines.delay(3 * 60_000L)
+                    // OUT first: what you just recorded is the thing another
+                    // device is waiting on, and it is the half that was never
+                    // happening. The inbound check follows and is near-free
+                    // when nothing changed.
+                    quickPush.request("foreground")
                     syncCheck.request("foreground")
                 }
             }

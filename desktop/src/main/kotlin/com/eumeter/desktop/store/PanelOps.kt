@@ -114,6 +114,10 @@ object PanelOps {
         colSpan: Int = 2,
         rowSpan: Int = 2,
         page: Int = 0,
+        /** Panel display config — "{}" for an ordinary panel; a room's
+         *  super-room WINDOW passes {"superRoom":true}, which is what gives
+         *  it the hard-cut corners and keeps its metric general. */
+        displayConfig: String = "{}",
     ): Boolean = store.editOwnLayout {
         val id = nextPanelId(this)
         val existing = panelsOf(this)
@@ -129,7 +133,7 @@ object PanelOps {
             .put("gridColSpan", colSpan)
             .put("gridRowSpan", rowSpan)
             .put("gridPage", page)
-            .put("displayConfig", "{}")
+            .put("displayConfig", displayConfig)
             .put("sortOrder", existing.size)
         put("panels", (existing + panel).toArray())
 
@@ -164,12 +168,207 @@ object PanelOps {
                 }
             }
         }
-        put("panels", all.filter { it.optLong("id") !in doomed }.toArray())
+        // NESTED DOORS ARE SACRED — they must never vanish as a side effect.
+        // Any door in the doomed subtree, other than the panel explicitly
+        // removed, detaches back onto the grid instead of dying with it.
+        val links = optJSONArray("panelMetrics")?.objects().orEmpty()
+        val root = all.firstOrNull { it.optLong("id") == panelId }
+        val rootPage = root?.optInt("gridPage", 0) ?: 0
+        val savedDoors = all.filter { p ->
+            val id = p.optLong("id")
+            id in doomed && id != panelId &&
+                isDoorRow(p, links.any { it.optLong("panelId") == id })
+        }
+        savedDoors.forEach { doomed.remove(it.optLong("id")) }
+        val occupied = mutableSetOf<Pair<Int, Int>>()
+        all.forEach { p ->
+            if (p.optLong("id") in doomed) return@forEach
+            if (p.opt("parentPanelId") is Number) return@forEach
+            if (p.optInt("gridPage", 0) != rootPage) return@forEach
+            for (r in 0 until p.optInt("gridRowSpan", 1))
+                for (c in 0 until p.optInt("gridColSpan", 1))
+                    occupied.add((p.optInt("gridCol") + c) to (p.optInt("gridRow") + r))
+        }
+        val rehomed = savedDoors.associate { p ->
+            val cs = p.optInt("gridColSpan", 1)
+            val rs = p.optInt("gridRowSpan", 1)
+            val (fc, fr) = com.eumeter.ui.grid.GridEdit.nearestFreeCell(
+                cs, rs, root?.optInt("gridCol") ?: 0, root?.optInt("gridRow") ?: 0, occupied,
+            )
+            for (r in 0 until rs) for (c in 0 until cs) occupied.add((fc + c) to (fr + r))
+            p.optLong("id") to JSONObject(p.toString()).apply {
+                remove("parentPanelId")
+                remove("positionInParent")
+                put("gridCol", fc)
+                put("gridRow", fr)
+                put("gridPage", rootPage)
+            }
+        }
+        put(
+            "panels",
+            all.mapNotNull { p ->
+                val id = p.optLong("id")
+                when {
+                    id in doomed -> null
+                    id in rehomed -> rehomed[id]
+                    else -> p
+                }
+            }.toArray(),
+        )
         put(
             "panelMetrics",
-            (optJSONArray("panelMetrics")?.objects().orEmpty())
-                .filter { it.optLong("panelId") !in doomed }.toArray(),
+            links.filter { it.optLong("panelId") !in doomed }.toArray(),
         )
+    }
+
+    /** Is this panel row a door (nothing but the room's door)? */
+    private fun isDoorRow(p: JSONObject, hasMetrics: Boolean): Boolean =
+        !hasMetrics && (
+            runCatching { JSONObject(p.optString("displayConfig")) }
+                .getOrDefault(JSONObject()).optLong("roomDoorFor", -1L) > 0 ||
+                !p.optString("doorRoomUid").isNullOrBlank()
+            )
+
+    /** The layout's TOP-LEVEL panels as GridEdit boxes, for the shared
+     *  placement rules. Children live inside their parent, not on the grid;
+     *  a compound holding a nested door child carries doorInside so its
+     *  centre drop offers the room. */
+    fun boxesOf(store: DesktopStore): List<com.eumeter.ui.grid.GridEdit.Box> {
+        val layout = store.ownLayoutOrRoom()
+        val all = panelsOf(layout)
+        val links = layout?.optJSONArray("panelMetrics")?.objects().orEmpty()
+        fun hasMetrics(id: Long) = links.any { it.optLong("panelId") == id }
+        fun holdsDoor(id: Long): Boolean = all.any { c ->
+            (c.opt("parentPanelId") as? Number)?.toLong() == id &&
+                (isDoorRow(c, hasMetrics(c.optLong("id"))) || holdsDoor(c.optLong("id")))
+        }
+        return all.filter { it.opt("parentPanelId") !is Number }.map { p ->
+            val id = p.optLong("id")
+            val cfg = runCatching { JSONObject(p.optString("displayConfig")) }
+                .getOrDefault(JSONObject())
+            val hm = hasMetrics(id)
+            com.eumeter.ui.grid.GridEdit.Box(
+                id = id,
+                col = p.optInt("gridCol"),
+                row = p.optInt("gridRow"),
+                colSpan = p.optInt("gridColSpan", 1),
+                rowSpan = p.optInt("gridRowSpan", 1),
+                isSpacer = !hm && cfg.optBoolean("spacer", false),
+                isDoor = isDoorRow(p, hm),
+                doorInside = holdsDoor(id),
+            )
+        }
+    }
+
+    /** Move with the phone's displacement rule: the bumped panel lands on
+     *  the nearest free cell (GridEdit — shared, so both devices agree). */
+    fun moveWithDisplacement(
+        store: DesktopStore,
+        movingId: Long, newCol: Int, newRow: Int,
+        displacedId: Long,
+    ): Boolean {
+        val boxes = boxesOf(store)
+        val moving = boxes.firstOrNull { it.id == movingId } ?: return false
+        val landing = com.eumeter.ui.grid.GridEdit.displacementFor(
+            movingId, newCol, newRow, moving.colSpan, moving.rowSpan, displacedId, boxes,
+        ) ?: return false
+        return store.editOwnLayout {
+            val all = panelsOf(this)
+            put(
+                "panels",
+                all.map { p ->
+                    when (p.optLong("id")) {
+                        movingId -> JSONObject(p.toString())
+                            .put("gridCol", newCol).put("gridRow", newRow)
+                        displacedId -> JSONObject(p.toString())
+                            .put("gridCol", landing.first).put("gridRow", landing.second)
+                        else -> p
+                    }
+                }.toArray(),
+            )
+        }
+    }
+
+    /** Resize with the phone's push rule — overlapped panels move to the
+     *  nearest free cells (GridEdit). */
+    fun resizeWithPush(
+        store: DesktopStore,
+        panelId: Long, finCs: Int, finRs: Int,
+    ): Boolean {
+        val boxes = boxesOf(store)
+        val me = boxes.firstOrNull { it.id == panelId } ?: return false
+        val pushes = com.eumeter.ui.grid.GridEdit.resizePushesFor(
+            panelId, me.col, me.row, finCs, finRs, boxes,
+        )
+        val landing = pushes.associate { (id, c, r) -> id to (c to r) }
+        return store.editOwnLayout {
+            val all = panelsOf(this)
+            put(
+                "panels",
+                all.map { p ->
+                    val id = p.optLong("id")
+                    when {
+                        id == panelId -> JSONObject(p.toString())
+                            .put("gridColSpan", finCs).put("gridRowSpan", finRs)
+                        id in landing -> JSONObject(p.toString())
+                            .put("gridCol", landing.getValue(id).first)
+                            .put("gridRow", landing.getValue(id).second)
+                        else -> p
+                    }
+                }.toArray(),
+            )
+        }
+    }
+
+    /** The phone's centre-drop merge: the moving panel's metrics join the
+     *  target and the moving panel goes — a compound is born. */
+    fun mergePanelInto(store: DesktopStore, movingId: Long, targetId: Long): Boolean {
+        var ok = false
+        store.editOwnLayout {
+            val all = panelsOf(this)
+            val moving = all.firstOrNull { it.optLong("id") == movingId }
+                ?: return@editOwnLayout
+            val links = optJSONArray("panelMetrics")?.objects().orEmpty()
+            val movingLinks = links.filter { it.optLong("panelId") == movingId }
+            // The phone's rule: a compound mover NESTS inside the target,
+            // keeping its identity as a child panel — and so does a DOOR,
+            // which the flat path would silently delete (no metrics to
+            // carry over). Only a plain single-metric panel flat-merges.
+            val movingIsDoor = isDoorRow(moving, movingLinks.isNotEmpty())
+            val movingIsCompound = movingLinks.size > 1 || movingIsDoor ||
+                all.any { (it.opt("parentPanelId") as? Number)?.toLong() == movingId }
+            if (movingIsCompound) {
+                val position = links.count { it.optLong("panelId") == targetId } +
+                    all.count { (it.opt("parentPanelId") as? Number)?.toLong() == targetId }
+                put(
+                    "panels",
+                    all.map { p ->
+                        if (p.optLong("id") == movingId) {
+                            JSONObject(p.toString())
+                                .put("parentPanelId", targetId)
+                                .put("positionInParent", position)
+                        } else p
+                    }.toArray(),
+                )
+                ok = true
+                return@editOwnLayout
+            }
+            if (movingLinks.isEmpty()) return@editOwnLayout
+            val targetLinks = links.filter { it.optLong("panelId") == targetId }
+            val others = links.filter {
+                it.optLong("panelId") != movingId && it.optLong("panelId") != targetId
+            }
+            val combined = (targetLinks + movingLinks).mapIndexed { i, l ->
+                JSONObject(l.toString()).put("panelId", targetId).put("position", i)
+            }
+            put("panelMetrics", (others + combined).toArray())
+            put(
+                "panels",
+                panelsOf(this).filter { it.optLong("id") != movingId }.toArray(),
+            )
+            ok = true
+        }
+        return ok
     }
 
     /** Move a panel to another page of the grid. */
@@ -182,4 +381,88 @@ object PanelOps {
             }
             put("panels", updated.toArray())
         }
+
+    /** Un-nest a child panel back onto the grid, at the nearest free cell
+     *  on its parent's page — the phone's detachChildPanel. */
+    fun detachChild(store: DesktopStore, childId: Long): Boolean = store.editOwnLayout {
+        val all = panelsOf(this)
+        val child = all.firstOrNull { it.optLong("id") == childId } ?: return@editOwnLayout
+        val parentId = (child.opt("parentPanelId") as? Number)?.toLong() ?: return@editOwnLayout
+        val parent = all.firstOrNull { it.optLong("id") == parentId }
+        val page = parent?.optInt("gridPage", 0) ?: child.optInt("gridPage", 0)
+        val occupied = mutableSetOf<Pair<Int, Int>>()
+        all.forEach { p ->
+            if (p.optLong("id") == childId) return@forEach
+            if (p.opt("parentPanelId") is Number) return@forEach
+            if (p.optInt("gridPage", 0) != page) return@forEach
+            for (r in 0 until p.optInt("gridRowSpan", 1))
+                for (c in 0 until p.optInt("gridColSpan", 1))
+                    occupied.add((p.optInt("gridCol") + c) to (p.optInt("gridRow") + r))
+        }
+        val cs = child.optInt("gridColSpan", 1)
+        val rs = child.optInt("gridRowSpan", 1)
+        val (fc, fr) = com.eumeter.ui.grid.GridEdit.nearestFreeCell(
+            cs, rs, parent?.optInt("gridCol") ?: 0, parent?.optInt("gridRow") ?: 0, occupied,
+        )
+        put(
+            "panels",
+            all.map { p ->
+                if (p.optLong("id") == childId) {
+                    JSONObject(p.toString()).apply {
+                        remove("parentPanelId")
+                        remove("positionInParent")
+                        put("gridCol", fc)
+                        put("gridRow", fr)
+                        put("gridPage", page)
+                    }
+                } else p
+            }.toArray(),
+        )
+    }
+
+    /** Pull one metric out of a compound to its own panel — the phone's
+     *  splitMetricFromPanel, including its refusal to empty the panel. */
+    fun splitMetricOut(store: DesktopStore, panelId: Long, metricUid: String): Boolean {
+        var ok = false
+        store.editOwnLayout {
+            val all = panelsOf(this)
+            val src = all.firstOrNull { it.optLong("id") == panelId } ?: return@editOwnLayout
+            val links = optJSONArray("panelMetrics")?.objects().orEmpty()
+            val mine = links.filter { it.optLong("panelId") == panelId }
+            val leaving = mine.firstOrNull { it.optString("metricUid") == metricUid }
+                ?: return@editOwnLayout
+            // Last metric: can't split — leave the panel as-is (phone rule).
+            if (mine.size < 2) return@editOwnLayout
+            val page = src.optInt("gridPage", 0)
+            val occupied = mutableSetOf<Pair<Int, Int>>()
+            all.forEach { p ->
+                if (p.opt("parentPanelId") is Number) return@forEach
+                if (p.optInt("gridPage", 0) != page) return@forEach
+                for (r in 0 until p.optInt("gridRowSpan", 1))
+                    for (c in 0 until p.optInt("gridColSpan", 1))
+                        occupied.add((p.optInt("gridCol") + c) to (p.optInt("gridRow") + r))
+            }
+            val (fc, fr) = com.eumeter.ui.grid.GridEdit.nearestFreeCell(
+                2, 2, src.optInt("gridCol"), src.optInt("gridRow"), occupied,
+            )
+            val id = nextPanelId(this)
+            val panel = JSONObject()
+                .put("id", id)
+                .put("gridCol", fc)
+                .put("gridRow", fr)
+                .put("gridColSpan", 2)
+                .put("gridRowSpan", 2)
+                .put("gridPage", page)
+                .put("displayConfig", "{}")
+                .put("sortOrder", all.size)
+            put("panels", (all + panel).toArray())
+            val moved = JSONObject(leaving.toString()).put("panelId", id).put("position", 0)
+            put(
+                "panelMetrics",
+                (links.filter { it !== leaving } + moved).toArray(),
+            )
+            ok = true
+        }
+        return ok
+    }
 }

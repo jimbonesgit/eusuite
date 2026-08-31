@@ -17,6 +17,11 @@ import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxSize
@@ -875,7 +880,15 @@ private fun NumericOrIntegerContent(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 16.dp),
+                            .padding(horizontal = 20.dp, vertical = 16.dp)
+                            // This sheet RAISES the keyboard itself (the
+                            // field auto-focuses), and the app's window mode
+                            // is adjustNothing — so without imePadding the
+                            // keyboard landed exactly on the Cancel/Save
+                            // row it had just made necessary.
+                            .windowInsetsPadding(
+                                WindowInsets.ime.union(WindowInsets.navigationBars),
+                            ),
                     ) {
                         Text(
                             text  = metric.label() + if (unit.isNotBlank()) " \u00b7 $unit" else "",

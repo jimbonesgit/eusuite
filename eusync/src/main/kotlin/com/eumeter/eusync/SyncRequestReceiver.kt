@@ -19,26 +19,29 @@ class SyncRequestReceiver : BroadcastReceiver() {
         intent.getStringExtra("writer_id")?.takeIf { it.isNotBlank() }?.let {
             EusyncStore(context.applicationContext).writerId = it
         }
-        // RE-ASSERT THE BACKGROUND SCHEDULE while we are awake.
+        // RE-ASSERT THE BACKGROUND SCHEDULE while we are awake — and ASK
+        // WORKMANAGER whether it needs it, rather than consulting a note
+        // about the past.
         //
-        // schedule() used to be called ONLY from MainActivity.onCreate, so
-        // the periodic quick exchange existed only once someone had opened
-        // eusync — and never came back after a force-stop, which clears an
-        // app's jobs. Someone who set eusync up months ago and has not opened
-        // it since would have had no periodic carry at all, leaving every
-        // exchange to depend on eumeter poking it.
+        // schedule() is otherwise called only from MainActivity.onCreate, so
+        // the periodic exchange would exist only once someone had opened
+        // eusync, and would never come back after a force-stop (which clears
+        // an app's jobs). This receiver is the healing path, and it runs on
+        // every poke from eumeter — including the one eumeter's BootReceiver
+        // sends after each reboot, which is what makes recovery automatic
+        // rather than dependent on the user noticing something is wrong.
         //
-        // KEEP policy, so this is a no-op whenever the work is already
-        // healthy — but "no-op" still means two WorkManager database writes,
-        // and eumeter can poke us several times a minute while someone is
-        // working. Once a day is plenty to heal a schedule that got cleared,
-        // so the rest are skipped on a cheap timestamp read.
-        val prefs = context.applicationContext
-            .getSharedPreferences("eusync_sched", Context.MODE_PRIVATE)
-        val now = System.currentTimeMillis()
-        if (now - prefs.getLong("assertedAt", 0L) > 24 * 60 * 60_000L) {
-            prefs.edit().putLong("assertedAt", now).apply()
-            runCatching { EusyncWorker.schedule(context.applicationContext) }
+        // The guard used to be a 24-hour timestamp, written BEFORE the
+        // scheduling call it was meant to record — so a throw (WorkManager
+        // not yet initialised in a cold receiver-only process is the real
+        // case) was swallowed and still marked as done, and the one path
+        // that heals a cleared schedule could disable itself for a day.
+        // Asking WorkManager is both more honest and cheap: two queries
+        // against its own database, no worse than the KEEP-policy writes it
+        // replaces, and it cannot go stale.
+        val app = context.applicationContext
+        if (!EusyncWorker.scheduled(app)) {
+            runCatching { EusyncWorker.schedule(app) }
         }
 
         // eumeter may name the ONE file it just wrote (a quick push). Carry

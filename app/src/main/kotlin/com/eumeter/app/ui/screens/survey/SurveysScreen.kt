@@ -1,5 +1,7 @@
 package com.eumeter.app.ui.screens.survey
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -204,7 +206,7 @@ fun SurveysManageContent(
             },
             title = { Text("Import survey") },
             text  = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(
                         text  = "Paste a survey code shared from eumeter.",
                         style = MaterialTheme.typography.bodyMedium,

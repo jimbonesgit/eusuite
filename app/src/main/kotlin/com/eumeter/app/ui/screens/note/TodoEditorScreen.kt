@@ -227,74 +227,43 @@ class TodoEditorViewModel @Inject constructor(
     }
 
     fun toggle(lineIndex: Int) {
-        val list = _lines.value.toMutableList()
-        val flipped = list.getOrNull(lineIndex)?.let { toggleTaskLine(it) } ?: return
+        val next = com.eumeter.ui.note.TodoDoc.toggle(_lines.value, lineIndex) ?: return
         pushUndo()
-        list[lineIndex] = flipped
-        _lines.value = list
+        _lines.value = next
         saveNow()
     }
 
     /** Adds a task — or, when the text starts with "#", a section heading. */
     fun addTask(text: String) {
-        val t = text.trim()
-        if (t.isBlank()) return
+        if (text.isBlank()) return
         pushUndo()
-        val list = _lines.value.toMutableList()
-        if (t.startsWith("#")) {
-            if (list.isNotEmpty() && list.last().isNotBlank()) list.add("")
-            list.add(t)
-        } else {
-            // Under a just-added trailing heading, new tasks go there; else
-            // they join the last task block (or start one at the end).
-            val lastNonBlank = list.indexOfLast { it.isNotBlank() }
-            val lastTask = list.indexOfLast { TASK_LINE.matchEntire(it) != null }
-            val line = "- [ ] $t"
-            when {
-                lastNonBlank >= 0 && list[lastNonBlank].startsWith("#") -> list.add(line)
-                lastTask >= 0 -> list.add(lastTask + 1, line)
-                else          -> list.add(line)
-            }
-        }
-        _lines.value = list
+        _lines.value = com.eumeter.ui.note.TodoDoc.addTask(_lines.value, text)
         saveNow()
     }
 
+    // Blank edits are a NO-OP (the line restores) — commits also fire
+    // implicitly when another row is tapped, and a removal there would shift
+    // line indices under that second action. Removal is the X's job, and
+    // it's undoable. (Rules live in TodoDoc, shared with the desktop.)
     fun editTask(lineIndex: Int, newText: String) {
-        val list = _lines.value.toMutableList()
-        val m = list.getOrNull(lineIndex)?.let { TASK_LINE.matchEntire(it) } ?: return
-        val box = if (m.isTaskChecked()) "- [x]" else "- [ ]"
-        val t = newText.trim()
-        // Blank edits are a NO-OP (the line restores) — commits also fire
-        // implicitly when another row is tapped, and a removal there would
-        // shift line indices under that second action. Removal is the X's
-        // job, and it's undoable.
-        if (t.isBlank()) return
-        val newLine = "${m.groupValues[1]}$box $t"
-        if (newLine == list[lineIndex]) return
+        val next = com.eumeter.ui.note.TodoDoc.editTask(_lines.value, lineIndex, newText) ?: return
         pushUndo()
-        list[lineIndex] = newLine
-        _lines.value = list
+        _lines.value = next
         saveNow()
     }
 
     /** Raw edit for heading / free-text lines. Blank = no-op (see editTask). */
     fun editLine(lineIndex: Int, newRaw: String) {
-        val list = _lines.value.toMutableList()
-        if (lineIndex !in list.indices) return
-        if (newRaw.isBlank() || list[lineIndex] == newRaw) return
+        val next = com.eumeter.ui.note.TodoDoc.editLine(_lines.value, lineIndex, newRaw) ?: return
         pushUndo()
-        list[lineIndex] = newRaw
-        _lines.value = list
+        _lines.value = next
         saveNow()
     }
 
     fun removeLine(lineIndex: Int) {
-        val list = _lines.value.toMutableList()
-        if (lineIndex !in list.indices) return
+        val next = com.eumeter.ui.note.TodoDoc.removeLine(_lines.value, lineIndex) ?: return
         pushUndo()
-        list.removeAt(lineIndex)
-        _lines.value = list
+        _lines.value = next
         saveNow()
     }
 
@@ -307,17 +276,13 @@ class TodoEditorViewModel @Inject constructor(
     /** Reshuffles [fromLine] to sit at [toLine]; returns the moved line's new
      *  index (the caller keeps tracking the dragged row by it). */
     fun previewMove(fromLine: Int, toLine: Int): Int {
-        val list = _lines.value.toMutableList()
-        if (fromLine !in list.indices) return fromLine
-        val to = toLine.coerceIn(0, list.size - 1)
+        val (next, to) = com.eumeter.ui.note.TodoDoc.move(_lines.value, fromLine, toLine)
         if (to == fromLine) return fromLine
         if (!movePushed) {
             pushUndo()
             movePushed = true
         }
-        val line = list.removeAt(fromLine)
-        list.add(to, line)
-        _lines.value = list
+        _lines.value = next
         return to
     }
 
@@ -345,21 +310,11 @@ class TodoEditorViewModel @Inject constructor(
         viewModelScope.launch(Dispatchers.Default) {
             val entries = metricRepository.getRawEntriesInRange(metricId, 0, Long.MAX_VALUE)
             val versionsAsc = entries.filter { !it.isReset }.sortedBy { it.timestamp }
-            val completions = mutableListOf<TaskCompletion>()
-            var prevChecked = emptySet<String>()
-            versionsAsc.forEach { e ->
-                val checked = e.valueText.orEmpty().lines()
-                    .mapNotNull { TASK_LINE.matchEntire(it) }
-                    .filter { it.isTaskChecked() }
-                    .map { it.groupValues[3].trim() }
-                    .toSet()
-                (checked - prevChecked).forEach {
-                    completions += TaskCompletion(it, e.timestamp, e.tzOffsetMin)
-                }
-                prevChecked = checked
-            }
+            val completions = com.eumeter.ui.note.TodoDoc.completions(
+                versionsAsc.map { Triple(it.valueText.orEmpty(), it.timestamp, it.tzOffsetMin) },
+            ).map { TaskCompletion(it.label, it.timestamp, it.tzOffsetMin) }
             _history.value = TodoHistory(
-                completions = completions.sortedByDescending { it.timestamp },
+                completions = completions,
                 versions    = versionsAsc.sortedByDescending { it.timestamp },
             )
         }
@@ -368,24 +323,15 @@ class TodoEditorViewModel @Inject constructor(
 
 // ── Document rows: the editor AND the home panel render the WHOLE document
 // in order — tasks, headings, notes between them — so a list has structure.
-internal sealed interface TodoDocRow { val lineIndex: Int }
-internal data class TodoTaskRow(override val lineIndex: Int, val checked: Boolean, val label: String) : TodoDocRow
-internal data class TodoHeadingRow(override val lineIndex: Int, val level: Int, val text: String) : TodoDocRow
-internal data class TodoTextRow(override val lineIndex: Int, val text: String) : TodoDocRow
-
-internal fun parseTodoRows(lines: List<String>): List<TodoDocRow> = lines.mapIndexedNotNull { i, line ->
-    val m = TASK_LINE.matchEntire(line)
-    when {
-        m != null      -> TodoTaskRow(i, m.isTaskChecked(), m.groupValues[3])
-        line.isBlank() -> null
-        line.startsWith("#") -> TodoHeadingRow(
-            i,
-            line.takeWhile { it == '#' }.length.coerceAtMost(3),
-            line.dropWhile { it == '#' }.trim(),
-        )
-        else -> TodoTextRow(i, line)
-    }
-}
+// Row model + parse live in :ui-core TodoDoc (shared with the desktop
+// task editor). The local names are kept as aliases so the screen reads
+// as before.
+internal typealias TodoDocRow = com.eumeter.ui.note.TodoDoc.Row
+internal typealias TodoTaskRow = com.eumeter.ui.note.TodoDoc.TaskRow
+internal typealias TodoHeadingRow = com.eumeter.ui.note.TodoDoc.HeadingRow
+internal typealias TodoTextRow = com.eumeter.ui.note.TodoDoc.TextRow
+internal fun parseTodoRows(lines: List<String>): List<TodoDocRow> =
+    com.eumeter.ui.note.TodoDoc.rows(lines)
 
 @Composable
 fun TodoEditorScreen(

@@ -8,6 +8,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException
 import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Density
 import kotlinx.coroutines.withTimeout
@@ -37,6 +38,27 @@ fun Modifier.panelGestures(
     awaitEachGesture {
         // ── DOWN ──────────────────────────────────────────────────────────
         val down = awaitFirstDownInternal()
+        // SECONDARY CLICK OPENS EDIT — the contract PointerDialect declares
+        // (SECONDARY_CLICK_OPENS_EDIT) and the dialect test asserts, made
+        // real here. On a pointing device the right button IS the direct
+        // route to what a long-press means; and it must never fall through
+        // the machine as an ordinary press — a right-click resolving as Tap
+        // would LOG DATA, which is the worst possible reading of a button
+        // whose universal meaning is "show me options". The press is
+        // consumed to the end so nothing else can interpret it. Touch has
+        // no secondary button, so the mobile feel is untouched by
+        // construction.
+        if (currentEvent.buttons.isSecondaryPressed) {
+            down.consume()
+            onEvent(PanelGestureEvent.EditMode)
+            while (true) {
+                val ev = awaitPointerEvent()
+                val ch = ev.changes.firstOrNull { it.id == down.id } ?: continue
+                ch.consume()
+                if (!ch.pressed) break
+            }
+            return@awaitEachGesture
+        }
         val downPos     = down.position
         val downTimeMs  = System.currentTimeMillis()
         var maxDriftPx  = 0f

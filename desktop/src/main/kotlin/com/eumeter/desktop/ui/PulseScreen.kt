@@ -55,10 +55,21 @@ fun PulseScreen(store: DesktopStore) {
         lerp(ArcMid, ArcHigh, (score - 50f) / 50f)
     }
 
-    val today = dayKeyOf(System.currentTimeMillis(), null)
-    val todayPulses = store.rows(T.PULSES)
-        .filter { it.isLive && dayKeyOf(it.timestampMs, it.intOrNull("tzOffsetMin")) == today }
+    // HISTORY IS OFF UNTIL ASKED FOR. This screen is for taking a reading,
+    // and the phone's pulse is an overlay with no list under it at all —
+    // the record is read in the Log. A list that opened by itself made the
+    // capture share the screen with the thing it is not.
+    var showHistory by remember { mutableStateOf(false) }
+
+    // And when it IS asked for, it is the WHOLE record — every device, not
+    // just today. The old filter was "today, here", which on a machine that
+    // rarely captures pulses meant the list looked empty or looked local
+    // even though the phone's readings were sitting in the same folder. The
+    // number of days is a display choice; whose readings they are is not.
+    val recentPulses = store.rows(T.PULSES)
+        .filter { it.isLive }
         .sortedByDescending { it.timestampMs }
+        .take(200)
 
     Column(
         Modifier.fillMaxSize().padding(24.dp),
@@ -102,20 +113,42 @@ fun PulseScreen(store: DesktopStore) {
             Button(onClick = doLog) { Text("Log pulse") }
         }
         Spacer(Modifier.height(20.dp))
-        Text("today", style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        ScrollableList(Modifier.widthIn(max = 560.dp).weight(1f)) {
-            items(todayPulses, key = { it.rowUid }) { p ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                    Text("${p.optInt("score")}", style = MaterialTheme.typography.titleMedium,
-                        color = AmberGlow)
-                    Spacer(Modifier.width(12.dp))
-                    Column {
-                        Text(formatAt(p.timestampMs, p.intOrNull("tzOffsetMin"), "HH:mm"),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        p.strOrNull("note")?.let {
-                            Text(it, style = MaterialTheme.typography.bodySmall)
+        androidx.compose.material3.TextButton(
+            onClick = { showHistory = !showHistory },
+            modifier = Modifier.handCursor(),
+        ) {
+            Text(if (showHistory) "Hide history" else "Show history")
+        }
+        if (showHistory) {
+            ScrollableList(Modifier.widthIn(max = 560.dp).weight(1f)) {
+                items(recentPulses, key = { it.rowUid }) { p ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        Text("${p.optInt("score")}", style = MaterialTheme.typography.titleMedium,
+                            color = AmberGlow)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            // The DATE as well as the time: once the list is
+                            // the whole record rather than today, "14:20" on
+                            // its own says nothing about which day.
+                            Text(formatAt(p.timestampMs, p.intOrNull("tzOffsetMin")),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            p.strOrNull("note")?.let {
+                                Text(it, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        // WHOSE reading it is, when it was not this device's.
+                        // A shared record with nothing naming the writer is
+                        // what makes a list look like it is only ever yours.
+                        val who = p.strOrNull("writerId")
+                            ?.takeIf { it.isNotBlank() && it != store.writerId }
+                            ?.let { store.displayNameFor(it) }
+                        who?.let {
+                            Text(
+                                it,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                 }

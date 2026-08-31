@@ -649,6 +649,34 @@ class DesktopStore(
         save()
     }
 
+    /** The layout row this store's grid edits — the room's own when in
+     *  room mode, the device row otherwise. */
+    fun ownLayoutOrRoom(): JSONObject? =
+        if (roomMode && roomUid.isNotBlank()) ownRoomLayout() else ownLayout()
+
+    /**
+     * Make sure this device HAS an arrangement row for the open room, so
+     * [editOwnLayout] has something to edit. A room you have never arranged
+     * has no row of yours at all — and dropping a panel into it must not
+     * silently do nothing for that reason.
+     */
+    @Synchronized
+    fun ensureOwnRoomLayout() {
+        if (!roomMode || roomUid.isBlank()) return
+        val key = "$writerId:$roomUid"
+        if (tables["roomLayouts"]?.containsKey(key) == true) return
+        val fresh = JSONObject()
+            .put("uid", key)
+            .put("writerId", writerId)
+            .put("roomUid", roomUid)
+            .put("updatedAt", SyncStamp.now())
+            .put("panels", org.json.JSONArray())
+            .put("panelMetrics", org.json.JSONArray())
+        tables.getValue("roomLayouts")[key] = fresh
+        dirty.getValue("roomLayouts") += key
+        save()
+    }
+
     /**
      * Edit THIS DEVICE'S arrangement — the grid you are looking at.
      *

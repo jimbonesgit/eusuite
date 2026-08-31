@@ -32,6 +32,8 @@ import com.eumeter.desktop.model.isLive
 import com.eumeter.desktop.model.lngOrNull
 import com.eumeter.desktop.model.strOrNull
 import com.eumeter.desktop.store.DesktopStore
+import com.eumeter.ui.model.SliderState
+import org.json.JSONObject
 import com.eumeter.ui.util.completeColor
 import com.eumeter.ui.util.label
 
@@ -56,6 +58,17 @@ fun MetricsScreen(
     onTimerStop: (metricId: Long) -> Unit = {},
     onTimerCancel: (metricId: Long) -> Unit = {},
     onTimerTap: (metricId: Long) -> Unit = {},
+    /**
+     * The panels on this screen are the REAL panels, so the things a panel
+     * opens must actually open. Left unwired, a standing-note panel here
+     * drew its text and did nothing when clicked, and a survey panel was
+     * inert — the same panel one tab over worked. These are routed by the
+     * app to the same places the home grid routes them.
+     */
+    onOpenNote: (metricUid: String) -> Unit = {},
+    onTakeSurvey: (surveyId: Long) -> Unit = {},
+    onEnterRoom: (roomUid: String, name: String) -> Unit = { _, _ -> },
+    onViewRoomData: (roomUid: String) -> Unit = {},
     /** A panel elsewhere asked for this metric's history. */
     initialDataUid: String? = null,
     onConsumedInitial: () -> Unit = {},
@@ -79,6 +92,13 @@ fun MetricsScreen(
     var showArchived by remember { mutableStateOf(false) }
     // The uid whose history is open, if any.
     var dataUid by remember { mutableStateOf<String?>(null) }
+    // Hold-to-slide and type-a-value open over the whole surface, so their
+    // state lives at screen level rather than inside a panel — a panel that
+    // owned it would be unmounted by the very recomposition its own capture
+    // causes. Same reasoning, same overlays, as the home grid.
+    var slider by remember { mutableStateOf<SliderState?>(null) }
+    var manualEntry by remember { mutableStateOf<ManualEntry?>(null) }
+    val roomUidById = remember(revision) { adapter.roomUidById() }
 
     androidx.compose.runtime.LaunchedEffect(initialDataUid) {
         initialDataUid?.let { dataUid = it; onConsumedInitial() }
@@ -249,6 +269,31 @@ fun MetricsScreen(
                             onTimerStop = onTimerStop,
                             onTimerCancel = onTimerCancel,
                             onTimerTap = onTimerTap,
+                            // EVERYTHING a panel does, it does here too. This
+                            // list exists so you can reach a metric through
+                            // the control you chose for it; a panel that only
+                            // half-works makes it a picture of that control.
+                            onOpenNote = { metricId ->
+                                metricUidById[metricId]?.let(onOpenNote)
+                            },
+                            onTakeSurvey = onTakeSurvey,
+                            onEnterRoom = { roomId ->
+                                val uid = roomUidById[roomId] ?: return@HomePanel
+                                onEnterRoom(uid, doorInfo[roomId]?.name ?: "room")
+                            },
+                            onViewRoomData = { roomId ->
+                                roomUidById[roomId]?.let(onViewRoomData)
+                            },
+                            onSliderActivate = { metricId, value, min, max, isInteger, unit ->
+                                slider = SliderState(metricId, value, min, max, isInteger, unit)
+                            },
+                            onManualEntry = { metricId, isInteger, unit, current ->
+                                manualEntry = ManualEntry(metricId, isInteger, unit, current)
+                            },
+                            // Double-tap opens this metric's history, the same
+                            // gesture as on the grid — and it lands on the
+                            // history this screen already knows how to show.
+                            onViewMetric = { uid -> dataUid = uid },
                         )
                     }
                     // Editing is reached from the metric itself rather than a
@@ -324,6 +369,56 @@ fun MetricsScreen(
             }
         }
     }
+    }
+
+    /** Metric row for an id — the capture is stamped against its uid. */
+    fun metricRow(metricId: Long): JSONObject? =
+        store.rows(com.eumeter.desktop.model.T.METRICS)
+            .firstOrNull { it.optLong("id") == metricId }
+
+    // The SAME overlays the home grid opens, reaching the same Ops. A hold
+    // on a numeric panel slides its value; a panel that invites typing opens
+    // the dialog. Escape cancels without logging, as it does everywhere.
+    slider?.let { s ->
+        com.eumeter.ui.panel.SliderOverlay(
+            state = s,
+            onChange = { v -> slider = s.copy(value = v) },
+            onCancel = { slider = null },
+            onCommit = {
+                metricRow(s.metricId)?.let { row ->
+                    if (s.isInteger) {
+                        com.eumeter.desktop.store.Ops
+                            .logEntry(store, row, valueInt = s.value.toLong())
+                    } else {
+                        com.eumeter.desktop.store.Ops
+                            .logEntry(store, row, valueNumeric = s.value.toDouble())
+                    }
+                }
+                slider = null
+            },
+        )
+    }
+
+    manualEntry?.let { m ->
+        ManualEntryDialog(
+            entry = m,
+            onDismiss = { manualEntry = null },
+            onCommit = { text ->
+                val row = metricRow(m.metricId)
+                if (row != null) {
+                    if (m.isInteger) {
+                        text.trim().toLongOrNull()?.let {
+                            com.eumeter.desktop.store.Ops.logEntry(store, row, valueInt = it)
+                        }
+                    } else {
+                        text.trim().toDoubleOrNull()?.let {
+                            com.eumeter.desktop.store.Ops.logEntry(store, row, valueNumeric = it)
+                        }
+                    }
+                }
+                manualEntry = null
+            },
+        )
     }
 }
 

@@ -1,5 +1,8 @@
 package com.eumeter.desktop.ui
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -247,7 +250,11 @@ fun RoomsScreen(
             onDismissRequest = { renaming = null },
             title = { Text("Rename room") },
             text = {
-                Column {
+                Column(
+                    Modifier
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
                     androidx.compose.material3.OutlinedTextField(
                         value = name,
                         onValueChange = { name = it },
@@ -281,7 +288,11 @@ fun RoomsScreen(
             onDismissRequest = { showCreate = false },
             title = { Text("New room") },
             text = {
-                Column {
+                Column(
+                    Modifier
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
                     Text(
                         "Name it here; colours, surveys and capture scopes are edited " +
                             "on the phone (room settings) for now. The room appears on " +

@@ -101,7 +101,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Deb)
             packageName = "eumeter"
-            packageVersion = "1.5.0"
+            packageVersion = "1.5.7"
             description = "eumeter — know thyself"
             linux {
                 iconFile.set(project.file("src/main/resources/eumeter-icon.png"))

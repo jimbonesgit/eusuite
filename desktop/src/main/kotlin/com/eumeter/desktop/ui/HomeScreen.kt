@@ -1,5 +1,6 @@
 package com.eumeter.desktop.ui
 
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInHorizontally
@@ -31,6 +32,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -42,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.unit.dp
 import com.eumeter.desktop.model.formatAt
 import com.eumeter.desktop.model.intOrNull
@@ -53,6 +56,7 @@ import com.eumeter.desktop.store.Ops
 import com.eumeter.desktop.store.PanelOps
 import com.eumeter.ui.model.PanelWithContent
 import com.eumeter.ui.model.liveMetrics
+import com.eumeter.ui.util.label
 import com.eumeter.ui.model.onPage
 import com.eumeter.ui.model.onSurface
 import com.eumeter.ui.model.pagesOf
@@ -141,6 +145,10 @@ fun LayoutGridScreen(
     /** What was just recorded, so the grid can acknowledge it and offer
      *  the way back out. Null = nothing to show. */
     recent: com.eumeter.desktop.store.RecentActions? = null,
+    /** Open (or reuse) the STORE of a room this grid shows a door to —
+     *  the add-to-room flow writes the window/move into that room's own
+     *  arrangement without navigating into it. */
+    onResolveRoomStore: (roomUid: String, roomName: String) -> DesktopStore? = { _, _ -> null },
 ) {
     val inRoom = roomStore != null
     // Hold-to-slide and type-a-value both open over the whole surface, so
@@ -148,6 +156,18 @@ fun LayoutGridScreen(
     // it would be unmounted by the very recomposition its own capture causes.
     var slider by remember { mutableStateOf<SliderState?>(null) }
     var manualEntry by remember { mutableStateOf<ManualEntry?>(null) }
+    // EDIT MODE — the phone's, in the mouse dialect (EditGridPane). Hold
+    // or right-click a panel to enter; drag to move, bump, compound, drop
+    // on a door for the informed add-to-room flow, corner-resize, ✕
+    // remove; Esc / Done / dead-space tap leaves.
+    var editMode by remember(inRoom) { mutableStateOf(false) }
+    /** A drop on a door, awaiting the informed flow. */
+    var roomDrop by remember { mutableStateOf<RoomDropAsk?>(null) }
+    /** A shared room's door about to be removed: (panelId, roomName). */
+    var doorRemoveAsk by remember { mutableStateOf<Pair<Long, String>?>(null) }
+    com.eumeter.ui.LocalDismissHandler.current.Register(editMode || roomDrop != null) {
+        if (roomDrop != null) roomDrop = null else editMode = false
+    }
     val own = if (inRoom) roomStore!!.ownRoomLayout() else store.ownLayout()
     val others = if (inRoom) roomStore!!.otherRoomLayouts() else store.otherLayouts()
     // Only auto-adopt when every offer is one of YOUR OWN devices.
@@ -374,6 +394,94 @@ fun LayoutGridScreen(
                 // The page CHANGES, so it should be seen to change: a cut
                 // between two arrangements reads as a redraw glitch, a slide
                 // reads as the same grid moving. Direction follows the flip.
+                if (editMode) {
+                    val pagePanels = surfacePanels.onPage(page)
+                    EditGridPane(
+                        store = contentStore,
+                        panels = pagePanels,
+                        labels = pagePanels.associate { pwm ->
+                            val name = pwm.liveMetrics().firstOrNull()?.label()
+                                ?: runCatching {
+                                    org.json.JSONObject(pwm.panel.displayConfig)
+                                        .optString("panelName", "")
+                                }.getOrDefault("").ifBlank { null }
+                            pwm.panel.id to (name ?: "")
+                        },
+                        doorRooms = pagePanels.mapNotNull { pwm ->
+                            // The panel's own door, or a nested door child's —
+                            // a compound holding a door offers its room too.
+                            val roomId = doorRoomIdIn(pwm) ?: return@mapNotNull null
+                            val uid = roomUidById[roomId] ?: return@mapNotNull null
+                            pwm.panel.id to (uid to (doorInfo[roomId]?.name ?: "room"))
+                        }.toMap(),
+                        carriedFor = carriedFor@{ pid ->
+                            val pwm = pagePanels.firstOrNull { it.panel.id == pid }
+                                ?: return@carriedFor null
+                            val uids = pwm.liveMetrics().mapNotNull { metricUidById[it.id] }
+                            // A compound holding only child panels still has a
+                            // real compound option — carry it with no metrics.
+                            if (uids.isEmpty() && pwm.childPanels.isEmpty()) return@carriedFor null
+                            CarriedPanel(
+                                panelId = pid,
+                                label = pwm.liveMetrics().firstOrNull()?.label() ?: "panel",
+                                metricUids = uids,
+                                singleMetricUid = uids.singleOrNull(),
+                            )
+                        },
+                        onDropOnDoor = { c, doorId, uid, name ->
+                            // Rooms only exist on the main grid; inside a
+                            // room there are no doors to drop on.
+                            if (!inRoom) {
+                                val tgt = pagePanels.firstOrNull { it.panel.id == doorId }
+                                roomDrop = RoomDropAsk(
+                                    carried = c,
+                                    doorPanelId = doorId,
+                                    roomUid = uid,
+                                    roomName = name,
+                                    targetIsPureDoor = tgt != null &&
+                                        tgt.metrics.isEmpty() && tgt.childPanels.isEmpty(),
+                                )
+                            }
+                        },
+                        onMoveToPage = { pid, dir ->
+                            com.eumeter.desktop.store.PanelOps.setPage(
+                                contentStore, pid, (page + dir).coerceAtLeast(0),
+                            )
+                        },
+                        onRemove = onRemove@{ pid ->
+                            // Removing a SHARED room's door is never a silent
+                            // act — the phone prompts, so this does too.
+                            val pwm = pagePanels.firstOrNull { it.panel.id == pid }
+                            if (pwm != null && pwm.metrics.isEmpty() &&
+                                pwm.childPanels.isEmpty()
+                            ) {
+                                val rid = doorRoomIdIn(pwm)
+                                val uid = rid?.let { roomUidById[it] }
+                                if (uid != null) {
+                                    val dir = roomFolderFor(store, uid)
+                                    val shared = dir?.let {
+                                        roomLooksShared(it, store.userUid)
+                                    } ?: true
+                                    if (shared) {
+                                        doorRemoveAsk =
+                                            pid to (doorInfo[rid]?.name ?: "room")
+                                        return@onRemove
+                                    }
+                                }
+                            }
+                            com.eumeter.desktop.store.PanelOps.removePanel(contentStore, pid)
+                        },
+                        onDetachChild = { childId ->
+                            com.eumeter.desktop.store.PanelOps.detachChild(contentStore, childId)
+                        },
+                        onExtractMetric = { pid, metricId ->
+                            metricUidById[metricId]?.let { uid ->
+                                com.eumeter.desktop.store.PanelOps.splitMetricOut(contentStore, pid, uid)
+                            }
+                        },
+                        onExit = { editMode = false },
+                    )
+                } else {
                 AnimatedContent(
                     targetState = page,
                     transitionSpec = {
@@ -393,6 +501,17 @@ fun LayoutGridScreen(
                                     store = contentStore,
                                     pwm = pwm,
                                     doorInfo = doorInfo,
+                                    onLongPress = {
+                                        // Entering edit and a capture overlay
+                                        // must never stand together: the
+                                        // numeric hold opens its slider on
+                                        // the way to the edit hold. Edit
+                                        // wins; nothing was logged (release
+                                        // without drag = OverlayCancel).
+                                        slider = null
+                                        manualEntry = null
+                                        editMode = true
+                                    },
                                     onEnterRoom = { roomId ->
                                         val uid = roomUidById[roomId] ?: return@HomePanel
                                         onEnterRoom(uid, doorInfo[roomId]?.name ?: "room")
@@ -423,12 +542,71 @@ fun LayoutGridScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 }
+                }
             }
             androidx.compose.foundation.VerticalScrollbar(
                 androidx.compose.foundation.rememberScrollbarAdapter(gridScroll),
                 Modifier.align(Alignment.CenterEnd),
             )
         }
+    }
+
+    doorRemoveAsk?.let { (pid, name) ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { doorRemoveAsk = null },
+            title = { Text("Remove the door to \u201c$name\u201d?") },
+            text = {
+                Text(
+                    "This room is shared. Removing the door only tidies " +
+                        "YOUR grid — you stay in the room and keep syncing " +
+                        "it; the door tile just leaves this layout.",
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        com.eumeter.desktop.store.PanelOps.removePanel(store, pid)
+                        doorRemoveAsk = null
+                    },
+                    modifier = Modifier.handCursor(),
+                ) { Text("Remove the door") }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = { doorRemoveAsk = null },
+                    modifier = Modifier.handCursor(),
+                ) { Text("Cancel") }
+            },
+        )
+    }
+
+    roomDrop?.let { ask ->
+        AddToRoomDialog(
+            store = store,
+            carried = ask.carried,
+            roomUid = ask.roomUid,
+            roomName = ask.roomName,
+            roomDir = roomFolderFor(store, ask.roomUid),
+            resolveRoomStore = onResolveRoomStore,
+            onCompound = {
+                // Join on the home grid — nothing enters the room. On a
+                // bare door the DOOR nests into the dropped panel (nesting
+                // into a door would hide it behind its own face); on a
+                // door-holding compound the dropped panel joins it.
+                if (ask.targetIsPureDoor) {
+                    com.eumeter.desktop.store.PanelOps.mergePanelInto(
+                        store, ask.doorPanelId, ask.carried.panelId,
+                    )
+                } else {
+                    com.eumeter.desktop.store.PanelOps.mergePanelInto(
+                        store, ask.carried.panelId, ask.doorPanelId,
+                    )
+                }
+                roomDrop = null
+            },
+            onDone = { roomDrop = null },
+            onDismiss = { roomDrop = null },
+        )
     }
 
     confirmAdopt?.let { source ->
@@ -509,7 +687,7 @@ internal data class ManualEntry(
  * the field takes focus immediately and Enter commits.
  */
 @Composable
-private fun ManualEntryDialog(
+internal fun ManualEntryDialog(
     entry: ManualEntry,
     onDismiss: () -> Unit,
     onCommit: (String) -> Unit,
@@ -584,6 +762,8 @@ internal fun HomePanel(
     onTimerTap: (metricId: Long) -> Unit = {},
     /** Double-tap a panel to see that metric's history. */
     onViewMetric: (metricUid: String) -> Unit = {},
+    /** Hold (or right-click): the pick-up gesture for add-to-room. */
+    onLongPress: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     // The renderer wants live metrics only; archived ones took their panel
@@ -729,6 +909,7 @@ internal fun HomePanel(
             }
         },
         roomDoorInfo = { roomId -> doorInfo[roomId] },
+        onLongPress = onLongPress,
         modifier = modifier,
     )
 }
@@ -826,7 +1007,11 @@ private fun NewMetricDialog(
         onDismissRequest = onDismiss,
         title = { Text("New metric") },
         text = {
-            Column {
+            Column(
+                Modifier
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
                 androidx.compose.material3.OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
@@ -1001,4 +1186,24 @@ private fun RecentEditDialog(
             onClose()
         },
     )
+}
+
+/** A panel dropped on a door (or a door-holding compound), pending the ask. */
+private data class RoomDropAsk(
+    val carried: CarriedPanel,
+    val doorPanelId: Long,
+    val roomUid: String,
+    val roomName: String,
+    /** Bare door vs compound-with-door — decides the compound direction. */
+    val targetIsPureDoor: Boolean,
+)
+
+/** The room id behind a panel: its own door config, or a nested door child's. */
+private fun doorRoomIdIn(pwm: com.eumeter.ui.model.PanelWithContent): Long? {
+    runCatching {
+        org.json.JSONObject(pwm.panel.displayConfig)
+            .optLong("roomDoorFor", -1L).takeIf { it > 0 }
+    }.getOrNull()?.let { return it }
+    pwm.childPanels.forEach { c -> doorRoomIdIn(c)?.let { return it } }
+    return null
 }

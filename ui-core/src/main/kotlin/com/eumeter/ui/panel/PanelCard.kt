@@ -217,6 +217,9 @@ fun PanelCard(
                 onOpenNote    = onOpenNote,
                 onToggleTodo  = onToggleTodo,
                 onTakeSurvey  = onTakeSurvey,
+                onOpenRoom    = onOpenRoom,
+                onViewRoomData = onViewRoomData,
+                roomDoorInfo  = roomDoorInfo,
                 modifier                = modifier,
             )
     }
@@ -263,6 +266,9 @@ private fun CompoundSlidingPanel(
     onOpenNote    : (metricId: Long) -> Unit = {},
     onToggleTodo  : (metricId: Long, lineIndex: Int) -> Unit = { _, _ -> },
     onTakeSurvey  : (surveyId: Long) -> Unit = {},
+    onOpenRoom    : (roomId: Long) -> Unit = {},
+    onViewRoomData: (roomId: Long) -> Unit = {},
+    roomDoorInfo  : (Long) -> RoomDoorInfo? = { null },
     modifier      : Modifier = Modifier,
 ) {
     val satisfiedColor = remember(displayConfig) {
@@ -398,10 +404,28 @@ private fun CompoundSlidingPanel(
                         )
                     }
                     is PanelPage.ChildPage -> {
-                        // Child panel page: shows the child's CompoundFrontFace.
-                        // A 2dp top border signals it is nested within the outer panel.
+                        // Child panel page. A nested DOOR child renders as the
+                        // room door it is — tappable, opens the room — never as
+                        // an empty compound face. A 2dp top border signals
+                        // nesting either way.
+                        val childDoorRoomId = if (item.child.metrics.isEmpty()) runCatching {
+                            JSONObject(item.child.panel.displayConfig)
+                                .optLong("roomDoorFor", -1L).takeIf { it > 0 }
+                        }.getOrNull() else null
                         Box(modifier = Modifier.fillMaxSize()) {
-                            CompoundFrontFace(
+                            if (childDoorRoomId != null) {
+                                val info = roomDoorInfo(childDoorRoomId)
+                                RoomPanelContent(
+                                    roomId         = childDoorRoomId,
+                                    roomName       = info?.name ?: "Room",
+                                    bannerColorHex = info?.bannerColorHex,
+                                    sessionActive  = info?.sessionActive == true,
+                                    sessionPaused  = info?.sessionPaused == true,
+                                    onOpenRoom     = onOpenRoom,
+                                    onViewRoomData = onViewRoomData,
+                                    onLongPress    = onLongPress,
+                                )
+                            } else CompoundFrontFace(
                                 panelWithMetrics = item.child,
                                 displayConfig    = item.child.panel.displayConfig,
                                 onLongPress      = onLongPress,
@@ -625,7 +649,13 @@ internal fun CompoundFrontFace(
                     val childName = remember(childPwm.panel.displayConfig) {
                         try { JSONObject(childPwm.panel.displayConfig).optString("panelName", "") }
                         catch (_: Exception) { "" }
-                    }.ifBlank { childPwm.metrics.firstOrNull()?.label() ?: "PanelBox" }
+                    }.ifBlank {
+                        childPwm.metrics.firstOrNull()?.label() ?: if (runCatching {
+                                JSONObject(childPwm.panel.displayConfig)
+                                    .optLong("roomDoorFor", -1L) > 0
+                            }.getOrDefault(false)
+                        ) "Room" else "PanelBox"
+                    }
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
