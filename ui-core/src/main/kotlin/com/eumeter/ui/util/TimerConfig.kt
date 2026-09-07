@@ -186,6 +186,63 @@ fun parseAlarmEditItems(config: String?): List<AlarmEditItem> {
     }
 }
 
+/** One reminder in the FORM's vocabulary: an alarm edit item plus the two
+ *  things a reminder adds — its own text and its own arm switch. The
+ *  schedule grammar (and its parser/serialiser) is the alarms' own, reused
+ *  whole: a reminder is an alarm that doesn't ring. */
+data class ReminderEditItem(
+    val text: String = "",
+    val armed: Boolean = true,
+    val schedule: AlarmEditItem = AlarmEditItem(),
+)
+
+/** Parses the `reminders` config array — spec fields per the alarms grammar,
+ *  plus "text" and "armed" on each object. Takes the whole config JSON. */
+fun parseReminderEditItems(config: String?): List<ReminderEditItem> {
+    val cfg = try { JSONObject(config ?: "{}") } catch (_: Exception) { JSONObject() }
+    val arr = cfg.optJSONArray("reminders") ?: return emptyList()
+    return (0 until arr.length()).mapNotNull { i ->
+        val o = arr.optJSONObject(i) ?: return@mapNotNull null
+        val text = o.optString("text").trim()
+        if (text.isBlank()) return@mapNotNull null
+        // Route the spec fields through the alarms parser by wrapping the
+        // one object as a one-item alarms config — one grammar, one reader.
+        val schedule = parseAlarmEditItems(
+            JSONObject().put("alarms", JSONArray().put(o)).toString(),
+        ).firstOrNull() ?: return@mapNotNull null
+        ReminderEditItem(text = text, armed = o.optBoolean("armed", true), schedule = schedule)
+    }
+}
+
+/** Why [items] cannot be saved as-is, or null when they can. The
+ *  serialiser silently DROPS an item whose text is blank or whose interval
+ *  doesn't parse — a reminder vanishing because its field was mid-edit at
+ *  save time is never acceptable, so both platforms block the save with
+ *  this instead. */
+fun reminderItemsProblem(items: List<ReminderEditItem>): String? {
+    items.forEachIndexed { i, item ->
+        val which = if (items.size > 1) "Reminder ${i + 1}" else "The reminder"
+        if (item.text.isBlank()) return "$which needs its text."
+        if (item.schedule.type == "interval" &&
+            (item.schedule.everyValue.toIntOrNull() ?: 0) <= 0
+        ) {
+            return "$which needs a number in “Every”."
+        }
+    }
+    return null
+}
+
+/** Serialises reminder edit items for the `"reminders"` config key. */
+fun remindersToJson(items: List<ReminderEditItem>): JSONArray {
+    val arr = JSONArray()
+    items.forEach { item ->
+        if (item.text.isBlank()) return@forEach
+        val spec = alarmsToJson(listOf(item.schedule)).optJSONObject(0) ?: return@forEach
+        arr.put(spec.put("text", item.text.trim()).put("armed", item.armed))
+    }
+    return arr
+}
+
 /** Serialises alarm edit items for the `"alarms"` config key. */
 fun alarmsToJson(items: List<AlarmEditItem>): JSONArray {
     val arr = JSONArray()

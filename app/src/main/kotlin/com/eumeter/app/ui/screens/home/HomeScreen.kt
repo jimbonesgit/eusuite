@@ -160,7 +160,10 @@ import com.eumeter.app.ui.label
 @Composable
 fun HomeScreen(
     onNavigateToManage: () -> Unit,
-    onCreatePanel: () -> Unit,
+    /** Open the create form. Null = the plain "New metric" form; an
+     *  InputType name (ROOM / NOTE / ALARM / SPACER) opens it already being
+     *  that thing — the add menu's own doors. */
+    onCreatePanel: (String?) -> Unit,
     onCreateMetricInPanel: (panelId: Long) -> Unit,
     onNavigateToLog: () -> Unit,
     onNavigateToSettings: () -> Unit,
@@ -221,7 +224,7 @@ fun HomeScreen(
     var addPickMetric  by remember { mutableStateOf(false) }
     var addSuperRoom   by remember { mutableStateOf(false) }
     val requestAddPanel: () -> Unit = {
-        if (allMetrics.isEmpty()) onCreatePanel()
+        if (allMetrics.isEmpty()) onCreatePanel(null)
         else { addPickMetric = false; addSuperRoom = false; addChooserOpen = true }
     }
     // Surface switches close every panel-scoped overlay. These states are
@@ -635,22 +638,64 @@ fun HomeScreen(
             onDismissRequest = { addChooserOpen = false },
             title            = { Text(if (addPickMetric) "New panel — pick its metric" else "Add") },
             text             = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                // ONE scroll for the whole dialog body (AlertDialog's text
+                // slot never scrolls itself, and six options plus the
+                // metric list outgrow small screens). The metric list must
+                // NOT keep its own nested scroll inside this one — that
+                // nesting is the visible-but-untouchable-rows bug.
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .heightIn(max = 480.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
                     if (!addPickMetric) {
-                        TextButton(
-                            onClick  = { addChooserOpen = false; onCreatePanel() },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Column(Modifier.fillMaxWidth()) {
-                                Text("New metric", style = MaterialTheme.typography.bodyLarge)
-                                Text(
-                                    text  = "Define something new to measure" +
-                                        (if (inRoom) " — it belongs to this room" else ""),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                        // Each kind gets its OWN DOOR (Jim): the create
+                        // form then opens already being that thing, and the
+                        // "New metric" form only ever shows measurement
+                        // types. One reusable row keeps the six of them
+                        // scannable.
+                        @Composable
+                        fun addOption(label: String, hint: String, onPick: () -> Unit) {
+                            TextButton(
+                                onClick  = { addChooserOpen = false; onPick() },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(Modifier.fillMaxWidth()) {
+                                    Text(label, style = MaterialTheme.typography.bodyLarge)
+                                    Text(
+                                        text  = hint,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
                         }
+                        addOption(
+                            "New metric",
+                            "Define something new to measure" +
+                                (if (inRoom) " — it belongs to this room" else ""),
+                        ) { onCreatePanel(null) }
+                        addOption(
+                            "New room",
+                            "A separate homescreen you enter — each visit a timed session",
+                        ) { onCreatePanel("ROOM") }
+                        addOption(
+                            "New standing note",
+                            "A living document you keep editing, full history kept",
+                        ) { onCreatePanel("NOTE") }
+                        addOption(
+                            "New reminder",
+                            "Nudges as plain notifications — one-off, daily, or every so often",
+                        ) { onCreatePanel("REMINDER") }
+                        addOption(
+                            "New alarm",
+                            "Rings on your schedule and records what happened",
+                        ) { onCreatePanel("ALARM") }
+                        addOption(
+                            "New spacer",
+                            "A blank panel for visual spacing — holds no data",
+                        ) { onCreatePanel("SPACER") }
                         TextButton(
                             onClick  = { addPickMetric = true },
                             modifier = Modifier.fillMaxWidth(),
@@ -694,11 +739,7 @@ fun HomeScreen(
                                         else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Column(
-                            Modifier
-                                .heightIn(max = 320.dp)
-                                .verticalScroll(rememberScrollState()),
-                        ) {
+                        Column {
                             allMetrics
                                 .filter {
                                     it.inputType != com.eumeter.app.domain.model.Metric.InputType.SPACER &&
@@ -816,6 +857,7 @@ fun HomeScreen(
                 onAlarmDismiss          = { metricId -> viewModel.dismissAlarmAsMissed(metricId) },
                 onAlarmToggle           = { metricId -> viewModel.toggleAlarmArmed(metricId) },
                 onAlarmSnooze           = { metricId, mins -> viewModel.snoozeAlarm(metricId, mins) },
+                onToggleReminder        = { metricId, index -> viewModel.toggleReminderItem(metricId, index) },
                 onLogDuration           = { metricId, secs -> viewModel.logIntValue(metricId, secs) },
                 onViewMetric            = { metricId -> folderNavStack = emptyList(); onViewMetricLog(metricId) },
                 recentlyLoggedMetricIds = recentlyLoggedMetricIds,
@@ -1004,6 +1046,47 @@ fun HomeScreen(
             onMove = { viewModel.moveMetricPanelToRoom(req) },
             onCompound = { viewModel.compoundWithDoor(req) },
             onDismiss = { viewModel.clearAddToRoom() },
+        )
+    }
+
+    // Android 12+ exact-alarm access: asked exactly when the user arms
+    // something that wants it, never before. Declining is a fine answer —
+    // everything still rings, within a minute.
+    val exactAsk by viewModel.exactAlarmAsk.collectAsStateWithLifecycle()
+    if (exactAsk) {
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        AlertDialog(
+            onDismissRequest = { viewModel.dismissExactAlarmAsk() },
+            title = { Text("Ring exactly on time?") },
+            text = {
+                Text(
+                    "Android treats to-the-second alarms as a special " +
+                        "permission. Without it, alarms and timers still " +
+                        "ring — within about a minute. Grant it and they " +
+                        "ring exactly when set.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.dismissExactAlarmAsk()
+                    if (android.os.Build.VERSION.SDK_INT >= 31) {
+                        runCatching {
+                            ctx.startActivity(
+                                android.content.Intent(
+                                    android.provider.Settings
+                                        .ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                                    android.net.Uri.parse("package:" + ctx.packageName),
+                                ),
+                            )
+                        }
+                    }
+                }) { Text("Allow exact alarms") }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.dismissExactAlarmAsk() }) {
+                    Text("Within a minute is fine")
+                }
+            },
         )
     }
 }
@@ -1663,6 +1746,7 @@ private fun HomePanelGrid(
                             onAlarmDismiss = { metricId -> viewModel.dismissAlarmAsMissed(metricId) },
                             onAlarmToggle  = { metricId -> viewModel.toggleAlarmArmed(metricId) },
                             onAlarmSnooze  = { metricId, mins -> viewModel.snoozeAlarm(metricId, mins) },
+                            onToggleReminder = { metricId, index -> viewModel.toggleReminderItem(metricId, index) },
                             onLogDuration  = { metricId, secs -> viewModel.logIntValue(metricId, secs) },
                             onViewMetric   = onViewMetricLog,
                             onViewedChildChanged = { label -> viewModel.setCompoundViewedChild(pwm.panel.id, label) },
@@ -1957,10 +2041,17 @@ private fun CompoundFolderOverlay(
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     shape = folderShape,
                 )
-                // Consume all pointer events so taps inside the card don't trigger scrim
-                .pointerInput(Unit) {
-                    awaitEachGesture { awaitFirstDown(requireUnconsumed = false).also { it.consume() } }
-                }
+                // A tap on the card's dead space must not fall through to the
+                // scrim and close the folder — but the old fix (consuming
+                // every first-down in a pointerInput) STARVED the children:
+                // buttons, the list's scroll, and the drag handles all saw
+                // already-consumed downs and went dead. A no-op clickable
+                // catches only what no child claimed, which is the actual
+                // intent.
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) {}
                 .onSizeChanged { folderWidthPx = it.width.toFloat() },
         ) {
             Column(
@@ -1990,12 +2081,16 @@ private fun CompoundFolderOverlay(
                 )
                 HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
 
-                val metricListScroll = rememberScrollState()
+                // ONE scroll axis, owned by the outer column. This used to be
+                // its own heightIn(320)+verticalScroll nested inside the outer
+                // scroll — under the outer scroll's infinite measure the rows
+                // past ~5 were laid out OUTSIDE the inner container's reported
+                // 320dp hit-rect: drawn on screen, untouchable (the same
+                // visible-but-dead failure as the out-of-bounds popup
+                // incident). The outer heightIn(560)+scroll already keeps tall
+                // folders reachable.
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 320.dp)
-                        .verticalScroll(metricListScroll),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
                 order.forEachIndexed { index, metricId ->
                     val metric = panelWithMetrics.metrics.firstOrNull { it.id == metricId } ?: return@forEachIndexed
@@ -2150,6 +2245,7 @@ private fun CompoundFolderAccessOverlay(
     onAlarmDismiss          : (metricId: Long) -> Unit = {},
     onAlarmToggle           : (metricId: Long) -> Unit = {},
     onAlarmSnooze           : (metricId: Long, minutes: Int) -> Unit = { _, _ -> },
+    onToggleReminder        : (metricId: Long, index: Int) -> Unit = { _, _ -> },
     onLogDuration           : (metricId: Long, secs: Long) -> Unit = { _, _ -> },
     onViewMetric            : (metricId: Long) -> Unit = {},
     recentlyLoggedMetricIds : Set<Long>,
@@ -2189,14 +2285,23 @@ private fun CompoundFolderAccessOverlay(
                 .padding(horizontal = 24.dp)
                 .shadow(elevation = 4.dp, shape = folderShape, clip = false)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh, shape = folderShape)
-                // Consume pointer events inside the card so taps don't propagate to the scrim
-                .pointerInput(Unit) {
-                    awaitEachGesture { awaitFirstDown(requireUnconsumed = false).also { it.consume() } }
-                },
+                // Keep card taps off the scrim WITHOUT starving children —
+                // same fix as CompoundFolderOverlay above: a consuming
+                // pointerInput here is the pattern that killed that
+                // overlay's buttons.
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) {},
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    // Tall folders must never trap content below the screen —
+                    // cap the card and scroll inside (scroll-everywhere rule;
+                    // this overlay simply lacked it).
+                    .heightIn(max = 560.dp)
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp)
                     .padding(top = 16.dp, bottom = 12.dp),
             ) {
@@ -2295,6 +2400,7 @@ private fun CompoundFolderAccessOverlay(
                                 onAlarmDismiss = { onAlarmDismiss(item.id) },
                                 onAlarmToggle  = { onAlarmToggle(item.id) },
                                 onAlarmSnooze  = { mins -> onAlarmSnooze(item.id, mins) },
+                                onToggleReminder = onToggleReminder,
                                 onLogDuration  = onLogDuration,
                                 onViewData     = { onViewMetric(item.id) },
                                 onOpenNote    = onOpenNote,
@@ -2428,7 +2534,17 @@ private fun EditPanelGrid(
         // Canvas height = enough for existing panels + 2 rows slack for drop targets.
         val maxRowEnd      = panels.maxOfOrNull { it.panel.gridRow + it.panel.gridRowSpan } ?: 4
         val canvasRows     = maxRowEnd + 2
-        val canvasHeightDp = with(density) { (canvasRows * rowStride).toDp() }
+        // ROOM FOR THE FOLDER POPUP. The popup anchors BELOW its panel as a
+        // child of this canvas Box — and Compose never hit-tests a child
+        // outside its parent's bounds. A compound on the grid's bottom rows
+        // hung its popup past the canvas edge: fully drawn, completely
+        // untouchable — reorder, gear, detach all dead (Jim). The grid
+        // growing downward is what turned this on: every new panel pushed
+        // the compounds nearer the edge. While a folder is open the canvas
+        // extends far enough that the popup always lies inside it (the
+        // extra space is just scrollable emptiness below the grid).
+        val canvasHeightDp = with(density) { (canvasRows * rowStride).toDp() } +
+            (if (openFolderPanelId != null) 640.dp else 0.dp)
 
         // Ghost (landing target) cell — recomputes only when finger crosses a cell boundary.
         val ghost by remember(colStride, rowStride) {
@@ -4342,12 +4458,19 @@ private fun EusyncClosedNudge() {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f),
         )
-        TextButton(onClick = {
-            context.packageManager
-                .getLaunchIntentForPackage("com.eumeter.eusync")
-                ?.let { context.startActivity(it) }
-        }) {
-            Text("Open eusync", style = MaterialTheme.typography.labelSmall)
-        }
+        // An inline link, not a TextButton — the button's minimum height
+        // made one sentence wear a whole band of chrome.
+        Text(
+            "Open eusync",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier
+                .clickable {
+                    context.packageManager
+                        .getLaunchIntentForPackage("com.eumeter.eusync")
+                        ?.let { context.startActivity(it) }
+                }
+                .padding(start = 8.dp, top = 4.dp, bottom = 4.dp),
+        )
     }
 }

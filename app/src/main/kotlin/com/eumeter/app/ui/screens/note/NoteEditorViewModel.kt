@@ -8,6 +8,7 @@ import com.eumeter.app.domain.repository.MetricRepository
 import com.eumeter.app.domain.usecase.LogMetricEntryUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
@@ -231,6 +232,7 @@ class NoteEditorViewModel @Inject constructor(
                 uid = newUid,
                 basedOnUids = parents,
                 tags = _periodTags.value,
+                resolvedSession = sessionAtOpen.await(),
             )
         }
     }
@@ -305,6 +307,24 @@ class NoteEditorViewModel @Inject constructor(
     @OptIn(ExperimentalCoroutinesApi::class)
     private val saveScope =
         CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
+
+    // THE SITTING THIS EDITOR BELONGS TO — resolved ONCE, at open, and
+    // pinned to every save. Saves execute on the save lane moments after
+    // navigation (the last one from onDispose, after leaving the room), and
+    // resolving the session from live state at that point read a cleared —
+    // or worse, a different — ActiveRoomStore: the note's version detached
+    // from its session, and via the ownership fallback could even be
+    // projected into the MAIN record instead of the room's folder. First
+    // job on the single save lane, so it is complete before any save runs.
+    // runCatching, NOT because failure is expected: a thrown resolution
+    // would poison this Deferred and every save's await() with it — the
+    // editor's text silently never reaching the record is the one outcome
+    // that must be impossible. Unresolvable = general recording, the same
+    // thing a note opened outside any room gets.
+    private val sessionAtOpen = saveScope.async {
+        runCatching { logMetricEntry.resolveSessionNow(metricId) }
+            .getOrDefault(com.eumeter.app.domain.usecase.ResolvedSession(null))
+    }
 
     val isDirty: Boolean get() = buildDoc(_pages.value) != savedContent || tagsDirty
 
@@ -422,6 +442,7 @@ class NoteEditorViewModel @Inject constructor(
                 valueText = result.merged,
                 uid = newUid,
                 basedOnUids = parents,
+                resolvedSession = sessionAtOpen.await(),
             )
         }
         return true
@@ -497,6 +518,7 @@ class NoteEditorViewModel @Inject constructor(
                 note      = _entryName.value?.trim()?.takeIf { it.isNotBlank() },
                 uid       = newUid,
                 basedOnUids = parents,
+                resolvedSession = sessionAtOpen.await(),
             )
         }
     }
@@ -546,6 +568,7 @@ class NoteEditorViewModel @Inject constructor(
             logMetricEntry(
                 metricId, valueText = doc, tags = tags, note = name,
                 uid = submitUid, basedOnUids = submitParents,
+                resolvedSession = sessionAtOpen.await(),
             )
             val t = System.currentTimeMillis()
             metricRepository.insertEntry(

@@ -32,6 +32,7 @@ class BootReceiver : BroadcastReceiver() {
 
     @Inject lateinit var timeKeeper: TimeKeeper
     @Inject lateinit var alarmEngine: AlarmEngine
+    @Inject lateinit var reminderEngine: ReminderEngine
 
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
@@ -54,6 +55,7 @@ class BootReceiver : BroadcastReceiver() {
             try {
                 timeKeeper.restore()
                 alarmEngine.restore()
+                runCatching { reminderEngine.rescheduleAll() }
             } finally {
                 pending.finish()
             }

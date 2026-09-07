@@ -36,7 +36,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.eumeter.ui.model.PanelMetric
 import com.eumeter.ui.model.PanelEntry
+import com.eumeter.ui.gesture.LocalPointerDialect
 import com.eumeter.ui.gesture.PanelGestureEvent
+import com.eumeter.ui.gesture.PointerDialect
 import com.eumeter.ui.gesture.panelGestures
 import com.eumeter.ui.util.activeColor
 import com.eumeter.ui.util.completeColor
@@ -162,6 +164,11 @@ fun MultipleChoicePanelContent(
     )
     val contentColor = contrastingContentColor(surfaceColor)
 
+    // PRESS CUE (Mouse dialect only — see BooleanPanelContent): acknowledge
+    // the click on the DOWN, before the tap disambiguation window settles.
+    val pressCue = LocalPointerDialect.current == PointerDialect.Mouse
+    var pressed by remember { mutableStateOf(false) }
+
     Surface(
         shape    = MaterialTheme.shapes.medium,
         color    = surfaceColor,
@@ -172,7 +179,9 @@ fun MultipleChoicePanelContent(
                 panelHeightPx = it.height.toFloat()
             }
             .panelGestures(key = metric.id) { event ->
+                if (pressCue) pressed = event is PanelGestureEvent.Down
                 when (event) {
+                    is PanelGestureEvent.Down -> Unit  // press cue handled above
                     is PanelGestureEvent.Tap -> {
                         if (options.isNotEmpty()) showTapMenu = true
                     }
@@ -232,6 +241,10 @@ fun MultipleChoicePanelContent(
             },
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
+            val cueAlpha by pressCueAlpha(pressed)
+            if (cueAlpha > 0f) {
+                Box(Modifier.fillMaxSize().background(contentColor.copy(alpha = cueAlpha)))
+            }
             // Name — always visible at 0.7f. If value overlaps on small panels,
             // the value's own background covers it naturally.
             Box(

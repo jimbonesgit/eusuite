@@ -66,6 +66,15 @@ object GestureSpec {
  * [OverlayCancel], [Cancel].
  */
 sealed class PanelGestureEvent {
+    /**
+     * Primary pointer went DOWN — purely informational, for immediate press
+     * feedback (the machine cannot say yet what the gesture will mean, but
+     * the user's hand already knows something was touched). Not a §1 state:
+     * it carries no semantics, is always followed by exactly one terminal
+     * event, and consumers that ignore it lose nothing.
+     */
+    object Down : PanelGestureEvent()
+
     /** Overlay-open threshold reached (finger still, t = HOLD_OVERLAY_MS).
      *  [position] is the down-position of this gesture in surface-local coordinates. */
     data class OverlayOpen(val position: androidx.compose.ui.geometry.Offset) : PanelGestureEvent()

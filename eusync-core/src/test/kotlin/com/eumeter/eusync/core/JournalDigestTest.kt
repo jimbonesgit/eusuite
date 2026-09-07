@@ -78,6 +78,54 @@ class JournalDigestTest {
         assertNull(JournalDigest.ofBytes(emptyList(), { null }))
     }
 
+    @Test fun `an offset reports only what this run appended`() {
+        val old = entry("m1") + "\n" + entry("m1") + "\n"
+        val new = entry("m2") + "\n"
+        val bytes = (old + new).toByteArray()
+        val out = JournalDigest.ofBytes(
+            listOf("journal/w.jsonl"),
+            { bytes },
+            mapOf("m1" to "coffee", "m2" to "tea"),
+            offsets = mapOf("journal/w.jsonl" to old.toByteArray().size.toLong()),
+        )
+        // The two old coffee entries were previous runs' news, not this one's.
+        assertEquals("1 for “tea”", out)
+    }
+
+    @Test fun `an offset at the end means nothing new — no digest`() {
+        val all = entry("m1") + "\n"
+        val bytes = all.toByteArray()
+        assertNull(
+            JournalDigest.ofBytes(
+                listOf("journal/w.jsonl"),
+                { bytes },
+                offsets = mapOf("journal/w.jsonl" to bytes.size.toLong()),
+            ),
+        )
+    }
+
+    @Test fun `an offset beyond the file counts nothing rather than everything`() {
+        val bytes = (entry("m1") + "\n").toByteArray()
+        assertNull(
+            JournalDigest.ofBytes(
+                listOf("journal/w.jsonl"),
+                { bytes },
+                offsets = mapOf("journal/w.jsonl" to bytes.size + 500L),
+            ),
+        )
+    }
+
+    @Test fun `a path with no offset is a brand-new journal — all of it counts`() {
+        val bytes = (entry("m1") + "\n" + entry("m1") + "\n").toByteArray()
+        val out = JournalDigest.ofBytes(
+            listOf("journal/w.jsonl"),
+            { bytes },
+            mapOf("m1" to "coffee"),
+            offsets = emptyMap(),
+        )
+        assertEquals("2 for “coffee”", out)
+    }
+
     @Test fun `a non-journal path is ignored`() {
         assertNull(
             JournalDigest.ofBytes(

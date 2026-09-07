@@ -26,7 +26,7 @@ data class Metric(
     val lifecycleLog: String? = null,
 ) {
     enum class InputType {
-        BOOLEAN, NUMERIC, INTEGER, STRING, MULTIPLE_CHOICE, SURVEY, SPACER, NOTE, ROOM, DURATION, ALARM, TODO;
+        BOOLEAN, NUMERIC, INTEGER, STRING, MULTIPLE_CHOICE, SURVEY, SPACER, NOTE, ROOM, DURATION, ALARM, TODO, REMINDER;
 
         val displayName: String get() = when (this) {
             BOOLEAN         -> "Yes / No"
@@ -41,6 +41,7 @@ data class Metric(
             ROOM            -> "Room"
             DURATION        -> "Duration"
             ALARM           -> "Alarm"
+            REMINDER        -> "Reminder"
         }
 
         /** NOTE-like: markdown documents whose entries are text versions.
@@ -63,6 +64,7 @@ data class Metric(
             ROOM            -> "A separate homescreen you enter through this panel. Each visit is a timed session — optionally answer start prompts, log anything inside, pause or end when done. One session = one data point (great for study/experiment data collection)."
             DURATION        -> "How long something took. Capture it however suits the moment — run a stopwatch, set a countdown, or just type the time in. Every entry is a duration."
             ALARM           -> "An alarm that rings on your schedule and records what happened: when it rang, when you turned it off, snoozes, and misses. Great for wake times and prompted check-ins."
+            REMINDER        -> "Gentle nudges as ordinary notifications — no ringing, your device's sound rules decide. One panel manages any number: one-offs (tap to arm), daily or weekly times, every-N-hours. Each firing is recorded, and whether you responded."
         }
     }
 

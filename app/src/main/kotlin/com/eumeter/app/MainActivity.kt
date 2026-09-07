@@ -80,6 +80,7 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var backupRunner: com.eumeter.app.domain.usecase.BackupRunner
     @Inject lateinit var syncCheck: com.eumeter.app.domain.usecase.SyncCheckUseCase
     @Inject lateinit var alarmEngine: AlarmEngine
+    @Inject lateinit var reminderEngine: com.eumeter.app.data.time.ReminderEngine
     @Inject lateinit var leaveRoom: com.eumeter.app.domain.usecase.LeaveRoomUseCase
     @Inject lateinit var repairDoors: com.eumeter.app.domain.usecase.RepairMissingDoorsUseCase
     @Inject lateinit var purgeWriter: com.eumeter.app.domain.usecase.PurgeWriterUseCase
@@ -112,6 +113,11 @@ class MainActivity : ComponentActivity() {
         intent?.getLongExtra(EXTRA_RESPOND_ALARM_METRIC_ID, -1L)?.takeIf { it > 0 }?.let { metricId ->
             intent.removeExtra(EXTRA_RESPOND_ALARM_METRIC_ID)
             lifecycleScope.launch(Dispatchers.IO) { alarmEngine.respond(metricId) }
+        }
+        // Reminder notification tap: same rule — the tap is the response.
+        intent?.getStringExtra(EXTRA_RESPOND_REMINDER_UID)?.takeIf { it.isNotBlank() }?.let { uid ->
+            intent.removeExtra(EXTRA_RESPOND_REMINDER_UID)
+            lifecycleScope.launch(Dispatchers.IO) { reminderEngine.respond(uid) }
         }
         // eusync companion taps (explicit intent, no network anywhere):
         // restore a shared room's door, or leave the room entirely.
@@ -314,6 +320,53 @@ class MainActivity : ComponentActivity() {
                     onMoveConsumed   = { pendingOpenMove.value = false },
                     showTutorial     = !tutorialSeen,
                 )
+                // FIRST-USE CONSENT for Android's cloud backup (Jim):
+                // most people want it included; nobody gets it silently.
+                // One ask after the tutorial; changeable in Settings.
+                // Tapping outside answers "keep it out" — the safe default.
+                val backupPrefs = androidx.compose.runtime.remember {
+                    getSharedPreferences(EumeterBackupAgent.PREFS, MODE_PRIVATE)
+                }
+                val backupAsked = androidx.compose.runtime.remember {
+                    androidx.compose.runtime.mutableStateOf(
+                        backupPrefs.getBoolean(EumeterBackupAgent.KEY_ASKED, false),
+                    )
+                }
+                fun answerBackupAsk(includeIt: Boolean) {
+                    backupPrefs.edit()
+                        .putBoolean(EumeterBackupAgent.KEY_CLOUD_OK, includeIt)
+                        .putBoolean(EumeterBackupAgent.KEY_ASKED, true)
+                        .apply()
+                    backupAsked.value = true
+                }
+                if (tutorialSeen && !backupAsked.value) {
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { answerBackupAsk(false) },
+                        title = { androidx.compose.material3.Text("Back up with Android?") },
+                        text = {
+                            // SHORT, and plainly about the ORDINARY device
+                            // backup every app takes part in (Jim: the old
+                            // wording read like a cloud/Drive feature and
+                            // leaned against saying yes).
+                            androidx.compose.material3.Text(
+                                "Include eumeter in your phone's normal device " +
+                                    "backup, like your other apps — used when " +
+                                    "you restore or switch phones. Change any " +
+                                    "time in Settings.",
+                            )
+                        },
+                        confirmButton = {
+                            androidx.compose.material3.TextButton(
+                                onClick = { answerBackupAsk(true) },
+                            ) { androidx.compose.material3.Text("Include it") }
+                        },
+                        dismissButton = {
+                            androidx.compose.material3.TextButton(
+                                onClick = { answerBackupAsk(false) },
+                            ) { androidx.compose.material3.Text("Keep it out") }
+                        },
+                    )
+                }
             }
         }
     }
@@ -335,8 +388,12 @@ class MainActivity : ComponentActivity() {
                 // append plus a couple of requests. Undebounced on purpose
                 // — it is cheap enough that app switches do not matter, and
                 // debouncing it is what left a just-written note sitting
-                // here.
-                quickPush.request("on-close")
+                // here. FORCED, because the use case's own burst floor was
+                // quietly re-debouncing it: capture, then leave within five
+                // seconds, and the on-close push was skipped — the newest
+                // taps stayed on the phone until the next periodic. Leaving
+                // is the last chance this process reliably gets.
+                quickPush.request("on-close", force = true)
                 // The thorough pass is now RARE. It walks the whole record
                 // and can take minutes on a real dataset, so running it
                 // every couple of minutes was near-continuous — exactly
@@ -360,6 +417,7 @@ class MainActivity : ComponentActivity() {
 
         const val EXTRA_OPEN_SURVEY_ID = "openSurveyId"
         const val EXTRA_RESPOND_ALARM_METRIC_ID = "respondAlarmMetricId"
+        const val EXTRA_RESPOND_REMINDER_UID    = "respondReminderUid"
         const val EXTRA_ALARM_RINGING = "alarmRinging"
         private var lastOnCloseSync = 0L
     }

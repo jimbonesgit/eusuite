@@ -1,7 +1,11 @@
 package com.eumeter.desktop.ui
 
 import androidx.compose.foundation.VerticalScrollbar
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -87,6 +91,61 @@ fun Modifier.onEnterKey(action: () -> Unit): Modifier = onPreviewKeyEvent { e ->
         true
     } else {
         false
+    }
+}
+
+/**
+ * A pop-up confined to THIS TAB's content area, never the window.
+ *
+ * AlertDialog on desktop scrims the whole window — tab strip included — so
+ * opening a compound folder or a text entry locked the user out of the very
+ * tabs they wanted to flick between while it stood open (Jim). This draws
+ * the same card INSIDE the screen's own Box: the strip above stays live,
+ * other tabs are one click away, and state hoisted into rememberSaveable
+ * survives the trip away and back with the pop-up still standing.
+ *
+ * Clicking the scrim or pressing Escape dismisses, exactly as a dialog's
+ * would — the caller registers Escape via LocalDismissHandler.
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+fun androidx.compose.foundation.layout.BoxScope.TabOverlay(
+    title: String,
+    onDismiss: () -> Unit,
+    buttons: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    val noIndication = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    Box(
+        Modifier
+            .matchParentSize()
+            .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f))
+            .clickable(
+                interactionSource = noIndication,
+                indication = null,
+                onClick = onDismiss,
+            ),
+    )
+    androidx.compose.material3.Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 6.dp,
+        shadowElevation = 8.dp,
+        modifier = Modifier
+            .align(Alignment.Center)
+            .padding(24.dp)
+            .widthIn(min = 300.dp, max = 560.dp),
+    ) {
+        Column(Modifier.padding(24.dp)) {
+            Text(title, style = MaterialTheme.typography.headlineSmall)
+            Spacer(Modifier.height(16.dp))
+            content()
+            Spacer(Modifier.height(20.dp))
+            Row(
+                modifier = Modifier.align(Alignment.End),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) { buttons() }
+        }
     }
 }
 
@@ -218,6 +277,8 @@ fun EditCaptureDialog(
                         timestamp = ts,
                         tzOffsetMin = tzOffsetMin,
                         onApply = { pendingTimestamp = it },
+                        original = initialTimestamp,
+                        resetKey = initialTimestamp,
                     )
                     if (ts != initialTimestamp) {
                         Text(

@@ -24,6 +24,8 @@ interface MetricRepository {
     suspend fun restoreEntry(id: Long)
     suspend fun getEntryById(id: Long): MetricEntry?
     suspend fun getLatestEntry(metricId: Long): MetricEntry?
+    suspend fun getEntryByUid(uid: String): MetricEntry?
+    suspend fun getMetricUid(id: Long): String?
     suspend fun enforceEntryLocks(nowEpochMillis: Long)
     suspend fun getRawEntriesInRange(metricId: Long, startMs: Long, endMs: Long): List<MetricEntry>
     suspend fun hasSummaryEntryInRange(metricId: Long, startMs: Long, endMs: Long): Boolean

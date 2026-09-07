@@ -58,6 +58,8 @@ fun MetricsScreen(
     onTimerStop: (metricId: Long) -> Unit = {},
     onTimerCancel: (metricId: Long) -> Unit = {},
     onTimerTap: (metricId: Long) -> Unit = {},
+    /** The recent-actions strip, so captures here are undoable too. */
+    recent: com.eumeter.desktop.store.RecentActions? = null,
     /**
      * The panels on this screen are the REAL panels, so the things a panel
      * opens must actually open. Left unwired, a standing-note panel here
@@ -97,7 +99,17 @@ fun MetricsScreen(
     // owned it would be unmounted by the very recomposition its own capture
     // causes. Same reasoning, same overlays, as the home grid.
     var slider by remember { mutableStateOf<SliderState?>(null) }
-    var manualEntry by remember { mutableStateOf<ManualEntry?>(null) }
+    // Tab-confined overlays with saveable state, exactly as on the home
+    // grid: the tab strip stays live while an entry box is open, and a
+    // workspace switch keeps the draft.
+    var manualEntry by androidx.compose.runtime.saveable.rememberSaveable(
+        stateSaver = ManualEntrySaver,
+    ) { mutableStateOf<ManualEntry?>(null) }
+    var stringEntry by androidx.compose.runtime.saveable.rememberSaveable(
+        stateSaver = StringEntrySaver,
+    ) { mutableStateOf<StringEntry?>(null) }
+    com.eumeter.ui.LocalDismissHandler.current.Register(manualEntry != null) { manualEntry = null }
+    com.eumeter.ui.LocalDismissHandler.current.Register(stringEntry != null) { stringEntry = null }
     val roomUidById = remember(revision) { adapter.roomUidById() }
 
     androidx.compose.runtime.LaunchedEffect(initialDataUid) {
@@ -186,6 +198,14 @@ fun MetricsScreen(
         }
     }
 
+    /** Metric row for an id — the capture is stamped against its uid. */
+    fun metricRow(metricId: Long): JSONObject? =
+        store.rows(com.eumeter.desktop.model.T.METRICS)
+            .firstOrNull { it.optLong("id") == metricId }
+
+    // The overlay plane, as on the home grid: TabOverlay pop-ups stack over
+    // the list inside this tab's area, leaving the workspace strip live.
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             NewMetricButton { editingUid = null; editingForm = com.eumeter.ui.model.MetricForm() }
@@ -264,6 +284,7 @@ fun MetricsScreen(
                     Box(Modifier.size(width = 124.dp, height = 60.dp).padding(end = 10.dp)) {
                         HomePanel(
                             store = store, pwm = plainPwm, doorInfo = doorInfo,
+                            recent = recent,
                             timerStates = timerStates,
                             onTimerStart = onTimerStart,
                             onTimerStop = onTimerStop,
@@ -289,6 +310,9 @@ fun MetricsScreen(
                             },
                             onManualEntry = { metricId, isInteger, unit, current ->
                                 manualEntry = ManualEntry(metricId, isInteger, unit, current)
+                            },
+                            onStringEntry = { metricId, label ->
+                                stringEntry = StringEntry(metricId, label)
                             },
                             // Double-tap opens this metric's history, the same
                             // gesture as on the grid — and it lands on the
@@ -371,14 +395,11 @@ fun MetricsScreen(
     }
     }
 
-    /** Metric row for an id — the capture is stamped against its uid. */
-    fun metricRow(metricId: Long): JSONObject? =
-        store.rows(com.eumeter.desktop.model.T.METRICS)
-            .firstOrNull { it.optLong("id") == metricId }
-
     // The SAME overlays the home grid opens, reaching the same Ops. A hold
     // on a numeric panel slides its value; a panel that invites typing opens
-    // the dialog. Escape cancels without logging, as it does everywhere.
+    // its tab-confined entry box. Escape cancels without logging, as it does
+    // everywhere. Every commit registers with the flash + recent list, as it
+    // does on the grid — a capture from this list used to vanish silently.
     slider?.let { s ->
         com.eumeter.ui.panel.SliderOverlay(
             state = s,
@@ -386,13 +407,18 @@ fun MetricsScreen(
             onCancel = { slider = null },
             onCommit = {
                 metricRow(s.metricId)?.let { row ->
-                    if (s.isInteger) {
+                    val entry = if (s.isInteger) {
                         com.eumeter.desktop.store.Ops
                             .logEntry(store, row, valueInt = s.value.toLong())
                     } else {
                         com.eumeter.desktop.store.Ops
                             .logEntry(store, row, valueNumeric = s.value.toDouble())
                     }
+                    registerCapture(
+                        recent, store, row, entry,
+                        if (s.isInteger) s.value.toLong().toString()
+                        else trimNum(s.value.toDouble()),
+                    )
                 }
                 slider = null
             },
@@ -400,25 +426,50 @@ fun MetricsScreen(
     }
 
     manualEntry?.let { m ->
-        ManualEntryDialog(
+        ManualEntryOverlay(
             entry = m,
             onDismiss = { manualEntry = null },
             onCommit = { text ->
                 val row = metricRow(m.metricId)
                 if (row != null) {
                     if (m.isInteger) {
-                        text.trim().toLongOrNull()?.let {
-                            com.eumeter.desktop.store.Ops.logEntry(store, row, valueInt = it)
+                        text.trim().toLongOrNull()?.let { v ->
+                            registerCapture(
+                                recent, store, row,
+                                com.eumeter.desktop.store.Ops.logEntry(store, row, valueInt = v),
+                                "$v",
+                            )
                         }
                     } else {
-                        text.trim().toDoubleOrNull()?.let {
-                            com.eumeter.desktop.store.Ops.logEntry(store, row, valueNumeric = it)
+                        text.trim().toDoubleOrNull()?.let { v ->
+                            registerCapture(
+                                recent, store, row,
+                                com.eumeter.desktop.store.Ops.logEntry(store, row, valueNumeric = v),
+                                trimNum(v),
+                            )
                         }
                     }
                 }
                 manualEntry = null
             },
         )
+    }
+
+    stringEntry?.let { s ->
+        StringEntryOverlay(
+            entry = s,
+            onDismiss = { stringEntry = null },
+            onCommit = { text ->
+                metricRow(s.metricId)?.let { row ->
+                    registerCapture(
+                        recent, store, row,
+                        com.eumeter.desktop.store.Ops.logEntry(store, row, valueText = text),
+                    )
+                }
+                stringEntry = null
+            },
+        )
+    }
     }
 }
 

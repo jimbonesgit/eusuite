@@ -38,6 +38,7 @@ private fun PanelInputType.displayName(): String = when (this) {
     PanelInputType.NOTE -> "Standing Note"
     PanelInputType.TODO -> "To-do list"
     PanelInputType.ROOM -> "Room"
+    PanelInputType.REMINDER -> "Reminder"
     PanelInputType.DURATION -> "Duration"
     PanelInputType.ALARM -> "Alarm"
 }

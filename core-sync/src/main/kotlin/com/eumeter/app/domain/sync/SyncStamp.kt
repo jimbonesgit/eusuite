@@ -147,6 +147,29 @@ object SyncStamp {
     fun isResetUid(uid: String): Boolean =
         uid.length == 32 && uid.startsWith(RESET_PREFIX)
 
+    private const val REMINDER_PREFIX = "m0"
+
+    /**
+     * The identity of a reminder FIRING — derived, like a reset's, so the
+     * phone and the desktop both notifying for the same scheduled moment
+     * log ONE entry between them, not one each. The scheduled instant (not
+     * the wall time the device got around to firing) plus the item's text
+     * are the defining facts; the instant is exact on every device because
+     * both computed it from the same synced spec, so no calendar-date
+     * dance is needed here.
+     */
+    fun reminderFireUid(metricUid: String, scheduledAtMs: Long, itemText: String): String {
+        val seed = "$metricUid@$scheduledAtMs@$itemText"
+        var h1 = -0x340d631b_7bdd_2c77L
+        var h2 = 0x100000001b3L
+        for (c in seed) {
+            h1 = (h1 xor c.code.toLong()) * 0x100000001b3L
+            h2 = (h2 + c.code.toLong()) * -0x61c8864680b583ebL
+        }
+        val body = "%016x%016x".format(h1, h2)
+        return REMINDER_PREFIX + body.substring(0, 30)
+    }
+
     /** Feed an observed stamp (own DB max at startup; ingested rows later). */
     fun observe(stamp: Long) {
         lastStamp.updateAndGet { prev -> maxOf(prev, stamp) }

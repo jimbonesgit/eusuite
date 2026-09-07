@@ -41,3 +41,6 @@ out/
 Thumbs.db
 .DS_Store
 eusync-desktop/src/main/resources/drive-client.properties
+
+# Kotlin compiler session files
+.kotlin/

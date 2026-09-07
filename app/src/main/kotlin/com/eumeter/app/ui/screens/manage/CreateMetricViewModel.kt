@@ -93,6 +93,7 @@ data class CreateMetricUiState(
     val alarmMessage: String = "",                     // optional message shown on ring
     val alarmSound: String = "",                       // ring sound URI ("" = system default alarm)
     val alarmSnooze: String = "10",                    // snooze choices, comma-separated minutes ("" = none)
+    val reminderItems: List<com.eumeter.ui.util.ReminderEditItem> = emptyList(), // REMINDER: the managed list
     val noteColourMode: String = "auto",               // NOTE panel colour: "auto" | "lit" | "unlit" | "length" (lerp by content length) | "checkDone" (bright when all tasks ticked) | "checkProgress" (lerp by tasks done)
     val noteLengthFull: String = "500",                // NOTE "length" mode: characters at which the panel is fully lit
     val todoCleanup: String = "reset",                 // TODO: finished-task sweep cadence: "reset" (with the reset) | "daily" | "weekly" | "monthly" | "never"
@@ -137,11 +138,16 @@ data class CreateMetricUiState(
  */
 internal fun CreateMetricUiState.withTypeDefaults(): CreateMetricUiState = when (inputType) {
     Metric.InputType.BOOLEAN ->
-        // "until-changed" with no reset is the STRING/MC default — not meaningful for BOOLEAN.
-        // "timestamped" BOOLEAN is valid and preserved.
-        copy(
-            resetMode = if (resetMode == "none" && entryBehavior == "until-changed") "fixed" else resetMode,
-        )
+        // NO COERCION. This used to bump "until-changed + no reset" to
+        // resetMode "fixed", on the theory the two were the same thing
+        // stored differently — they are NOT: "fixed" writes a reset-to-
+        // false row every period, "none" never does. The bump silently
+        // turned "this stays yes until I say otherwise" into "this turns
+        // itself off daily" — the user's stated semantics inverted (a
+        // backfilled past yes then flipped off within the minute, Jim).
+        // Until-changed with no reset is the canonical persistent boolean
+        // and stands exactly as configured.
+        this
     Metric.InputType.NUMERIC, Metric.InputType.INTEGER ->
         copy(resetMode = if (resetMode == "none") "fixed" else resetMode)
     // Standing notes are always editable; the edit-lock UI is hidden for them.
@@ -160,6 +166,9 @@ internal fun CreateMetricUiState.withTypeDefaults(): CreateMetricUiState = when 
     // Alarms start with one daily ring so the form is never a blank wall.
     Metric.InputType.ALARM ->
         copy(alarmItems = alarmItems.ifEmpty { listOf(com.eumeter.ui.util.AlarmEditItem()) })
+    // Reminders likewise start with one item ready to fill in.
+    Metric.InputType.REMINDER ->
+        copy(reminderItems = reminderItems.ifEmpty { listOf(com.eumeter.ui.util.ReminderEditItem()) })
     else -> this
 }
 
@@ -413,6 +422,12 @@ class CreateMetricViewModel @Inject constructor(
                 }
 
                 val (col, row) = nextFreeCell()
+                if (state.inputType == Metric.InputType.REMINDER) {
+                    com.eumeter.ui.util.reminderItemsProblem(state.reminderItems)?.let { why ->
+                        _uiState.value = _uiState.value.copy(isSaving = false, error = why)
+                        return@launch
+                    }
+                }
                 val config = buildConfig(state)
                 // INTEGER = no decimal precision; NUMERIC = allows decimals.
                 // accumulate is now stored separately in config, orthogonal to storage type.

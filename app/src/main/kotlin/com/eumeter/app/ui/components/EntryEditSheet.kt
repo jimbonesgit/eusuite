@@ -127,7 +127,13 @@ fun EntryEditSheet(
                 }
                 if (isBool) {
                     val current = entry.valueBool == true
-                    TextButton(onClick = { onSave(entry.copy(valueBool = !current)); onDismiss() }) {
+                    // The flip carries the pending TIME too — everything
+                    // visible in this dialog saves together, or a time set
+                    // moments earlier silently vanished with this shortcut.
+                    TextButton(onClick = {
+                        onSave(entry.copy(valueBool = !current, timestamp = pendingTimestamp))
+                        onDismiss()
+                    }) {
                         Text(if (current) "yes → set to no" else "no → set to yes")
                     }
                 }
@@ -149,6 +155,8 @@ fun EntryEditSheet(
                     timestamp   = pendingTimestamp,
                     tzOffsetMin = entry.tzOffsetMin,
                     onApply     = { pendingTimestamp = it },
+                    original    = entry.timestamp,
+                    resetKey    = entry.id,
                 )
                 if (pendingTimestamp != entry.timestamp) {
                     Text(

@@ -1,5 +1,6 @@
 package com.eumeter.app.ui.screens.home
 
+import com.eumeter.ui.note.*
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.eumeter.app.domain.model.Metric
@@ -64,6 +65,8 @@ class HomeViewModel @Inject constructor(
     private val surveyRepository: SurveyRepository,
     private val timeKeeper: com.eumeter.app.data.time.TimeKeeper,
     private val alarmEngine: com.eumeter.app.data.time.AlarmEngine,
+    private val reminderEngine: com.eumeter.app.data.time.ReminderEngine,
+    private val timeSignals: com.eumeter.app.data.time.TimeSignalScheduler,
     private val tagRepository: TagRepository,
     private val sharedRoomSync: com.eumeter.app.domain.usecase.SharedRoomSyncUseCase,
     private val syncCheck: com.eumeter.app.domain.usecase.SyncCheckUseCase,
@@ -406,6 +409,9 @@ class HomeViewModel @Inject constructor(
             ))
             // A discarded session still leaves the room clean.
             writeCleanSlateResets(roomId)
+            // The discard (session row + resets) is a real change — carry
+            // it, like every other way of finishing a sitting.
+            quickPush.request("session-discard")
         }
     }
 
@@ -462,7 +468,22 @@ class HomeViewModel @Inject constructor(
             // Saving CLOSES the slate: the content lives in the session now,
             // not on the room's desk — the standing note included.
             writeCleanSlateResets(roomId)
-            activeRoomStore.set(null)
+            // Leave through the SAME DOOR as every other exit. Setting the
+            // store to null directly bypassed onReturnedHome(), so ending a
+            // session — a session's worth of recording plus the reset batch
+            // just written — was the one exit that never pushed: the other
+            // device didn't hear about a finished sitting until the next
+            // periodic pass.
+            //
+            // A NESTED room's session ends back in its PARENT, not on the
+            // main home: you're still inside the outer sitting, and the
+            // back stack must survive. exitToHome() would clear it.
+            if (activeRoomStore.hasBackFrame()) {
+                activeRoomStore.back()
+                onReturnedHome()
+            } else {
+                exitRoomView()
+            }
         }
     }
 
@@ -1260,7 +1281,14 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             val existing = timeKeeper.runs.value[metricId]
             if (existing != null && !existing.isRunning) timeKeeper.resume(metricId)
-            else if (existing == null) timeKeeper.start(metricId, targetMs)
+            else if (existing == null) {
+                timeKeeper.start(metricId, targetMs)
+                // A countdown wants to fire ON TIME; ask for the access
+                // the moment it first matters, never before.
+                if (targetMs != null && timeSignals.exactGrantMissing()) {
+                    _exactAlarmAsk.value = true
+                }
+            }
         }
     }
 
@@ -1365,7 +1393,7 @@ class HomeViewModel @Inject constructor(
                 ?.takeIf { !it.isReset } ?: return@launch
             val lines = latest.valueText.orEmpty().lines().toMutableList()
             val flipped = lines.getOrNull(lineIndex)
-                ?.let { com.eumeter.app.ui.screens.note.toggleTaskLine(it) } ?: return@launch
+                ?.let { com.eumeter.ui.note.toggleTaskLine(it) } ?: return@launch
             lines[lineIndex] = flipped
             // Ancestry, same as any editor save: a tick from the panel is an
             // edit like any other, and without a parent this version would
@@ -1387,13 +1415,29 @@ class HomeViewModel @Inject constructor(
 
     /** Home-panel tap on an idle alarm metric: flip its armed switch in config.
      *  Rescheduling follows automatically from the app-level metric observer. */
+    /** Android 12+ exact-alarm access is missing and the user just armed
+     *  something that wants it — surface one honest ask (Jim: asking is
+     *  good; the windowed fallback still rings within a minute). */
+    private val _exactAlarmAsk = MutableStateFlow(false)
+    val exactAlarmAsk: StateFlow<Boolean> = _exactAlarmAsk.asStateFlow()
+    fun dismissExactAlarmAsk() { _exactAlarmAsk.value = false }
+
+    fun toggleReminderItem(metricId: Long, index: Int) {
+        // Through the ENGINE, which holds the one lock all reminder config
+        // writers share — a raw read-modify-write here raced the engine's
+        // auto-disarm and could resurrect a fired one-off.
+        viewModelScope.launch { reminderEngine.toggleItem(metricId, index) }
+    }
+
     fun toggleAlarmArmed(metricId: Long) {
         viewModelScope.launch {
             val metric = metricRepository.getMetricById(metricId) ?: return@launch
             val cfg = runCatching { org.json.JSONObject(metric.config ?: "{}") }
                 .getOrElse { org.json.JSONObject() }
-            cfg.put("alarmsOn", !cfg.optBoolean("alarmsOn", true))
+            val turningOn = !cfg.optBoolean("alarmsOn", true)
+            cfg.put("alarmsOn", turningOn)
             metricRepository.updateMetric(metric.copy(config = cfg.toString()))
+            if (turningOn && timeSignals.exactGrantMissing()) _exactAlarmAsk.value = true
         }
     }
 
@@ -1616,10 +1660,31 @@ class HomeViewModel @Inject constructor(
      * entries onto the other device long before the foreground ticker or
      * closing the app would have.
      */
+    // When the OLDEST unpushed capture happened; 0 = nothing pending.
+    private var firstPendingCaptureAt = 0L
+
     private fun schedulePushAfterCapture() {
+        val now = System.currentTimeMillis()
+        if (firstPendingCaptureAt == 0L) firstPendingCaptureAt = now
+        // CEILING ON THE DEBOUNCE. A pure trailing 8s debounce never fires
+        // while the user keeps logging — which is exactly what an active
+        // room session looks like, so a whole sitting could go uncarried
+        // until the person paused (Jim: "syncs not quick while a session
+        // is going"). The quiet-pause behaviour stays; a capture burst now
+        // also pushes at least every 20s while it lasts.
+        val waited = now - firstPendingCaptureAt
+        // The anchor resets SYNCHRONOUSLY at the ceiling decision — resetting
+        // it inside the coroutine meant a cancelled job (every superseded
+        // one) never reset it, so after one 20s burst EVERY later capture
+        // read a stale anchor, decided "over the ceiling", and pushed with
+        // zero delay: the debounce collapsed into a per-tap push storm, the
+        // exact thing it exists to prevent.
+        val overCeiling = waited >= 20_000L
+        if (overCeiling) firstPendingCaptureAt = 0L
         pushJob?.cancel()
         pushJob = viewModelScope.launch {
-            delay(8_000L)
+            delay(if (overCeiling) 0L else 8_000L)
+            firstPendingCaptureAt = 0L
             quickPush.request("capture")
         }
     }

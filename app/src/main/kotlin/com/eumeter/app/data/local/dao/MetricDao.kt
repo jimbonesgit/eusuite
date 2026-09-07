@@ -55,10 +55,26 @@ interface MetricDao {
     @Query("SELECT * FROM metrics WHERE name = :name AND deletedAt IS NULL LIMIT 1")
     suspend fun getByName(name: String): MetricEntity?
 
+    /** Sync identity only — the reminder engine derives firing uids from it
+     *  (the domain model deliberately doesn't carry uid). */
+    @Query("SELECT uid FROM metrics WHERE id = :id")
+    suspend fun getUid(id: Long): String?
+
     @Query("SELECT * FROM metrics WHERE surveyId = :surveyId AND deletedAt IS NULL LIMIT 1")
     suspend fun getBySurveyId(surveyId: Long): MetricEntity?
 
-    @Query("UPDATE metrics SET deletedAt = :now, updatedAt = :stamp, writerId = :writer WHERE id = :id")
+    // Deleting FREES THE NAME. The unique index on `name` counts tombstones
+    // too, so a deleted "coffee" silently blocked ever creating "coffee"
+    // again (the app-level check passed — deleted rows are excluded there —
+    // and then the INSERT hit the index). The tombstone keeps living under a
+    // marked name instead. The marker uses the row's uid, not its local id:
+    // ids differ between devices, uids don't, so every device renames the
+    // same row to the same string and the rename syncs without conflict.
+    @Query(
+        "UPDATE metrics SET deletedAt = :now, updatedAt = :stamp, writerId = :writer, " +
+            "name = name || ' (deleted ' || substr(uid, 1, 8) || ')' " +
+            "WHERE id = :id AND deletedAt IS NULL",
+    )
     suspend fun softDeleteRaw(id: Long, now: Long, stamp: Long, writer: String)
 
     suspend fun softDelete(id: Long, now: Long) =

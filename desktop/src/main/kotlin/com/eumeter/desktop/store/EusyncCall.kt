@@ -45,20 +45,36 @@ object EusyncCall {
      *  this — people read that arrow as SYNC status, so it must cover the
      *  carry, not just eumeter's own write. */
     fun carrying(): Boolean = runCatching {
-        val port = portFile().readText().trim().toInt()
-        java.net.Socket(java.net.InetAddress.getLoopbackAddress(), port).use { sock ->
-            sock.soTimeout = 1_000
+        connect().use { sock ->
             sock.getOutputStream().apply { write("status\n".toByteArray()); flush() }
             sock.getInputStream().bufferedReader().readLine()?.trim() == "running"
         }
     }.getOrDefault(false)
 
+    /**
+     * A socket to eusync that can NEVER hang the caller. The Socket(host,
+     * port) constructor connects with NO timeout — and connecting to a
+     * WEDGED listener (accept backlog never drained) blocks indefinitely.
+     * eumeter's UI thread froze for good inside exactly that connect when
+     * eusync deadlocked (thread dump: AWT-EventQueue in Net.connect0 via
+     * ping ← available ← the home-nudge poll). soTimeout guards the reads;
+     * this guards the connect itself.
+     */
+    private fun connect(): java.net.Socket {
+        val port = portFile().readText().trim().toInt()
+        return java.net.Socket().apply {
+            soTimeout = 1_000
+            connect(
+                java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), port),
+                400,
+            )
+        }
+    }
+
     /** One quiet knock: "are you alive?". Never shows the window — the
      *  running instance answers a ping by doing nothing at all. */
     fun ping(): Boolean = runCatching {
-        val port = portFile().readText().trim().toInt()
-        java.net.Socket(java.net.InetAddress.getLoopbackAddress(), port).use { sock ->
-            sock.soTimeout = 1_000
+        connect().use { sock ->
             sock.getOutputStream().apply { write("ping\n".toByteArray()); flush() }
         }
         true
@@ -127,6 +143,33 @@ object EusyncCall {
     /** One launch attempt at a time — see [requestSync]. */
     private val launching = java.util.concurrent.atomic.AtomicBoolean(false)
 
+    /** The capture seam (the desktop half of mobile's push-on-capture —
+     *  gap 3's twin): every store save calls this, and eight quiet seconds
+     *  later ONE quick sync is asked for. Without it a tap on the desktop
+     *  grid wrote the journal and then waited on eusync's own detection —
+     *  a 20s poll debounced a further minute — or its 10-minute heartbeat,
+     *  which is exactly the "minutes later" Jim kept seeing. Bursts
+     *  coalesce: each save pushes the deadline out, one waiter thread
+     *  fires once. */
+    @Volatile private var pokeAt = 0L
+    private var pokeThread: Thread? = null
+
+    @Synchronized
+    fun pokeSoon(delayMs: Long = 8_000L) {
+        pokeAt = System.currentTimeMillis() + delayMs
+        if (pokeThread?.isAlive == true) return
+        pokeThread = Thread({
+            while (true) {
+                val wait = pokeAt - System.currentTimeMillis()
+                if (wait <= 0L) break
+                runCatching { Thread.sleep(wait.coerceAtMost(1_000L)) }
+            }
+            // requestSync starts eusync hidden when it is not running —
+            // the desktop twin of FLAG_INCLUDE_STOPPED_PACKAGES.
+            runCatching { requestSync(thorough = false) }
+        }, "eusync-poke").apply { isDaemon = true; start() }
+    }
+
     fun requestSync(thorough: Boolean): Boolean {
         if (send(thorough)) return true
         // NOBODY LISTENING — so start the carrier and ask again.
@@ -159,9 +202,7 @@ object EusyncCall {
 
     /** One attempt at the socket. False when nothing is listening. */
     private fun send(thorough: Boolean): Boolean = runCatching {
-        val port = portFile().readText().trim().toInt()
-        java.net.Socket(java.net.InetAddress.getLoopbackAddress(), port).use { sock ->
-            sock.soTimeout = 1_000
+        connect().use { sock ->
             sock.getOutputStream().apply {
                 write(((if (thorough) "sync-full" else "sync-quick") + "\n").toByteArray())
                 flush()

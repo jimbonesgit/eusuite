@@ -20,7 +20,14 @@ import com.eumeter.ui.model.toConfigJson
  * then worked the moment the metric was edited. Both paths now go through one
  * definition, which the desktop editor shares, so the three cannot disagree.
  */
-fun CreateMetricUiState.toMetricForm(): MetricForm = MetricForm(
+fun CreateMetricUiState.toMetricForm(
+    /** The metric's STORED config, when editing an existing one — carries
+     *  every key this form has no field for through the save untouched.
+     *  Omitting it here was the bug: the shared codec's escape hatch
+     *  (unknownConfigKeys) existed and the phone simply never used it, so
+     *  a phone edit deleted goalExpr and every other unmodelled key. */
+    existingConfig: String? = null,
+): MetricForm = MetricForm(
     name = name,
     inputType = inputType.toPanelInputType(),
     surveyId = surveyId,
@@ -67,6 +74,7 @@ fun CreateMetricUiState.toMetricForm(): MetricForm = MetricForm(
     alarmMessage = alarmMessage,
     alarmSound = alarmSound,
     alarmSnooze = alarmSnooze,
+    reminderItems = reminderItems,
 
     noteColourMode = noteColourMode,
     noteLengthFull = noteLengthFull,
@@ -92,7 +100,10 @@ fun CreateMetricUiState.toMetricForm(): MetricForm = MetricForm(
 
     showValue = showValue,
     exportAsFile = exportAsFile,
+
+    unknownConfigKeys = com.eumeter.ui.model.unknownConfigKeysOf(existingConfig),
 )
 
 /** This form state's metric `config` JSON — the shared definition. */
-fun CreateMetricUiState.buildSharedConfig(): String = toMetricForm().toConfigJson()
+fun CreateMetricUiState.buildSharedConfig(existingConfig: String? = null): String =
+    toMetricForm(existingConfig).toConfigJson()

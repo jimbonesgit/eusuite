@@ -76,7 +76,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val store = EusyncStore(this)
+        val store = EusyncStore.get(this)
         if (intent?.getBooleanExtra("eusync_reconfirm_folder", false) == true) {
             // eumeter just moved the record onto the phone — the old folder
             // grant points into the cloud. Re-ask for the new local folder,
@@ -290,6 +290,40 @@ private fun EusyncApp(store: EusyncStore) {
         signInLauncher.launch(GoogleSignIn.getClient(context, options).signInIntent)
     }
 
+    /** Make [uri] the base folder and heal everything that points at it —
+     *  shared by the picker result and the silent grant restore below. */
+    fun adoptBaseFolder(uri: Uri) {
+        store.baseFolderUri = uri.toString()
+        baseFolder = uri.toString()
+        // Re-point carried entries at the new base (heals the
+        // move-record migration, whose old URIs point into the cloud).
+        runCatching {
+            val baseDir = androidx.documentfile.provider.DocumentFile
+                .fromTreeUri(context, uri)
+            val roomsSub = baseDir?.findFile("rooms")?.takeIf { it.isDirectory }
+            store.rooms().forEach { r ->
+                if (r.kind == "main" && r.localDirUri != uri.toString()) {
+                    store.putRoom(r.copy(localDirUri = uri.toString()))
+                } else if (r.kind != "main" && r.mirrored) {
+                    roomsSub?.findFile(sanitizeDirName(r.name))
+                        ?.takeIf { it.isDirectory }
+                        ?.let { moved ->
+                            if (moved.uri.toString() != r.localDirUri) {
+                                store.putRoom(r.copy(localDirUri = moved.uri.toString()))
+                            }
+                        }
+                }
+            }
+        }
+        refresh()
+        store.pendingFolderHint = null
+        if (store.pendingDriveName != null &&
+            uri.authority == "com.android.externalstorage.documents"
+        ) {
+            pendingAutoFind = true
+        }
+    }
+
     val baseFolderPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree(),
     ) { uri ->
@@ -300,35 +334,7 @@ private fun EusyncApp(store: EusyncStore) {
                     Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
                 )
             }
-            store.baseFolderUri = uri.toString()
-            baseFolder = uri.toString()
-            // Re-point carried entries at the new base (heals the
-            // move-record migration, whose old URIs point into the cloud).
-            runCatching {
-                val baseDir = androidx.documentfile.provider.DocumentFile
-                    .fromTreeUri(context, uri)
-                val roomsSub = baseDir?.findFile("rooms")?.takeIf { it.isDirectory }
-                store.rooms().forEach { r ->
-                    if (r.kind == "main" && r.localDirUri != uri.toString()) {
-                        store.putRoom(r.copy(localDirUri = uri.toString()))
-                    } else if (r.kind != "main" && r.mirrored) {
-                        roomsSub?.findFile(sanitizeDirName(r.name))
-                            ?.takeIf { it.isDirectory }
-                            ?.let { moved ->
-                                if (moved.uri.toString() != r.localDirUri) {
-                                    store.putRoom(r.copy(localDirUri = moved.uri.toString()))
-                                }
-                            }
-                    }
-                }
-            }
-            refresh()
-            store.pendingFolderHint = null
-            if (store.pendingDriveName != null &&
-                uri.authority == "com.android.externalstorage.documents"
-            ) {
-                pendingAutoFind = true
-            }
+            adoptBaseFolder(uri)
             pendingAfterFolder?.invoke()
         }
         pendingAfterFolder = null
@@ -669,9 +675,37 @@ private fun EusyncApp(store: EusyncStore) {
     }
 
 
-    // Arriving from eumeter's move: skip straight to confirming the new
-    // folder — the picker opens right on it.
+    // A lost store must not cost a picker round-trip for a permission the
+    // user never lost: Android keeps persisted folder grants across
+    // everything short of uninstall or Clear data, and only OUR OWN picker
+    // ever created one. If the base folder is unset but a still-held grant
+    // IS the record folder (it contains .eumeter-writer), adopt it silently
+    // and carry on — asking the user to "confirm" it again reads as the app
+    // having forgotten them (the Sept-5 torn-store incident did exactly
+    // that).
     LaunchedEffect(Unit) {
+        if (baseFolder == null) {
+            val grant = withContext(Dispatchers.IO) {
+                context.contentResolver.persistedUriPermissions
+                    .filter { it.isReadPermission && it.isWritePermission }
+                    .map { it.uri }
+                    .firstOrNull { u ->
+                        runCatching {
+                            androidx.documentfile.provider.DocumentFile
+                                .fromTreeUri(context, u)
+                                ?.findFile(".eumeter-writer") != null
+                        }.getOrDefault(false)
+                    }
+            }
+            if (grant != null) {
+                adoptBaseFolder(grant)
+                // The record was already set up — being back in business
+                // includes carrying, not just remembering.
+                syncAll()
+            }
+        }
+        // Arriving from eumeter's move: skip straight to confirming the new
+        // folder — the picker opens right on it.
         if (baseFolder == null && store.pendingFolderHint != null) {
             ensureFolder { }
         }

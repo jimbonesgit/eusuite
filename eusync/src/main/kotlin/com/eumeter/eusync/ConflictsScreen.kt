@@ -87,6 +87,7 @@ internal fun ConflictsScreen(
         val needing = items.filter { it.needsChoice }
         val survivors = items.filter { it.soleSurvivor }
         val unreadable = items.filter { it.unreadable && !it.soleSurvivor }
+        val healing = items.filter { it.mergeEngineHealed }
 
         // ── The headline ────────────────────────────────────────────────
         // Tidying already happened during the sync that found these, so
@@ -96,7 +97,10 @@ internal fun ConflictsScreen(
         SectionCard {
             when {
                 scanning -> Text("Checking every room…")
-                items.isEmpty() -> {
+                // Record snapshots the merge engine settles on its own are
+                // NOT "to sort out" — with only those present the headline
+                // stays calm; the quiet card below explains them.
+                needing.isEmpty() && survivors.isEmpty() -> {
                     Text(
                         "Nothing to sort out.",
                         style = MaterialTheme.typography.titleMedium,
@@ -130,6 +134,32 @@ internal fun ConflictsScreen(
                 }
             }
             TextButton(onClick = onRescan) { Text("Check again") }
+        }
+
+        // ── Record snapshots the merge engine settles itself ────────────
+        // data.json is DERIVED state — rebuilt from the per-writer journals
+        // by the merge engine, which reads conflict copies of it alongside
+        // the real file and folds them in on its own; the next backup
+        // tidies the copy away. Never a decision — neither whole file is
+        // the right answer, the MERGE of them is.
+        if (healing.isNotEmpty()) {
+            SectionCard {
+                Text(
+                    if (healing.size == 1) "One record snapshot has two copies"
+                    else "${healing.size} record snapshots have two copies",
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Hint(
+                    "Normal after devices sync out of step for a while: both " +
+                        "kept writing, so both versions were kept. Nothing is " +
+                        "lost and there is nothing to decide — eumeter's merge " +
+                        "engine combines the two automatically, and the next " +
+                        "backup tidies the extra copy away.",
+                )
+                healing.forEach { item ->
+                    Hint("${item.conflictPath} — ${item.whereText}")
+                }
+            }
         }
 
         // ── The decisions ───────────────────────────────────────────────
@@ -181,7 +211,16 @@ internal fun ConflictsScreen(
                         // WHAT DIFFERS, in shape, before opening.
                         val shape = remember(item.conflictPath) {
                             if (!item.isText) "not a text file — one version or the other"
-                            else {
+                            // Too large to compare line by line: say THAT,
+                            // with plain sizes — the capped diff's coarse
+                            // pieces must never be presented as a precise
+                            // measurement.
+                            else if (ConflictSet.lineDiffIsCoarse(item.mine ?: "", item.theirs ?: "")) {
+                                val a = (item.mine ?: "").lines().size
+                                val b = (item.theirs ?: "").lines().size
+                                "Too large to compare line by line — " +
+                                    "$a ${lines(a)} here, $b in the other copy."
+                            } else {
                                 val p = ConflictSet.piecesOf(
                                     item.mine ?: "", item.theirs ?: "",
                                 )

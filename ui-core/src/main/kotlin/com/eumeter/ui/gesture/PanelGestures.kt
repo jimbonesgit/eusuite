@@ -2,6 +2,8 @@ package com.eumeter.ui.gesture
 
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -28,8 +30,18 @@ import kotlinx.coroutines.withTimeout
 fun Modifier.panelGestures(
     key: Any? = Unit,
     dialect: PointerDialect = LocalPointerDialect.current,
-    onEvent: (PanelGestureEvent) -> Unit,
-): Modifier = this.pointerInput(key, dialect) {
+    handler: (PanelGestureEvent) -> Unit,
+): Modifier {
+    // ALWAYS THE CURRENT HANDLER. pointerInput restarts only when its keys
+    // change, so capturing the handler parameter directly froze the FIRST
+    // composition's lambda chain — which on desktop closed over the first
+    // frame's latestEntries, so every boolean toggle after the first
+    // re-computed "next" from stale state and logged the SAME value again:
+    // dead clicks that only revived when the panel left and re-entered
+    // composition. The machine must dispatch into whatever the panel wired
+    // LAST, never what it wired first.
+    val onEvent by rememberUpdatedState(handler)
+    return this.pointerInput(key, dialect) {
     val density: Density = this
     val tapMaxDriftPx   = with(density) { dialect.tapMaxDriftDp.toPx() }
     val dragActivatePx  = with(density) { dialect.dragActivateDp.toPx() }
@@ -59,6 +71,9 @@ fun Modifier.panelGestures(
             }
             return@awaitEachGesture
         }
+        // Immediate press feedback: the panel may show a cue NOW, without
+        // waiting for the tap/double-tap disambiguation window to settle.
+        onEvent(PanelGestureEvent.Down)
         val downPos     = down.position
         val downTimeMs  = System.currentTimeMillis()
         var maxDriftPx  = 0f
@@ -281,6 +296,7 @@ fun Modifier.panelGestures(
                 change.consume()
             }
         }
+    }
     }
 }
 

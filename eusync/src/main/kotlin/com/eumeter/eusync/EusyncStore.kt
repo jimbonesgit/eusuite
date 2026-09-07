@@ -1,17 +1,39 @@
 package com.eumeter.eusync
 
 import android.content.Context
+import android.util.AtomicFile
+import android.util.Log
 import com.eumeter.eusync.core.FileState
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileNotFoundException
 
 /**
  * eusync's tiny registry: which rooms it carries, on which RECIPE,
  * where each one's local mirror lives, and the per-file sync state. Plain
  * JSON in filesDir; no database, nothing clever.
+ *
+ * ONE instance per process ([get]), never constructed directly. Three
+ * components used to build their own (activity, worker, receiver), each
+ * with its own lock — two of them writing at once could tear the file,
+ * and a torn file silently parsed as an EMPTY store, which then became
+ * real on the next write: the whole setup (base folder, rooms, WebDAV
+ * secrets) gone, and the app greeting its owner with the welcome screen.
+ * That happened (2026-09-05). Hence also [AtomicFile] for every write and
+ * quarantine instead of silence when a non-empty file won't parse.
  */
-class EusyncStore(private val context: Context) {
+class EusyncStore private constructor(private val context: Context) {
+
+    companion object {
+        @Volatile private var instance: EusyncStore? = null
+
+        fun get(context: Context): EusyncStore =
+            instance ?: synchronized(EusyncStore::class.java) {
+                instance ?: EusyncStore(context.applicationContext)
+                    .also { instance = it }
+            }
+    }
 
     data class Room(
         /** Stable key: Drive folder id, or the WebDAV room URL. */
@@ -46,23 +68,68 @@ class EusyncStore(private val context: Context) {
     // history entry). Without a lock and a fresh read inside it, a later
     // write built on an earlier snapshot silently ERASES what came between
     // — which is how the sync signature kept vanishing and every launch
-    // walked the whole mirror again.
+    // walked the whole mirror again. The lock only means anything because
+    // the store is a process singleton: see the class doc.
     private val lock = Any()
 
-    private fun load(): JSONObject = synchronized(lock) {
-        runCatching { JSONObject(file.readText()) }.getOrDefault(JSONObject())
+    /** Temp-write + fsync + rename: a process kill or power loss mid-write
+     *  leaves the previous complete version, never a truncated file. */
+    private fun writeAtomic(f: File, text: String) {
+        val atomic = AtomicFile(f)
+        val out = atomic.startWrite()
+        try {
+            out.write(text.toByteArray())
+            atomic.finishWrite(out)
+        } catch (e: Exception) {
+            atomic.failWrite(out)
+            throw e
+        }
     }
 
-    private fun save(o: JSONObject) = synchronized(lock) {
-        file.writeText(o.toString())
+    /** The file's text, or null when it doesn't exist yet (fresh install —
+     *  the one case where an empty store is the truth, not damage). */
+    private fun readAtomic(f: File): String? = try {
+        AtomicFile(f).readFully().toString(Charsets.UTF_8)
+    } catch (e: FileNotFoundException) {
+        null
+    }
+
+    /**
+     * Parse the store, and NEVER mistake damage for absence. The old code's
+     * `getOrDefault(JSONObject())` meant a torn file read as "new user", and
+     * the next write made that permanent. Now a non-empty file that won't
+     * parse is preserved beside the store before the app carries on empty —
+     * the setup is still lost from the app's view, but the bytes survive
+     * for recovery instead of being overwritten.
+     */
+    private fun parseRoot(text: String?): JSONObject {
+        if (text.isNullOrBlank()) return JSONObject()
+        return try {
+            JSONObject(text)
+        } catch (e: Exception) {
+            val quarantine = File(context.filesDir, "eusync.json.corrupt")
+            if (!quarantine.exists()) {
+                runCatching { quarantine.writeText(text) }
+            }
+            Log.e(
+                "EusyncStore",
+                "eusync.json unreadable (${e.message}); " +
+                    "original preserved at ${quarantine.name}",
+            )
+            JSONObject()
+        }
+    }
+
+    private fun load(): JSONObject = synchronized(lock) {
+        parseRoot(readAtomic(file))
     }
 
     /** Read-modify-write as ONE atomic step. Anything that changes a field
      *  must go through this, never load() then save() separately. */
     private fun edit(block: (JSONObject) -> Unit) = synchronized(lock) {
-        val o = runCatching { JSONObject(file.readText()) }.getOrDefault(JSONObject())
+        val o = parseRoot(readAtomic(file))
         block(o)
-        file.writeText(o.toString())
+        writeAtomic(file, o.toString())
     }
 
     var accountName: String?
@@ -151,7 +218,7 @@ class EusyncStore(private val context: Context) {
 
     fun removeRoom(key: String) {
         editRooms { current -> current.filter { it.key != key } }
-        syncStateFile(key).delete()
+        AtomicFile(syncStateFile(key)).delete()
     }
 
     private fun editRooms(transform: (List<Room>) -> List<Room>) = edit { o ->
@@ -168,7 +235,10 @@ class EusyncStore(private val context: Context) {
 
     fun loadSyncState(key: String): MutableMap<String, FileState> {
         val out = mutableMapOf<String, FileState>()
-        val o = runCatching { JSONObject(syncStateFile(key).readText()) }
+        // A torn sync-state only costs a re-walk (every file re-read once
+        // and re-recorded), so damage here needs no quarantine — but it
+        // gets the same atomic write below so it tears as rarely.
+        val o = runCatching { JSONObject(readAtomic(syncStateFile(key)) ?: "") }
             .getOrDefault(JSONObject())
         o.keys().forEach { path ->
             val e = o.optJSONObject(path) ?: return@forEach
@@ -521,6 +591,6 @@ class EusyncStore(private val context: Context) {
                     .put("localStat", v.localStat),
             )
         }
-        syncStateFile(key).writeText(o.toString())
+        writeAtomic(syncStateFile(key), o.toString())
     }
 }

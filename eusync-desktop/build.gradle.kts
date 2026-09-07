@@ -130,7 +130,7 @@ compose.desktop {
             // silently fall back to the broken AWT tray.
             modules("jdk.unsupported")
             packageName = "eusync"
-            packageVersion = "1.16.5"
+            packageVersion = "1.16.10"
             description = "eusync — keeps eumeter in sync"
             linux {
                 iconFile.set(project.file("src/main/resources/eusync-icon.png"))

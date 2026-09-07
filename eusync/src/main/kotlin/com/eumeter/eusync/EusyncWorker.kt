@@ -71,7 +71,7 @@ class EusyncWorker(
     }
 
     override suspend fun doWork(): Result {
-        val store = EusyncStore(applicationContext)
+        val store = EusyncStore.get(applicationContext)
         // A run the USER asked for, or one following eumeter's own write,
         // never takes the fast path. The cheap check trusts SAF's size+mtime
         // metadata, which is exactly what an explicit "sync now" cannot
@@ -203,6 +203,10 @@ class EusyncWorker(
                         // Hand-asked and eumeter-triggered runs QUEUE behind
                         // a sync already in flight; only the timers skip.
                         waitIfBusy = !isPeriodic(),
+                        // Only the unattended periodic tick may turn a
+                        // declined quick exchange into a full pass — the
+                        // quick button and eumeter's pokes stay quick.
+                        escalate = isPeriodic(),
                     )
                 store.putRoom(
                     room.copy(

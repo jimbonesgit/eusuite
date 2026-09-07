@@ -107,6 +107,16 @@ class ResetMetricsUseCase @Inject constructor(
             // A reset entry at or after this boundary already exists — skip.
             if (lastResetEntry != null && lastResetEntry.timestamp >= resetTs) continue
 
+            // A BACKFILL DESCRIBES THE PAST — it must never manufacture a
+            // present-tense reset. Before a backfill, a metric with no live
+            // entries wrote no resets at all (lastUserEntry == null, above);
+            // adding "this was true a while ago" then conjured a reset row
+            // at today's boundary that read as the metric turning itself
+            // off moments after the user said it turned on (Jim). Only
+            // an entry actually LOGGED in the flow of time arms the
+            // boundary; the next live entry resumes normal resets.
+            if (lastUserEntry.isBackfill && lastUserEntry.timestamp < resetTs) continue
+
             // ...and the same check by IDENTITY, which is what catches the
             // cross-device case the timestamp test cannot see.
             //

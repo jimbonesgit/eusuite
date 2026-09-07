@@ -188,6 +188,74 @@ class ConflictSetTest {
         assertFalse(out.contains("======="))
     }
 
+    @Test fun `a record snapshot conflict is never a user decision`() {
+        // data.json is derived state the merge engine rebuilds from the
+        // journals — it reads conflict copies alongside the real file and
+        // folds them in on its own. Presenting one as "hundreds of
+        // thousands of lines differ, choose" was terrifying and wrong:
+        // neither whole file is the right answer, the merge is.
+        val item = ConflictSet.Item(
+            roomKey = "main", roomName = "your record",
+            conflictPath = "data.conflict-1.json",
+            originalPath = "data.json",
+            mine = "{\"version\":1,\"a\":1}",
+            theirs = "{\"version\":1,\"b\":2}",
+        )
+        assertTrue(item.mergeEngineHealed)
+        assertFalse(item.needsChoice)
+        // Identical copies are still just settled duplicates.
+        val same = item.copy(theirs = item.mine)
+        assertFalse(same.mergeEngineHealed)
+        assertTrue(same.settled)
+        // A room's data.json gets the same treatment.
+        val room = item.copy(
+            conflictPath = "rooms/Gym/data.conflict-2.json",
+            originalPath = "rooms/Gym/data.json",
+        )
+        assertTrue(room.mergeEngineHealed)
+        assertFalse(room.needsChoice)
+    }
+
+    @Test fun `coarseness is reported honestly`() {
+        val big = (1..60_000).joinToString("\n") { "mine $it" }
+        val other = (1..60_000).joinToString("\n") { "theirs $it" }
+        assertTrue(ConflictSet.lineDiffIsCoarse(big, other))
+        assertFalse(ConflictSet.lineDiffIsCoarse("a\nb", "a\nc"))
+        // Append-heavy big files trim to a small middle — still precise.
+        assertFalse(ConflictSet.lineDiffIsCoarse(big, big + "\nextra"))
+    }
+
+    @Test fun `huge files diff without a quadratic table`() {
+        // THE HEAP CRASH: a conflict copy of data.json runs to hundreds of
+        // thousands of lines, and the (n+1)x(m+1) LCS table for that is
+        // gigabytes — opening the Conflicts section computed it for the
+        // summary line and died with "Java heap space". Past the cell cap
+        // the diff must fall back to prefix/suffix trimming plus one
+        // coarse decision per side — still lossless, still resolvable.
+        val shared = (1..1000).joinToString("\n") { "shared $it" }
+        val mine = shared + "\n" + (1..60_000).joinToString("\n") { "mine $it" } + "\n" + shared
+        val theirs = shared + "\n" + (1..60_000).joinToString("\n") { "theirs $it" } + "\n" + shared
+        val pieces = ConflictSet.piecesOf(mine, theirs)
+        // Both ends agree; the middles are one decision each.
+        assertTrue(ConflictSet.matches(ConflictSet.keepOnly(pieces, ConflictSet.Side.MINE), mine))
+        assertTrue(
+            ConflictSet.matches(ConflictSet.keepOnly(pieces, ConflictSet.Side.THEIRS), theirs),
+        )
+        assertEquals(2, ConflictSet.decisionCount(pieces))
+    }
+
+    @Test fun `append-heavy versions stay a precise diff after trimming`() {
+        // The common real shape: one side is the other plus lines at the
+        // end. Prefix trimming makes the LCS middle tiny, so even a long
+        // file keeps its line-by-line pieces.
+        val base = (1..50_000).joinToString("\n") { "row $it" }
+        val longer = base + "\nnew row A\nnew row B"
+        val pieces = ConflictSet.piecesOf(base, longer)
+        assertEquals(1, ConflictSet.decisionCount(pieces))
+        assertTrue(ConflictSet.matches(ConflictSet.keepOnly(pieces, ConflictSet.Side.THEIRS), longer))
+        assertTrue(ConflictSet.matches(ConflictSet.keepOnly(pieces, ConflictSet.Side.MINE), base))
+    }
+
     @Test fun `pieces reconstruct each side exactly`() {
         val mine = "one\ntwo\nthree"
         val theirs = "one\ntwo point five\nthree"

@@ -302,6 +302,16 @@ internal fun widgetValueText(owner: PanelWithMetrics?, metric: Metric): String =
 
     Metric.InputType.ALARM -> "alarm ▸"
 
+    // Next armed firing, or a quiet dash — the panel face has the detail.
+    Metric.InputType.REMINDER -> {
+        val next = com.eumeter.ui.time.nextReminderAt(
+            com.eumeter.ui.time.parseReminders(metric.config),
+        )
+        if (next == null) "—"
+        else java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
+            .format(java.util.Date(next.first))
+    }
+
     // First real line of the note, markers stripped — a glanceable preview
     // instead of the old say-nothing "note ▸".
     Metric.InputType.NOTE, Metric.InputType.TODO -> {

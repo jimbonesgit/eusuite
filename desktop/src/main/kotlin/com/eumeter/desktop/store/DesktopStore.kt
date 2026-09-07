@@ -62,6 +62,22 @@ class DesktopStore(
      *  passthrough arrays, no separation strip, and NO user-identity
      *  adoption (other people live in room folders). */
     val roomMode: Boolean = false,
+    /**
+     * Defer data.json rewrites to a background thread (debounced), keeping
+     * only the journal append on the caller's thread.
+     *
+     * The app sets this: [save] runs on the UI thread on EVERY capture, and
+     * the snapshot half of it re-reads every disk copy, walks every room
+     * record, retention-merges and rewrites the whole file — hundreds of
+     * milliseconds of freeze per tap on a real record, which is exactly the
+     * click latency Jim kept reporting. The journal append alone already
+     * makes the change durable in the folder (journals are the transport;
+     * data.json is a derived snapshot), so nothing is lost if the rewrite
+     * follows a beat later — a shutdown hook and [flushSnapshot] cover exit
+     * and sync. Tests leave this off and keep the synchronous behaviour
+     * they assert against.
+     */
+    private val deferSnapshots: Boolean = false,
 ) {
 
     /** Room mode: the room's uid — new captures are stamped into the room
@@ -413,21 +429,86 @@ class DesktopStore(
             }
             ownJournal.appendText(lines.toString())
         }
+        dirty.values.forEach { it.clear() }
+        lastSavedAt = System.currentTimeMillis()
+        // The UI repaints off THIS bump — before any snapshot work, so a
+        // capture's feedback never waits on the file rewrite.
+        _revision.value++
 
-        // 2. Snapshot: fresh from memory, retention-merged against every
-        //    CURRENT disk copy, then written atomically.
+        // 2. Snapshot: deferred to the writer thread in the app (the whole
+        //    point — see deferSnapshots), inline everywhere else.
+        if (deferSnapshots) scheduleSnapshot() else writeSnapshot()
+
+        // AND HAND IT TO EUSYNC, shortly. Writing the journal only puts
+        // the change in the folder ON THIS MACHINE; something still has to
+        // carry it — the same lesson as the phone's push-on-capture.
+        if (lines.isNotEmpty()) runCatching { EusyncCall.pokeSoon() }
+    }
+
+    /** Background snapshot machinery — see [deferSnapshots]. One daemon
+     *  thread, one pending flag: a burst of taps becomes one rewrite. */
+    private val snapshotWriter = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "eumeter-snapshot-writer").apply { isDaemon = true }
+    }
+    private val snapshotPending = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** Serializes [writeSnapshot] runs (a flush can race the writer thread).
+     *  Lock order is snapshotLock → store monitor, never the reverse: no
+     *  @Synchronized method may call into the snapshot path except save(),
+     *  which only does so in the inline (non-deferred) mode where no writer
+     *  thread exists to contend with. */
+    private val snapshotLock = Any()
+
+    init {
+        if (deferSnapshots) {
+            // Closing the window is the desktop's ON_PAUSE: whatever rewrite
+            // is still pending must land before the JVM goes.
+            Runtime.getRuntime().addShutdownHook(
+                Thread({ runCatching { writeSnapshot() } }, "eumeter-snapshot-flush"),
+            )
+        }
+    }
+
+    private fun scheduleSnapshot() {
+        if (!snapshotPending.compareAndSet(false, true)) return
+        snapshotWriter.execute {
+            // Debounce: let the burst finish, write once.
+            Thread.sleep(SNAPSHOT_DEBOUNCE_MS)
+            snapshotPending.set(false)
+            runCatching { writeSnapshot() }
+        }
+    }
+
+    /** Write data.json NOW — before a sync carry, and on exit. Safe to call
+     *  redundantly; a concurrent scheduled write just rewrites after it. */
+    fun flushSnapshot() {
+        writeSnapshot()
+    }
+
+    /**
+     * The snapshot half of save(): fresh from memory, retention-merged
+     * against every CURRENT disk copy, then written atomically. Memory is
+     * read and re-absorbed under the store monitor; the disk reads, merge,
+     * separation strip and file write run outside it, so captures on the
+     * UI thread never wait on this.
+     */
+    private fun writeSnapshot(): Unit = synchronized(snapshotLock) {
         val fresh = JSONObject()
             .put("version", if (roomMode) 2 else 1)
             .put("exportedAt", System.currentTimeMillis())
         if (roomMode) fresh.put("kind", "eumeter-room-data")
-        for (t in tableKeys) {
-            val arr = JSONArray()
-            tables.getValue(t).values.forEach { arr.put(it) }
-            fresh.put(t, arr)
-        }
-        if (!roomMode) {
-            for (k in listOf("panels", "panelMetrics", "panelGoalExprHistory")) {
-                fresh.put(k, latestSnapshot?.optJSONArray(k) ?: JSONArray())
+        // Memory is read under the store monitor — briefly, rows only; the
+        // heavy work below runs lock-free on the local `fresh`.
+        synchronized(this) {
+            for (t in tableKeys) {
+                val arr = JSONArray()
+                tables.getValue(t).values.forEach { arr.put(it) }
+                fresh.put(t, arr)
+            }
+            if (!roomMode) {
+                for (k in listOf("panels", "panelMetrics", "panelGoalExprHistory")) {
+                    fresh.put(k, latestSnapshot?.optJSONArray(k) ?: JSONArray())
+                }
             }
         }
         // Writers registry: this device's row only — the merge unions the
@@ -527,21 +608,30 @@ class DesktopStore(
         }
 
         // The merge may have preferred a newer disk version of some row —
-        // absorb the merged result so memory and file agree.
-        latestSnapshot = fresh
-        for (t in tableKeys) {
-            val arr = fresh.optJSONArray(t) ?: continue
-            val map = tables.getValue(t)
-            for (i in 0 until arr.length()) {
-                val row = arr.optJSONObject(i) ?: continue
-                val uid = MergeCore.uidOf(row) ?: continue
-                val cur = map[uid]
-                if (cur == null || MergeCore.stampOf(row) > MergeCore.stampOf(cur)) map[uid] = row
+        // absorb the merged result so memory and file agree. LWW-guarded,
+        // so a row captured while this snapshot was being written is never
+        // regressed to the older copy the snapshot holds.
+        var absorbed = false
+        synchronized(this) {
+            latestSnapshot = fresh
+            for (t in tableKeys) {
+                val arr = fresh.optJSONArray(t) ?: continue
+                val map = tables.getValue(t)
+                for (i in 0 until arr.length()) {
+                    val row = arr.optJSONObject(i) ?: continue
+                    val uid = MergeCore.uidOf(row) ?: continue
+                    val cur = map[uid]
+                    if (cur == null || MergeCore.stampOf(row) > MergeCore.stampOf(cur)) {
+                        map[uid] = row
+                        absorbed = true
+                    }
+                }
             }
         }
-        dirty.values.forEach { it.clear() }
-        lastSavedAt = System.currentTimeMillis()
-        _revision.value++
+        // Repaint only when the merge actually brought something newer in —
+        // in the common capture case memory already holds the newest rows,
+        // and a second revision bump would just rebuild every panel again.
+        if (absorbed) _revision.value++
     }
 
     private fun JSONObject.strOrNullLocal(k: String): String? =
@@ -713,5 +803,8 @@ class DesktopStore(
         /** Capture tables that carry the roomUid/inRoomOnly stamp. */
         val ROOM_CAPTURE_TABLES: Set<String> =
             setOf("pulses", "notes", "hues", "audioRecordings")
+
+        /** How long a deferred snapshot waits for the tap burst to end. */
+        const val SNAPSHOT_DEBOUNCE_MS = 350L
     }
 }

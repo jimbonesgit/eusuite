@@ -1,5 +1,6 @@
 package com.eumeter.desktop.ui
 
+import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
@@ -41,6 +43,7 @@ import com.eumeter.ui.note.NoteFormattingToolbar
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.ui.input.pointer.pointerInput
@@ -62,6 +65,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.eumeter.desktop.model.metricLabel
 import com.eumeter.desktop.model.T
 import com.eumeter.desktop.model.formatAt
@@ -82,6 +86,12 @@ import org.json.JSONObject
  * rewritten, so a concurrent phone edit can never be lost — both versions
  * stand in the record.
  */
+/** Max width of the writing column — Obsidian's "readable line length".
+ *  On a wide window an uncapped field runs 200+ characters per line, which
+ *  is what separated this editor's feel from every desktop editor Jim
+ *  compared it against; the type itself was already right. */
+private val EDITOR_MEASURE = 720.dp
+
 @Composable
 fun StandingNotesScreen(
     store: DesktopStore,
@@ -92,7 +102,9 @@ fun StandingNotesScreen(
     val standing = store.rows(T.METRICS)
         .filter { it.isLive && it.optString("inputType") in setOf("NOTE", "TODO") && !it.optBoolean("isArchived") }
         .sortedBy { it.metricLabel().lowercase() }
-    var selectedUid by remember { mutableStateOf<String?>(null) }
+    var selectedUid by androidx.compose.runtime.saveable.rememberSaveable {
+        mutableStateOf<String?>(null)
+    }
 
     // The list can be COLLAPSED for a focused view of one note, and its
     // width DRAGGED — this window is often narrow, and a fixed 260dp strip
@@ -295,8 +307,15 @@ private fun StandingEditor(store: DesktopStore, metric: JSONObject) {
     var pages by remember(metric.rowUid) {
         mutableStateOf(com.eumeter.ui.note.parsePages(current))
     }
-    var selectedPage by remember(metric.rowUid) { mutableStateOf(0) }
-    var field by remember(metric.rowUid) {
+    var selectedPage by androidx.compose.runtime.saveable.rememberSaveable(metric.rowUid) {
+        mutableStateOf(0)
+    }
+    // SAVEABLE, so a trip Home (or to any tab) and back lands exactly
+    // where you were — text, caret and all (Jim).
+    var field by androidx.compose.runtime.saveable.rememberSaveable(
+        metric.rowUid,
+        stateSaver = androidx.compose.ui.text.input.TextFieldValue.Saver,
+    ) {
         mutableStateOf(TextFieldValue(com.eumeter.ui.note.parsePages(current).first().content))
     }
     /** The whole document as it stands now — pages, with the field's live
@@ -306,12 +325,30 @@ private fun StandingEditor(store: DesktopStore, metric: JSONObject) {
             pages.mapIndexed { i, p -> if (i == selectedPage) p.copy(content = field.text) else p },
         )
     }
-    /** Replace the whole document (a reseed, a merge, a resolution). */
+    /** Replace the whole document (a reseed, a merge, a resolution).
+     *
+     *  KEEPS THE CARET. This runs on every clean reseed — including the
+     *  round-trip moments after this editor's own save bumps the store
+     *  revision — and rebuilding the field from a bare string threw the
+     *  selection away, which the text field renders as caret-to-the-end:
+     *  typing anywhere above the bottom got yanked back down within
+     *  seconds of an autosave (Jim). The text may be replaced wholesale;
+     *  the user's place in it survives, clamped to the new length. The
+     *  deliberate open-at-the-end jump lives in its own once-per-note
+     *  effect below and is unaffected. */
     val setDoc: (String) -> Unit = { text ->
         val next = com.eumeter.ui.note.parsePages(text)
+        val keep = field.selection
         pages = next
         selectedPage = selectedPage.coerceIn(0, next.lastIndex)
-        field = TextFieldValue(next[selectedPage].content)
+        val content = next[selectedPage].content
+        field = TextFieldValue(
+            content,
+            selection = androidx.compose.ui.text.TextRange(
+                keep.start.coerceIn(0, content.length),
+                keep.end.coerceIn(0, content.length),
+            ),
+        )
     }
     // Period TAGS — the phone's _periodTags: they ride every version and
     // log with the note at the next reset, then clear.
@@ -329,7 +366,9 @@ private fun StandingEditor(store: DesktopStore, metric: JSONObject) {
     // The entry's own name, carried on its `note` field — and blank again
     // once the period has lapsed, since the name belongs to the piece that
     // stood, not to the next one.
-    var title by remember(metric.rowUid) { mutableStateOf(headTitle) }
+    var title by androidx.compose.runtime.saveable.rememberSaveable(metric.rowUid) {
+        mutableStateOf(headTitle)
+    }
     // What the editor's content was last seeded from or saved as. DIRTY is
     // measured against this — not against the newest version in the record,
     // which can move under our feet.
@@ -363,7 +402,16 @@ private fun StandingEditor(store: DesktopStore, metric: JSONObject) {
     // version simply stands as a concurrent fork — the same banner and
     // pick-apart flow every other fork gets — and the eventual save lists
     // it as a parent. Nothing is lost on either side.
-    LaunchedEffect(latestUid, headIsCurrent) {
+    // Keyed on the store revision too: a clean editor then re-adopts the
+    // instant the record changes — including a save made in ANOTHER TAB of
+    // this same window (one shared store, so it is the same record). Two
+    // tabs on one note therefore show the same text with next to no lag,
+    // and a save in one can never leave the other parented on a stale head
+    // (Jim). A DIRTY editor is still never touched — its in-flight text
+    // belongs to the person typing; a concurrent change becomes the calm
+    // merge offer below, exactly as a phone edit arriving mid-type does.
+    val storeRev by store.revision.collectAsState()
+    LaunchedEffect(latestUid, headIsCurrent, storeRev) {
         val clean = docNow() == baseText && title.trim() == baseTitle.trim() && !tagsDirty
         if (clean && (docNow() != current || title != headTitle || periodTags != headTags)) {
             setDoc(current)
@@ -912,10 +960,38 @@ private fun StandingEditor(store: DesktopStore, metric: JSONObject) {
             // scroll, permanently pinned — "follows you down and takes up
             // space" — when its place is the top of the page you scroll
             // back up to.
+            //
+            // DEAD SPACE WRITES (Jim). Only the text's own lines accepted
+            // a click; the emptiness below a short note — and the breathing
+            // room after a long one — swallowed it, so getting from the
+            // title into the body meant hitting a line exactly. A click that
+            // no field claims now means the obvious thing: caret to the end
+            // of the note, ready to continue. (Clicks ON the text still
+            // place the caret where they land — the field consumes those
+            // before this handler ever sees them.)
+            // GATED ON LANDING BELOW THE TEXT. This used to be a plain
+            // clickable over the whole page, which also caught the ragged
+            // right edge of wrapped lines and the margins beside the text —
+            // a near-miss click teleported the caret to the bottom (part of
+            // the jumps-to-end bug). Only the emptiness below the last
+            // rendered line means "caret to the end".
             Column(
                 Modifier
                     .fillMaxSize()
-                    .verticalScroll(editorScroll),
+                    .verticalScroll(editorScroll)
+                    .pointerInput(Unit) {
+                        detectTapGestures { pos ->
+                            val textBottom = fieldTopInContent + 4.dp.toPx() +
+                                (layoutResult?.size?.height ?: 0)
+                            if (pos.y > textBottom) {
+                                field = field.copy(
+                                    selection = androidx.compose.ui.text.TextRange(field.text.length),
+                                )
+                                runCatching { editorFocus.requestFocus() }
+                            }
+                        }
+                    },
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 // The entry's TITLE — the top of the document. A per-entry
                 // name (logged with every version, fresh after reset or
@@ -928,6 +1004,13 @@ private fun StandingEditor(store: DesktopStore, metric: JSONObject) {
                 // can be typed. The raised bar it used to wear popped out of
                 // the page and read as chrome demanding attention, when the
                 // whole point is that most sittings ignore it.
+                // A READABLE MEASURE. The writing ran the full window —
+                // 200+ characters of prose edge to edge — which no desktop
+                // editor does: Obsidian caps and centres its writing column,
+                // and that cap is much of why its dark editor feels calm
+                // where this one read as "off". Same type, same colours;
+                // the line length was the tell. Title and body share the
+                // cap so they stay one document.
                 BasicTextField(
                     value = title,
                     onValueChange = { title = it },
@@ -937,7 +1020,9 @@ private fun StandingEditor(store: DesktopStore, metric: JSONObject) {
                         fontWeight = FontWeight.SemiBold,
                     ),
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .widthIn(max = EDITOR_MEASURE)
+                        .fillMaxWidth()
                         .padding(top = 6.dp, bottom = 4.dp),
                 )
                 // THE PHONE'S RENDERING, verbatim: markdown draws live, and
@@ -948,8 +1033,19 @@ private fun StandingEditor(store: DesktopStore, metric: JSONObject) {
                 // source. Desktop showed raw markdown for everything, and
                 // its toggle did nothing.
                 val colors = MaterialTheme.colorScheme
+                // The reveal follows the SELECTION SPAN, not just a collapsed
+                // caret. The old `selection.collapsed` guard meant the first
+                // shift+arrow of a selection dropped the reveal entirely —
+                // every line snapped from raw back to pretty in the same
+                // frame the selection was extending, and the changed offsets
+                // (bullets render shorter than their source) stalled the
+                // walk a few characters into the line (Jim). Revealing
+                // every line the selection touches keeps those offsets
+                // identity-mapped for the whole gesture — the stable choice
+                // the original "no glyphs moving underneath a drag" comment
+                // was aiming for.
                 val revealRange: IntRange? =
-                    if (editorFocused && !showSource && field.selection.collapsed) {
+                    if (editorFocused && !showSource) {
                         val t = field.text
                         val sel = field.selection
                         val start = if (sel.min == 0) 0 else t.lastIndexOf('\n', sel.min - 1) + 1
@@ -988,11 +1084,24 @@ private fun StandingEditor(store: DesktopStore, metric: JSONObject) {
                     onTextLayout = { layoutResult = it },
                     textStyle = MaterialTheme.typography.bodyLarge.copy(
                         color = MaterialTheme.colorScheme.onSurface,
+                        // The phone's rule, verbatim: per-line height follows
+                        // the font (headings render large in place); the fixed
+                        // paragraph lineHeight was squeezing every line — the
+                        // subtle "something is off" of this editor (Jim).
+                        lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified,
+                        // Tracking ZERO. Material's +0.5sp body tracking is a
+                        // small-screen legibility device the phone rightly
+                        // inherits; at monitor distance it spaces the words
+                        // apart and reads loose — part of the "cartoony"
+                        // impression. Desktop prose (Obsidian included)
+                        // tracks at zero.
+                        letterSpacing = 0.sp,
                     ),
                     cursorBrush = androidx.compose.ui.graphics.SolidColor(
-                        MaterialTheme.colorScheme.onSurface,
+                        MaterialTheme.colorScheme.primary,
                     ),
                     modifier = Modifier
+                        .widthIn(max = EDITOR_MEASURE)
                         .fillMaxWidth()
                         .focusRequester(editorFocus)
                         .onFocusChanged { editorFocused = it.isFocused }

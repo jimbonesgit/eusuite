@@ -31,9 +31,12 @@ class RecentActions {
         val id: Long,
         /** What it was, in the user's words: "Pulse 72", "Quick note". */
         val label: String,
-        /** The table and row, so undo knows what to tombstone. */
+        /** The table and rows, so undo knows what to tombstone. Several
+         *  uids when rapid same-metric captures coalesced into one line —
+         *  the phone's chip rule, and the whole point: ONE Undo takes back
+         *  the burst, so a first accidental tap cannot outlive it. */
         val table: String,
-        val uid: String,
+        val uids: List<String>,
         /**
          * The store this was recorded INTO — a room capture belongs to the
          * room's folder, which is a different record from the main one.
@@ -45,7 +48,12 @@ class RecentActions {
         val at: Long,
         /** Set once undone, so the row can say so rather than vanishing. */
         val undone: Boolean = false,
-    )
+        /** Same-key captures within the merge window join this line. */
+        val coalesceKey: String? = null,
+    ) {
+        /** The LATEST row — what Edit opens, like the phone's ✎. */
+        val uid: String get() = uids.last()
+    }
 
     private val _entries = MutableStateFlow<List<Entry>>(emptyList())
     val entries: StateFlow<List<Entry>> = _entries.asStateFlow()
@@ -63,10 +71,27 @@ class RecentActions {
         uid: String,
         store: DesktopStore,
         at: Long = System.currentTimeMillis(),
+        /** Non-null (e.g. "m:<metricUid>") lets same-metric captures within
+         *  [MERGE_WINDOW_MS] join one line — the phone's chip coalescing. */
+        coalesceKey: String? = null,
     ) {
         if (uid.isBlank()) return
+        if (coalesceKey != null) {
+            val idx = _entries.value.indexOfFirst {
+                it.coalesceKey == coalesceKey && it.store === store &&
+                    !it.undone && at - it.at < MERGE_WINDOW_MS
+            }
+            if (idx >= 0) {
+                val merged = _entries.value[idx]
+                    .let { it.copy(label = label, uids = it.uids + uid, at = at) }
+                _entries.value =
+                    listOf(merged) + _entries.value.filterIndexed { i, _ -> i != idx }
+                return
+            }
+        }
         _entries.value = (
-            listOf(Entry(nextId++, label, table, uid, store, at)) + _entries.value
+            listOf(Entry(nextId++, label, table, listOf(uid), store, at, coalesceKey = coalesceKey)) +
+                _entries.value
             ).take(MAX)
     }
 
@@ -74,13 +99,30 @@ class RecentActions {
      * Take one back. Tombstones the row and marks the line undone rather
      * than removing it, so the screen does not silently reshuffle under the
      * cursor mid-click — and so "did I just undo that?" has an answer.
+     *
+     * BRIEFLY. An undone capture no longer exists, so its line must not
+     * stand in the list like a recorded one (Jim: undone lines lingered
+     * "forever"). It stays just long enough to be that answer, then leaves.
      */
     @Synchronized
     fun undo(id: Long) {
         val e = _entries.value.firstOrNull { it.id == id } ?: return
         if (e.undone) return
-        e.store.tombstone(e.table, e.uid)
+        // ALL of them — a coalesced line undoes the whole burst at once.
+        e.uids.forEach { u -> e.store.tombstone(e.table, u) }
         _entries.value = _entries.value.map { if (it.id == id) it.copy(undone = true) else it }
+        reaper.schedule(
+            object : java.util.TimerTask() {
+                override fun run() = dismiss(id)
+            },
+            UNDONE_LINGER_MS,
+        )
+    }
+
+    /** Drop an undone line once its acknowledgement has been seen. */
+    @Synchronized
+    private fun dismiss(id: Long) {
+        _entries.value = _entries.value.filterNot { it.id == id && it.undone }
     }
 
     /** Clear the list — the user has seen it and wants the space back. */
@@ -92,5 +134,15 @@ class RecentActions {
     private companion object {
         /** Enough to cover a burst of captures, few enough to stay a glance. */
         const val MAX = 8
+
+        /** The phone chip's lifetime: captures closer together than this
+         *  read as one act, and share one Undo. */
+        const val MERGE_WINDOW_MS = 4_000L
+
+        /** How long an undone line stays as acknowledgement before leaving. */
+        const val UNDONE_LINGER_MS = 5_000L
+
+        /** Removes undone lines after their linger. Daemon: never holds exit. */
+        val reaper = java.util.Timer("recent-undone-reaper", true)
     }
 }

@@ -1,5 +1,6 @@
 package com.eumeter.desktop.ui
 
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -152,6 +153,32 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
             }
         }
         Spacer(Modifier.height(8.dp))
+        // ── Keyboard shortcuts — findable, not memorised (Jim) ─────────
+        var shortcutsOpen by remember { mutableStateOf(false) }
+        TextButton(
+            onClick = { shortcutsOpen = !shortcutsOpen },
+            modifier = Modifier.handCursor(),
+        ) {
+            Text(if (shortcutsOpen) "Keyboard shortcuts \u25be" else "Keyboard shortcuts \u25b8")
+        }
+        if (shortcutsOpen) {
+            ShortcutRow("Ctrl+T / Ctrl+W", "new tab / close tab")
+            ShortcutRow("Ctrl+Tab / Ctrl+Shift+Tab", "next / previous tab")
+            ShortcutRow("Ctrl+1 \u2026 Ctrl+9, Ctrl+0", "jump to a screen, in order")
+            ShortcutRow("Ctrl+PageDown / Ctrl+PageUp", "next / previous screen")
+            ShortcutRow("Alt+\u2190", "back")
+            ShortcutRow("Esc", "close the open dialog / step back")
+            ShortcutRow("F5 or Ctrl+R", "reload the record from the folder")
+            ShortcutRow("\u2191 \u2193", "scroll the home grid")
+            ShortcutRow("PageUp / PageDown", "previous / next home page")
+            ShortcutRow("Home / End", "first / last home page")
+            ShortcutRow("Ctrl+Enter", "capture from a text field")
+            Spacer(Modifier.height(10.dp))
+        }
+        Spacer(Modifier.height(8.dp))
+        HorizontalDivider()
+        Spacer(Modifier.height(12.dp))
+
         // BOTH SPEEDS, always reachable — whichever is the default, the
         // other is one click away. Same pair eusync itself offers.
         var syncSaid by remember { mutableStateOf<String?>(null) }
@@ -197,9 +224,11 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
         Text(
             when {
                 !EusyncCall.installed() && !eusyncRunning ->
-                    "eusync isn't installed, so nothing is carrying your " +
-                        "record — it stays on this computer only. Everything " +
-                        "you record is safe; it just doesn't travel yet."
+                    "eusync isn't installed, so your record stays on this " +
+                        "computer only. That is a fully supported way to use " +
+                        "eumeter — everything you record is safe and private " +
+                        "here. Add eusync whenever you want backup, other " +
+                        "devices, or shared rooms."
                 eusyncRunning ->
                     "eusync is running in your tray and carrying your record " +
                         "in the background."
@@ -209,8 +238,9 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
                         "don't have to keep it open."
             },
             style = MaterialTheme.typography.bodySmall,
-            color = if (!EusyncCall.installed() && !eusyncRunning) WarmError
-            else MaterialTheme.colorScheme.onSurfaceVariant,
+            // NEVER error-coloured: not having eusync is a valid choice
+            // (Jim), not a fault to fix.
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(6.dp))
         // STRAIGHT THERE. Everything about carriers, rooms, devices,
@@ -391,5 +421,23 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
             }
         }
     }
+    }
+}
+
+@Composable
+private fun ShortcutRow(keys: String, does: String) {
+    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Text(
+            keys,
+            style = MaterialTheme.typography.labelSmall,
+            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.width(240.dp),
+        )
+        Text(
+            does,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }

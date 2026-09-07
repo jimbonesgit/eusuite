@@ -24,6 +24,13 @@ const val TIME_CHANNEL_ID = "time-signals"
  */
 const val ALARM_CHANNEL_ID = "alarm-rings"
 
+/**
+ * Reminder nudges: DEFAULT importance on purpose — a reminder is the thing
+ * that obeys the device's sound rules instead of overriding them. Silent
+ * phone = silent reminder; DND decides; nothing here escalates.
+ */
+const val REMINDER_CHANNEL_ID = "reminders"
+
 fun ensureTimeChannel(context: Context) {
     val mgr = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     if (mgr.getNotificationChannel(TIME_CHANNEL_ID) == null) {
@@ -33,6 +40,15 @@ fun ensureTimeChannel(context: Context) {
                 "Timers",
                 NotificationManager.IMPORTANCE_HIGH,
             ).apply { description = "Countdown completions" }
+        )
+    }
+    if (mgr.getNotificationChannel(REMINDER_CHANNEL_ID) == null) {
+        mgr.createNotificationChannel(
+            NotificationChannel(
+                REMINDER_CHANNEL_ID,
+                "Reminders",
+                NotificationManager.IMPORTANCE_DEFAULT,
+            ).apply { description = "Reminder nudges" }
         )
     }
     if (mgr.getNotificationChannel(ALARM_CHANNEL_ID) == null) {
@@ -94,6 +110,10 @@ class TimeSignalScheduler @Inject constructor(
 ) {
     private val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
 
+    /** Android 12+: exact alarms are a special access the user grants. */
+    fun exactGrantMissing(): Boolean =
+        Build.VERSION.SDK_INT >= 31 && !alarmManager.canScheduleExactAlarms()
+
     fun scheduleCountdown(metricId: Long, atMs: Long) =
         schedule(TimeSignalReceiver.ACTION_COUNTDOWN_DUE, metricId, atMs)
 
@@ -111,6 +131,12 @@ class TimeSignalScheduler @Inject constructor(
 
     fun cancelSnoozeRing(metricId: Long) =
         cancel(TimeSignalReceiver.ACTION_ALARM_SNOOZE_FIRE, metricId)
+
+    fun scheduleReminder(metricId: Long, atMs: Long) =
+        schedule(TimeSignalReceiver.ACTION_REMINDER_FIRE, metricId, atMs)
+
+    fun cancelReminder(metricId: Long) =
+        cancel(TimeSignalReceiver.ACTION_REMINDER_FIRE, metricId)
 
     private fun schedule(action: String, metricId: Long, atMs: Long) {
         val pi = pendingIntent(action, metricId)
@@ -137,6 +163,7 @@ class TimeSignalScheduler @Inject constructor(
         val kind = when (action) {
             TimeSignalReceiver.ACTION_ALARM_FIRE        -> 1
             TimeSignalReceiver.ACTION_ALARM_SNOOZE_FIRE -> 2
+            TimeSignalReceiver.ACTION_REMINDER_FIRE     -> 3
             else                                        -> 0
         }
         val code = (metricId.toInt() shl 2) or kind
@@ -222,6 +249,51 @@ fun postAlarmNotification(
 
 fun cancelAlarmNotification(context: Context, metricId: Long) {
     NotificationManagerCompat.from(context).cancel(notificationId(metricId, true))
+}
+
+/** One notification per FIRING, id derived from the firing's uid so a
+ *  duplicate delivery replaces rather than stacks. */
+private fun reminderNotificationId(fireUid: String): Int =
+    fireUid.hashCode() or 0x40000000
+
+fun postReminderNotification(
+    context: Context,
+    metricName: String,
+    itemText: String,
+    fireUid: String,
+    timeLabel: String,
+) {
+    ensureTimeChannel(context)
+    val id = reminderNotificationId(fireUid)
+    // Body tap opens the app AND acknowledges (the response is the data);
+    // the Done action acknowledges without opening anything.
+    val open = PendingIntent.getActivity(
+        context, id,
+        Intent(context, MainActivity::class.java)
+            .putExtra(MainActivity.EXTRA_RESPOND_REMINDER_UID, fireUid),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+    val done = PendingIntent.getBroadcast(
+        context, id xor 1,
+        Intent(context, TimeSignalReceiver::class.java)
+            .setAction(TimeSignalReceiver.ACTION_REMINDER_DONE)
+            .putExtra(TimeSignalReceiver.EXTRA_REMINDER_UID, fireUid),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+    val notification = NotificationCompat.Builder(context, REMINDER_CHANNEL_ID)
+        .setSmallIcon(android.R.drawable.ic_popup_reminder)
+        .setContentTitle(itemText)
+        .setContentText("$metricName · $timeLabel")
+        .setContentIntent(open)
+        .addAction(0, "Done", done)
+        .setAutoCancel(true)
+        .setCategory(NotificationCompat.CATEGORY_REMINDER)
+        .build()
+    runCatching { NotificationManagerCompat.from(context).notify(id, notification) }
+}
+
+fun cancelReminderNotification(context: Context, fireUid: String) {
+    NotificationManagerCompat.from(context).cancel(reminderNotificationId(fireUid))
 }
 
 /** "02:03", "1:02:03" — the one duration format used across panels and data views. */

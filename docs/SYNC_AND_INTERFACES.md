@@ -20,6 +20,15 @@ below builds on that surface rather than inventing a protocol.
 
 ## Obsidian
 
+> **Superseded 2026-09-07** by [FILING_CABINET_SPEC.md](FILING_CABINET_SPEC.md).
+> The direction is now *migration*, not integration: a vault is copied into
+> `cabinet/` inside the record, browsed and edited there, and Obsidian (if
+> still wanted) is pointed at `eumeter/cabinet/`. Phase 2 write-back into
+> standing notes is dropped: the switch is one-way and one-time, every
+> standing note is filed in a cabinet, and `.md` files stay projections
+> that are never read back. The notes below remain as the reasoning that
+> led here.
+
 What Obsidian is, structurally: a folder of markdown it watches and edits.
 
 **Phase 1 — read integration (nearly free).** Point an Obsidian vault at the

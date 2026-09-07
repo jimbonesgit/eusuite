@@ -69,15 +69,25 @@ interface MetricEntryDao {
     @Query("SELECT * FROM metric_entries WHERE id = :id")
     suspend fun getById(id: Long): MetricEntryEntity?
 
+    /** By sync identity — the reminder engine finds a firing's row this way
+     *  (fire uids are derived, so both devices name the same row). */
+    @Query("SELECT * FROM metric_entries WHERE uid = :uid AND deletedAt IS NULL LIMIT 1")
+    suspend fun getByUid(uid: String): MetricEntryEntity?
+
     @Query(
         """
         SELECT * FROM metric_entries
         WHERE metricId = :metricId
           AND deletedAt IS NULL
-        ORDER BY timestamp DESC
+        ORDER BY timestamp DESC, id DESC
         LIMIT 1
         """
     )
+    // `, id DESC`: two rows written in the same millisecond (a note save
+    // racing session-end's clean-slate reset) returned in scan order —
+    // "latest" was a coin flip, and a reopened note showed text or blank
+    // nondeterministically. Same-timestamp ties now break toward the row
+    // written later.
     suspend fun getLatestForMetric(metricId: Long): MetricEntryEntity?
 
     @Query(

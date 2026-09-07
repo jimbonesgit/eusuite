@@ -17,7 +17,7 @@ class SyncRequestReceiver : BroadcastReceiver() {
         // eusync recognise ITSELF in a revocation list — a device cannot
         // honour "you have been removed" if it does not know its own name.
         intent.getStringExtra("writer_id")?.takeIf { it.isNotBlank() }?.let {
-            EusyncStore(context.applicationContext).writerId = it
+            EusyncStore.get(context).writerId = it
         }
         // RE-ASSERT THE BACKGROUND SCHEDULE while we are awake — and ASK
         // WORKMANAGER whether it needs it, rather than consulting a note

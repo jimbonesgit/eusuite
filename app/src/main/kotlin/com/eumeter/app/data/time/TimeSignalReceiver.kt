@@ -21,6 +21,7 @@ class TimeSignalReceiver : BroadcastReceiver() {
 
     @Inject lateinit var timeKeeper: TimeKeeper
     @Inject lateinit var alarmEngine: AlarmEngine
+    @Inject lateinit var reminderEngine: ReminderEngine
 
     override fun onReceive(context: Context, intent: Intent) {
         val metricId = intent.getLongExtra(EXTRA_METRIC_ID, -1L)
@@ -36,6 +37,10 @@ class TimeSignalReceiver : BroadcastReceiver() {
                         val mins = intent.getIntExtra(EXTRA_SNOOZE_MINUTES, 0)
                         if (metricId > 0 && mins > 0) alarmEngine.snooze(metricId, mins)
                     }
+                    ACTION_REMINDER_FIRE -> if (metricId > 0) reminderEngine.onFired(metricId)
+                    ACTION_REMINDER_DONE -> intent.getStringExtra(EXTRA_REMINDER_UID)
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { reminderEngine.respond(it) }
                 }
             } finally {
                 pending.finish()
@@ -48,7 +53,10 @@ class TimeSignalReceiver : BroadcastReceiver() {
         const val ACTION_ALARM_FIRE           = "com.eumeter.app.ALARM_FIRE"
         const val ACTION_ALARM_SNOOZE_FIRE    = "com.eumeter.app.ALARM_SNOOZE_FIRE"
         const val ACTION_ALARM_SNOOZE_REQUEST = "com.eumeter.app.ALARM_SNOOZE_REQUEST"
+        const val ACTION_REMINDER_FIRE        = "com.eumeter.app.REMINDER_FIRE"
+        const val ACTION_REMINDER_DONE        = "com.eumeter.app.REMINDER_DONE"
         const val EXTRA_METRIC_ID             = "metricId"
         const val EXTRA_SNOOZE_MINUTES        = "snoozeMinutes"
+        const val EXTRA_REMINDER_UID          = "reminderUid"
     }
 }

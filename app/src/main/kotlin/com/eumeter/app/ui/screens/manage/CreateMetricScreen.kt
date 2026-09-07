@@ -62,6 +62,12 @@ fun CreateMetricScreen(
     /** Room start-survey path: builder opens WITHOUT popping this screen, so
      *  the in-progress room draft survives the round trip. */
     onCreateSurveyForRoom: () -> Unit = onCreateSurvey,
+    /** InputType name decided BY THE ADD MENU (room / standing note / alarm
+     *  / spacer). When set, the form opens already being that thing: no type
+     *  picker, the title names it, only its own fields show. Null = the
+     *  ordinary "New metric" form, whose picker then lists only the
+     *  measurement types — the menu-door types would be clutter there. */
+    initialType: String? = null,
     viewModel: CreateMetricViewModel = hiltViewModel(),
 ) {
     val state             by viewModel.uiState.collectAsStateWithLifecycle()
@@ -70,6 +76,22 @@ fun CreateMetricScreen(
 
     LaunchedEffect(state.savedSuccessfully) {
         if (state.savedSuccessfully) onBack()
+    }
+
+    // The menu already decided what this is — seed once, exactly as tapping
+    // the type's chip would have (defaults + prefills included).
+    val lockedType = remember(initialType) {
+        initialType?.let { runCatching { Metric.InputType.valueOf(it) }.getOrNull() }
+    }
+    LaunchedEffect(lockedType) {
+        if (lockedType != null) {
+            viewModel.update {
+                if (inputType == lockedType) this
+                else copy(inputType = lockedType).withTypeDefaults()
+            }
+            if (lockedType == Metric.InputType.ROOM) viewModel.prefillRoomColour()
+            if (lockedType == Metric.InputType.ALARM) viewModel.prefillAlarmSound()
+        }
     }
 
     // ── Swipe-down-to-cancel ──────────────────────────────────────────────
@@ -165,7 +187,18 @@ fun CreateMetricScreen(
                 IconButton(onClick = onBack) {
                     Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
                 }
-                Text("New Metric", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                Text(
+                    text = when (lockedType) {
+                        Metric.InputType.ROOM   -> "New room"
+                        Metric.InputType.NOTE   -> "New standing note"
+                        Metric.InputType.ALARM  -> "New alarm"
+                        Metric.InputType.REMINDER -> "New reminder"
+                        Metric.InputType.SPACER -> "New spacer"
+                        else                    -> "New Metric"
+                    },
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.weight(1f),
+                )
             }
 
             Spacer(Modifier.height(12.dp))
@@ -182,47 +215,51 @@ fun CreateMetricScreen(
                 Spacer(Modifier.height(12.dp))
             }
 
-            // Input type picker
+            // Input type picker — hidden entirely when the add menu already
+            // decided the type (a "New room" form offering to become a
+            // spacer is exactly the clutter the menu split removes).
             var typeMenuExpanded by remember { mutableStateOf(false) }
-            // Type picker as a compact GRID of chips — ten types outgrew a
-            // dropdown. Two-ish per row, selected chip highlighted; the
-            // caption below explains whichever is active.
-            Text(
-                text  = "Type",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            androidx.compose.foundation.layout.FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement   = Arrangement.spacedBy(2.dp),
-                modifier              = Modifier.fillMaxWidth(),
-            ) {
-                listOf(
-                    Metric.InputType.BOOLEAN,
-                    Metric.InputType.NUMERIC,
-                    Metric.InputType.DURATION,
-                    Metric.InputType.STRING,
-                    Metric.InputType.MULTIPLE_CHOICE,
-                    Metric.InputType.SURVEY,
-                    Metric.InputType.NOTE,
-                    Metric.InputType.TODO,
-                    Metric.InputType.ALARM,
-                    Metric.InputType.ROOM,
-                    Metric.InputType.SPACER,
-                ).forEach { type ->
-                    androidx.compose.material3.FilterChip(
-                        selected = state.inputType == type,
-                        onClick  = {
-                            viewModel.update { copy(inputType = type).withTypeDefaults() }
-                            if (type == Metric.InputType.ROOM) viewModel.prefillRoomColour()
-                            if (type == Metric.InputType.ALARM) viewModel.prefillAlarmSound()
-                        },
-                        label    = { Text(type.displayName) },
-                    )
+            if (lockedType == null) {
+                // Type picker as a compact GRID of chips. Only the
+                // measurement types: room / standing note / alarm / spacer
+                // have their own doors on the add menu now, so listing them
+                // here too just made every list longer.
+                Text(
+                    text  = "Type",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement   = Arrangement.spacedBy(2.dp),
+                    modifier              = Modifier.fillMaxWidth(),
+                ) {
+                    listOf(
+                        Metric.InputType.BOOLEAN,
+                        Metric.InputType.NUMERIC,
+                        Metric.InputType.DURATION,
+                        Metric.InputType.STRING,
+                        Metric.InputType.MULTIPLE_CHOICE,
+                        Metric.InputType.SURVEY,
+                        Metric.InputType.TODO,
+                    ).forEach { type ->
+                        androidx.compose.material3.FilterChip(
+                            selected = state.inputType == type,
+                            onClick  = {
+                                // A tap on the already-selected chip must not
+                                // reapply switch-defaults over explicit settings.
+                                viewModel.update {
+                                    if (inputType == type) this
+                                    else copy(inputType = type).withTypeDefaults()
+                                }
+                            },
+                            label    = { Text(type.displayName) },
+                        )
+                    }
                 }
+                Spacer(Modifier.height(4.dp))
             }
-            Spacer(Modifier.height(4.dp))
             // Plain-language guidance for the chosen type — always visible so
             // potentially confusing names ("Standing Note", "Spacer") explain
             // themselves without a tap.

@@ -83,8 +83,13 @@ Design: [SYNC_ENGINE_SPEC.md](SYNC_ENGINE_SPEC.md) (stages summarized):
       folder, hues capture, charts, drag-editing the desktop grid;
       phone-side layout adopt (needs panel goal-history re-homing first)
 
-Obsidian standing-note write-back ([SYNC_AND_INTERFACES.md](SYNC_AND_INTERFACES.md))
-falls out of Stage 2 as a special case.
+- [ ] **Filing cabinet** ([FILING_CABINET_SPEC.md](FILING_CABINET_SPEC.md),
+      drafted 2026-09-07): a file explorer inside the record (`cabinet/`),
+      spatial or classic view, markdown viewer/editor, import-by-copy of an
+      Obsidian vault (a one-time, one-way switch), and ONE kind of note:
+      every standing note is filed in a cabinet; the `.md` stays a
+      projection, never read back. DRAWER panels, drawer→room conversion.
+      Supersedes the Obsidian write-back idea. Search is the item after.
 
 ---
 

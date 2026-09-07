@@ -85,6 +85,12 @@ class MetricDetailViewModel @Inject constructor(
                     _uiState.value = _uiState.value.copy(isSaving = false, error = "A metric named \"$trimmedName\" already exists")
                     return@launch
                 }
+                if (state.inputType == Metric.InputType.REMINDER) {
+                    com.eumeter.ui.util.reminderItemsProblem(state.reminderItems)?.let { why ->
+                        _uiState.value = _uiState.value.copy(isSaving = false, error = why)
+                        return@launch
+                    }
+                }
                 val config = buildConfig(state)
                 // INTEGER = no decimal precision; NUMERIC = allows decimals.
                 // accumulate is now stored separately in config, orthogonal to storage type.
@@ -166,10 +172,13 @@ class MetricDetailViewModel @Inject constructor(
         }
         // Derive UI fields from the bridge so that both old (stateMode/periodMode)
         // and new (resetMode/entryBehavior) config formats round-trip correctly.
-        val resolvedResetMode     = effectiveResetMode(cfg, inputType).let { mode ->
-            // Rolling reset is only valid for states. Auto-correct event metrics with rolling to "none".
-            if (mode == "rolling" && effectiveEntrySemantics(cfg, inputType) == "event") "none" else mode
-        }
+        // WHAT IS STORED IS WHAT IS SHOWN. This used to "auto-correct"
+        // rolling to "none" for event metrics AT EDITOR OPEN — and since
+        // the editor is the save source, the next save destroyed the
+        // stored rolling window (the runtime engine tolerates the
+        // combination fine). If a combination is truly invalid, refuse it
+        // at selection time — never silently rewrite a stored choice.
+        val resolvedResetMode     = effectiveResetMode(cfg, inputType)
         val resolvedEntryBehavior = effectiveEntryBehavior(cfg, inputType)
         val anchor = cfg.optString("periodResetAnchor", "")
         val anchorParts = anchor.trim().split(" ")
@@ -323,6 +332,7 @@ class MetricDetailViewModel @Inject constructor(
             timerPresets          = if (effectiveInputType == Metric.InputType.DURATION) parseTimerEditItems(config) else emptyList(),
             timerSound            = if (effectiveInputType == Metric.InputType.DURATION) cfg.optString("timerSound", "none") else "none",
             alarmItems            = if (effectiveInputType == Metric.InputType.ALARM) com.eumeter.ui.util.parseAlarmEditItems(config) else emptyList(),
+            reminderItems         = if (effectiveInputType == Metric.InputType.REMINDER) com.eumeter.ui.util.parseReminderEditItems(config) else emptyList(),
             alarmsOn              = cfg.optBoolean("alarmsOn", true),
             alarmMessage          = cfg.optString("alarmMessage", ""),
             alarmSound            = cfg.optString("alarmSound", ""),
@@ -346,7 +356,8 @@ class MetricDetailViewModel @Inject constructor(
     /** The metric's config JSON — one shared definition, in :ui-core
      *  (MetricForm.toConfigJson). It lived here twice, and the copies
      *  had drifted: this path silently dropped boolean frequency goals. */
-    private fun buildConfig(state: CreateMetricUiState): String = state.buildSharedConfig()
+    private fun buildConfig(state: CreateMetricUiState): String =
+        state.buildSharedConfig(existingConfig = original?.config)
 
 
     private fun String.trimOrNull(): String? = trim().ifBlank { null }

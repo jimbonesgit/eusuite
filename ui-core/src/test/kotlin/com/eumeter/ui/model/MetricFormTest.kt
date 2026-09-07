@@ -139,11 +139,16 @@ class MetricFormTest {
         }
     }
 
-    @Test fun `accumulating numerics are always timestamped events`() {
+    @Test fun `entryBehavior is written verbatim, never rewritten`() {
+        // The writer used to force "timestamped" whenever accumulate was on,
+        // while the reader trusted the stored value — an explicit choice
+        // survived the read, showed in the editor, and was silently flipped
+        // on save. What the user set is what is written; event-vs-state
+        // semantics read `accumulate` itself, not this field.
         val c = cfg(MetricForm(name = "n", inputType = PanelInputType.NUMERIC,
             accumulate = true, entryBehavior = "until-changed"))
-        assertEquals("an accumulating metric is an event metric",
-            "timestamped", c.optString("entryBehavior"))
+        assertEquals("the user's setting round-trips untouched",
+            "until-changed", c.optString("entryBehavior"))
     }
 
     @Test fun `a countdown timer keeps its minutes`() {
@@ -318,10 +323,13 @@ class MetricFormTest {
         assertFalse(c.has("resetValue"))
     }
 
-    @Test fun `a reset value is only written when the metric actually resets`() {
-        assertFalse("a never-resetting metric has nothing to reset TO",
-            cfg(MetricForm(name = "s", inputType = PanelInputType.STRING,
-                resetMode = "none", resetValue = "0")).has("resetValue"))
+    @Test fun `a reset value round-trips even while the metric does not reset`() {
+        // Written whenever set (only READ when the metric resets): the old
+        // conditional write meant "switch reset to never, save, switch
+        // back" silently ate the configured value.
+        assertEquals("kept through a never-resetting save",
+            "0", cfg(MetricForm(name = "s", inputType = PanelInputType.STRING,
+                resetMode = "none", resetValue = "0")).optString("resetValue"))
         assertEquals("0", cfg(MetricForm(name = "n", inputType = PanelInputType.NUMERIC,
             allowDecimals = true, resetMode = "fixed", resetValue = "0")).optString("resetValue"))
     }

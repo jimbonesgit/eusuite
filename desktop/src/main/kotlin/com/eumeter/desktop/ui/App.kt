@@ -1,5 +1,13 @@
 package com.eumeter.desktop.ui
 
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -142,6 +150,9 @@ fun Root() {
                 userName = identUser?.first ?: Prefs.userName(),
                 userNameStamp = identUser?.second ?: Prefs.userNameStamp(),
                 onUserUidAdopted = { Prefs.setUserUid(it) },
+                // Captures happen on the UI thread; the data.json rewrite
+                // must not (tap latency). Journals still land synchronously.
+                deferSnapshots = true,
             )
         }
         var loaded by remember(store) { mutableStateOf(false) }
@@ -180,6 +191,17 @@ fun Root() {
             }
             store.startWatching()
             loaded = true
+            // ON-OPEN PULL — the phone's rule (MainActivity's "on-open"):
+            // opening eumeter means other devices' recent work is wanted
+            // NOW, not at the carrier's next heartbeat. eusync's launch does
+            // its own startup pass, but eusync may already have been running
+            // for hours when THIS window opens — this ask covers that case.
+            // A quick pass; the folder watcher reloads whatever it brings.
+            // No-op (returns false) when eusync isn't installed — local-only
+            // use stays untouched.
+            withContext(Dispatchers.IO) {
+                runCatching { EusyncCall.requestSync(thorough = false) }
+            }
         }
         if (!loaded) {
             CenteredMessage("reading your record…")
@@ -288,10 +310,14 @@ class OpenRoomHandle(val name: String, val store: DesktopStore)
 @Composable
 fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
     var tab by remember { mutableStateOf(Tab.HOME) }
+    // Every tab keeps its remembered-saveable state across switches (editor
+    // text + caret, compound positions, scrolls) — keyed per surface so a
+    // room's Home and the main Home never share state.
+    val tabStateHolder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     val scope = rememberCoroutineScope()
     // Where we have BEEN. The rules live in BackTrail (and are tested
     // there); this only feeds it and acts on what it says.
-    val trail = remember { BackTrail() }
+    var trail by remember { mutableStateOf(BackTrail()) }
     // Re-read after every navigation so the back button appears and hides
     // with the trail — a plain class holds no snapshot state of its own.
     var trailDepth by remember { mutableStateOf(0) }
@@ -314,6 +340,18 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
     // A panel double-tapped on the home grid asks for that metric's history.
     var openDataUid by remember { mutableStateOf<String?>(null) }
     var railExpanded by remember { mutableStateOf(Prefs.railExpanded()) }
+
+    // ── WORKSPACE TABS (Jim: REAL tabs — "new tab" lands on Home, open
+    // a note there, keep something else in the next one). Each workspace
+    // owns its place (screen + room), its own back trail, and — through
+    // the workspace-prefixed saveable key below — its own screen state,
+    // editor caret included. Switching stashes one and restores the other.
+    val workspaces = remember { mutableStateListOf(1) }
+    var activeWs by remember { mutableStateOf(1) }
+    val nextWsId = remember { mutableStateOf(2) }
+    val wsTabs = remember { mutableMapOf<Int, Tab>() }
+    val wsRoomKeys = remember { mutableMapOf<Int, String?>() }
+    val wsTrails = remember { mutableMapOf<Int, BackTrail>() }
 
     /**
      * Go somewhere, remembering where we stood. Navigating to the place you
@@ -374,6 +412,21 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
     // match the phone's) — and both must be the same act, spin the same
     // way, and never run twice at once.
     var syncing by remember { mutableStateOf(false) }
+    // THE ARROW IS SYNC STATUS (Jim) — including carries eusync starts on
+    // its own (its timer, the capture poke, another device's push). A cheap
+    // 3s status ping to eusync's socket; not installed/closed answers false.
+    val eusyncCarrying by androidx.compose.runtime.produceState(false) {
+        while (true) {
+            // ON IO, ALWAYS: produceState runs on the composition's (main)
+            // dispatcher, and this is socket work. Even with a bounded
+            // connect it has no business on the UI thread.
+            value = withContext(Dispatchers.IO) {
+                runCatching { com.eumeter.desktop.store.EusyncCall.carrying() }
+                    .getOrDefault(false)
+            }
+            kotlinx.coroutines.delay(3_000)
+        }
+    }
     // The home controls live in the greeting strip (one row of icons, as on
     // the phone) but act on the home GRID, which owns their state. The strip
     // raises a flag; LayoutGridScreen lowers it once acted on.
@@ -390,7 +443,10 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
             withContext(Dispatchers.IO) {
                 val thorough = Prefs.syncMode() == "full"
                 // Hand eusync everything written so far, then let it carry.
+                // save() defers the data.json rewrite; a carry wants the
+                // snapshot current too, so flush it here (off the UI thread).
                 runCatching { store.save() }
+                runCatching { store.flushSnapshot() }
                 val asked = EusyncCall.requestSync(thorough)
                 // THE ARROW IS SYNC STATUS (Jim): people read it as "is my
                 // change across yet", so it must spin until the CARRY ends,
@@ -442,6 +498,19 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
         com.eumeter.desktop.store.DesktopTimeKeeper(store, scope)
     }
     LaunchedEffect(timeKeeper) { timeKeeper.restore() }
+    // Reminders fire natively (notify-send) while the app runs; the phone
+    // covers every other hour. Firings converge by derived uid, so both
+    // devices notifying is one row, never two.
+    val reminderTicker = remember(store) { com.eumeter.desktop.store.ReminderTicker(store) }
+    LaunchedEffect(reminderTicker) {
+        var lastCheck = System.currentTimeMillis()
+        while (true) {
+            kotlinx.coroutines.delay(30_000L)
+            val now = System.currentTimeMillis()
+            runCatching { reminderTicker.tick(lastCheck, now) }
+            lastCheck = now
+        }
+    }
     val timerRuns by timeKeeper.runs.collectAsState()
     // A cosmetic once-a-second tick: the RUN is wall-clock derived, so this
     // only decides how often the number on screen is redrawn. A missed tick
@@ -472,6 +541,7 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                 dir, Prefs.writerId, store.deviceName, store.deviceNameStamp,
                 userUid = store.userUid, userName = store.userName,
                 userNameStamp = store.userNameStamp, roomMode = true,
+                deferSnapshots = true,
             ).also { s ->
                 s.load()
                 s.roomUid = s.rows("rooms").firstOrNull()?.optString("uid") ?: ""
@@ -499,6 +569,45 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
         // door was on — the Rooms list, or the home grid that carried it.
         roomNames[dir.absolutePath] = name
         goTo(Tab.HOME, OpenRoomHandle(name, rs))
+    }
+
+    // ── Workspace switching ──────────────────────────────────────────────
+    fun stashActiveWorkspace() {
+        wsTabs[activeWs] = tab
+        wsRoomKeys[activeWs] = roomKeyOf(openRoom)
+        wsTrails[activeWs] = trail
+    }
+    fun restoreWorkspace(id: Int) {
+        activeWs = id
+        tab = wsTabs[id] ?: Tab.HOME
+        openRoom = wsRoomKeys[id]?.let { k ->
+            roomStores[k]?.let { st -> OpenRoomHandle(roomNames[k] ?: "room", st) }
+        }
+        trail = wsTrails.getOrPut(id) { BackTrail() }
+        trailDepth = trail.size
+        clearDeepOpens()
+    }
+    fun switchWorkspace(id: Int) {
+        if (id == activeWs || id !in workspaces) return
+        stashActiveWorkspace()
+        restoreWorkspace(id)
+    }
+    fun newWorkspace() {
+        stashActiveWorkspace()
+        val id = nextWsId.value++
+        workspaces.add(id)
+        wsTabs[id] = Tab.HOME
+        wsRoomKeys[id] = null
+        wsTrails[id] = BackTrail()
+        restoreWorkspace(id)
+    }
+    fun closeWorkspace(id: Int) {
+        if (workspaces.size <= 1) return
+        val idx = workspaces.indexOf(id)
+        if (idx < 0) return
+        workspaces.remove(id)
+        wsTabs.remove(id); wsRoomKeys.remove(id); wsTrails.remove(id)
+        if (id == activeWs) restoreWorkspace(workspaces[(idx - 1).coerceAtLeast(0)])
     }
 
     // ── Keyboard shortcuts ────────────────────────────────────────────────
@@ -540,6 +649,14 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
             when {
                 digit in Tab.entries.indices -> { goTo(Tab.entries[digit]); true }
                 e.key == androidx.compose.ui.input.key.Key.R -> { refresh(); true }
+                e.key == androidx.compose.ui.input.key.Key.T -> { newWorkspace(); true }
+                e.key == androidx.compose.ui.input.key.Key.W -> { closeWorkspace(activeWs); true }
+                e.key == androidx.compose.ui.input.key.Key.Tab -> {
+                    val i = workspaces.indexOf(activeWs)
+                    val n = workspaces.size
+                    val next = if (e.isShiftPressed) (i - 1 + n) % n else (i + 1) % n
+                    switchWorkspace(workspaces[next]); true
+                }
                 e.key == androidx.compose.ui.input.key.Key.PageDown -> {
                     goTo(Tab.entries[(tab.ordinal + 1) % Tab.entries.size]); true
                 }
@@ -699,6 +816,52 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                             )
                         }
                     }
+                    // WHAT JUST HAPPENED — behind a small history icon,
+                    // not face-forward. The standing list used to unroll
+                    // right over the top of the grid the moment anything
+                    // was recorded (Jim: too in-your-face, covering
+                    // valuable stuff). Same lines, same Edit/Undo/clear —
+                    // they just open on click now.
+                    if (tab == Tab.HOME) {
+                        var recentOpen by remember { mutableStateOf(false) }
+                        Box {
+                            IconButton(
+                                onClick = { recentOpen = true },
+                                modifier = Modifier.size(32.dp).handCursor(),
+                            ) {
+                                Icon(
+                                    Icons.Outlined.History,
+                                    contentDescription = "Recent captures",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = recentOpen,
+                                onDismissRequest = { recentOpen = false },
+                            ) {
+                                val recentEntries by recent.entries.collectAsState()
+                                Column(
+                                    Modifier
+                                        .width(340.dp)
+                                        .heightIn(max = 420.dp)
+                                        .verticalScroll(rememberScrollState())
+                                        .padding(horizontal = 12.dp),
+                                ) {
+                                    if (recentEntries.isEmpty()) {
+                                        Text(
+                                            "Nothing recorded in the last while.",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(vertical = 8.dp),
+                                        )
+                                    } else {
+                                        RecentActionsStrip(recent)
+                                    }
+                                }
+                            }
+                        }
+                    }
                     // SYNC — the one control eumeter keeps for the carrying.
                     // It writes what is pending, asks eusync to carry (quick
                     // by default; Settings can make it a full check), then
@@ -728,7 +891,9 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
                                 .then(
-                                    if (syncing) Modifier.rotate(syncAngle) else Modifier,
+                                    if (syncing || eusyncCarrying) {
+                                        Modifier.rotate(syncAngle)
+                                    } else Modifier,
                                 ),
                         )
                     }
@@ -749,6 +914,65 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                         }
                     }
                 }
+                // REAL TABS (Jim): each one its own workspace. "+"
+                // opens a fresh tab at Home; open a note there and switch
+                // away — coming back lands exactly where it stood, caret
+                // and all. Ctrl+T new, Ctrl+W close, Ctrl+Tab cycle.
+                Row(
+                    Modifier.fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    workspaces.forEach { id ->
+                        val sel = id == activeWs
+                        val wsTab = if (sel) tab else (wsTabs[id] ?: Tab.HOME)
+                        val wsRoom = if (sel) roomKeyOf(openRoom) else wsRoomKeys[id]
+                        val label = wsRoom?.let { roomNames[it] } ?: wsTab.label
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .padding(end = 6.dp)
+                                .background(
+                                    if (sel) MaterialTheme.colorScheme.surfaceVariant
+                                    else androidx.compose.ui.graphics.Color.Transparent,
+                                    RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp),
+                                )
+                                .handCursor()
+                                .clickable { switchWorkspace(id) }
+                                .padding(start = 10.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                        ) {
+                            Text(
+                                label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (sel) MaterialTheme.colorScheme.onSurface
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                            if (workspaces.size > 1) {
+                                Text(
+                                    "\u2715",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .padding(start = 6.dp)
+                                        .handCursor()
+                                        .clickable { closeWorkspace(id) },
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        "+",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .padding(start = 2.dp)
+                            .handCursor()
+                            .clickable { newWorkspace() }
+                            .padding(horizontal = 6.dp),
+                    )
+                }
                 // A GENTLE NUDGE when the carrier is closed. eusync does
                 // all the carrying, and it being shut is the one quiet state
                 // where everything still LOOKS fine while nothing travels.
@@ -759,30 +983,44 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                         while (true) {
                             // "Closed" = installed but not listening. Not
                             // installed is Settings' story, not a nag here.
-                            value = !com.eumeter.desktop.store.EusyncCall.installed() ||
-                                com.eumeter.desktop.store.EusyncCall.available()
+                            // ON IO: this ping ran on the UI thread, and
+                            // when eusync wedged, its unbounded connect
+                            // froze eumeter whole (the Sept-7 hang).
+                            value = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    !com.eumeter.desktop.store.EusyncCall.installed() ||
+                                        com.eumeter.desktop.store.EusyncCall.available()
+                                }.getOrDefault(true)
+                            }
                             kotlinx.coroutines.delay(5_000)
                         }
                     }
                     if (!eusyncUp) {
+                        // ONE quiet line. A TextButton's minimum touch
+                        // height turned this into a band of chrome for a
+                        // sentence (Jim: massive banner for one line) —
+                        // an inline text link says the same thing at text
+                        // height, still plainly visible, still one click.
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 16.dp),
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 1.dp),
                         ) {
                             Text(
                                 "eusync isn't running — what you record stays " +
-                                    "on this machine until it carries it.",
+                                    "on this machine until it carries it.  ",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            androidx.compose.material3.TextButton(
-                                onClick = {
-                                    runCatching { com.eumeter.desktop.store.EusyncCall.open() }
-                                },
-                                modifier = Modifier.handCursor(),
-                            ) {
-                                Text("Open eusync", style = MaterialTheme.typography.labelSmall)
-                            }
+                            Text(
+                                "Open eusync",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .handCursor()
+                                    .clickable {
+                                        runCatching { com.eumeter.desktop.store.EusyncCall.open() }
+                                    },
+                            )
                         }
                     }
                 }
@@ -820,6 +1058,10 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                 // pushing the strip off the bottom edge.
                 Box(Modifier.weight(1f)) {
                 // rev is read so every store change recomposes the content.
+                tabStateHolder.SaveableStateProvider(
+                    "$activeWs:" +
+                        (openRoom?.store?.folder?.absolutePath ?: "main") + ":" + tab.name,
+                ) {
                 Revisioned(rev + roomRev) {
                     when (tab) {
                         Tab.HOME -> LayoutGridScreen(
@@ -843,7 +1085,18 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                             },
                             // Stopping a stopwatch RECORDS it — that entry is
                             // the whole point of having run it.
-                            onTimerStop = { metricId -> timeKeeper.stopAndLog(metricId) },
+                            onTimerStop = { metricId ->
+                                timeKeeper.stopAndLog(metricId)?.let { entry ->
+                                    val m = store.rows(com.eumeter.desktop.model.T.METRICS)
+                                        .firstOrNull { it.optLong("id") == metricId }
+                                    recent.add(
+                                        (m?.let { com.eumeter.desktop.store.TapLog.labelOf(it) }
+                                            ?: "timer") + " ${entry.optLong("valueInt")}s",
+                                        com.eumeter.desktop.model.T.ENTRIES,
+                                        entry.optString("uid"), store,
+                                    )
+                                }
+                            },
                             // Cancelling throws the run away deliberately.
                             onTimerCancel = { metricId -> timeKeeper.discard(metricId) },
                             // A tap on a running timer pauses it, and on a
@@ -895,6 +1148,7 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                         )
                         Tab.METRICS -> MetricsScreen(
                             contentStore,
+                            recent = recent,
                             // The panels in this list are the real thing, so
                             // they go the same places the grid's panels go.
                             onOpenNote = { metricUid ->
@@ -929,7 +1183,18 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                             },
                             timerStates = timerStates,
                             onTimerStart = { id, target -> timeKeeper.start(id, target) },
-                            onTimerStop = { id -> timeKeeper.stopAndLog(id) },
+                            onTimerStop = { id ->
+                                timeKeeper.stopAndLog(id)?.let { entry ->
+                                    val m = store.rows(com.eumeter.desktop.model.T.METRICS)
+                                        .firstOrNull { it.optLong("id") == id }
+                                    recent.add(
+                                        (m?.let { com.eumeter.desktop.store.TapLog.labelOf(it) }
+                                            ?: "timer") + " ${entry.optLong("valueInt")}s",
+                                        com.eumeter.desktop.model.T.ENTRIES,
+                                        entry.optString("uid"), store,
+                                    )
+                                }
+                            },
                             onTimerCancel = { id -> timeKeeper.discard(id) },
                             onTimerTap = { id ->
                                 val run = timerRuns[id]
@@ -961,6 +1226,7 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                         Tab.ROOMS -> RoomsScreen(store, openRoom?.store?.folder?.absolutePath) { dir, name -> openRoomDir(dir, name) }
                         Tab.SETTINGS -> SettingsScreen(store, onRelink)
                     }
+                }
                 }
                 }
                 // A countdown that reached zero says so. Desktop has no

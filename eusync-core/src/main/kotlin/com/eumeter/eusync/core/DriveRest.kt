@@ -15,6 +15,14 @@ import java.net.URLEncoder
  * [invalidateToken] and retries once. Whatever the provider throws (e.g. a
  * needs-consent signal) propagates untouched to the caller.
  */
+/**
+ * An IOException retrying can never fix — a dead refresh token, a revoked
+ * grant. The backoff loop in [DriveRest.request] rethrows it immediately
+ * instead of burning three doomed attempts, so the message reaches the user
+ * with its wording intact.
+ */
+open class Unretryable(message: String) : IOException(message)
+
 class DriveRest(
     private val tokenProvider: () -> String,
     private val invalidateToken: (String) -> Unit = {},
@@ -69,6 +77,8 @@ class DriveRest(
         while (true) {
             try {
                 return requestOnce(method, url, body, contentType, retryOnAuthFail)
+            } catch (e: Unretryable) {
+                throw e
             } catch (e: IOException) {
                 networkProblem()?.let { why -> throw IOException(why, e) }
                 if (attempt >= backoff.size) {

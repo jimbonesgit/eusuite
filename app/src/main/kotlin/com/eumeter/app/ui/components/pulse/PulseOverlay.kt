@@ -1281,6 +1281,7 @@ fun PulseOverlay(
                         com.eumeter.ui.time.EntryTimeField(
                             timestamp   = ae.originTimestamp,
                             tzOffsetMin = null,
+                            resetKey    = ae.originTimestamp,
                             onApply     = { newTs ->
                                 viewModel.updateEntryTime(ae.originTimestamp, newTs)
                                 annotatingEntry = ae.copy(originTimestamp = newTs)

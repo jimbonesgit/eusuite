@@ -1,5 +1,7 @@
 package com.eumeter.desktop.ui
 
+import com.eumeter.desktop.model.isLive
+import com.eumeter.desktop.store.Ops
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -74,6 +76,7 @@ fun LogScreen(store: DesktopStore) {
     var filter by remember { mutableStateOf(LogFilter()) }
     var gridUnit by remember { mutableStateOf(GridPeriodUnit.DAY) }
     var editing by remember { mutableStateOf<LogEntry?>(null) }
+    var showBackfill by remember { mutableStateOf(false) }
     // One player for the whole screen: playing a second recording stops the
     // first, which is what pressing play in a list means.
     val player = remember { AudioPlayer() }
@@ -106,6 +109,37 @@ fun LogScreen(store: DesktopStore) {
         )
     }
 
+    if (showBackfill) {
+        BackfillDialog(
+            store = store,
+            onDismiss = { showBackfill = false },
+            onSave = { metricRow, ts, num, int, bool, text, note ->
+                Ops.logEntry(
+                    store, metricRow,
+                    valueNumeric = num, valueInt = int, valueBool = bool,
+                    valueText = text, note = note,
+                    timestamp = ts, isBackfill = true,
+                )
+                // The phone's invalidation rule, verbatim: summary rows are
+                // stamped at their period's END, so any summary at or after
+                // the backfilled moment is stale and is removed for
+                // regeneration with the new entry included.
+                store.rows(com.eumeter.desktop.model.T.ENTRIES)
+                    .filter {
+                        it.isLive &&
+                            it.optString("metricUid") == metricRow.optString("uid") &&
+                            it.optBoolean("isSummary") && it.timestampMs >= ts
+                    }
+                    .forEach {
+                        store.tombstone(
+                            com.eumeter.desktop.model.T.ENTRIES, it.optString("uid"),
+                        )
+                    }
+                showBackfill = false
+            },
+        )
+    }
+
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         // ── View toggle ─────────────────────────────────────────────────
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -125,6 +159,11 @@ fun LogScreen(store: DesktopStore) {
                 )
             }
             Spacer(Modifier.weight(1f))
+            // Backfill — the phone's own header affordance, same words.
+            TextButton(
+                onClick = { showBackfill = true },
+                modifier = Modifier.handCursor(),
+            ) { Text("+ Past entry") }
             if (state.annotationCount > 0) {
                 Text(
                     "${state.annotationCount} annotations",

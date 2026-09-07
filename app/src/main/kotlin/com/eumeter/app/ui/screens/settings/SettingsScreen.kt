@@ -1,5 +1,6 @@
 package com.eumeter.app.ui.screens.settings
 
+import com.eumeter.app.EumeterBackupAgent
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -443,6 +444,49 @@ fun SettingsScreen(
             )
         }
 
+        Spacer(Modifier.height(10.dp))
+        // ANDROID'S OWN BACKUP — gated on explicit consent (Jim: nothing
+        // is cloud-stored that the user hasn't expressly approved). Off,
+        // the record leaves this phone only through eusync. Phone-to-phone
+        // transfer during a move works either way.
+        val backupPrefs = remember {
+            context.getSharedPreferences(
+                EumeterBackupAgent.PREFS, android.content.Context.MODE_PRIVATE,
+            )
+        }
+        var cloudBackupOk by remember {
+            mutableStateOf(backupPrefs.getBoolean(EumeterBackupAgent.KEY_CLOUD_OK, false))
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text  = "Include in Android backup",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text  = "Lets Android copy your record into your Google " +
+                        "account's device backup. Off: it leaves this phone " +
+                        "only through eusync.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = cloudBackupOk,
+                onCheckedChange = {
+                    cloudBackupOk = it
+                    backupPrefs.edit()
+                        .putBoolean(EumeterBackupAgent.KEY_CLOUD_OK, it)
+                        .putBoolean(EumeterBackupAgent.KEY_ASKED, true)
+                        .apply()
+                },
+            )
+        }
+
         Spacer(Modifier.height(24.dp))
         HorizontalDivider()
         Spacer(Modifier.height(16.dp))
@@ -497,11 +541,12 @@ fun SettingsScreen(
                             "brings other devices' changes back. \u201CBack up now\u201D " +
                             "writes and hands off in one press."
                     else ->
-                        "Your record is on this phone. All backup and sync go " +
-                            "through the eusync companion — eumeter itself never " +
-                            "touches the internet. Install eusync to carry your " +
-                            "record and shared rooms; until then, nothing leaves " +
-                            "this device."
+                        "Your record is on this phone, and staying local like " +
+                            "this is fully supported — nothing ever leaves this " +
+                            "device. If you want backup, other devices, or " +
+                            "shared rooms, the optional eusync companion " +
+                            "carries them; eumeter itself never touches the " +
+                            "internet."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -510,6 +555,30 @@ fun SettingsScreen(
                 Spacer(Modifier.height(8.dp))
                 Button(onClick = { MoveNudge.request.value = true }) {
                     Text("Move record to this phone\u2026")
+                }
+            } else if (!eusyncInstalled && storageFolderUri != null) {
+                // The store cross-link (two apps is the design): one tap to
+                // the Play listing, browser fallback where Play is absent.
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = {
+                    val pkg = "com.eumeter.eusync"
+                    runCatching {
+                        context.startActivity(
+                            android.content.Intent(
+                                android.content.Intent.ACTION_VIEW,
+                                Uri.parse("market://details?id=$pkg"),
+                            ),
+                        )
+                    }.recoverCatching {
+                        context.startActivity(
+                            android.content.Intent(
+                                android.content.Intent.ACTION_VIEW,
+                                Uri.parse("https://play.google.com/store/apps/details?id=$pkg"),
+                            ),
+                        )
+                    }
+                }) {
+                    Text("Get eusync")
                 }
             }
         }

@@ -129,6 +129,38 @@ object Prefs {
         store(p)
     }
 
+    // ── Layout auto-follow (one-directional, Jim) ─────────────────────
+    // Merging two layouts is overcomplicated and divergence is fine — but
+    // "this desktop just mirrors my phone's arrangement" is a simple,
+    // honest mode: whenever the followed device's layout row is newer than
+    // what was last adopted, adopt it again. Local rearranging still works
+    // between the followed device's changes; the next change overwrites it,
+    // which is exactly what following means.
+
+    /** writerId of the device whose layout this desktop follows, or null. */
+    fun followLayoutWriter(): String? =
+        load().getProperty("followLayoutWriter")?.takeIf { it.isNotBlank() }
+
+    fun setFollowLayoutWriter(writerId: String?) {
+        val p = load()
+        if (writerId.isNullOrBlank()) p.remove("followLayoutWriter")
+        else p.setProperty("followLayoutWriter", writerId)
+        // A fresh follow starts from nothing adopted, so the current layout
+        // is taken immediately.
+        p.remove("followedLayoutStamp")
+        store(p)
+    }
+
+    /** The followed row's updatedAt at last adoption — newer means re-adopt. */
+    fun followedLayoutStamp(): Long =
+        load().getProperty("followedLayoutStamp")?.toLongOrNull() ?: 0L
+
+    fun setFollowedLayoutStamp(stamp: Long) {
+        val p = load()
+        p.setProperty("followedLayoutStamp", stamp.toString())
+        store(p)
+    }
+
     fun railExpanded(): Boolean = load().getProperty("railExpanded") != "false"
 
     fun setRailExpanded(on: Boolean) {

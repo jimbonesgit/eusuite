@@ -54,7 +54,12 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
         composable(Screen.Home.route) {
             HomeScreen(
                 onNavigateToManage    = { navController.navigate(Screen.Manage.baseRoute) },
-                onCreatePanel         = { navController.navigate(Screen.CreateMetric.baseRoute) },
+                onCreatePanel         = { type ->
+                    navController.navigate(
+                        if (type == null) Screen.CreateMetric.baseRoute
+                        else Screen.CreateMetric.routeForType(type),
+                    )
+                },
                 onCreateMetricInPanel = { panelId -> navController.navigate(Screen.CreateMetric.routeInPanel(panelId)) },
                 onNavigateToLog       = { navController.navigate(Screen.Log.baseRoute) },
                 onNavigateToSettings  = { navController.navigate(Screen.Settings.route) },
@@ -109,18 +114,26 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
 
         composable(
             route             = Screen.CreateMetric.route,
-            arguments         = listOf(navArgument("targetPanelId") {
-                type         = NavType.LongType
-                defaultValue = -1L
-            }),
+            arguments         = listOf(
+                navArgument("targetPanelId") {
+                    type         = NavType.LongType
+                    defaultValue = -1L
+                },
+                navArgument("initialType") {
+                    type         = NavType.StringType
+                    defaultValue = ""
+                },
+            ),
             // Slides up from the bottom on open, slides back down on
             // close. Underlying screen (Home / Manage) sits still
             // behind it thanks to the NavHost None defaults.
             enterTransition   = { slideInVertically(tween(280)) { fullHeight -> fullHeight } },
             popExitTransition = { slideOutVertically(tween(240)) { fullHeight -> fullHeight } },
-        ) {
+        ) { backStack ->
             CreateMetricScreen(
                 onBack         = { navController.popBackStack() },
+                initialType    = backStack.arguments?.getString("initialType")
+                    ?.takeIf { it.isNotBlank() },
                 // Saving a survey from THIS flow auto-creates its metric +
                 // panel (the user asked for a survey metric), so this screen
                 // is done — hand the flow to the builder outright.

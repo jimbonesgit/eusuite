@@ -68,6 +68,17 @@ class RoomSync(
          * up behind a slow walk would serve nobody.
          */
         waitIfBusy: Boolean = false,
+        /**
+         * May a QUICK run that cannot exchange (transient listing failure,
+         * no writer id yet) fall through into the full reconciliation?
+         * True for the unattended periodic tick — it must eventually settle
+         * everything. False for hand-pressed quick syncs and eumeter's
+         * opportunistic pokes: "Quick sync" silently becoming the most
+         * expensive run available is how the button labelled "a few
+         * seconds" took minutes (Jim). Declining reports itself and the
+         * next periodic pass reconciles properly.
+         */
+        escalate: Boolean = true,
     ): MirrorSync.Result {
         if (!LOCK.tryLock()) {
             if (waitIfBusy) {
@@ -105,7 +116,7 @@ class RoomSync(
             // that ends on the fast path finishes long before that and never
             // announces a carry it did not do.
             var lastPing = System.currentTimeMillis()
-            val result = syncLocked(room, thorough, changedPath, quick) { op ->
+            val result = syncLocked(room, thorough, changedPath, quick, escalate) { op ->
                 currentOp = op
                 onProgress(op)
                 // Keep eumeter's line current during a long carry, without
@@ -135,6 +146,7 @@ class RoomSync(
                 com.eumeter.eusync.core.JournalDigest.ofBytes(
                     paths = result.pulledPaths + result.pushedPaths,
                     read = { rel -> tree.read(rel) },
+                    offsets = lastPreSizes,
                     metricNames = tree.read("data.json")
                         ?.let {
                             com.eumeter.eusync.core.JournalDigest
@@ -153,7 +165,17 @@ class RoomSync(
                 skipped = result.skipped,
                 digest = digest,
             )
-            if (room.kind == "main") reportToEumeter(true, result.note())
+            if (room.kind == "main") {
+                reportToEumeter(true, result.note(), pulled = result.pulled)
+            } else if (result.pulled > 0) {
+                // A ROOM pulled something new. The status line belongs to
+                // the main record, so this is an INGEST NUDGE only — same
+                // broadcast, flagged so eumeter merges the new lines now
+                // instead of leaving them in the folder until its hourly
+                // pass (the receive-side half of "why is it minutes late").
+                reportToEumeter(context, true, result.note(),
+                    pulled = result.pulled, ingestOnly = true)
+            }
             return result
         } catch (e: Exception) {
             android.util.Log.e("eusync", "sync failed: ${room.name}", e)
@@ -171,14 +193,18 @@ class RoomSync(
         }
     }
 
-    private fun reportToEumeter(ok: Boolean, note: String) =
-        reportToEumeter(context, ok, note)
+    private fun reportToEumeter(ok: Boolean, note: String, pulled: Int = 0) =
+        reportToEumeter(context, ok, note, pulled)
+
+    /** Per-journal byte offsets captured at state load — see the digest. */
+    @Volatile private var lastPreSizes: Map<String, Long> = emptyMap()
 
     private fun syncLocked(
         room: EusyncStore.Room,
         thorough: Boolean,
         changedPath: String?,
         quick: Boolean,
+        escalate: Boolean,
         onProgress: (String) -> Unit,
     ): MirrorSync.Result {
         require(room.mirrored) { "room has no local mirror" }
@@ -195,6 +221,14 @@ class RoomSync(
         checkRevoked(room, SafTree(context, root))
 
         val state = store.loadSyncState(room.key)
+        // WHERE THIS RUN'S NEWS BEGINS, per journal: the size each file had
+        // when the last sync agreed on it. The digest reads only past these
+        // marks — what is being synced that is NEW, never the journal's
+        // whole history re-counted (Jim). Snapshotted before the engine
+        // mutates the state under us.
+        lastPreSizes = state.mapValues { (_, f) ->
+            f.localStat.substringBefore(':').toLongOrNull() ?: 0L
+        }
 
         // ── The quick path: one named file, no walk ─────────────────────
         // eumeter told us exactly what it wrote, so there is nothing to
@@ -225,7 +259,7 @@ class RoomSync(
                 onProgress("that file needs a full check")
                 // Could not be carried on its own — a full run must settle
                 // it, so do not report a quick success.
-                if (quick) return syncLocked(room, thorough, null, false, onProgress)
+                if (quick) return syncLocked(room, thorough, null, false, escalate, onProgress)
             }
         }
 
@@ -267,6 +301,21 @@ class RoomSync(
                     transferMs = (got?.transferMs ?: 0L) + (pushed?.transferMs ?: 0L),
                 )
             }
+            if (!escalate) {
+                // A hand-pressed "Quick sync" (or eumeter's opportunistic
+                // poke) whose exchange declined must NOT silently become
+                // the most expensive run available — that was the button
+                // labelled "a few seconds" taking minutes. And it must not
+                // pretend to have carried either: returning a quiet
+                // "success" here refreshed the last-carried stamp and kept
+                // every staleness nudge asleep while nothing actually
+                // moved. Declining is a FAILURE of this run — say so, let
+                // the ordinary failure surfacing show it, and the periodic
+                // pass escalates and reconciles on its own.
+                throw java.io.IOException(
+                    "couldn't exchange quickly — the next full pass will catch up",
+                )
+            }
             onProgress("couldn't exchange quickly — checking properly")
         }
         // Hand back last run's signature: when nothing local changed and the
@@ -301,8 +350,17 @@ class RoomSync(
                     // walk waits for the quiet hours — a quick sync must
                     // not queue behind a surprise afternoon reconciliation.
                     // Badly overdue still walks whatever the hour.
-                    !com.eumeter.eusync.core.WalkSchedule
-                        .due(store.lastFullWalkAt(room.key))
+                    //
+                    // lastFullWalkAt == 0 means NO WALK EVER RECORDED — and
+                    // due(0) is "56 years overdue", which latched this gate
+                    // open PERMANENTLY on any store that has a signature
+                    // but no walk stamp (a restored store): every single
+                    // pass walked fully until one completed. A signature
+                    // with no stamp is trusted; the daily cadence resumes
+                    // the moment a full walk stamps the clock.
+                    val lastWalk = store.lastFullWalkAt(room.key)
+                    lastWalk == 0L ||
+                        !com.eumeter.eusync.core.WalkSchedule.due(lastWalk)
                 },
         )
         store.saveSyncState(room.key, state)
@@ -441,11 +499,25 @@ internal fun reportRunning(context: Context, roomName: String, op: String? = nul
     }
 }
 
-internal fun reportToEumeter(context: Context, ok: Boolean, note: String) {
+internal fun reportToEumeter(
+    context: Context,
+    ok: Boolean,
+    note: String,
+    /** Files this run PULLED. Non-zero means new lines are sitting in the
+     *  folder that eumeter has not merged yet — the receiver answers by
+     *  ingesting NOW, so another device's tap appears in seconds instead
+     *  of waiting for eumeter's own occasional pass. */
+    pulled: Int = 0,
+    /** True for a room's nudge: ingest, but leave the main-record status
+     *  line alone. */
+    ingestOnly: Boolean = false,
+) {
     runCatching {
         context.sendBroadcast(
             Intent("com.eumeter.app.action.EUSYNC_STATUS")
                 .setPackage("com.eumeter.app")
+                .putExtra("pulled", pulled)
+                .putExtra("ingest_only", ingestOnly)
                 // REACH IT EVEN WHEN IT IS CLOSED. The whole point of these
                 // runs is that they happen in the background, which means
                 // eumeter is usually NOT open when one finishes — and Android

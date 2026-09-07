@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -18,7 +19,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -28,7 +31,9 @@ import androidx.compose.ui.unit.dp
 import com.eumeter.ui.model.PanelMetric
 import com.eumeter.ui.model.PanelEntry
 import com.eumeter.ui.model.effectiveEntryBehavior
+import com.eumeter.ui.gesture.LocalPointerDialect
 import com.eumeter.ui.gesture.PanelGestureEvent
+import com.eumeter.ui.gesture.PointerDialect
 import com.eumeter.ui.gesture.panelGestures
 import com.eumeter.ui.util.completeColor
 import com.eumeter.ui.util.contrastingContentColor
@@ -153,6 +158,14 @@ fun BooleanPanelContent(
     )
     val contentColor = contrastingContentColor(backgroundColor)
 
+    // PRESS CUE — Mouse dialect only, so the phone's look stays exactly as
+    // it is. A click's true/false colour change can only land after the
+    // double-click disambiguation window plus the write round-trip; this
+    // tint answers on the DOWN, so a click is never met with a still panel.
+    val pressCue = LocalPointerDialect.current == PointerDialect.Mouse
+    var pressedFalse by remember { mutableStateOf(false) }
+    var pressedTrue  by remember { mutableStateOf(false) }
+
     Surface(
         shape    = MaterialTheme.shapes.medium,
         color    = backgroundColor,
@@ -166,6 +179,7 @@ fun BooleanPanelContent(
                         .weight(1f)
                         .fillMaxHeight()
                         .panelGestures(key = metric.id to "false") { event ->
+                            if (pressCue) pressedFalse = event is PanelGestureEvent.Down
                             when (event) {
                                 is PanelGestureEvent.Tap      -> onTap(false)
                                 is PanelGestureEvent.EditMode -> onLongPress()
@@ -173,12 +187,18 @@ fun BooleanPanelContent(
                                 else                          -> Unit
                             }
                         },
-                )
+                ) {
+                    val cueAlpha by pressCueAlpha(pressedFalse)
+                    if (cueAlpha > 0f) {
+                        Box(Modifier.fillMaxSize().background(contentColor.copy(alpha = cueAlpha)))
+                    }
+                }
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
                         .panelGestures(key = metric.id to "true") { event ->
+                            if (pressCue) pressedTrue = event is PanelGestureEvent.Down
                             when (event) {
                                 is PanelGestureEvent.Tap      -> onTap(true)
                                 is PanelGestureEvent.EditMode -> onLongPress()
@@ -186,7 +206,12 @@ fun BooleanPanelContent(
                                 else                          -> Unit
                             }
                         },
-                )
+                ) {
+                    val cueAlpha by pressCueAlpha(pressedTrue)
+                    if (cueAlpha > 0f) {
+                        Box(Modifier.fillMaxSize().background(contentColor.copy(alpha = cueAlpha)))
+                    }
+                }
             }
             // Faint divider line down the centre
             Canvas(modifier = Modifier.fillMaxSize()) {
@@ -217,6 +242,7 @@ fun BooleanPanelContent(
                 modifier = Modifier
                     .fillMaxSize()
                     .panelGestures(key = metric.id to "toggle") { event ->
+                        if (pressCue) pressedTrue = event is PanelGestureEvent.Down
                         when (event) {
                             // null → view model toggles; non-null → log fixed value
                             is PanelGestureEvent.Tap      -> onTap(toggleTapValue)
@@ -226,6 +252,10 @@ fun BooleanPanelContent(
                         }
                     },
             ) {
+                val cueAlpha by pressCueAlpha(pressedTrue)
+                if (cueAlpha > 0f) {
+                    Box(Modifier.fillMaxSize().background(contentColor.copy(alpha = cueAlpha)))
+                }
                 // No big centre glyph — the panel-wide fill colour (see backgroundColor
                 // animation above) is the only true/false indication.
                 Text(

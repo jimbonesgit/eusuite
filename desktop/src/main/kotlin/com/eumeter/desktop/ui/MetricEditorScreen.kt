@@ -76,6 +76,9 @@ fun MetricEditorScreen(
         form.inputType == PanelInputType.MULTIPLE_CHOICE &&
             form.multipleChoiceOptions.count { it.isNotBlank() } < 2 ->
             "A multiple-choice metric needs at least two options."
+        form.inputType == PanelInputType.REMINDER &&
+            com.eumeter.ui.util.reminderItemsProblem(form.reminderItems) != null ->
+            com.eumeter.ui.util.reminderItemsProblem(form.reminderItems)
         else -> null
     }
 
@@ -175,6 +178,7 @@ fun MetricEditorScreen(
                 PanelInputType.NOTE, PanelInputType.TODO -> NoteSection(form, onFormChange)
                 PanelInputType.STRING, PanelInputType.SURVEY -> TextSection(form, onFormChange)
                 PanelInputType.ALARM -> AlarmSection(form, onFormChange)
+                PanelInputType.REMINDER -> ReminderSection(form, onFormChange)
                 PanelInputType.SPACER, PanelInputType.ROOM -> Unit
             }
 
@@ -486,6 +490,138 @@ private fun AlarmSection(form: MetricForm, on: (MetricForm) -> Unit) {
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun ReminderSection(form: MetricForm, on: (MetricForm) -> Unit) {
+    Section("Reminders") {
+        // Unlike alarms, reminders fire HERE too: plain notifications on
+        // whatever sound rules this computer has, while eumeter is running.
+        // So this editor is the full one — text, schedule, arm switch per
+        // item — not the phone-only note the alarm section carries.
+        Text(
+            "Notifications only — never rings. They fire on your phone and " +
+                "on this computer while eumeter runs; each device's own " +
+                "sound rules apply.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(6.dp))
+        form.reminderItems.forEachIndexed { index, item ->
+            fun update(
+                block: com.eumeter.ui.util.ReminderEditItem.() -> com.eumeter.ui.util.ReminderEditItem,
+            ) {
+                on(form.copy(
+                    reminderItems = form.reminderItems.toMutableList()
+                        .also { it[index] = it[index].block() },
+                ))
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = item.text,
+                    onValueChange = { v -> update { copy(text = v) } },
+                    label = { Text("Reminds you to…") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f).widthIn(max = 420.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                TextButton(
+                    onClick = { update { copy(armed = !item.armed) } },
+                    modifier = Modifier.handCursor(),
+                ) { Text(if (item.armed) "Armed" else "Off") }
+                TextButton(
+                    onClick = {
+                        on(form.copy(
+                            reminderItems = form.reminderItems.toMutableList()
+                                .also { it.removeAt(index) },
+                        ))
+                    },
+                    modifier = Modifier.handCursor(),
+                ) { Text("remove") }
+            }
+            val sched = item.schedule
+            Choice(
+                label = "When",
+                options = listOf(
+                    "once" to "Once", "daily" to "Daily", "weekly" to "Weekly",
+                    "monthly" to "Monthly", "interval" to "Interval",
+                ),
+                selected = sched.type,
+                onSelect = { t -> update { copy(schedule = schedule.copy(type = t)) } },
+            )
+            if (sched.type == "interval") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = sched.everyValue,
+                        onValueChange = { v -> update { copy(schedule = schedule.copy(everyValue = v)) } },
+                        label = { Text("Every") },
+                        singleLine = true,
+                        modifier = Modifier.width(110.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Choice(
+                        label = "Unit",
+                        options = listOf(
+                            "minutes" to "min", "hours" to "hours",
+                            "days" to "days", "weeks" to "weeks",
+                        ),
+                        selected = sched.everyUnit,
+                        onSelect = { u -> update { copy(schedule = schedule.copy(everyUnit = u)) } },
+                    )
+                }
+            }
+            if (sched.type != "interval" || sched.everyUnit == "days" || sched.everyUnit == "weeks") {
+                OutlinedTextField(
+                    value = sched.time,
+                    onValueChange = { v -> update { copy(schedule = schedule.copy(time = v)) } },
+                    label = { Text("At time") },
+                    singleLine = true,
+                    supportingText = { Text("24-hour, HH:mm") },
+                    modifier = Modifier.width(160.dp),
+                )
+            }
+            if (sched.type == "weekly") {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN").forEach { d ->
+                        FilterChip(
+                            selected = d in sched.weekdays,
+                            onClick = {
+                                val next = if (d in sched.weekdays) sched.weekdays - d
+                                           else sched.weekdays + d
+                                update { copy(schedule = schedule.copy(weekdays = next.ifEmpty { listOf(d) })) }
+                            },
+                            label = { Text(d.take(1) + d.drop(1).lowercase()) },
+                            modifier = Modifier.handCursor(),
+                        )
+                    }
+                }
+            }
+            if (sched.type == "monthly") {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    (1..31).forEach { day ->
+                        FilterChip(
+                            selected = day in sched.daysOfMonth,
+                            onClick = {
+                                val next = if (day in sched.daysOfMonth) sched.daysOfMonth - day
+                                           else sched.daysOfMonth + day
+                                update { copy(schedule = schedule.copy(daysOfMonth = next.ifEmpty { listOf(day) })) }
+                            },
+                            label = { Text(day.toString()) },
+                            modifier = Modifier.handCursor(),
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+        }
+        TextButton(
+            onClick = {
+                on(form.copy(reminderItems = form.reminderItems + com.eumeter.ui.util.ReminderEditItem()))
+            },
+            modifier = Modifier.handCursor(),
+        ) { Text("+ Add reminder") }
+    }
+}
+
 // ── Periods ─────────────────────────────────────────────────────────────────
 
 @Composable
@@ -749,7 +885,12 @@ private fun TypePicker(form: MetricForm, on: (MetricForm) -> Unit) {
                     text = { Text(typeLabel(type)) },
                     onClick = {
                         open = false
-                        on(form.copy(inputType = type).withTypeDefaults())
+                        // Re-picking the CURRENT type is a no-op: defaults
+                        // are for a genuine switch, never a lever that
+                        // rewrites settings on a casual reselect.
+                        if (type != form.inputType) {
+                            on(form.copy(inputType = type).withTypeDefaults())
+                        }
                     },
                 )
             }
@@ -762,6 +903,7 @@ private fun TypePicker(form: MetricForm, on: (MetricForm) -> Unit) {
 private val editableTypes = listOf(
     PanelInputType.BOOLEAN, PanelInputType.NUMERIC, PanelInputType.STRING,
     PanelInputType.MULTIPLE_CHOICE, PanelInputType.DURATION, PanelInputType.ALARM,
+    PanelInputType.REMINDER,
     PanelInputType.NOTE, PanelInputType.TODO, PanelInputType.SURVEY, PanelInputType.SPACER,
 )
 
@@ -777,6 +919,7 @@ internal fun typeLabel(type: PanelInputType): String = when (type) {
     PanelInputType.ROOM -> "Room"
     PanelInputType.DURATION -> "Duration"
     PanelInputType.ALARM -> "Alarm"
+    PanelInputType.REMINDER -> "Reminder"
 }
 
 /**
@@ -787,8 +930,11 @@ internal fun typeLabel(type: PanelInputType): String = when (type) {
  * reset back rather than leaving a metric that silently never rolls over.
  */
 private fun MetricForm.withTypeDefaults(): MetricForm = when (inputType) {
-    PanelInputType.BOOLEAN ->
-        copy(resetMode = if (resetMode == "none" && entryBehavior == "until-changed") "fixed" else resetMode)
+    // NO BOOLEAN COERCION — the branch that lived here forced an explicit
+    // "until-changed + never resets" boolean to resetMode "fixed", the
+    // exact inversion just removed from the phone (a persistent yes/no
+    // became a daily reset-to-false). Until-changed with no reset is the
+    // canonical persistent boolean and stands exactly as configured.
     PanelInputType.NUMERIC, PanelInputType.INTEGER, PanelInputType.DURATION ->
         copy(resetMode = if (resetMode == "none") "fixed" else resetMode)
     PanelInputType.NOTE, PanelInputType.TODO -> copy(resetMode = "none")

@@ -128,9 +128,16 @@ class QuickPushUseCase @Inject constructor(
      * Commit anything new since the last push. Safe to call on every screen
      * exit: it returns immediately when the database's max stamp has not
      * moved past what the journal already carries.
+     *
+     * [force] skips the burst floor. It belongs to the moments that are the
+     * LAST chance before this process may stop mattering — leaving the app,
+     * or eusync announcing it is about to carry — where a silently skipped
+     * push strands the newest rows on the phone until the next 15-minute
+     * periodic (the "captured, locked the phone, nothing on the desktop"
+     * report).
      */
-    fun request(reason: String) {
-        scope.launch { runCatching { push(reason) } }
+    fun request(reason: String, force: Boolean = false) {
+        scope.launch { runCatching { push(reason, force = force) } }
     }
 
     /**
@@ -141,17 +148,34 @@ class QuickPushUseCase @Inject constructor(
      * usual "please carry this" back at that moment would wake the app that
      * is already awake and enqueue work behind work already running.
      *
+     * Always forced: the carrier is about to read the journal, so "I pushed
+     * four seconds ago" is exactly the wrong reason to leave the newest
+     * rows out of it.
+     *
      * Runs on this class's own process scope, not the caller's — a broadcast
      * receiver's lifetime ends when onReceive returns, and the append must
      * outlive it.
      */
     fun flushOnly(reason: String) {
-        scope.launch { runCatching { push(reason, tellEusync = false) } }
+        scope.launch { runCatching { push(reason, tellEusync = false, force = true) } }
+    }
+
+    /** One pending trailing push at most — see the floor below. */
+    private val trailingScheduled = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private fun scheduleTrailingPush(reason: String, tellEusync: Boolean, waitMs: Long) {
+        if (!trailingScheduled.compareAndSet(false, true)) return
+        scope.launch {
+            kotlinx.coroutines.delay(waitMs.coerceAtLeast(250))
+            trailingScheduled.set(false)
+            runCatching { push("$reason-trailing", tellEusync) }
+        }
     }
 
     private suspend fun push(
         reason: String,
         tellEusync: Boolean = true,
+        force: Boolean = false,
     ): Unit = lock.withLock {
         // No schedule gate: eumeter always commits what it has written.
         // Timing belongs to eusync; this is only "get what I just did out
@@ -162,7 +186,19 @@ class QuickPushUseCase @Inject constructor(
         if (settings.backupInitializedUri.first() != folderUri.toString()) return
 
         val now = System.currentTimeMillis()
-        if (now - lastPushAt < 5_000) return
+        val sinceLast = now - lastPushAt
+        if (!force && sinceLast < 5_000) {
+            // THE FLOOR DEFERS, NEVER DROPS. It exists so a burst of taps
+            // costs one SAF write, not ten — but returning outright meant
+            // the burst's LATER rows simply never left: tap an accumulate
+            // metric five times and lock the phone, and everything after
+            // the first push sat here until the next periodic exchange.
+            // A trailing push at the floor's edge carries the rest of the
+            // burst; if nothing new is pending by then, it no-ops on the
+            // watermark check like any other call.
+            scheduleTrailingPush(reason, tellEusync, 5_200 - sinceLast)
+            return
+        }
 
         val mirror = File(context.filesDir, "sync-journal-${folderUri.toString().hashCode()}.jsonl")
         val mirrorText = runCatching { mirror.readText() }.getOrDefault("")

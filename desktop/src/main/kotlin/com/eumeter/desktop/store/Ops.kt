@@ -330,8 +330,13 @@ object Ops {
         valueBool: Boolean? = null,
         valueText: String? = null,
         note: String? = null,
+        /** Past moment for a backfilled entry; null = now (the default,
+         *  and the only path every live capture takes). */
+        timestamp: Long? = null,
+        isBackfill: Boolean = false,
     ): JSONObject = store.newRow(T.ENTRIES) {
         stampCapture()
+        timestamp?.let { put("timestamp", it) }
         put("metricId", metric.optLong("id"))
         put("metricUid", metric.optString("uid"))
         stampSession(store)
@@ -342,7 +347,7 @@ object Ops {
         if (!note.isNullOrBlank()) put("note", note.trim())
         put("isSummary", false)
         put("isReset", false)
-        put("isBackfill", false)
+        put("isBackfill", isBackfill)
     }
 
     /** Standing-note edit = APPEND a new version row (never rewrite history —
@@ -384,8 +389,17 @@ object Ops {
         ) {
             return newest
         }
+        // STRICTLY AFTER anything already recorded for this metric. Period
+        // scoping counts a stamp equal to a reset boundary as the OLD
+        // period (<=), so a version written in the same millisecond as the
+        // submit-reset that just closed a period would file INTO the closed
+        // period — the fast-machine race StandingPeriodTest caught.
+        val newestExistingTs = store.rows(T.ENTRIES)
+            .filter { it.optString("metricUid") == metric.optString("uid") }
+            .maxOfOrNull { it.timestampMs } ?: 0L
         return store.newRow(T.ENTRIES) {
         stampCapture()
+        if (optLong("timestamp") <= newestExistingTs) put("timestamp", newestExistingTs + 1)
         put("metricId", metric.optLong("id"))
         put("metricUid", metric.optString("uid"))
         put("valueText", text)

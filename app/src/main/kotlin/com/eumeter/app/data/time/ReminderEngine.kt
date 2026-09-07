@@ -1,0 +1,204 @@
+package com.eumeter.app.data.time
+
+import android.content.Context
+import com.eumeter.app.domain.model.Metric
+import com.eumeter.app.domain.repository.MetricRepository
+import com.eumeter.app.domain.sync.SyncStamp
+import com.eumeter.app.domain.usecase.LogMetricEntryUseCase
+import com.eumeter.app.domain.usecase.ResolvedSession
+import com.eumeter.ui.time.configWithRemindersDisarmed
+import com.eumeter.ui.time.AlarmSpec
+import com.eumeter.ui.time.nextReminderAt
+import com.eumeter.ui.time.parseReminders
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * Reminders: the alarm that doesn't ring. Fires as an ordinary notification
+ * on the Reminders channel (DEFAULT importance — the device's own sound and
+ * DND rules decide everything), and records both sides: the firing, and the
+ * response if one comes.
+ *
+ * CONVERGENT IDENTITY: a firing's entry uid is derived from the metric uid,
+ * the SCHEDULED instant, and the item's text (SyncStamp.reminderFireUid).
+ * The phone and the desktop both compute the same schedule from the same
+ * synced spec, so when both notify for the same moment they write the SAME
+ * row — the merge collapses them, exactly as period resets converge. (This
+ * assumes both devices share a timezone: the schedule vocabulary is
+ * local-time, so devices in different zones would derive different
+ * instants — same as reset boundaries.)
+ *
+ * ALL config writes and firing decisions run under one [mutex]: a panel
+ * arm-toggle racing an auto-disarm is a read-modify-write on the same row,
+ * and last-writer-wins there quietly re-armed a fired one-off.
+ */
+@Singleton
+class ReminderEngine @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val metricRepository: MetricRepository,
+    private val logMetricEntry: LogMetricEntryUseCase,
+    private val scheduler: TimeSignalScheduler,
+) {
+    private val mutex = Mutex()
+
+    // The instant each metric's signal was scheduled FOR — so a fire can ask
+    // "which items were due at the scheduled moment" instead of guessing
+    // from a possibly-late delivery time. Plain prefs: tiny, device-local,
+    // rebuilt by any rescheduleAll.
+    private val sched = context.getSharedPreferences("reminder_sched", Context.MODE_PRIVATE)
+
+    /** (Re)arms the next firing for every live reminder metric — and STANDS
+     *  DOWN metrics that left the active set (archived, deleted, type
+     *  changed): their AlarmManager signal and prefs key must not outlive
+     *  them. Runs from the same observers that re-arm alarms. */
+    suspend fun rescheduleAll() = mutex.withLock { rescheduleAllLocked() }
+
+    private suspend fun rescheduleAllLocked() {
+        val metrics = metricRepository.observeActive().first()
+        val reminderIds = mutableSetOf<Long>()
+        metrics.filter { it.inputType == Metric.InputType.REMINDER }.forEach { metric ->
+            reminderIds += metric.id
+            val next = nextReminderAt(parseReminders(metric.config))
+            if (next != null) {
+                scheduler.scheduleReminder(metric.id, next.first)
+                sched.edit().putLong("at-${metric.id}", next.first).apply()
+            } else {
+                scheduler.cancelReminder(metric.id)
+                sched.edit().remove("at-${metric.id}").apply()
+            }
+        }
+        sched.all.keys.filter { it.startsWith("at-") }.forEach { key ->
+            val id = key.removePrefix("at-").toLongOrNull() ?: return@forEach
+            if (id !in reminderIds) {
+                scheduler.cancelReminder(id)
+                sched.edit().remove(key).apply()
+            }
+        }
+    }
+
+    /** Receiver entry point: the scheduled signal arrived for [metricId]. */
+    suspend fun onFired(metricId: Long) = mutex.withLock {
+        val metric = metricRepository.getMetricById(metricId) ?: return@withLock
+        if (metric.isArchived || metric.inputType != Metric.InputType.REMINDER) {
+            scheduler.cancelReminder(metricId)
+            sched.edit().remove("at-$metricId").apply()
+            return@withLock
+        }
+        val items = parseReminders(metric.config)
+        val metricUid = metricRepository.getMetricUid(metricId) ?: return@withLock
+        val now = System.currentTimeMillis()
+
+        // The recorded scheduled instant is what makes the firing exact.
+        // Without it (prefs cleared, write lost to a kill) fall back to a
+        // LOOKBACK window ending now: "which items had an occurrence in the
+        // last few minutes" — never `nextAt(now)`, which names a FUTURE
+        // occurrence and would mint a future-dated row under a uid the
+        // desktop will never agree with.
+        val recorded = sched.getLong("at-$metricId", 0L)
+        val scheduledAt = recorded.takeIf { it > 0 } ?: now
+        val lookback = if (recorded > 0) 1_000L else 10 * 60_000L
+
+        val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
+        val disarm = mutableSetOf<Int>()
+        items.forEachIndexed { index, item ->
+            if (!item.armed) return@forEachIndexed
+            val occurrence = item.spec.nextAt(scheduledAt - lookback) ?: return@forEachIndexed
+            if (occurrence > scheduledAt + 60_000L) return@forEachIndexed
+
+            val fireUid = SyncStamp.reminderFireUid(metricUid, occurrence, item.text)
+            // Derived identity makes duplicate deliveries (and the other
+            // device's identical write arriving by sync) harmless: one row.
+            val existing = metricRepository.getEntryByUid(fireUid)
+            if (existing == null) {
+                logMetricEntry(
+                    metricId  = metricId,
+                    valueText = item.text,
+                    note      = "🔔 ${fmt.format(java.util.Date(occurrence))}",
+                    timestamp = occurrence,
+                    uid       = fireUid,
+                    // A nudge from the schedule is general recording, never
+                    // part of whatever room session happens to be open.
+                    resolvedSession = ResolvedSession(null),
+                )
+            }
+            // Notify unless this firing was already ANSWERED (on either
+            // device). An unanswered row that synced in first still nudges
+            // here — both devices notifying is the chosen behaviour — but a
+            // handled one must not come back from the dead.
+            if (existing?.valueInt == null) {
+                postReminderNotification(
+                    context,
+                    metricName = metric.name,
+                    itemText   = item.text,
+                    fireUid    = fireUid,
+                    timeLabel  = fmt.format(java.util.Date(occurrence)),
+                )
+            }
+            // One-offs disarm themselves — the row stays on the panel with
+            // its switch off, ready to tap back on (James: nothing silently
+            // disappears).
+            if (item.spec is AlarmSpec.Once) disarm += index
+        }
+        if (disarm.isNotEmpty()) {
+            // Patch armed flags in the RAW config — never re-serialise the
+            // specs (that rewrote "3 weeks" as "21 days" and dropped keys).
+            configWithRemindersDisarmed(metric.config, disarm)?.let { next ->
+                metricRepository.updateMetric(metric.copy(config = next))
+            }
+        }
+        // Re-arm THIS metric with a floor just past the window we handled:
+        // an item fired early (two intervals sharing one signal) must not
+        // be re-armed for the very occurrence it already fired — that
+        // double-notified a minute apart. Other metrics' signals stand.
+        val current = metricRepository.getMetricById(metricId)
+        val next = nextReminderAt(
+            parseReminders(current?.config),
+            now = maxOf(now, scheduledAt + 60_000L),
+        )
+        if (next != null) {
+            scheduler.scheduleReminder(metricId, next.first)
+            sched.edit().putLong("at-$metricId", next.first).apply()
+        } else {
+            scheduler.cancelReminder(metricId)
+            sched.edit().remove("at-$metricId").apply()
+        }
+    }
+
+    /** The panel's tap-to-arm, routed through the engine so it holds the
+     *  same lock as auto-disarm — two writers hand-editing one config row
+     *  without it was a lost-update race. */
+    suspend fun toggleItem(metricId: Long, index: Int) = mutex.withLock {
+        val metric = metricRepository.getMetricById(metricId) ?: return@withLock
+        val next = com.eumeter.ui.time.configWithReminderArmed(metric.config, index)
+            ?: return@withLock
+        metricRepository.updateMetric(metric.copy(config = next))
+        // The metric-change observer also reschedules, but debounced — do
+        // it now so a just-armed one-off is live immediately.
+        rescheduleAllLocked()
+    }
+
+    /**
+     * The response half: the person saw it (notification tap or its Done
+     * action). Updates the firing's own row — response latency in seconds
+     * as the value, like an alarm's — from whichever device they touched.
+     */
+    suspend fun respond(fireUid: String) {
+        cancelReminderNotification(context, fireUid)
+        val entry = metricRepository.getEntryByUid(fireUid) ?: return
+        if (entry.valueInt != null) return  // already answered (here or elsewhere)
+        val now = System.currentTimeMillis()
+        val latencySecs = ((now - entry.timestamp) / 1000L).coerceAtLeast(0L)
+        val seenAt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
+            .format(java.util.Date(now))
+        metricRepository.updateEntry(
+            entry.copy(
+                valueInt = latencySecs,
+                note     = (entry.note ?: "🔔") + " · seen $seenAt",
+            ),
+        )
+    }
+}

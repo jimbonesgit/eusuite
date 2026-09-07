@@ -1,5 +1,11 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
 package com.eumeter.desktop.ui
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.input.pointer.onPointerEvent
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
@@ -54,6 +60,7 @@ import com.eumeter.desktop.model.lngOrNull
 import com.eumeter.desktop.store.DesktopStore
 import com.eumeter.desktop.store.Ops
 import com.eumeter.desktop.store.PanelOps
+import com.eumeter.desktop.store.Prefs
 import com.eumeter.ui.model.PanelWithContent
 import com.eumeter.ui.model.liveMetrics
 import com.eumeter.ui.util.label
@@ -155,7 +162,15 @@ fun LayoutGridScreen(
     // their state lives here rather than inside a panel: a panel that owned
     // it would be unmounted by the very recomposition its own capture causes.
     var slider by remember { mutableStateOf<SliderState?>(null) }
-    var manualEntry by remember { mutableStateOf<ManualEntry?>(null) }
+    // Entry pop-ups are TAB-CONFINED overlays (TabOverlay), not window
+    // dialogs, and their state is saveable: switch to another tab and come
+    // back, the entry box is still standing (Jim).
+    var manualEntry by androidx.compose.runtime.saveable.rememberSaveable(
+        stateSaver = ManualEntrySaver,
+    ) { mutableStateOf<ManualEntry?>(null) }
+    var stringEntry by androidx.compose.runtime.saveable.rememberSaveable(
+        stateSaver = StringEntrySaver,
+    ) { mutableStateOf<StringEntry?>(null) }
     // EDIT MODE — the phone's, in the mouse dialect (EditGridPane). Hold
     // or right-click a panel to enter; drag to move, bump, compound, drop
     // on a door for the informed add-to-room flow, corner-resize, ✕
@@ -165,6 +180,18 @@ fun LayoutGridScreen(
     var roomDrop by remember { mutableStateOf<RoomDropAsk?>(null) }
     /** A shared room's door about to be removed: (panelId, roomName). */
     var doorRemoveAsk by remember { mutableStateOf<Pair<Long, String>?>(null) }
+    /** Compound quick-access overlay — the phone's tap-a-compound view.
+     *  A stack, because a child compound opens one level deeper. Saveable,
+     *  so it survives a workspace switch: open a folder, check another tab,
+     *  come back and tap the final metric (Jim). */
+    var accessStack by androidx.compose.runtime.saveable.rememberSaveable(
+        stateSaver = AccessStackSaver,
+    ) { mutableStateOf<List<Long>>(emptyList()) }
+    com.eumeter.ui.LocalDismissHandler.current.Register(accessStack.isNotEmpty()) {
+        accessStack = accessStack.dropLast(1)
+    }
+    com.eumeter.ui.LocalDismissHandler.current.Register(manualEntry != null) { manualEntry = null }
+    com.eumeter.ui.LocalDismissHandler.current.Register(stringEntry != null) { stringEntry = null }
     com.eumeter.ui.LocalDismissHandler.current.Register(editMode || roomDrop != null) {
         if (roomDrop != null) roomDrop = null else editMode = false
     }
@@ -211,10 +238,39 @@ fun LayoutGridScreen(
     // this one, or a logged value never repaints its panel.
     val contentStore = roomStore ?: store
     val revision by contentStore.revision.collectAsState()
+
+    // AUTO-FOLLOW (Jim): one-directional "keep this grid matching my
+    // phone's". Merging layouts is overcomplication and divergence stays
+    // first-class — but when following is ON, any NEWER layout row from
+    // the followed device is adopted on sight: the same one-time copy the
+    // menu item performs, done automatically each time the source changes.
+    // Local rearranging still works between the source's changes; the next
+    // change overwrites it, which is what following means. Main grid only —
+    // a room's arrangement is a personal view of a shared space.
+    var followWriter by remember { mutableStateOf(Prefs.followLayoutWriter()) }
+    if (!inRoom) {
+        LaunchedEffect(revision, followWriter) {
+            val src = followWriter ?: return@LaunchedEffect
+            val row = others.firstOrNull { it.optString("writerId") == src }
+                ?: return@LaunchedEffect
+            val stamp = com.eumeter.app.domain.sync.MergeCore.stampOf(row)
+            if (stamp > Prefs.followedLayoutStamp()) {
+                store.adoptLayout(row)
+                Prefs.setFollowedLayoutStamp(stamp)
+            }
+        }
+    }
+
     val allPanels = remember(revision, own) { adapter.panels(own) }
     val doorInfo = remember(revision) { adapter.roomDoorInfo() }
     val roomUidById = remember(revision) { adapter.roomUidById() }
     val metricUidById = remember(revision) { adapter.metricUidById() }
+    // The phone's log flash: captures report to CaptureFlash by metric uid;
+    // panels light by id — instant feedback right where the tap landed.
+    val flashUids by com.eumeter.desktop.store.CaptureFlash.flashing.collectAsState()
+    val recentlyLoggedIds = remember(flashUids, metricUidById) {
+        metricUidById.entries.filter { it.value in flashUids }.map { it.key }.toSet()
+    }
 
     // Surface, visibility and pages are the SHARED rules' answers — asking
     // them again here is exactly how this screen drifted from the phone.
@@ -228,6 +284,13 @@ fun LayoutGridScreen(
     } else null
     val surfacePanels = allPanels.onSurface(roomId = surfaceRoomId)
     val pages = pagesOf(surfacePanels)
+    // WHERE YOU WERE, kept. AnimatedContent throws a departing page's
+    // composition away, which reset every compound panel to its front page
+    // the moment you swiped away and back (Jim: they should remain where
+    // they were; only a deliberate trip through the home button resets).
+    // A saveable holder keyed on the page keeps each page's remembered
+    // state — compound pager positions included — across page switches.
+    val pageStateHolder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
 
     var preferredPage by remember(own.optLong("updatedAt")) { mutableStateOf(0) }
     val page = resolvePage(pages, preferredPage)
@@ -243,6 +306,15 @@ fun LayoutGridScreen(
         if (openLayoutMenu) { layoutMenu = true; onLayoutMenuHandled() }
     }
 
+    /** Metric row for an id — the capture is stamped against its uid. */
+    fun metricRow(metricId: Long): JSONObject? =
+        contentStore.rows(com.eumeter.desktop.model.T.METRICS)
+            .firstOrNull { it.optLong("id") == metricId }
+
+    // The Box is the overlay plane: everything TabOverlay draws (compound
+    // quick access, value/text entry) stacks over the grid INSIDE this
+    // tab's area, leaving the workspace strip above it live.
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
         // JUST THE PAGE DOTS. The +, sync and gear used to sit at the end of
         // this line, which meant the sync circle appeared TWICE on screen —
@@ -254,23 +326,61 @@ fun LayoutGridScreen(
         // on a single-page grid it collapses away entirely rather than
         // holding a band of empty space above every panel.
         if (pages.size > 1) {
-            Box(Modifier.fillMaxWidth().height(22.dp)) {
+            // MOUSE NAVIGATION on the dots (Jim): the wheel flips pages
+            // while the cursor is over this row, and hovering reveals
+            // \u2039 \u203a at its ends for clicking.
+            var dotsHovered by remember { mutableStateOf(false) }
+            fun flipPage(direction: Int) {
+                val i = pages.indexOf(page)
+                pages.getOrNull(i + direction)?.let { preferredPage = it }
+            }
+            Box(
+                Modifier.fillMaxWidth().height(22.dp)
+                    .onPointerEvent(PointerEventType.Enter) { dotsHovered = true }
+                    .onPointerEvent(PointerEventType.Exit) { dotsHovered = false }
+                    .onPointerEvent(PointerEventType.Scroll) { ev ->
+                        val d = ev.changes.firstOrNull()?.scrollDelta ?: return@onPointerEvent
+                        val delta = if (kotlin.math.abs(d.y) >= kotlin.math.abs(d.x)) d.y else d.x
+                        if (delta != 0f) {
+                            ev.changes.forEach { it.consume() }
+                            flipPage(if (delta > 0f) 1 else -1)
+                        }
+                    },
+            ) {
                 PageIndicatorDots(
                     pages = pages,
                     currentPage = page,
                     onSelect = { preferredPage = it },
                     modifier = Modifier.align(Alignment.Center),
                 )
+                if (dotsHovered) {
+                    Text(
+                        "\u2039",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.align(Alignment.CenterStart)
+                            .padding(start = 12.dp)
+                            .handCursor()
+                            .clickable { flipPage(-1) },
+                    )
+                    Text(
+                        "\u203a",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.align(Alignment.CenterEnd)
+                            .padding(end = 12.dp)
+                            .handCursor()
+                            .clickable { flipPage(1) },
+                    )
+                }
             }
         } else {
             Spacer(Modifier.height(4.dp))
         }
-        // WHAT JUST HAPPENED. The phone answers this with an undo chip that
-        // fades after four seconds; a desktop window is large and often left
-        // alone, so something that disappears while you look elsewhere is
-        // worse than useless. A short standing list says the same thing and
-        // stays put — and each line still offers the way back out.
-        recent?.let { RecentActionsStrip(it) }
+        // WHAT JUST HAPPENED lives behind the header's history icon now
+        // (Jim: the standing list unrolled over the panels the moment
+        // anything was recorded — too in-your-face). Same lines, same
+        // Edit/Undo/clear, opened on click instead of shown face-forward.
         // The gear's menu, anchored where the strip's gear is — top right.
         Box(Modifier.fillMaxWidth()) {
             Box(Modifier.align(Alignment.TopEnd)) {
@@ -303,6 +413,30 @@ fun LayoutGridScreen(
                             },
                             onClick = {},
                         )
+                    }
+                    // AUTO-FOLLOW toggle, one per device (main grid only).
+                    // Import is a one-time copy; this is the standing order.
+                    if (!inRoom && others.isNotEmpty()) {
+                        androidx.compose.material3.HorizontalDivider()
+                        others.forEach { other ->
+                            val wid = other.optString("writerId")
+                            val on = followWriter == wid
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        (if (on) "Following " else "Auto-follow ") +
+                                            store.displayNameFor(wid) +
+                                            (if (on) " — tap to stop" else "'s layout"),
+                                    )
+                                },
+                                onClick = {
+                                    layoutMenu = false
+                                    val next = if (on) null else wid
+                                    Prefs.setFollowLayoutWriter(next)
+                                    followWriter = next
+                                },
+                            )
+                        }
                     }
                     androidx.compose.material3.HorizontalDivider()
                     // Settings itself, last — the gear must still be the way
@@ -492,6 +626,7 @@ fun LayoutGridScreen(
                     },
                     label = "homePage",
                 ) { shownPage ->
+                pageStateHolder.SaveableStateProvider(shownPage) {
                 PanelGridLayout(
                     items = surfacePanels.onPage(shownPage).map { pwm ->
                         PanelGridItem(
@@ -528,6 +663,9 @@ fun LayoutGridScreen(
                                     onManualEntry = { metricId, isInteger, unit, current ->
                                         manualEntry = ManualEntry(metricId, isInteger, unit, current)
                                     },
+                                    onStringEntry = { metricId, label ->
+                                        stringEntry = StringEntry(metricId, label)
+                                    },
                                     onTakeSurvey = onTakeSurvey,
                                     timerStates = timerStates,
                                     onTimerStart = onTimerStart,
@@ -535,6 +673,14 @@ fun LayoutGridScreen(
                                     onTimerCancel = onTimerCancel,
                                     onTimerTap = onTimerTap,
                                     onViewMetric = onViewMetric,
+                                    recent = recent,
+                                    recentlyLoggedMetricIds = recentlyLoggedIds,
+                                    // The phone's compound tap: quick access
+                                    // to the subpanels. Edit mode owns taps
+                                    // while it is active.
+                                    onCompoundTap = {
+                                        if (!editMode) accessStack = listOf(pwm.panel.id)
+                                    },
                                 )
                             },
                         )
@@ -543,11 +689,139 @@ fun LayoutGridScreen(
                 )
                 }
                 }
+                }
             }
             androidx.compose.foundation.VerticalScrollbar(
                 androidx.compose.foundation.rememberScrollbarAdapter(gridScroll),
                 Modifier.align(Alignment.CenterEnd),
             )
+        }
+    }
+
+    // ── Compound quick access — the phone's tap-a-compound overlay ─────
+    // Every tile is the full live panel (same renderer, same controls), so
+    // a subpanel is tapped/logged here exactly as it would be on the grid.
+    val accessTarget = accessStack.lastOrNull()?.let { findPanelIn(allPanels, it) }
+    if (accessTarget != null) {
+        val accessTitle = runCatching {
+            org.json.JSONObject(accessTarget.panel.displayConfig).optString("panelName", "")
+        }.getOrDefault("").ifBlank {
+            accessTarget.metrics.firstOrNull()?.label() ?: "Compound panel"
+        }
+        TabOverlay(
+            title = accessTitle,
+            onDismiss = { accessStack = accessStack.dropLast(1) },
+            buttons = {
+                if (accessStack.size > 1) {
+                    TextButton(
+                        onClick = { accessStack = accessStack.dropLast(1) },
+                        modifier = Modifier.handCursor(),
+                    ) { Text("Back") }
+                }
+                TextButton(
+                    onClick = { accessStack = emptyList() },
+                    modifier = Modifier.handCursor(),
+                ) { Text("Close") }
+            },
+        ) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 460.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    val entries: List<Any> = remember(accessTarget) {
+                        buildList {
+                            accessTarget.metrics.forEach { m ->
+                                add((accessTarget.metricPositions[m.id] ?: Int.MAX_VALUE) to (m as Any))
+                            }
+                            accessTarget.childPanels.forEach { c ->
+                                add(c.panel.positionInParent to (c as Any))
+                            }
+                        }.sortedBy { it.first }.map { it.second }
+                    }
+                    entries.chunked(2).forEach { rowItems ->
+                        Row(
+                            Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            rowItems.forEach { item ->
+                                Box(Modifier.weight(1f).height(88.dp)) {
+                                    when (item) {
+                                        is com.eumeter.ui.model.PanelMetric -> HomePanel(
+                                            store = contentStore,
+                                            pwm = accessTarget.copy(
+                                                metrics = listOf(item),
+                                                childPanels = emptyList(),
+                                            ),
+                                            doorInfo = doorInfo,
+                                            onOpenNote = { metricId ->
+                                                metricUidById[metricId]?.let(onOpenNote)
+                                            },
+                                            onSliderActivate = { metricId, value, min, max, isInteger, unit ->
+                                                slider = SliderState(metricId, value, min, max, isInteger, unit)
+                                            },
+                                            onManualEntry = { metricId, isInteger, unit, current ->
+                                                manualEntry = ManualEntry(metricId, isInteger, unit, current)
+                                            },
+                                            onStringEntry = { metricId, label ->
+                                                stringEntry = StringEntry(metricId, label)
+                                            },
+                                            onTakeSurvey = onTakeSurvey,
+                                            timerStates = timerStates,
+                                            onTimerStart = onTimerStart,
+                                            onTimerStop = onTimerStop,
+                                            onTimerCancel = onTimerCancel,
+                                            onTimerTap = onTimerTap,
+                                            onViewMetric = onViewMetric,
+                                            recent = recent,
+                                            recentlyLoggedMetricIds = recentlyLoggedIds,
+                                        )
+                                        is com.eumeter.ui.model.PanelWithContent -> HomePanel(
+                                            store = contentStore,
+                                            pwm = item,
+                                            doorInfo = doorInfo,
+                                            // A child compound opens a level
+                                            // deeper; a nested door ENTERS.
+                                            onCompoundTap = {
+                                                accessStack = accessStack + item.panel.id
+                                            },
+                                            onEnterRoom = { roomId ->
+                                                val uid = roomUidById[roomId]
+                                                if (uid != null) {
+                                                    accessStack = emptyList()
+                                                    onEnterRoom(uid, doorInfo[roomId]?.name ?: "room")
+                                                }
+                                            },
+                                            onOpenNote = { metricId ->
+                                                metricUidById[metricId]?.let(onOpenNote)
+                                            },
+                                            onSliderActivate = { metricId, value, min, max, isInteger, unit ->
+                                                slider = SliderState(metricId, value, min, max, isInteger, unit)
+                                            },
+                                            onManualEntry = { metricId, isInteger, unit, current ->
+                                                manualEntry = ManualEntry(metricId, isInteger, unit, current)
+                                            },
+                                            onStringEntry = { metricId, label ->
+                                                stringEntry = StringEntry(metricId, label)
+                                            },
+                                            onTakeSurvey = onTakeSurvey,
+                                            timerStates = timerStates,
+                                            onTimerStart = onTimerStart,
+                                            onTimerStop = onTimerStop,
+                                            onTimerCancel = onTimerCancel,
+                                            onTimerTap = onTimerTap,
+                                            onViewMetric = onViewMetric,
+                                            recent = recent,
+                                            recentlyLoggedMetricIds = recentlyLoggedIds,
+                                        )
+                                    }
+                                }
+                            }
+                            if (rowItems.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
         }
     }
 
@@ -631,11 +905,6 @@ fun LayoutGridScreen(
         )
     }
 
-    /** Metric row for an id — the capture is stamped against its uid. */
-    fun metricRow(metricId: Long): JSONObject? =
-        contentStore.rows(com.eumeter.desktop.model.T.METRICS)
-            .firstOrNull { it.optLong("id") == metricId }
-
     // The SAME overlay the phone opens on a hold. Releasing commits; Escape
     // (LocalDismissHandler) cancels without logging, matching back on mobile.
     slider?.let { s ->
@@ -645,8 +914,16 @@ fun LayoutGridScreen(
             onCancel = { slider = null },
             onCommit = {
                 metricRow(s.metricId)?.let { row ->
-                    if (s.isInteger) Ops.logEntry(contentStore, row, valueInt = s.value.toLong())
-                    else Ops.logEntry(contentStore, row, valueNumeric = s.value.toDouble())
+                    val entry = if (s.isInteger) {
+                        Ops.logEntry(contentStore, row, valueInt = s.value.toLong())
+                    } else {
+                        Ops.logEntry(contentStore, row, valueNumeric = s.value.toDouble())
+                    }
+                    registerCapture(
+                        recent, contentStore, row, entry,
+                        if (s.isInteger) s.value.toLong().toString()
+                        else trimNum(s.value.toDouble()),
+                    )
                 }
                 slider = null
             },
@@ -654,20 +931,47 @@ fun LayoutGridScreen(
     }
 
     manualEntry?.let { m ->
-        ManualEntryDialog(
+        ManualEntryOverlay(
             entry = m,
             onDismiss = { manualEntry = null },
             onCommit = { text ->
                 val row = metricRow(m.metricId)
                 if (row != null) {
-                    if (m.isInteger) text.trim().toLongOrNull()
-                        ?.let { Ops.logEntry(contentStore, row, valueInt = it) }
-                    else text.trim().toDoubleOrNull()
-                        ?.let { Ops.logEntry(contentStore, row, valueNumeric = it) }
+                    if (m.isInteger) text.trim().toLongOrNull()?.let { v ->
+                        registerCapture(
+                            recent, contentStore, row,
+                            Ops.logEntry(contentStore, row, valueInt = v), "$v",
+                        )
+                    }
+                    else text.trim().toDoubleOrNull()?.let { v ->
+                        registerCapture(
+                            recent, contentStore, row,
+                            Ops.logEntry(contentStore, row, valueNumeric = v), trimNum(v),
+                        )
+                    }
                 }
                 manualEntry = null
             },
         )
+    }
+
+    // Write-a-line entry for a string panel — hoisted out of the shared
+    // panel's window dialog into the same tab-confined overlay.
+    stringEntry?.let { s ->
+        StringEntryOverlay(
+            entry = s,
+            onDismiss = { stringEntry = null },
+            onCommit = { text ->
+                metricRow(s.metricId)?.let { row ->
+                    registerCapture(
+                        recent, contentStore, row,
+                        Ops.logEntry(contentStore, row, valueText = text),
+                    )
+                }
+                stringEntry = null
+            },
+        )
+    }
     }
 }
 
@@ -679,59 +983,131 @@ internal data class ManualEntry(
     val current: String,
 )
 
+/** A pending "write a line" capture, opened from a string panel. */
+internal data class StringEntry(
+    val metricId: Long,
+    val label: String,
+)
+
+// Savers for the tab-confined entry state: the workspace holder only keeps
+// rememberSaveable state, and these must survive a tab switch (Jim: leave
+// the pop-up open, flick to another tab, come back, finish the capture).
+internal val AccessStackSaver = androidx.compose.runtime.saveable.listSaver<List<Long>, Long>(
+    save = { it },
+    restore = { it },
+)
+internal val ManualEntrySaver = androidx.compose.runtime.saveable.listSaver<ManualEntry?, Any>(
+    save = { e -> if (e == null) emptyList() else listOf(e.metricId, e.isInteger, e.unit, e.current) },
+    restore = { l ->
+        if (l.isEmpty()) null
+        else ManualEntry(l[0] as Long, l[1] as Boolean, l[2] as String, l[3] as String)
+    },
+)
+internal val StringEntrySaver = androidx.compose.runtime.saveable.listSaver<StringEntry?, Any>(
+    save = { e -> if (e == null) emptyList() else listOf(e.metricId, e.label) },
+    restore = { l -> if (l.isEmpty()) null else StringEntry(l[0] as Long, l[1] as String) },
+)
+
 /**
- * Type a value straight in.
+ * Type a value straight in, as a tab-confined [TabOverlay].
  *
  * The phone offers this behind a hold because typing on glass is a chore;
  * on a machine with a keyboard it is often the fastest capture there is, so
- * the field takes focus immediately and Enter commits.
+ * the field takes focus immediately and Enter commits. Only a value this
+ * metric can actually store may be committed — an integer metric silently
+ * storing 2.7 would be a data bug, not a typo. The typed text is saveable:
+ * a workspace switch and back keeps the draft.
  */
 @Composable
-internal fun ManualEntryDialog(
+internal fun androidx.compose.foundation.layout.BoxScope.ManualEntryOverlay(
     entry: ManualEntry,
     onDismiss: () -> Unit,
     onCommit: (String) -> Unit,
 ) {
-    var text by remember(entry) { mutableStateOf(entry.current) }
+    var text by androidx.compose.runtime.saveable.rememberSaveable(entry) {
+        mutableStateOf(entry.current)
+    }
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
     LaunchedEffect(entry) { runCatching { focus.requestFocus() } }
-
-    // Only a value this metric can actually store may be committed — an
-    // integer metric silently storing 2.7 would be a data bug, not a typo.
     val valid = text.isBlank() || (
         if (entry.isInteger) text.trim().toLongOrNull() != null
         else text.trim().toDoubleOrNull() != null
     )
     val canCommit = text.isNotBlank() && valid
+    TabOverlay(
+        title = "Enter value",
+        onDismiss = onDismiss,
+        buttons = {
+            TextButton(onClick = onDismiss, modifier = Modifier.handCursor()) { Text("Cancel") }
+            Button(
+                onClick = { onCommit(text) },
+                enabled = canCommit,
+                modifier = Modifier.handCursor(),
+            ) { Text("Log") }
+        },
+    ) {
+        OutlinedTextField(
+            value = text,
+            onValueChange = { text = it },
+            singleLine = true,
+            isError = !valid,
+            supportingText = if (!valid) {
+                { Text(if (entry.isInteger) "Whole number" else "Number") }
+            } else if (entry.unit.isNotBlank()) {
+                { Text(entry.unit) }
+            } else null,
+            modifier = Modifier
+                .focusRequester(focus)
+                .onPreviewKeyEvent { e ->
+                    if (e.type == KeyEventType.KeyDown && e.key == Key.Enter && canCommit) {
+                        onCommit(text); true
+                    } else false
+                },
+        )
+    }
+}
 
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Enter value") },
-        text = {
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it },
-                singleLine = true,
-                isError = !valid,
-                supportingText = if (!valid) {
-                    { Text(if (entry.isInteger) "Whole number" else "Number") }
-                } else if (entry.unit.isNotBlank()) {
-                    { Text(entry.unit) }
-                } else null,
-                modifier = Modifier
-                    .focusRequester(focus)
-                    .onPreviewKeyEvent { e ->
-                        if (e.type == KeyEventType.KeyDown && e.key == Key.Enter && canCommit) {
-                            onCommit(text); true
-                        } else false
-                    },
-            )
+/**
+ * Write a line for a string metric — the shared panel's entry dialog,
+ * hoisted into a tab-confined [TabOverlay]. Same field shape as the phone's
+ * (multi-line, up to 4 lines); Save commits, and the draft survives a
+ * workspace switch.
+ */
+@Composable
+internal fun androidx.compose.foundation.layout.BoxScope.StringEntryOverlay(
+    entry: StringEntry,
+    onDismiss: () -> Unit,
+    onCommit: (String) -> Unit,
+) {
+    var text by androidx.compose.runtime.saveable.rememberSaveable(entry) { mutableStateOf("") }
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(entry) { runCatching { focus.requestFocus() } }
+    val canCommit = text.isNotBlank()
+    TabOverlay(
+        title = entry.label,
+        onDismiss = onDismiss,
+        buttons = {
+            TextButton(onClick = onDismiss, modifier = Modifier.handCursor()) { Text("Cancel") }
+            Button(
+                onClick = { onCommit(text.trim()) },
+                enabled = canCommit,
+                modifier = Modifier.handCursor(),
+            ) { Text("Save") }
         },
-        confirmButton = {
-            Button(onClick = { onCommit(text) }, enabled = canCommit) { Text("Log") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+    ) {
+        OutlinedTextField(
+            value = text,
+            onValueChange = { text = it },
+            singleLine = false,
+            maxLines = 4,
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusRequester(focus)
+                // Multi-line: Enter makes a new line, Ctrl+Enter commits —
+                // the desktop convention every composer here follows.
+                .onCommitKey(enabled = canCommit) { onCommit(text.trim()) },
+        )
+    }
 }
 
 /**
@@ -754,6 +1130,9 @@ internal fun HomePanel(
         { _, _, _, _, _, _ -> },
     onManualEntry: (metricId: Long, isInteger: Boolean, unit: String, current: String) -> Unit =
         { _, _, _, _ -> },
+    /** String panels ask the host for text — an in-tab overlay here, in
+     *  place of the shared panel's own window-modal dialog. */
+    onStringEntry: ((metricId: Long, label: String) -> Unit)? = null,
     onTakeSurvey: (surveyId: Long) -> Unit = {},
     timerStates: Map<Long, com.eumeter.ui.model.TimerState> = emptyMap(),
     onTimerStart: (metricId: Long, targetMs: Long?) -> Unit = { _, _ -> },
@@ -764,6 +1143,13 @@ internal fun HomePanel(
     onViewMetric: (metricUid: String) -> Unit = {},
     /** Hold (or right-click): the pick-up gesture for add-to-room. */
     onLongPress: () -> Unit = {},
+    /** Tap on a compound's front face: quick access to its subpanels. */
+    onCompoundTap: () -> Unit = {},
+    /** The home strip's recent list — every capture made through this
+     *  panel reports there, with Undo, like the phone's chips. */
+    recent: com.eumeter.desktop.store.RecentActions? = null,
+    /** Metrics to render with the just-logged flash (the phone's pulse). */
+    recentlyLoggedMetricIds: Set<Long> = emptySet(),
     modifier: Modifier = Modifier,
 ) {
     // The renderer wants live metrics only; archived ones took their panel
@@ -786,6 +1172,8 @@ internal fun HomePanel(
         onTimerStop = onTimerStop,
         onTimerCancel = onTimerCancel,
         onTimerTap = onTimerTap,
+        onCompoundTap = onCompoundTap,
+        recentlyLoggedMetricIds = recentlyLoggedMetricIds,
         // Double-tapping a panel opens what it has recorded — the phone's own
         // second gesture on a panel, and the fastest route to a metric's shape.
         onViewMetric = { metricId ->
@@ -815,28 +1203,78 @@ internal fun HomePanel(
                 }
             }
         },
-        onTapBoolean = { metricId, current ->
-            rowOf(metricId)?.let { Ops.logEntry(store, it, valueBool = !(current ?: false)) }
+        onToggleReminder = { metricId, index ->
+            rowOf(metricId)?.let { metric ->
+                com.eumeter.ui.panel.configWithReminderToggled(
+                    metric.optString("config").ifBlank { null }, index,
+                )?.let { next ->
+                    store.editRow(com.eumeter.desktop.model.T.METRICS, metric.optString("uid")) {
+                        put("config", next)
+                    }
+                }
+            }
         },
+        // THE PANEL'S CONTRACT (BooleanPanelContent, and the phone's
+        // tapBoolean): the argument is the EXPLICIT value to log — split
+        // halves pass false/true, a timestamped toggle passes its fixed
+        // tapMeans value — and null means "toggle the latest". Negating it
+        // as if it were "current" ran every split and timestamped tap
+        // BACKWARDS on desktop, and a null toggle could only ever log true.
+        onTapBoolean = { metricId, explicitValue ->
+            rowOf(metricId)?.let { row ->
+                val next = explicitValue
+                    ?: !(visible.latestEntries[metricId]?.valueBool ?: false)
+                val entry = Ops.logEntry(store, row, valueBool = next)
+                registerCapture(recent, store, row, entry, if (next) "\u2192 yes" else "\u2192 no")
+            }
+        },
+        // THE PHONE'S TAP PATH, whole: TapLog coalesces a 50ms burst into
+        // ONE entry (so the strip's Undo takes the burst back at once —
+        // the reason mobile joins them) and owns the accumulate-vs-running
+        // rule: accumulate logs JUST the increment, running logs latest +
+        // increment with latest re-read at commit.
         onTapIncrement = { metricId, current, increment ->
-            rowOf(metricId)?.let {
-                Ops.logEntry(store, it, valueNumeric = (current ?: 0.0) + increment)
+            rowOf(metricId)?.let { row ->
+                com.eumeter.desktop.store.TapLog.tapNumeric(store, row, current, increment) { entry, acc ->
+                    registerCapture(recent, store, row, entry, "+" + trimNum(acc))
+                }
             }
         },
         onTapIncrementInt = { metricId, current, increment ->
-            rowOf(metricId)?.let { Ops.logEntry(store, it, valueInt = (current ?: 0L) + increment) }
+            rowOf(metricId)?.let { row ->
+                com.eumeter.desktop.store.TapLog.tapInt(store, row, current, increment) { entry, acc ->
+                    registerCapture(recent, store, row, entry, "+$acc")
+                }
+            }
         },
         onLogString = { metricId, text ->
-            rowOf(metricId)?.let { Ops.logEntry(store, it, valueText = text) }
+            rowOf(metricId)?.let { row ->
+                registerCapture(recent, store, row, Ops.logEntry(store, row, valueText = text))
+            }
         },
         onLogChoice = { metricId, choice ->
-            rowOf(metricId)?.let { Ops.logEntry(store, it, valueText = choice) }
+            rowOf(metricId)?.let { row ->
+                registerCapture(
+                    recent, store, row,
+                    Ops.logEntry(store, row, valueText = choice), "\u00b7 $choice",
+                )
+            }
         },
         onSliderRelease = { metricId, value ->
-            rowOf(metricId)?.let { Ops.logEntry(store, it, valueNumeric = value) }
+            rowOf(metricId)?.let { row ->
+                registerCapture(
+                    recent, store, row,
+                    Ops.logEntry(store, row, valueNumeric = value), trimNum(value),
+                )
+            }
         },
         onSliderReleaseInt = { metricId, value ->
-            rowOf(metricId)?.let { Ops.logEntry(store, it, valueInt = value) }
+            rowOf(metricId)?.let { row ->
+                registerCapture(
+                    recent, store, row,
+                    Ops.logEntry(store, row, valueInt = value), "$value",
+                )
+            }
         },
         // Hold a numeric panel to open the value slider — the same gesture the
         // phone uses, reaching the same overlay. The dialect makes the timings
@@ -846,6 +1284,7 @@ internal fun HomePanel(
         // often the FASTEST capture there is, so leaving it unwired cost the
         // desktop its most natural input.
         onManualEntry = onManualEntry,
+        onStringEntry = onStringEntry,
         // Rearranging YOUR grid. A layout is one device's own view — offered
         // to other devices, never imposed — so these change this desktop's
         // arrangement and leave the phone's untouched, exactly as the phone
@@ -872,8 +1311,15 @@ internal fun HomePanel(
         // Removing a panel is a DISPLAY decision: the metric and every entry
         // it ever recorded stay exactly where they are.
         onDelete = { PanelOps.removePanel(store, visible.panel.id) },
+        // The phone's wiring verbatim (logIntValue): durations are whole
+        // seconds in valueInt.
         onLogDuration = { metricId, secs ->
-            rowOf(metricId)?.let { Ops.logEntry(store, it, valueNumeric = secs.toDouble()) }
+            rowOf(metricId)?.let { row ->
+                registerCapture(
+                    recent, store, row,
+                    Ops.logEntry(store, row, valueInt = secs), "${secs}s",
+                )
+            }
         },
         // A tap on a door ENTERS the room. Leaving this unwired is what
         // made doors inert, and routing it at the app level to the log is
@@ -1068,7 +1514,7 @@ private fun NewMetricDialog(
  * not a second Log — the Log is one click away and holds everything.
  */
 @Composable
-private fun RecentActionsStrip(recent: com.eumeter.desktop.store.RecentActions) {
+internal fun RecentActionsStrip(recent: com.eumeter.desktop.store.RecentActions) {
     val entries by recent.entries.collectAsState()
     var editing by remember {
         mutableStateOf<com.eumeter.desktop.store.RecentActions.Entry?>(null)
@@ -1083,6 +1529,14 @@ private fun RecentActionsStrip(recent: com.eumeter.desktop.store.RecentActions) 
                 Modifier.fillMaxWidth().padding(vertical = 1.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                Text(
+                    remember(e.at) {
+                        java.text.SimpleDateFormat("HH:mm").format(java.util.Date(e.at))
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(end = 8.dp),
+                )
                 Text(
                     if (e.undone) "${e.label} — undone" else "${e.label} · recorded",
                     style = MaterialTheme.typography.labelSmall,
@@ -1207,3 +1661,38 @@ private fun doorRoomIdIn(pwm: com.eumeter.ui.model.PanelWithContent): Long? {
     pwm.childPanels.forEach { c -> doorRoomIdIn(c)?.let { return it } }
     return null
 }
+
+/** A panel by id, searching nested children too — the phone's findPanelAnywhere. */
+private fun findPanelIn(
+    panels: List<com.eumeter.ui.model.PanelWithContent>,
+    id: Long,
+): com.eumeter.ui.model.PanelWithContent? {
+    panels.forEach { pwm ->
+        if (pwm.panel.id == id) return pwm
+        findPanelIn(pwm.childPanels, id)?.let { return it }
+    }
+    return null
+}
+
+/** One capture line for the strip: label + optional detail, coalescing by
+ *  metric so a burst shares one Undo (the phone's chip rule). */
+internal fun registerCapture(
+    recent: com.eumeter.desktop.store.RecentActions?,
+    store: DesktopStore,
+    metricRow: org.json.JSONObject,
+    entry: org.json.JSONObject,
+    detail: String? = null,
+) {
+    com.eumeter.desktop.store.CaptureFlash.flash(metricRow.optString("uid"))
+    recent?.add(
+        com.eumeter.desktop.store.TapLog.labelOf(metricRow) +
+            (detail?.let { " $it" } ?: ""),
+        com.eumeter.desktop.model.T.ENTRIES,
+        entry.optString("uid"),
+        store,
+        coalesceKey = "m:" + metricRow.optString("uid"),
+    )
+}
+
+internal fun trimNum(v: Double): String =
+    if (v % 1.0 == 0.0) v.toLong().toString() else v.toString()

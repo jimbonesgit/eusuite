@@ -16,7 +16,7 @@ package com.eumeter.ui.model
 /** How a metric is captured — drives which panel content renders. */
 enum class PanelInputType {
     BOOLEAN, NUMERIC, INTEGER, STRING, MULTIPLE_CHOICE, SURVEY,
-    SPACER, NOTE, ROOM, DURATION, ALARM, TODO;
+    SPACER, NOTE, ROOM, DURATION, ALARM, TODO, REMINDER;
 
     /** NOTE-like: markdown documents whose entries are text versions.
      *  Standing notes and to-do lists share storage, editor, resets,

@@ -34,6 +34,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.eumeter.ui.model.PanelMetric
 import com.eumeter.ui.model.PanelEntry
+import com.eumeter.ui.gesture.LocalPointerDialect
+import com.eumeter.ui.gesture.PanelGestureEvent
+import com.eumeter.ui.gesture.PointerDialect
+import com.eumeter.ui.gesture.panelGestures
 import com.eumeter.ui.util.activeColor
 import com.eumeter.ui.util.completeColor
 import com.eumeter.ui.util.contrastingContentColor
@@ -56,6 +60,13 @@ fun StringPanelContent(
     onLogString: (String) -> Unit,
     onLongPress: () -> Unit,
     onViewData : () -> Unit = {},
+    /**
+     * When set, a tap asks the HOST to collect the text instead of opening
+     * this panel's own dialog — the desktop hoists entry into an overlay
+     * confined to its tab, where a window-modal dialog would block the tab
+     * strip. Null (the default, and the phone) keeps the dialog below.
+     */
+    onRequestInput: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     var showInput by remember { mutableStateOf(false) }
@@ -106,12 +117,35 @@ fun StringPanelContent(
     )
     val contentColor = contrastingContentColor(surfaceColor)
 
+    val openInput = { onRequestInput?.invoke() ?: run { showInput = true } }
+
+    // MOUSE speaks the gesture machine (fast tap resolution, right-click
+    // edit, press cue); TOUCH keeps the combinedClickable it has always had,
+    // so the phone's feel is untouched. combinedClickable waits the SYSTEM
+    // double-click timeout before delivering every single click — the very
+    // lag the mouse dialect exists to remove.
+    val mouseDialect = LocalPointerDialect.current == PointerDialect.Mouse
+    var pressed by remember { mutableStateOf(false) }
+    val clickModifier = if (mouseDialect) {
+        Modifier.panelGestures(key = metric.id) { event ->
+            pressed = event is PanelGestureEvent.Down
+            when (event) {
+                is PanelGestureEvent.Tap       -> openInput()
+                is PanelGestureEvent.DoubleTap -> onViewData()
+                is PanelGestureEvent.EditMode  -> onLongPress()
+                else                           -> Unit
+            }
+        }
+    } else {
+        Modifier.combinedClickable(onClick = openInput, onDoubleClick = onViewData, onLongClick = onLongPress)
+    }
+
     Surface(
         shape    = MaterialTheme.shapes.medium,
         color    = surfaceColor,
         modifier = modifier
             .fillMaxSize()
-            .combinedClickable(onClick = { showInput = true }, onDoubleClick = onViewData, onLongClick = onLongPress),
+            .then(clickModifier),
     ) {
         // Name — always visible at 0.7f. If value overlaps on small panels,
         // the value's own background covers it naturally.
@@ -146,6 +180,9 @@ fun StringPanelContent(
                         .padding(horizontal = 4.dp),
                 )
             }
+        }
+        if (pressed) {
+            Box(Modifier.fillMaxSize().background(contentColor.copy(alpha = 0.12f)))
         }
     }
 

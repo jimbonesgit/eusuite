@@ -1,5 +1,6 @@
 package com.eumeter.eusync.desktop
 
+import com.eumeter.eusync.core.FileState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.Image
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -83,6 +85,16 @@ internal object Eu {
 
 enum class TrayKind { IDLE, SYNCING, ERROR }
 
+/** The tray menu's unclickable first line: what sync is doing, right now.
+ *  Menus truncate long lines themselves, but an error note can be a
+ *  paragraph — cap it so the menu stays a menu (the full text is in the
+ *  window, selectable). */
+fun trayStatusText(kind: TrayKind, status: String): String = when (kind) {
+    TrayKind.SYNCING -> "Syncing…"
+    TrayKind.ERROR -> ("Error — " + status.ifBlank { "sync failed" }).take(90)
+    TrayKind.IDLE -> status.ifBlank { "Idle" }.take(90)
+}
+
 class SyncManager {
     val rooms = MutableStateFlow(DeskPrefs.rooms())
     val status = MutableStateFlow("idle")
@@ -125,7 +137,64 @@ class SyncManager {
      * prior signature is exactly what makes the walk happen — it is the
      * value that authorises a skip.
      */
-    fun syncRoom(room: DeskPrefs.Room, thorough: Boolean = false): String = synchronized(syncLock) {
+    /** Journals both ways, nothing else — the phone's quick pass, ported.
+     *  Returns null when the exchange can't run (no mirror yet), and the
+     *  caller falls back to the proper walk. */
+    private fun quickExchange(
+        room: DeskPrefs.Room,
+        state: MutableMap<String, FileState>,
+    ): MirrorSync.Result? {
+        val local = FileTree(File(room.localDir))
+        val mirror = MirrorSync(
+            local, endpointFor(room),
+            onCheckpoint = { DeskPrefs.saveSyncState(room.key, it) },
+        )
+        var pushed = 0
+        var pulledOwn = 0
+        val pushedPaths = mutableListOf<String>()
+        var lists = 0
+        var listMs = 0L
+        var transferMs = 0L
+        // OURS first: any local journal whose stat moved past the agreed
+        // one is carried on its own — a couple of requests each, instead of
+        // the recursive remote walk that made desktop quick syncs slow.
+        File(room.localDir, "journal").listFiles()
+            ?.filter { it.isFile && it.name.endsWith(".jsonl") }
+            ?.forEach { f ->
+                val rel = "journal/" + f.name
+                val known = state[rel]
+                if (known == null || known.localStat != (local.stat(rel) ?: "")) {
+                    mirror.syncOnePath(state, rel)?.let { r ->
+                        pushed += r.pushed
+                        pulledOwn += r.pulled
+                        pushedPaths += r.pushedPaths
+                        lists += r.listRequests
+                        listMs += r.listMs
+                        transferMs += r.transferMs
+                    }
+                }
+            }
+        // THEIRS: whatever changed remotely in journal/, in one listing.
+        val got = mirror.pullRecentChanges(state, null) ?: return null
+        val result = MirrorSync.Result(
+            pulled = pulledOwn + got.pulled,
+            pushed = pushed + got.pushed,
+            conflicts = 0,
+            deleted = 0,
+            pulledPaths = got.pulledPaths,
+            pushedPaths = pushedPaths,
+            skipped = pulledOwn + got.pulled + pushed + got.pushed == 0,
+            listRequests = lists + got.listRequests,
+            listMs = listMs + got.listMs,
+            transferMs = transferMs + got.transferMs,
+        )
+        // Only a folder that actually moved invalidates the fingerprint —
+        // the quiet quick pass must leave it standing (the phone's rule).
+        if (!result.skipped) DeskPrefs.setSyncSignature(room.key, null)
+        return result
+    }
+
+    fun syncRoom(room: DeskPrefs.Room, thorough: Boolean = false, quick: Boolean = false): String = synchronized(syncLock) {
         // Shared-in-place rooms have no local mirror — eumeter's own backup
         // keeps them fresh; a mirror run against "" would write into the
         // process's working directory.
@@ -134,9 +203,24 @@ class SyncManager {
         try {
         val startedAt = System.currentTimeMillis()
         val state = DeskPrefs.loadSyncState(room.key)
+        // WHERE THIS RUN'S NEWS BEGINS, per journal — the size each file
+        // had at the last agreement. The digest reads only past these
+        // marks: what THIS sync carried that is new, never the whole
+        // journal re-counted as if it all just happened (Jim).
+        val preSizes = state.mapValues { (_, f) ->
+            f.localStat.substringBefore(':').toLongOrNull() ?: 0L
+        }
         // Same cheap check as the phone: an untouched mirror whose remote
         // root has not moved skips the recursive listing entirely.
-        val result = try {
+        // ── The QUICK pass first, when asked and no full walk is due ────
+        val quickResult =
+            if (quick && !thorough &&
+                !com.eumeter.eusync.core.WalkSchedule.due(DeskPrefs.lastFullWalkAt(room.key))
+            ) {
+                runCatching { quickExchange(room, state) }.getOrNull()
+                    ?.also { DeskPrefs.saveSyncState(room.key, state) }
+            } else null
+        val result = quickResult ?: try {
             MirrorSync(
                 FileTree(File(room.localDir)), endpointFor(room),
                 onCheckpoint = { DeskPrefs.saveSyncState(room.key, it) },
@@ -164,7 +248,11 @@ class SyncManager {
         }
         DeskPrefs.saveSyncState(room.key, state)
         result.signature?.let { DeskPrefs.setSyncSignature(room.key, it) }
-        if (!result.skipped) DeskPrefs.setLastFullWalkAt(room.key, System.currentTimeMillis())
+        // A quick exchange is NOT a full walk — it must never satisfy the
+        // daily reconciliation backstop.
+        if (quickResult == null && !result.skipped) {
+            DeskPrefs.setLastFullWalkAt(room.key, System.currentTimeMillis())
+        }
         // WHAT actually moved, not just which files. Read after the transfer,
         // from the journals now sitting in the mirror — the same files this
         // run carried, so the digest describes exactly this run's work.
@@ -173,6 +261,7 @@ class SyncManager {
             root = mirrorRoot,
             paths = result.pulledPaths + result.pushedPaths,
             metricNames = JournalDigest.metricNames(mirrorRoot),
+            offsets = preSizes,
         )
         DeskPrefs.putRoom(room.copy(lastSyncNote = result.note()))
         // Every run recorded, not just the latest — a success must never
@@ -191,7 +280,6 @@ class SyncManager {
             skipped = result.skipped,
             digest = digest,
         )
-        DeskPrefs.addConflictPaths(room.key, result.conflictPaths)
         refresh()
         return result.note()
         } finally {
@@ -207,7 +295,7 @@ class SyncManager {
      *  all — the record is not a room, and saying so confused the one
      *  thing most people are actually here for with a feature they may
      *  never use. */
-    fun syncAll(thorough: Boolean = false): String {
+    fun syncAll(thorough: Boolean = false, quick: Boolean = false): String {
         val list = DeskPrefs.rooms().filter { it.localDir.isNotBlank() }
         if (list.isEmpty()) return "nothing set up to carry yet"
         kind.value = TrayKind.SYNCING
@@ -220,7 +308,7 @@ class SyncManager {
         list.forEach { room ->
             val isRecord = room.kind == "main"
             if (isRecord) hasRecord = true else roomsTotal++
-            runCatching { syncRoom(room, thorough) }
+            runCatching { syncRoom(room, thorough, quick) }
                 .onSuccess {
                     ok++
                     if (isRecord) recordOk = true else roomsOk++
@@ -496,11 +584,19 @@ fun main(args: Array<String>) {
     val instanceLock = runCatching { lockChannel.tryLock() }.getOrNull()
     val portFile = File(configDir, "instance.port")
     if (instanceLock == null) {
+        // Bounded: tapping a WEDGED first instance must not hang this
+        // launch forever — a dead tap and a prompt exit is the honest
+        // outcome (the lock holder still owns the tray).
         runCatching {
-            java.net.Socket(
-                java.net.InetAddress.getLoopbackAddress(),
-                portFile.readText().trim().toInt(),
-            ).close()
+            java.net.Socket().apply {
+                connect(
+                    java.net.InetSocketAddress(
+                        java.net.InetAddress.getLoopbackAddress(),
+                        portFile.readText().trim().toInt(),
+                    ),
+                    500,
+                )
+            }.close()
         }
         return
     }
@@ -620,7 +716,13 @@ private fun runApp(args: Array<String>) = application {
         // line reading whatever it said before looked like a dead button.
         manager.status.value = "syncing…"
         val note = withContext(Dispatchers.IO) {
-            runCatching { manager.syncAll(thorough = !syncRequest.second) }
+            runCatching {
+                manager.syncAll(
+                    thorough = !syncRequest.second,
+                    // true = the quick pass: journals both ways, no walk.
+                    quick = syncRequest.second,
+                )
+            }
                 .getOrElse { "sync failed: ${it.message}" }
         }
         manager.status.value = note
@@ -664,7 +766,9 @@ private fun runApp(args: Array<String>) = application {
                 pendingSince = 0L
                 manager.status.value = "carrying changes…"
                 val note = withContext(Dispatchers.IO) {
-                    runCatching { manager.syncAll() }
+                    // eumeter wrote (a journal append) — the quick pass is
+                    // exactly what this moment needs.
+                    runCatching { manager.syncAll(quick = true) }
                         .getOrElse { "sync failed: ${it.message}" }
                 }
                 manager.status.value = note
@@ -673,16 +777,40 @@ private fun runApp(args: Array<String>) = application {
     }
 
     // Background heartbeat — desktop has no Doze wars: a plain timer.
+    // QUICK by default (journals both ways, no walk): the push already
+    // carries live edits, so this is the safety tick that also picks up
+    // anything another device wrote. A FULL walk runs only when
+    // WalkSchedule actually says one is due — so a heavy recursive
+    // reconciliation happens about daily (night-gated), never every tick
+    // (Jim: 10-minute full checks were far heavier than needed).
     LaunchedEffect(Unit) {
         while (true) {
             delay(DeskPrefs.syncIntervalMin.coerceAtLeast(1) * 60_000L)
-            manager.status.value = "syncing…"
+            val walkDue = DeskPrefs.rooms().any {
+                it.localDir.isNotBlank() &&
+                    com.eumeter.eusync.core.WalkSchedule.due(DeskPrefs.lastFullWalkAt(it.key))
+            }
+            manager.status.value = if (walkDue) "full check…" else "syncing…"
             val note = withContext(Dispatchers.IO) {
-                runCatching { manager.syncAll() }
+                runCatching { manager.syncAll(quick = !walkDue) }
                     .getOrElse { "sync failed: ${it.message}" }
             }
             manager.status.value = note
         }
+    }
+
+    // STARTING UP IS AN "on-open" (the phone's own rule: opening the app
+    // means other devices' recent work is wanted NOW). The heartbeat above
+    // sleeps a full interval before its first tick, and the mtime watcher
+    // only reacts to LOCAL writes — so a freshly booted laptop never pulled
+    // what the phone had recorded until someone pressed Quick sync (Jim:
+    // "several minutes and I don't see what I recorded on mobile"). One
+    // quick pass shortly after launch brings the folder current; routed
+    // through syncRequests so it shares the one-run-at-a-time path with
+    // every other ask and never races a press.
+    LaunchedEffect(Unit) {
+        delay(5_000L)
+        syncRequests.value = syncRequests.value.first + 1 to true
     }
 
     // Java's AWT tray drops PNG alpha on Linux — the icon composited onto an
@@ -778,6 +906,12 @@ private fun runApp(args: Array<String>) = application {
                 }
                 ?: return@runCatching null
             t.setImage(javaClass.getResource("/tray-idle.png"))
+            // WHAT'S UP, first — an unclickable line saying syncing / done /
+            // error (Jim), so opening the menu answers the question the
+            // tooltip only answers on hover, and hover-less desktops never.
+            val statusItem = dorkbox.systemTray.MenuItem("starting…")
+            statusItem.enabled = false
+            t.menu.add(statusItem)
             t.menu.add(dorkbox.systemTray.MenuItem("Quick sync") { doQuickSync() })
             t.menu.add(dorkbox.systemTray.MenuItem("Full check") { doFullCheck() })
             t.menu.add(
@@ -791,21 +925,60 @@ private fun runApp(args: Array<String>) = application {
                     javax.swing.SwingUtilities.invokeLater { exitApplication() }
                 },
             )
-            t
+            t to statusItem
         }.getOrNull()
     }
     if (dorkTray != null) {
+        val (tray, statusItem) = dorkTray
+        // ALL tray mutations run OFF the UI thread, and text only when it
+        // actually changed. dorkbox hands these to GTK/dbusmenu, and the
+        // Sept-7 wedge (every eusync thread futex-parked, gmain included,
+        // the JVM too stuck to answer even the attach protocol) points at
+        // this seam under load — the status string moves on every sync
+        // step. Deduping cuts menu/tooltip traffic to real changes, and IO
+        // keeps the compose thread breathing even if the native side ever
+        // blocks again.
         LaunchedEffect(kind, syncFrame) {
-            runCatching { dorkTray.setImage(javaClass.getResource("/" + trayIconName())) }
+            withContext(Dispatchers.IO) {
+                runCatching { tray.setImage(javaClass.getResource("/" + trayIconName())) }
+            }
+            // SELF-HEALING RESTING ICON. The animation fires setImage every
+            // 350ms, and the backend (AppIndicator/SNI via dorkbox) can
+            // drop or fail one of the burst — harmless mid-animation, but
+            // when the dropped frame is the LAST one the tray stays stuck
+            // on a half-drawn trail after the sync is long done (Jim).
+            // Once the state is at rest, assert the resting image again
+            // after the burst has settled — a repeat set of the same image
+            // is free, a missed final frame is a lie in the corner of the
+            // screen all day.
+            if (kind != TrayKind.SYNCING) {
+                delay(700)
+                withContext(Dispatchers.IO) {
+                    runCatching { tray.setImage(javaClass.getResource("/" + trayIconName())) }
+                }
+            }
         }
-        LaunchedEffect(status) {
-            runCatching { dorkTray.setTooltip("eusync — $status") }
+        var lastTooltip by remember { mutableStateOf("") }
+        var lastMenuText by remember { mutableStateOf("") }
+        LaunchedEffect(status, kind) {
+            val tooltip = "eusync — $status"
+            val menuText = trayStatusText(kind, status)
+            if (tooltip == lastTooltip && menuText == lastMenuText) return@LaunchedEffect
+            lastTooltip = tooltip
+            lastMenuText = menuText
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    tray.setTooltip(tooltip)
+                    statusItem.text = menuText
+                }
+            }
         }
     } else {
         Tray(
             icon = painterResource(trayIconName()),
             tooltip = "eusync — $status",
             menu = {
+                Item(trayStatusText(kind, status), enabled = false) {}
                 Item("Quick sync") { doQuickSync() }
                 Item("Full check") { doFullCheck() }
                 Item(if (windowVisible) "Hide window" else "Show window") {
@@ -1603,11 +1776,18 @@ private fun MainView(
                     style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted)
             }
             Spacer(Modifier.weight(1f))
-            Text(status, style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted)
+            // SELECTABLE, like every status and error in this window: an
+            // error you cannot copy cannot be searched, reported, or pasted
+            // back to anyone (Jim).
+            SelectionContainer {
+                Text(status, style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted)
+            }
         }
         error?.let {
-            Text(it, color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall)
+            SelectionContainer {
+                Text(it, color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall)
+            }
         }
 
         Text("Your record", style = MaterialTheme.typography.titleMedium,
@@ -1935,14 +2115,18 @@ private fun RoomCard(
                 )
             }
             if (room.lastSyncNote.isNotBlank()) {
-                Text(room.lastSyncNote, style = MaterialTheme.typography.labelSmall,
-                    color = Eu.OnSurfaceMuted)
+                SelectionContainer {
+                    Text(room.lastSyncNote, style = MaterialTheme.typography.labelSmall,
+                        color = Eu.OnSurfaceMuted)
+                }
             }
             if (room.localDir.isNotBlank()) {
+                SelectionContainer {
                 Text(
                     (if (room.kind == "main") "folder: " else "mirror: ") + room.localDir,
                     style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
                 )
+                }
             }
             if (room.kind != "main" && room.displayName.isNotBlank()) {
                 Text("you here: " + room.displayName,
@@ -1958,7 +2142,12 @@ private fun RoomCard(
             // the count and sending them to Conflicts is honest, and that
             // screen resolves the file for real.
             val conflictCount = remember(room.key, room.lastSyncNote) {
-                DeskPrefs.conflictPaths(room.key).size
+                if (room.localDir.isBlank()) 0
+                else runCatching {
+                    ConflictSet.scan(
+                        FileTree(File(room.localDir)), room.key, room.name,
+                    ).size
+                }.getOrDefault(0)
             }
             if (conflictCount > 0) {
                 Text(
@@ -1980,7 +2169,7 @@ private fun RoomCard(
                     // tray offered both was the two surfaces disagreeing
                     // about what this app can do.
                     TextButton(onClick = {
-                        job("quick sync ${room.name}…") { manager.syncRoom(room) }
+                        job("quick sync ${room.name}…") { manager.syncRoom(room, quick = true) }
                     }) { Text("Quick sync") }
                     TextButton(onClick = {
                         job("full check ${room.name}…") {
@@ -2091,10 +2280,30 @@ private fun SettingsSection(manager: SyncManager, job: (String, suspend () -> Un
                     style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
                 )
                 if (connected) {
-                    TextButton(onClick = {
-                        DeskPrefs.driveRefreshToken = null
-                        DriveAuth.invalidate()
-                    }) { Text("Disconnect") }
+                    // Google can kill a stored token behind our back (revoked
+                    // at myaccount.google.com, password change, the Testing-
+                    // status 7-day expiry). Recovery must not require
+                    // Disconnect first — that path also looked like "start
+                    // over" to a user who did nothing wrong. Sign in again
+                    // just replaces the refresh token; folder id and per-file
+                    // sync state are untouched.
+                    var showReconnect by remember { mutableStateOf(false) }
+                    Row {
+                        TextButton(onClick = { showReconnect = true }) {
+                            Text("Sign in again")
+                        }
+                        TextButton(onClick = {
+                            DeskPrefs.driveRefreshToken = null
+                            DriveAuth.invalidate()
+                        }) { Text("Disconnect") }
+                    }
+                    if (showReconnect) {
+                        ConnectDriveDialog(
+                            job = job,
+                            onDismiss = { showReconnect = false },
+                            onConnected = { DriveAuth.invalidate() },
+                        )
+                    }
                 }
             }
         }
@@ -2110,7 +2319,7 @@ private fun SettingsSection(manager: SyncManager, job: (String, suspend () -> Un
                 OutlinedTextField(interval, {
                     interval = it
                     it.toIntOrNull()?.let { v -> DeskPrefs.syncIntervalMin = v }
-                }, label = { Text("Background sync every (minutes)") },
+                }, label = { Text("Background full check every (minutes)") },
                     singleLine = true, modifier = Modifier.fillMaxWidth())
                 var autostart by remember { mutableStateOf(Autostart.isEnabled()) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2184,10 +2393,16 @@ private fun ConnectDriveDialog(
                             "account your phone uses, and press Allow.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
+                    // No "stays connected from then on" promise: while the
+                    // consent screen sits in Testing, Google expires the
+                    // token after 7 days — a promise the app can't keep is
+                    // worse than saying nothing.
                     Text(
-                        "That's the whole step — eusync stays connected from then " +
-                            "on. Google may warn that the app is unverified; that's " +
-                            "expected, choose Advanced and continue.",
+                        "That's the whole step. Google may warn that the app " +
+                            "is unverified; that's expected, choose Advanced " +
+                            "and continue. If Google ever signs this computer " +
+                            "out, Settings → Google Drive → Sign in again " +
+                            "reconnects it.",
                         style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
                     )
                     Text(
@@ -2381,10 +2596,14 @@ private fun ChoiceCard(title: String, sub: String, onClick: () -> Unit) {
 @Composable
 private fun StatusLine(status: String, error: String?) {
     if (status != "idle") {
-        Text(status, style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted)
+        SelectionContainer {
+            Text(status, style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted)
+        }
     }
     error?.let {
-        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        SelectionContainer {
+            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        }
     }
 }
 

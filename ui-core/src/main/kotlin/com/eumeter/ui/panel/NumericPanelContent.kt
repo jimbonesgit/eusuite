@@ -94,7 +94,9 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.eumeter.ui.model.PanelMetric
 import com.eumeter.ui.model.PanelEntry
+import com.eumeter.ui.gesture.LocalPointerDialect
 import com.eumeter.ui.gesture.PanelGestureEvent
+import com.eumeter.ui.gesture.PointerDialect
 import com.eumeter.ui.gesture.panelGestures
 import com.eumeter.ui.trackPanelOrigin
 import com.eumeter.ui.util.activeColor
@@ -477,6 +479,11 @@ private fun NumericOrIntegerContent(
     )
     val contentColor = contrastingContentColor(illuminatedColor)
 
+    // PRESS CUE (Mouse dialect only — see BooleanPanelContent): acknowledge
+    // the click on the DOWN, before the tap disambiguation window settles.
+    val pressCue = LocalPointerDialect.current == PointerDialect.Mouse
+    var pressed by remember { mutableStateOf(false) }
+
     // Free-entry pop-out grows from this panel — track where it sits.
     val panelOrigin = remember { com.eumeter.ui.PanelOrigin() }
     Surface(
@@ -493,7 +500,9 @@ private fun NumericOrIntegerContent(
                 panelPosWindow = it.positionOnScreen()
             }
             .panelGestures(key = metric.id) { event ->
+                if (pressCue) pressed = event is PanelGestureEvent.Down
                 when (event) {
+                    is PanelGestureEvent.Down -> Unit  // press cue handled above
                     is PanelGestureEvent.Tap -> {
                         if (enableTimer) onTimerTap()
                         else when (entryMethod) {
@@ -612,6 +621,11 @@ private fun NumericOrIntegerContent(
                             .padding(horizontal = 4.dp),
                     )
                 }
+            }
+
+            val cueAlpha by pressCueAlpha(pressed)
+            if (cueAlpha > 0f) {
+                Box(Modifier.fillMaxSize().background(contentColor.copy(alpha = cueAlpha)))
             }
 
             // Release-target ghost icons removed - the popup now owns

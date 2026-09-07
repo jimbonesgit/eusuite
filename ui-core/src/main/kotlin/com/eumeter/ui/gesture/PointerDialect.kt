@@ -88,7 +88,15 @@ data class PointerDialect(
          */
         val Mouse = PointerDialect(
             tapMaxMs         = 500L,
-            doubleTapMs      = 250L,
+            // 180ms, matching Touch exactly. 250 made every single click
+            // wait a visible beat before landing (the machine holds a
+            // candidate tap for this window to rule out a double-click),
+            // which read as lag-then-snap on the desktop grid (Jim).
+            // The phone's feel is the spec — and a mouse double-clicks
+            // FASTER than a thumb double-taps, so the wait can be shorter
+            // still: 140ms keeps real double-clicks intact while single
+            // clicks land noticeably sooner (Jim: 180 still felt slow).
+            doubleTapMs      = 140L,
             tapMaxDriftDp    = 3.dp,
             // Must exceed tapMaxMs: a click resolves as a click first.
             holdOverlayMs    = 550L,

@@ -865,6 +865,13 @@ private fun MetricEntryEditDetail(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            PanelInputType.REMINDER -> {
+                Text(
+                    text  = "Reminder firings record what actually happened — they can't be rewritten.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             PanelInputType.SPACER -> {}
             PanelInputType.ROOM   -> {}
         }
@@ -882,6 +889,14 @@ private fun MetricEntryEditDetail(
             timestamp   = entry.timestamp,
             tzOffsetMin = entry.tzOffsetMin,
             onApply     = { newTs -> viewModel.saveMetricEntry(entry.id) { it.copy(timestamp = newTs) } },
+            // This path saves on EVERY settle — the drift readout against
+            // where the entry stood when the editor opened is the only
+            // step between a stray fling and a silently re-dated entry.
+            original    = remember(entry.id) { entry.timestamp },
+            // Per-entry state: this editor slot is REUSED across log rows —
+            // unkeyed, the previous entry's edited time leaked into the next
+            // one's first settle (and its drift readout).
+            resetKey    = entry.id,
         )
         Row(
             modifier = Modifier.fillMaxWidth().padding(top = 4.dp),

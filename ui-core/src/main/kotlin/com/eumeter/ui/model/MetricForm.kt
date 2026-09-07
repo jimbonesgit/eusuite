@@ -4,6 +4,7 @@ import com.eumeter.ui.util.AlarmEditItem
 import com.eumeter.ui.util.TimerEditItem
 import com.eumeter.ui.util.alarmsToJson
 import com.eumeter.ui.util.parseAlarmEditItems
+import com.eumeter.ui.util.parseReminderEditItems
 import com.eumeter.ui.util.parseTimerEditItems
 import com.eumeter.ui.util.timerOptionsToJson
 import org.json.JSONArray
@@ -95,6 +96,9 @@ data class MetricForm(
     val alarmSound: String = "",
     /** Snooze choices, comma-separated minutes ("" = none). */
     val alarmSnooze: String = "10",
+
+    // ── Reminders (the alarm that doesn't ring) ────────────────────────────
+    val reminderItems: List<com.eumeter.ui.util.ReminderEditItem> = emptyList(),
 
     // ── Note / to-do ────────────────────────────────────────────────────────
     /** "auto" | "lit" | "unlit" | "length" | "checkDone" | "checkProgress" */
@@ -219,9 +223,13 @@ fun MetricForm.toConfigJson(): String {
             }
             writeNumericGoal(obj, scaleThresholdBy = 1.0)
             obj.put("resetMode", resetMode)
-            // accumulate=true is an EVENT metric — each entry is its own
-            // moment — so its entry behaviour is always timestamped.
-            obj.put("entryBehavior", if (accumulate) "timestamped" else entryBehavior)
+            // VERBATIM — never rewritten. This used to force "timestamped"
+            // whenever accumulate was on, while the reader trusted whatever
+            // was stored: an explicit "until-changed" survived the read,
+            // showed in the editor, and was silently flipped on save. What
+            // the user set is what is written; semantics that depend on
+            // accumulate read accumulate.
+            obj.put("entryBehavior", entryBehavior)
             writePeriodDetails(obj, this)
             when (timerMode) {
                 "stopwatch" -> obj.put("enableStopwatch", true)
@@ -255,11 +263,18 @@ fun MetricForm.toConfigJson(): String {
             if (snoozes.isNotEmpty()) obj.put("snoozeMinutes", JSONArray(snoozes))
         }
 
+        PanelInputType.REMINDER -> {
+            if (reminderItems.isNotEmpty()) {
+                obj.put("reminders", com.eumeter.ui.util.remindersToJson(reminderItems))
+            }
+        }
+
         PanelInputType.BOOLEAN -> {
             obj.put("tapMode", tapMode)
-            if (entryBehavior == "timestamped" && tapMode == "toggle") {
-                obj.put("tapMeans", tapMeans)
-            }
+            // Written for every toggle-mode boolean (only READ when
+            // timestamped): gating the write on entryBehavior meant a trip
+            // through until-changed and back silently ate the choice.
+            if (tapMode == "toggle") obj.put("tapMeans", tapMeans)
             obj.put("resetMode", resetMode)
             obj.put("entryBehavior", entryBehavior) // always written
             if (resetMode != "none") writePeriodDetails(obj, this)
@@ -330,8 +345,10 @@ fun MetricForm.toConfigJson(): String {
     if (displayName.isNotBlank()) obj.put("displayName", displayName.trim())
     if (!showValue) obj.put("showValue", false)
     if (exportAsFile) obj.put("exportAsFile", true)
-    // Only meaningful when the metric resets at all.
-    if (resetMode != "none" && resetValue.isNotBlank()) obj.put("resetValue", resetValue)
+    // Round-tripped whenever SET — it is only read when the metric resets,
+    // but writing it conditionally meant "switch reset to never, save,
+    // switch back" silently ate the configured value.
+    if (resetValue.isNotBlank()) obj.put("resetValue", resetValue)
     // Keys this form has no field for, put back exactly as they were found.
     // Never overwrite a key the form just wrote: the edit is the newer
     // intent, and the carried copy is only there to preserve what the
@@ -366,6 +383,8 @@ private val KNOWN_CONFIG_KEYS: Set<String> = setOf(
     "noteColourMode", "noteLengthFull", "todoCleanup",
     // alarm
     "alarms", "alarmsOn", "alarmMessage", "alarmSound", "snoozeMinutes",
+    // reminders
+    "reminders",
     // periods
     "resetMode", "resetValue", "entryBehavior", "periodHours", "periodResetAnchor",
     "goalPeriodMode", "goalPeriodHours", "goalPeriodAnchor",
@@ -499,9 +518,14 @@ fun metricFormOf(
         multipleChoiceOptions = cfg.optJSONArray("options").toStringList(),
         allowFreeEntry = cfg.optBoolean("allowFreeEntry", false),
 
-        timerPresets = parseTimerEditItems(cfg.optJSONArray("timers")?.toString()),
+        // The WHOLE config string, not the bare array: both parsers read
+        // their array out of a config OBJECT — handing them "[…]" failed
+        // JSONObject parsing and silently produced zero rows, so editing an
+        // existing alarm/timer metric opened with its schedule list empty.
+        timerPresets = parseTimerEditItems(cfg.toString()),
         timerSound = cfg.optString("timerSound", "none").ifBlank { "none" },
-        alarmItems = parseAlarmEditItems(cfg.optJSONArray("alarms")?.toString()),
+        alarmItems = parseAlarmEditItems(cfg.toString()),
+        reminderItems = parseReminderEditItems(cfg.toString()),
         alarmsOn = cfg.optBoolean("alarmsOn", true),
         alarmMessage = cfg.optString("alarmMessage", ""),
         alarmSound = cfg.optString("alarmSound", ""),
@@ -541,13 +565,26 @@ fun metricFormOf(
 
         // Anything this form has no field for rides along so that saving the
         // metric does not delete it — see [MetricForm.unknownConfigKeys].
-        unknownConfigKeys = buildMap {
-            for (key in cfg.keys()) {
-                if (key in KNOWN_CONFIG_KEYS) continue
-                put(key, cfg.get(key))
-            }
-        },
+        unknownConfigKeys = unknownConfigKeysOf(config),
     )
+}
+
+/**
+ * Config keys [toConfigJson] does not model, extracted for carry-through.
+ * EVERY path that builds a [MetricForm] for an EXISTING metric must feed
+ * this into [MetricForm.unknownConfigKeys] — the Android bridge skipped it,
+ * and one visit to the phone's editor deleted every unmodelled key, live
+ * goalExpr expressions included.
+ */
+fun unknownConfigKeysOf(config: String?): Map<String, Any> {
+    val cfg = runCatching { JSONObject(config ?: return emptyMap()) }
+        .getOrNull() ?: return emptyMap()
+    return buildMap {
+        for (key in cfg.keys()) {
+            if (key in KNOWN_CONFIG_KEYS) continue
+            put(key, cfg.get(key))
+        }
+    }
 }
 
 /** Hours back into the largest unit that expresses them exactly. */

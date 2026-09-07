@@ -27,6 +27,29 @@ that surface ([sync engine spec](docs/SYNC_ENGINE_SPEC.md)).
 
 ---
 
+## Verify the claims
+
+This source is public so the privacy claims are checkable, not takeable on
+faith. The load-bearing facts and where to see them:
+
+- **eumeter cannot touch the internet.** Its manifest
+  ([app/src/main/AndroidManifest.xml](app/src/main/AndroidManifest.xml))
+  declares no `INTERNET` permission — Android itself enforces that the app
+  has no network access. Not a policy; a capability it does not have.
+- **eusync only reaches storage you configure.** The only endpoints are the
+  Google Drive REST calls in
+  [eusync-core/…/DriveRest.kt](eusync-core/src/main/kotlin/com/eumeter/eusync/core/DriveRest.kt)
+  and the WebDAV client beside it — both aimed at the folder/server you set.
+  The Drive scope is `drive.file` (see `DRIVE_SCOPE` in DriveRest.kt): it can
+  only see files it created, never the rest of your Drive.
+- **No analytics, no trackers.** The full dependency lists live in each
+  module's `build.gradle.kts` — grep them for any analytics/ads SDK and find
+  none.
+- **Your record is a folder of readable JSON** you can open without any of
+  these apps ([the folder contract](docs/BACKUP_SPEC.md)).
+
+---
+
 ## Docs
 
 | Document | Description |

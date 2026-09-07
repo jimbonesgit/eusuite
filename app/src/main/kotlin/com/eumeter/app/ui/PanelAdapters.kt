@@ -57,6 +57,7 @@ fun Metric.InputType.toPanelInputType(): PanelInputType = when (this) {
     Metric.InputType.DURATION        -> PanelInputType.DURATION
     Metric.InputType.ALARM           -> PanelInputType.ALARM
     Metric.InputType.TODO            -> PanelInputType.TODO
+    Metric.InputType.REMINDER        -> PanelInputType.REMINDER
 }
 
 fun PanelInputType.toDomainInputType(): Metric.InputType = when (this) {
@@ -72,6 +73,7 @@ fun PanelInputType.toDomainInputType(): Metric.InputType = when (this) {
     PanelInputType.DURATION        -> Metric.InputType.DURATION
     PanelInputType.ALARM           -> Metric.InputType.ALARM
     PanelInputType.TODO            -> Metric.InputType.TODO
+    PanelInputType.REMINDER        -> Metric.InputType.REMINDER
 }
 
 fun Metric.toPanelMetric(): PanelMetric = PanelMetric(

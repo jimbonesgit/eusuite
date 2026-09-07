@@ -31,11 +31,17 @@ sealed class Screen(val route: String) {
         fun route(metricId: Long) = "manage/metric/$metricId"
     }
 
-    data object CreateMetric : Screen("manage/metric/create?targetPanelId={targetPanelId}") {
+    data object CreateMetric : Screen(
+        "manage/metric/create?targetPanelId={targetPanelId}&initialType={initialType}",
+    ) {
         /** Route with no compound-panel target (creates a standalone panel). */
         val baseRoute = "manage/metric/create"
         /** Route that adds the new metric directly into [panelId]. */
         fun routeInPanel(panelId: Long) = "manage/metric/create?targetPanelId=$panelId"
+        /** Route with the type DECIDED BY THE MENU — the add chooser names
+         *  room / standing note / alarm / spacer directly, so the form opens
+         *  already being that thing and never shows a type picker. */
+        fun routeForType(type: String) = "manage/metric/create?initialType=$type"
     }
 
     // ── Settings sub-routes ──────────────────────────────────────────────────

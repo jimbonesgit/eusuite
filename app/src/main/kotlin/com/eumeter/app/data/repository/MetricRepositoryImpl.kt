@@ -102,6 +102,12 @@ class MetricRepositoryImpl @Inject constructor(
         metricDao.softDelete(id, now)
     }
 
+    override suspend fun getEntryByUid(uid: String): MetricEntry? =
+        entryDao.getByUid(uid)?.toDomain()
+
+    override suspend fun getMetricUid(id: Long): String? =
+        metricDao.getUid(id)
+
     override suspend fun insertEntry(entry: MetricEntry): Long =
         entryDao.insert(entry.toEntity())
 
@@ -154,7 +160,13 @@ class MetricRepositoryImpl @Inject constructor(
     private fun MetricEntity.toDomain() = Metric(
         id = id,
         name = name,
-        inputType = Metric.InputType.valueOf(inputType),
+        // A row synced in from a NEWER build can carry a type this build
+        // doesn't know. valueOf throwing here didn't fail one row — it took
+        // down every metric flow that mapped past it (home, log, widget,
+        // both engines): a bricked install for running last month's app.
+        // An unknown type renders as plain text until the app updates.
+        inputType = runCatching { Metric.InputType.valueOf(inputType) }
+            .getOrDefault(Metric.InputType.STRING),
         surveyId = surveyId,
         config = config,
         unit = unit,

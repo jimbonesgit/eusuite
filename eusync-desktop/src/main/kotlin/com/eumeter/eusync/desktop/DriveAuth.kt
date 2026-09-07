@@ -1,6 +1,7 @@
 package com.eumeter.eusync.desktop
 
 import com.eumeter.eusync.core.DriveRest
+import com.eumeter.eusync.core.Unretryable
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -17,6 +18,17 @@ import java.net.URLEncoder
  * refresh token. Needs a DESKTOP-type OAuth client (id + secret) from the
  * same Cloud project as the Android one — see eusync/README.md.
  */
+/**
+ * The stored refresh token no longer works: Google revoked or expired it.
+ * Real causes seen: access removed at myaccount.google.com/permissions, a
+ * password change — and, until the OAuth consent screen is published to
+ * Production, Google expiring every Testing-status refresh token after
+ * 7 days. Retrying cannot fix any of these — [Unretryable] carries it past
+ * DriveRest's backoff loop untouched; reconnecting fixes all of them, so
+ * the message says exactly that instead of Google's raw JSON.
+ */
+class ReconnectNeeded(message: String) : Unretryable(message)
+
 object DriveAuth {
 
     private val http = OkHttpClient()
@@ -92,7 +104,16 @@ object DriveAuth {
         ).execute()
         resp.use {
             val json = JSONObject(it.body?.string() ?: "{}")
-            if (!it.isSuccessful) throw IOException("token refresh failed: $json")
+            if (!it.isSuccessful) {
+                if (json.optString("error") == "invalid_grant") {
+                    throw ReconnectNeeded(
+                        "Google has signed this computer out of Drive " +
+                            "(token expired or revoked). Open eusync's window: " +
+                            "Settings → Google Drive → Sign in again.",
+                    )
+                }
+                throw IOException("token refresh failed: $json")
+            }
             val token = json.getString("access_token")
             cachedToken = token
             cachedUntil = System.currentTimeMillis() +

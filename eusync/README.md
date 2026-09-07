@@ -47,8 +47,18 @@ created itself. The consent screen shows the gentle "only the specific
 files you use with this app" wording, and the scope is non-restricted, so
 no verification assessment is ever needed. The app keeps ONE folder
 ("eumeter", created at the Drive root) and can never see anything else.
-While the consent screen is in Testing, only listed test users can sign in
-(fine for now); the "unverified app" screen is expected.
+While the consent screen is in Testing, only listed test users can sign in;
+the "unverified app" screen is expected.
+
+**WARNING — Testing status expires every refresh token after 7 days.**
+Google silently kills all of the project's OAuth tokens a week after they
+were granted: the desktop stops with "signed out of Drive", Android bounces
+through consent again. This is not a bug in eusync and reconnecting only
+buys another week. The fix is the consent screen's **PUBLISH APP** button
+(Testing → **In production**): `drive.file` is non-restricted, so no
+verification review is required, and production tokens live until the user
+revokes them. The "unverified app" warning remains until (optional)
+verification, which is fine.
 
 ## Current scope
 

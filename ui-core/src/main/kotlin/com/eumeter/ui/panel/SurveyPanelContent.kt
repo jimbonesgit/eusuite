@@ -3,8 +3,10 @@ package com.eumeter.ui.panel
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -13,6 +15,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import com.eumeter.ui.gesture.LocalPointerDialect
+import com.eumeter.ui.gesture.PanelGestureEvent
+import com.eumeter.ui.gesture.PointerDialect
+import com.eumeter.ui.gesture.panelGestures
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.lerp as colorLerp
@@ -58,13 +67,35 @@ fun SurveyPanelContent(
     )
     val contentColor = contrastingContentColor(surfaceColor)
 
+    // MOUSE speaks the gesture machine, TOUCH keeps combinedClickable —
+    // same split, same reason as StringPanelContent (the system double-click
+    // timeout delays every single click on desktop).
+    val mouseDialect = LocalPointerDialect.current == PointerDialect.Mouse
+    var pressed by remember { mutableStateOf(false) }
+    val clickModifier = if (mouseDialect) {
+        Modifier.panelGestures(key = metric.id) { event ->
+            pressed = event is PanelGestureEvent.Down
+            when (event) {
+                is PanelGestureEvent.Tap       -> onOpenSurvey()
+                is PanelGestureEvent.DoubleTap -> onViewData()
+                is PanelGestureEvent.EditMode  -> onLongPress()
+                else                           -> Unit
+            }
+        }
+    } else {
+        Modifier.combinedClickable(onClick = onOpenSurvey, onDoubleClick = onViewData, onLongClick = onLongPress)
+    }
+
     Surface(
         shape    = MaterialTheme.shapes.medium,
         color    = surfaceColor,
         modifier = modifier
             .fillMaxSize()
-            .combinedClickable(onClick = onOpenSurvey, onDoubleClick = onViewData, onLongClick = onLongPress),
+            .then(clickModifier),
     ) {
+        if (pressed) {
+            Box(Modifier.fillMaxSize().background(contentColor.copy(alpha = 0.12f)))
+        }
         Column(
             modifier            = Modifier.fillMaxSize().padding(10.dp),
             verticalArrangement = Arrangement.Center,

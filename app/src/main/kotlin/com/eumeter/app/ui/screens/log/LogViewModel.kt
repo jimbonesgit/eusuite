@@ -422,6 +422,11 @@ class LogViewModel @Inject constructor(
                     valueText    = valueText,
                     note         = note?.trim()?.ifBlank { null },
                     isBackfill   = true,
+                    // The offset AT THE BACKFILLED MOMENT, not now's — the
+                    // default stamps today's offset, which is an hour off
+                    // across a DST boundary and skews the recorded-time
+                    // editor's wheel face for that entry.
+                    tzOffsetMin  = com.eumeter.app.domain.currentTzOffsetMin(timestampMs),
                 )
             )
             // Invalidate summaries made stale by the new historical entry.

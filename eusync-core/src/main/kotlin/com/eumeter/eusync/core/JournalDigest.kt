@@ -70,16 +70,39 @@ object JournalDigest {
         read: (String) -> ByteArray?,
         metricNames: Map<String, String> = emptyMap(),
         limit: Int = 4,
+        /** Per-path byte offset where THIS RUN's new content begins — the
+         *  journal's size at the previous sync. Journals are append-only,
+         *  so everything before the offset was already reported by earlier
+         *  runs; counting it again would describe the record, not the sync
+         *  (Jim: "it's about what is being synced that's NEW"). A path
+         *  with no offset is a journal this device has never seen — all of
+         *  it is new. */
+        offsets: Map<String, Long> = emptyMap(),
     ): String? = runCatching {
         val lines = mutableListOf<String>()
         for (rel in paths) {
             if (!rel.startsWith("journal/") || !rel.endsWith(".jsonl")) continue
             val bytes = read(rel) ?: continue
             if (bytes.size > MAX_BYTES) continue
-            lines += String(bytes, Charsets.UTF_8).lineSequence()
+            lines += newLinesOf(bytes, offsets[rel] ?: 0L)
         }
         digestOf(lines.asSequence(), metricNames, limit)
     }.getOrNull()
+
+    /**
+     * The lines appended after [offset]. Append-only journals end every
+     * write on a line boundary, so the offset lands on one; if a journal
+     * was ever rewritten shorter (offset beyond the end), NOTHING is
+     * counted rather than everything twice — and if the slice ever starts
+     * mid-line, that fragment fails to parse and degrades to silence,
+     * which is this reader's contract.
+     */
+    private fun newLinesOf(bytes: ByteArray, offset: Long): List<String> {
+        if (offset <= 0L) return String(bytes, Charsets.UTF_8).lines()
+        if (offset >= bytes.size) return emptyList()
+        return String(bytes, offset.toInt(), bytes.size - offset.toInt(), Charsets.UTF_8)
+            .lines()
+    }
 
     /** Metric uid → label, from an already-loaded record. */
     fun metricNamesFrom(dataJson: String): Map<String, String> = runCatching {
@@ -99,13 +122,15 @@ object JournalDigest {
         paths: List<String>,
         metricNames: Map<String, String> = emptyMap(),
         limit: Int = 4,
+        /** See [ofBytes]: where this run's NEW content begins, per path. */
+        offsets: Map<String, Long> = emptyMap(),
     ): String? = runCatching {
         val lines = sequence {
             for (rel in paths) {
                 if (!rel.startsWith("journal/") || !rel.endsWith(".jsonl")) continue
                 val f = File(root, rel)
                 if (!f.isFile || f.length() > MAX_BYTES) continue
-                yieldAll(f.readLines())
+                yieldAll(newLinesOf(f.readBytes(), offsets[rel] ?: 0L))
             }
         }
         digestOf(lines, metricNames, limit)

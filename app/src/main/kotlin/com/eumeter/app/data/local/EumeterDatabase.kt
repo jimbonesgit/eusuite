@@ -61,7 +61,7 @@ import com.eumeter.app.data.local.entity.TagEntity
         PanelGoalExprHistoryEntity::class,
         SyncHistoryEntity::class,
     ],
-    version = 35,
+    version = 36,
     exportSchema = true,
 )
 abstract class EumeterDatabase : RoomDatabase() {
@@ -605,6 +605,24 @@ val MIGRATION_31_32 = object : Migration(31, 32) {
                 "`writerId` TEXT NOT NULL)",
         )
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_sync_history_uid` ON `sync_history` (`uid`)")
+    }
+}
+
+val MIGRATION_35_36 = object : Migration(35, 36) {
+    // DELETED METRICS RELEASE THEIR NAMES. The unique index on
+    // `metrics.name` includes tombstoned rows, so every past deletion left
+    // its name permanently squatted — creating a metric with that name
+    // passed the app-level check (which rightly ignores deleted rows) and
+    // then aborted on the index. From now on the delete itself renames the
+    // tombstone (see MetricDao.softDeleteRaw); this sweep applies the same
+    // marker to the tombstones that already exist. The marker is derived
+    // from the uid so every device computes the identical name for the
+    // same row — no sync churn, and updatedAt is deliberately untouched.
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "UPDATE `metrics` SET `name` = `name` || ' (deleted ' || substr(`uid`, 1, 8) || ')' " +
+                "WHERE `deletedAt` IS NOT NULL AND `name` NOT LIKE '% (deleted %)'",
+        )
     }
 }
 

@@ -53,6 +53,10 @@ class ActiveRoomStore @Inject constructor() {
         _currentPage.value = 0
     }
 
+    /** True when the current surface was entered from another surface — a
+     *  nested room, or any room entered on top of one. */
+    fun hasBackFrame(): Boolean = backFrames.isNotEmpty()
+
     /** Back: return to the frame this room was entered from (main home when
      *  the stack is empty — entering by any non-stacked path). */
     fun back() {

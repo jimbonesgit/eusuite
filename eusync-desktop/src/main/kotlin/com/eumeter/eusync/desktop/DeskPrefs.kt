@@ -91,8 +91,18 @@ object DeskPrefs {
         return File(home, "rooms").apply { mkdirs() }
     }
 
+    // The heartbeat tick. Each tick is the QUICK pass (journals both ways,
+    // two requests — WalkSchedule separately gates the heavy full walk to
+    // about daily), and it is the ONLY way another device's work arrives
+    // here on its own: the quick-on-change push covers what THIS machine
+    // writes, but the phone's captures just sit in the cloud folder until
+    // this timer looks. The old 360 default treated the tick as the
+    // full-walk cadence it no longer is — six hours of "why isn't my
+    // phone's entry showing up" (Jim). 15 minutes mirrors the phone's own
+    // quick periodic (EusyncWorker's eusync-quick-periodic), so the two
+    // directions promise the same freshness.
     var syncIntervalMin: Int
-        get() = get("syncIntervalMin")?.toIntOrNull() ?: 10
+        get() = get("syncIntervalMin")?.toIntOrNull() ?: 15
         set(v) = set("syncIntervalMin", v.toString())
 
     // ── Google Drive (loopback OAuth — desktop-type client) ──────────────
@@ -331,32 +341,11 @@ object DeskPrefs {
 
     // Conflict copies the mirror kept, per room: BOTH versions of a file
     // that changed in two places are saved, and the user must be able to
-    // find them. A count in a status line hides what happened.
-    private val conflictsFile = File(dir, "conflicts.json")
+    // The remembered-conflicts list is GONE (2026-09-01): it was append-only
+    // and resolving a conflict never cleared it, so the room-card banner
+    // contradicted the Conflicts section (which scans the folders — the
+    // truth). Both surfaces now count from the folders via ConflictSet.
 
-    private fun conflictsJson(): JSONObject =
-        runCatching { JSONObject(conflictsFile.readText()) }.getOrDefault(JSONObject())
-
-    fun conflictPaths(key: String): List<String> = runCatching {
-        val arr = conflictsJson().optJSONArray(key) ?: return emptyList()
-        (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { s -> s.isNotBlank() } }
-    }.getOrDefault(emptyList())
-
-    fun addConflictPaths(key: String, paths: List<String>) {
-        if (paths.isEmpty()) return
-        runCatching {
-            val merged = (conflictPaths(key) + paths).distinct().takeLast(50)
-            val o = conflictsJson()
-            o.put(key, JSONArray().also { arr -> merged.forEach { arr.put(it) } })
-            conflictsFile.writeText(o.toString())
-        }
-    }
-
-    fun clearConflictPaths(key: String) {
-        runCatching {
-            conflictsFile.writeText(conflictsJson().put(key, JSONArray()).toString())
-        }
-    }
 
     // ── Sync history ─────────────────────────────────────────────────────
     // A single "last note" means the next run ERASES the previous one: a

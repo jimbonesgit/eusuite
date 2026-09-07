@@ -491,7 +491,10 @@ fun MetricDetailScreen(
                         DropdownMenuItem(
                             text    = { Text(type.displayName) },
                             onClick = {
-                                viewModel.update { copy(inputType = type).withTypeDefaults() }
+                                viewModel.update {
+                                    if (inputType == type) this
+                                    else copy(inputType = type).withTypeDefaults()
+                                }
                                 typeSwitchExpanded = false
                             },
                         )
@@ -532,7 +535,10 @@ fun MetricDetailScreen(
                             DropdownMenuItem(
                                 text    = { Text(type.displayName) },
                                 onClick = {
-                                    viewModel.update { copy(inputType = type).withTypeDefaults() }
+                                    viewModel.update {
+                                        if (inputType == type) this
+                                        else copy(inputType = type).withTypeDefaults()
+                                    }
                                     typeMenuExpanded = false
                                 },
                             )
@@ -887,11 +893,205 @@ internal fun TimerTypeFields(
 }
 
 /**
+ * Type-specific fields for REMINDER metrics: the managed list, one block
+ * per reminder — its text, its arm switch, and the shared schedule editor.
+ * No sound picker and no message field: a reminder IS its text, and it
+ * makes whatever noise the device's notification rules allow.
+ */
+@Composable
+internal fun ReminderTypeFields(
+    state   : CreateMetricUiState,
+    onUpdate: (CreateMetricUiState.() -> CreateMetricUiState) -> Unit,
+) {
+    Spacer(Modifier.height(4.dp))
+    Text(
+        text  = "Notifications only — never rings. Your device's sound and " +
+            "Do-Not-Disturb rules decide how each one arrives.",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Spacer(Modifier.height(8.dp))
+    state.reminderItems.forEachIndexed { index, item ->
+        fun updateItem(
+            block: com.eumeter.ui.util.ReminderEditItem.() -> com.eumeter.ui.util.ReminderEditItem,
+        ) {
+            onUpdate {
+                // getOrNull: an in-flight IME commit can land after an
+                // earlier row was removed — indexing then threw.
+                if (reminderItems.getOrNull(index) == null) this
+                else copy(reminderItems = reminderItems.toMutableList().also { it[index] = it[index].block() })
+            }
+        }
+        Row(
+            modifier          = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text  = if (state.reminderItems.size > 1) "Reminder ${index + 1}" else "Reminds",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.weight(1f))
+            androidx.compose.material3.Switch(
+                checked         = item.armed,
+                onCheckedChange = { on -> updateItem { copy(armed = on) } },
+            )
+            IconButton(onClick = {
+                onUpdate { copy(reminderItems = reminderItems.toMutableList().also { it.removeAt(index) }) }
+            }) {
+                Icon(Icons.Outlined.Close, contentDescription = "Remove reminder")
+            }
+        }
+        OutlinedTextField(
+            value         = item.text,
+            onValueChange = { v -> updateItem { copy(text = v) } },
+            label         = { Text("Reminds you to…") },
+            singleLine    = true,
+            modifier      = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(6.dp))
+        AlarmScheduleFields(item = item.schedule, verb = "reminds") { block ->
+            updateItem { copy(schedule = schedule.block()) }
+        }
+        Spacer(Modifier.height(12.dp))
+    }
+    FilledTonalButton(
+        onClick = { onUpdate { copy(reminderItems = reminderItems + com.eumeter.ui.util.ReminderEditItem()) } },
+    ) {
+        Icon(Icons.Outlined.Add, contentDescription = null)
+        Spacer(Modifier.width(4.dp))
+        Text("Add reminder")
+    }
+}
+
+/**
+ * ONE schedule editor for everything that fires at times: alarm rings and
+ * reminder nudges share the once/daily/weekly/monthly/interval vocabulary,
+ * so they share this. [verb] keeps the captions honest per host ("rings"
+ * vs "reminds").
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+internal fun AlarmScheduleFields(
+    item      : com.eumeter.ui.util.AlarmEditItem,
+    verb      : String,
+    updateItem: (com.eumeter.ui.util.AlarmEditItem.() -> com.eumeter.ui.util.AlarmEditItem) -> Unit,
+) {
+    SegmentedSelector(
+        label    = null,
+        options  = listOf("once" to "Once", "daily" to "Daily", "weekly" to "Weekly", "monthly" to "Monthly", "interval" to "Interval"),
+        selected = item.type,
+        onSelect = { t -> updateItem { copy(type = t) } },
+    )
+    if (item.type == "once") {
+        Text(
+            text  = "${verb.replaceFirstChar { it.uppercase() }} at the next occurrence, then switches off — tap the panel to arm it again.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+        )
+    }
+    if (item.type == "interval") {
+        OutlinedTextField(
+            value         = item.everyValue,
+            onValueChange = { v -> updateItem { copy(everyValue = v) } },
+            label         = { Text("Every") },
+            singleLine    = true,
+            modifier      = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(6.dp))
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            listOf("minutes" to "Min", "hours" to "Hours", "days" to "Days", "weeks" to "Weeks")
+                .forEachIndexed { i, (v, lbl) ->
+                    SegmentedButton(
+                        selected = item.everyUnit == v,
+                        onClick  = { updateItem { copy(everyUnit = v) } },
+                        shape    = SegmentedButtonDefaults.itemShape(index = i, count = 4),
+                        label    = { Text(lbl) },
+                    )
+                }
+        }
+        if (item.everyUnit == "days" || item.everyUnit == "weeks") {
+            Spacer(Modifier.height(6.dp))
+            TimePickerField(
+                label    = "At time",
+                value    = item.time,
+                onChange = { v -> updateItem { copy(time = v) } },
+            )
+        }
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text  = if (item.everyUnit == "days" || item.everyUnit == "weeks")
+                        "Every 2 days at 08:00, every 3 weeks — $verb at the set time on the repeating day."
+                    else
+                        "Repeats through the day from midnight — every 2 hours $verb at 02:00, 04:00, …",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    } else {
+        TimePickerField(
+            label    = "At time",
+            value    = item.time,
+            onChange = { v -> updateItem { copy(time = v) } },
+        )
+        if (item.type == "weekly") {
+            Spacer(Modifier.height(4.dp))
+            val weekDays = listOf(
+                "MON" to "Mo", "TUE" to "Tu", "WED" to "We", "THU" to "Th",
+                "FRI" to "Fr", "SAT" to "Sa", "SUN" to "Su"
+            )
+            MultiChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                weekDays.forEachIndexed { i, (value, lbl) ->
+                    SegmentedButton(
+                        checked         = value in item.weekdays,
+                        onCheckedChange = {
+                            updateItem {
+                                val newDays = if (value in weekdays)
+                                    (weekdays - value).ifEmpty { listOf(value) }
+                                else weekdays + value
+                                copy(weekdays = newDays)
+                            }
+                        },
+                        shape = SegmentedButtonDefaults.itemShape(index = i, count = weekDays.size),
+                        icon  = {},
+                        label = { Text(lbl) },
+                    )
+                }
+            }
+        }
+        if (item.type == "monthly") {
+            Spacer(Modifier.height(4.dp))
+            Text("Days", style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(4.dp))
+            androidx.compose.foundation.layout.FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement   = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                (1..31).forEach { day ->
+                    FilterChip(
+                        selected = day in item.daysOfMonth,
+                        onClick  = {
+                            updateItem {
+                                val newDays = if (day in daysOfMonth)
+                                    (daysOfMonth - day).ifEmpty { listOf(day) }
+                                else daysOfMonth + day
+                                copy(daysOfMonth = newDays)
+                            }
+                        },
+                        label    = { Text(day.toString()) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
  * Type-specific fields for alarm metrics. Deliberately mirrors
  * [PeriodResetFields]: the same daily/weekly/monthly anchor vocabulary plus an
  * interval mode (the rolling analogue) — one scheduling language everywhere.
  */
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun AlarmTypeFields(
     state   : CreateMetricUiState,
@@ -901,7 +1101,8 @@ internal fun AlarmTypeFields(
     state.alarmItems.forEachIndexed { index, item ->
         fun updateItem(block: com.eumeter.ui.util.AlarmEditItem.() -> com.eumeter.ui.util.AlarmEditItem) {
             onUpdate {
-                copy(alarmItems = alarmItems.toMutableList().also { it[index] = it[index].block() })
+                if (alarmItems.getOrNull(index) == null) this
+                else copy(alarmItems = alarmItems.toMutableList().also { it[index] = it[index].block() })
             }
         }
         Row(
@@ -920,114 +1121,7 @@ internal fun AlarmTypeFields(
                 Icon(Icons.Outlined.Close, contentDescription = "Remove alarm")
             }
         }
-        SegmentedSelector(
-            label    = null,
-            options  = listOf("once" to "Once", "daily" to "Daily", "weekly" to "Weekly", "monthly" to "Monthly", "interval" to "Interval"),
-            selected = item.type,
-            onSelect = { t -> updateItem { copy(type = t) } },
-        )
-        if (item.type == "once") {
-            Text(
-                text  = "Rings at the next occurrence, then switches off — tap the panel to arm it again.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-            )
-        }
-        if (item.type == "interval") {
-            OutlinedTextField(
-                value         = item.everyValue,
-                onValueChange = { v -> updateItem { copy(everyValue = v) } },
-                label         = { Text("Every") },
-                singleLine    = true,
-                modifier      = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(6.dp))
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                listOf("minutes" to "Min", "hours" to "Hours", "days" to "Days", "weeks" to "Weeks")
-                    .forEachIndexed { i, (v, lbl) ->
-                        SegmentedButton(
-                            selected = item.everyUnit == v,
-                            onClick  = { updateItem { copy(everyUnit = v) } },
-                            shape    = SegmentedButtonDefaults.itemShape(index = i, count = 4),
-                            label    = { Text(lbl) },
-                        )
-                    }
-            }
-            if (item.everyUnit == "days" || item.everyUnit == "weeks") {
-                Spacer(Modifier.height(6.dp))
-                TimePickerField(
-                    label    = "At time",
-                    value    = item.time,
-                    onChange = { v -> updateItem { copy(time = v) } },
-                )
-            }
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text  = if (item.everyUnit == "days" || item.everyUnit == "weeks")
-                            "Every 2 days at 08:00, every 3 weeks — rings at the set time on the repeating day."
-                        else
-                            "Repeats through the day from midnight — every 2 hours rings at 02:00, 04:00, …",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        } else {
-            TimePickerField(
-                label    = "At time",
-                value    = item.time,
-                onChange = { v -> updateItem { copy(time = v) } },
-            )
-            if (item.type == "weekly") {
-                Spacer(Modifier.height(4.dp))
-                val weekDays = listOf(
-                    "MON" to "Mo", "TUE" to "Tu", "WED" to "We", "THU" to "Th",
-                    "FRI" to "Fr", "SAT" to "Sa", "SUN" to "Su"
-                )
-                MultiChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    weekDays.forEachIndexed { i, (value, lbl) ->
-                        SegmentedButton(
-                            checked         = value in item.weekdays,
-                            onCheckedChange = {
-                                updateItem {
-                                    val newDays = if (value in weekdays)
-                                        (weekdays - value).ifEmpty { listOf(value) }
-                                    else weekdays + value
-                                    copy(weekdays = newDays)
-                                }
-                            },
-                            shape = SegmentedButtonDefaults.itemShape(index = i, count = weekDays.size),
-                            icon  = {},
-                            label = { Text(lbl) },
-                        )
-                    }
-                }
-            }
-            if (item.type == "monthly") {
-                Spacer(Modifier.height(4.dp))
-                Text("Days", style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(4.dp))
-                androidx.compose.foundation.layout.FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalArrangement   = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    (1..31).forEach { day ->
-                        FilterChip(
-                            selected = day in item.daysOfMonth,
-                            onClick  = {
-                                updateItem {
-                                    val newDays = if (day in daysOfMonth)
-                                        (daysOfMonth - day).ifEmpty { listOf(day) }
-                                    else daysOfMonth + day
-                                    copy(daysOfMonth = newDays)
-                                }
-                            },
-                            label    = { Text(day.toString()) },
-                        )
-                    }
-                }
-            }
-        }
+        AlarmScheduleFields(item = item, verb = "rings", updateItem = ::updateItem)
         Spacer(Modifier.height(8.dp))
     }
     FilledTonalButton(
@@ -1810,6 +1904,10 @@ internal fun MetricTypeFields(
 
         Metric.InputType.ALARM -> {
             AlarmTypeFields(state = state, onUpdate = onUpdate)
+        }
+
+        Metric.InputType.REMINDER -> {
+            ReminderTypeFields(state = state, onUpdate = onUpdate)
         }
 
         Metric.InputType.BOOLEAN -> {

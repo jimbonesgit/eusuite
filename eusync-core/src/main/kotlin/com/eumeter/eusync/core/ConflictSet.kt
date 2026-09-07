@@ -242,9 +242,26 @@ object ConflictSet {
         fun resolvedText(): String? =
             if (!selfResolving) null else mergeJournals(mine ?: "", theirs ?: "")
 
+        /**
+         * A RECORD SNAPSHOT — data.json, main or a room's. Two versions of
+         * it are NEVER a question for a person: the snapshot is DERIVED
+         * state, rebuilt from the per-writer journals by the merge engine,
+         * and eumeter already reads conflict copies of it alongside the
+         * real file and folds them in (the desktop's retention merge on
+         * every save; the phone's backup, which also removes the copy once
+         * healed). Presenting it as a choice was worse than pointless —
+         * "hundreds of thousands of lines differ, pick one" is terrifying,
+         * and BOTH answers are wrong, because the right content is the
+         * merge of the two, which the engine produces on its own.
+         */
+        val mergeEngineHealed: Boolean
+            get() = originalPath.substringAfterLast('/') == "data.json" &&
+                mine != null && theirs != null && !settled
+
         /** A genuine two-version disagreement only a person can settle. */
         val needsChoice: Boolean
-            get() = mine != null && theirs != null && !settled && !selfResolving
+            get() = mine != null && theirs != null && !settled && !selfResolving &&
+                !mergeEngineHealed
 
         /**
          * Safe to remove with no decision and no possible loss. Deliberately
@@ -344,21 +361,61 @@ object ConflictSet {
     }
 
     /**
+     * The LCS table is quadratic in MEMORY: (n+1)×(m+1) ints. Fine for the
+     * notes it was written for; a conflict copy of a pretty-printed
+     * data.json runs to hundreds of thousands of lines, and the table for
+     * that is GIGABYTES — the "Java heap space" crash the moment the
+     * Conflicts section opened, because it computes a diff summary for
+     * every item on sight. This cap (~16MB of table) is what two ~2000-line
+     * middles cost; anything larger falls back to a coarse split after
+     * prefix/suffix trimming, which stays lossless and still resolvable —
+     * just one keep-mine/keep-theirs decision instead of line-by-line.
+     */
+    private const val MAX_LCS_CELLS = 4_000_000L
+
+    /**
      * The two versions expressed as an ordered list of pieces.
      *
      * Built on the same longest-common-subsequence walk the three-way merge
      * uses, so what the user sees here and what an automatic merge would do
      * agree by construction.
+     *
+     * The common prefix and suffix are peeled off first — cheap, and it is
+     * most of the file for the common shapes (lines appended at the end, a
+     * small edit in a long document) — so only the differing middle pays
+     * for the LCS. A middle too large for the table (see [MAX_LCS_CELLS])
+     * becomes one MINE piece and one THEIRS piece: every line still
+     * present, every resolution still possible, no heap bomb.
      */
     fun piecesOf(mine: String, theirs: String): List<Piece> {
         // Blank is NO lines, not one empty line — the same trap that made
         // two notes written from scratch look like a line conflict.
         fun linesOf(s: String) = if (s.isEmpty()) emptyList() else s.lines()
-        val a = linesOf(mine)
-        val b = linesOf(theirs)
+        val aFull = linesOf(mine)
+        val bFull = linesOf(theirs)
+
+        var pre = 0
+        while (pre < aFull.size && pre < bFull.size && aFull[pre] == bFull[pre]) pre++
+        var suf = 0
+        while (suf < aFull.size - pre && suf < bFull.size - pre &&
+            aFull[aFull.size - 1 - suf] == bFull[bFull.size - 1 - suf]
+        ) suf++
+
+        val a = aFull.subList(pre, aFull.size - suf)
+        val b = bFull.subList(pre, bFull.size - suf)
+
+        if (a.size.toLong() * b.size.toLong() > MAX_LCS_CELLS) {
+            return buildList {
+                if (pre > 0) add(Piece(Side.BOTH, aFull.subList(0, pre).toList()))
+                if (a.isNotEmpty()) add(Piece(Side.MINE, a.toList()))
+                if (b.isNotEmpty()) add(Piece(Side.THEIRS, b.toList()))
+                if (suf > 0) add(Piece(Side.BOTH, aFull.subList(aFull.size - suf, aFull.size).toList()))
+            }
+        }
 
         val matches = lcsPairs(a, b)
         val out = mutableListOf<Piece>()
+        if (pre > 0) out += Piece(Side.BOTH, aFull.subList(0, pre).toList())
         var ai = 0
         var bi = 0
 
@@ -389,7 +446,28 @@ object ConflictSet {
             flush(a.subList(ai, a.size).toList(), b.subList(bi, b.size).toList())
         }
         flushAgreed()
+        if (suf > 0) out += Piece(Side.BOTH, aFull.subList(aFull.size - suf, aFull.size).toList())
         return out
+    }
+
+    /**
+     * True when [piecesOf] would fall back to the coarse split for these
+     * versions. The UI must not present coarse pieces as a precise measure —
+     * "they agree on 2 lines, 300,000 differ" was the prefix/suffix of a
+     * capped diff read as fact, and it terrified exactly the person it was
+     * supposed to inform. Cheap: the same trim, no table.
+     */
+    fun lineDiffIsCoarse(mine: String, theirs: String): Boolean {
+        fun linesOf(s: String) = if (s.isEmpty()) emptyList() else s.lines()
+        val a = linesOf(mine)
+        val b = linesOf(theirs)
+        var pre = 0
+        while (pre < a.size && pre < b.size && a[pre] == b[pre]) pre++
+        var suf = 0
+        while (suf < a.size - pre && suf < b.size - pre &&
+            a[a.size - 1 - suf] == b[b.size - 1 - suf]
+        ) suf++
+        return (a.size - pre - suf).toLong() * (b.size - pre - suf).toLong() > MAX_LCS_CELLS
     }
 
     /** The file as the current choices describe it. */

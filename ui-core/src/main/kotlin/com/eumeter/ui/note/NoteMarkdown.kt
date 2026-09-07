@@ -248,7 +248,13 @@ private fun renderPrettyLine(
             val indentLen = line.indexOfFirst { it != ' ' }.coerceAtLeast(0)
             b.emit(lineStart, lineStart + indentLen)
             val bulletStart = b.sb.length
-            b.replace(lineStart + indentLen, lineStart + indentLen + 2, "•  ")
+            // "•" + EN SPACE: two chars replacing the two chars of "- ", so
+            // bullet lines map offsets ONE-TO-ONE. The old "•  " (three
+            // chars) shifted every offset on the line by +1, and shift+up
+            // selection walking the transformed text stalled against the
+            // non-round-tripping mapping — the "stops a few characters into
+            // a bullet line" bug. The en space keeps the old visual gap.
+            b.replace(lineStart + indentLen, lineStart + indentLen + 2, "• ")
             b.style(SpanStyle(color = accent, fontWeight = FontWeight.Bold), bulletStart, bulletStart + 1)
             b.emitInline(lineStart + indentLen + 2, lineEnd, codeBackground)
         }

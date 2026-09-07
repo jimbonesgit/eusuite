@@ -8,6 +8,14 @@ import com.eumeter.ui.time.PendingFire
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
+import com.eumeter.ui.gesture.LocalPointerDialect
+import com.eumeter.ui.gesture.PointerDialect
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -95,8 +103,12 @@ fun PanelCard(
     onCompoundTap: () -> Unit = {},
     onLongPress: () -> Unit = {},
     onManualEntry: (metricId: Long, isInteger: Boolean, unit: String, current: String) -> Unit = { _, _, _, _ -> },
+    /** Desktop only: hoist a string panel's text entry to the host (an
+     *  in-tab overlay) instead of the panel's own window-modal dialog. */
+    onStringEntry: ((metricId: Long, label: String) -> Unit)? = null,
     onOpenNote: (metricId: Long) -> Unit = {},
     onToggleTodo: (metricId: Long, lineIndex: Int) -> Unit = { _, _ -> },
+    onToggleReminder: (metricId: Long, index: Int) -> Unit = { _, _ -> },
     onTakeSurvey: (surveyId: Long) -> Unit = {},
     onOpenRoom: (roomId: Long) -> Unit = {},
     onViewRoomData: (roomId: Long) -> Unit = {},
@@ -163,6 +175,7 @@ fun PanelCard(
             onSliderActivate   = onSliderActivate,
             onLongPress        = onLongPress,
             onManualEntry      = onManualEntry,
+            onStringEntry      = onStringEntry,
             onTimerTap    = { onTimerTap(metrics[0].id) },
             onTimerStart  = { targetMs -> onTimerStart(metrics[0].id, targetMs) },
             onTimerStop   = { onTimerStop(metrics[0].id) },
@@ -176,6 +189,7 @@ fun PanelCard(
             onViewData     = { onViewMetric(metrics[0].id) },
             onOpenNote    = onOpenNote,
             onToggleTodo  = onToggleTodo,
+            onToggleReminder = onToggleReminder,
             onTakeSurvey  = onTakeSurvey,
             modifier      = modifier,
         )
@@ -201,6 +215,7 @@ fun PanelCard(
                 onSliderActivate        = onSliderActivate,
                 onLongPress             = onLongPress,
                 onManualEntry           = onManualEntry,
+                onStringEntry           = onStringEntry,
                 onTimerTap    = onTimerTap,
                 onTimerStart  = onTimerStart,
                 onTimerStop   = onTimerStop,
@@ -216,6 +231,7 @@ fun PanelCard(
                 onCompoundTap = onCompoundTap,
                 onOpenNote    = onOpenNote,
                 onToggleTodo  = onToggleTodo,
+                onToggleReminder = onToggleReminder,
                 onTakeSurvey  = onTakeSurvey,
                 onOpenRoom    = onOpenRoom,
                 onViewRoomData = onViewRoomData,
@@ -250,6 +266,7 @@ private fun CompoundSlidingPanel(
     onSliderActivate  : (metricId: Long, value: Float, min: Float, max: Float, isInteger: Boolean, unit: String) -> Unit,
     onLongPress       : () -> Unit,
     onManualEntry     : (metricId: Long, isInteger: Boolean, unit: String, current: String) -> Unit,
+    onStringEntry     : ((metricId: Long, label: String) -> Unit)? = null,
     onTimerTap    : (metricId: Long) -> Unit,
     onTimerStart  : (metricId: Long, targetMs: Long?) -> Unit,
     onTimerStop   : (metricId: Long) -> Unit,
@@ -265,6 +282,7 @@ private fun CompoundSlidingPanel(
     onCompoundTap : () -> Unit,
     onOpenNote    : (metricId: Long) -> Unit = {},
     onToggleTodo  : (metricId: Long, lineIndex: Int) -> Unit = { _, _ -> },
+    onToggleReminder: (metricId: Long, index: Int) -> Unit = { _, _ -> },
     onTakeSurvey  : (surveyId: Long) -> Unit = {},
     onOpenRoom    : (roomId: Long) -> Unit = {},
     onViewRoomData: (roomId: Long) -> Unit = {},
@@ -331,7 +349,45 @@ private fun CompoundSlidingPanel(
             pagerState.scrollToPage(totalItems * 1000)
         }
     }
-    Box(modifier = modifier) {
+    // DESKTOP NAVIGATION for the pager (Mouse dialect only — a finger's
+    // swipe stays exactly as it is): hovering shows \u2039 \u203a page arrows,
+    // and a SIDEWAYS wheel/trackpad scroll flips pages. Vertical scroll is
+    // left alone — it belongs to the grid underneath.
+    val mouseDialect = LocalPointerDialect.current == PointerDialect.Mouse
+    var pagerHovered by remember { mutableStateOf(false) }
+    val pagerScope = rememberCoroutineScope()
+    Box(
+        modifier = modifier.then(
+            if (mouseDialect) {
+                Modifier.pointerInput(totalItems) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            when (ev.type) {
+                                PointerEventType.Enter -> pagerHovered = true
+                                PointerEventType.Exit -> pagerHovered = false
+                                PointerEventType.Scroll -> {
+                                    val d = ev.changes.firstOrNull()?.scrollDelta
+                                    if (d != null && totalItems > 1 &&
+                                        kotlin.math.abs(d.x) > kotlin.math.abs(d.y)
+                                    ) {
+                                        ev.changes.forEach { it.consume() }
+                                        val dir = if (d.x > 0f) 1 else -1
+                                        pagerScope.launch {
+                                            pagerState.animateScrollToPage(
+                                                pagerState.currentPage + dir,
+                                                animationSpec = tween(200),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else Modifier,
+        ),
+    ) {
         Surface(
             shape    = MaterialTheme.shapes.medium,
             color    = bgColor,
@@ -387,6 +443,7 @@ private fun CompoundSlidingPanel(
                             onSliderActivate   = onSliderActivate,
                             onLongPress        = onLongPress,
                             onManualEntry      = onManualEntry,
+                            onStringEntry      = onStringEntry,
                             onTimerTap    = { onTimerTap(item.metric.id) },
                             onTimerStart  = { targetMs -> onTimerStart(item.metric.id, targetMs) },
                             onTimerStop   = { onTimerStop(item.metric.id) },
@@ -400,6 +457,7 @@ private fun CompoundSlidingPanel(
                             onViewData     = { onViewMetric(item.metric.id) },
                             onOpenNote    = onOpenNote,
                             onToggleTodo  = onToggleTodo,
+                            onToggleReminder = onToggleReminder,
                             onTakeSurvey  = onTakeSurvey,
                         )
                     }
@@ -442,6 +500,75 @@ private fun CompoundSlidingPanel(
                         }
                     }
                 }
+            }
+        }
+        if (mouseDialect && pagerHovered && totalItems > 1) {
+            // ‹ › — the mouse's swipe. Small, translucent, hover-only.
+            // Flips use a QUICK tween, not the default spring — an arrow
+            // click must answer NOW; the lazy wind-up read as latency.
+            fun flip(dir: Int) {
+                pagerScope.launch {
+                    pagerState.animateScrollToPage(
+                        pagerState.currentPage + dir,
+                        animationSpec = tween(200),
+                    )
+                }
+            }
+            // Hovering an ARROW (just the arrow, never the whole panel)
+            // makes the plain vertical wheel page between the panel's
+            // elements — and it cannot collide with the grid's scroll,
+            // because the pointer is on the arrow (Jim).
+            val arrowScroll = Modifier.pointerInput(totalItems) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val e = awaitPointerEvent()
+                        if (e.type != PointerEventType.Scroll) continue
+                        val d = e.changes.firstOrNull()?.scrollDelta ?: continue
+                        val dir = when {
+                            d.y > 0f || d.x > 0f -> 1
+                            d.y < 0f || d.x < 0f -> -1
+                            else -> 0
+                        }
+                        if (dir != 0) {
+                            e.changes.forEach { it.consume() }
+                            flip(dir)
+                        }
+                    }
+                }
+            }
+            Box(
+                Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(start = 2.dp)
+                    .size(18.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.6f))
+                    .then(arrowScroll)
+                    .clickable { flip(-1) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    "\u2039",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            Box(
+                Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 2.dp)
+                    .size(18.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.6f))
+                    .then(arrowScroll)
+                    .clickable { flip(1) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    "\u203a",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
             }
         }
     }
@@ -516,11 +643,18 @@ internal fun CompoundFrontFace(
     )
     val contentColor = contrastingContentColor(bgColor)
 
+    // PRESS CUE (Mouse dialect only — see BooleanPanelContent): the folder
+    // overlay can only open after the double-click window settles, so the
+    // click acknowledges itself on the DOWN instead of leaving a still panel.
+    val frontPressCue = LocalPointerDialect.current == PointerDialect.Mouse
+    var frontPressed by remember { mutableStateOf(false) }
+
     Surface(
         shape    = MaterialTheme.shapes.medium,
         color    = bgColor,
         modifier = modifier.fillMaxSize()
             .panelGestures(key = panelWithMetrics.panel.id to "front") { event ->
+                if (frontPressCue) frontPressed = event is PanelGestureEvent.Down
                 when (event) {
                     is PanelGestureEvent.Tap      -> onTap()
                     is PanelGestureEvent.EditMode -> onLongPress()
@@ -796,7 +930,10 @@ internal fun CompoundFrontFace(
                         .background(Brush.verticalGradient(listOf(Color.Transparent, bgColor))),
                 )
             }
-
+            val cueAlpha by pressCueAlpha(frontPressed)
+            if (cueAlpha > 0f) {
+                Box(Modifier.fillMaxSize().background(contentColor.copy(alpha = cueAlpha)))
+            }
         }
     }
 }
@@ -820,6 +957,7 @@ internal fun SingleMetricPanel(
     onSliderActivate: (metricId: Long, value: Float, min: Float, max: Float, isInteger: Boolean, unit: String) -> Unit,
     onLongPress: () -> Unit,
     onManualEntry: (metricId: Long, isInteger: Boolean, unit: String, current: String) -> Unit = { _, _, _, _ -> },
+    onStringEntry: ((metricId: Long, label: String) -> Unit)? = null,
     onTimerTap   : () -> Unit = {},
     onTimerStart : (Long?) -> Unit = {},
     onTimerStop  : () -> Unit = {},
@@ -838,6 +976,7 @@ internal fun SingleMetricPanel(
     goalSaturation   : Float? = null,
     onOpenNote: (metricId: Long) -> Unit = {},
     onToggleTodo: (metricId: Long, lineIndex: Int) -> Unit = { _, _ -> },
+    onToggleReminder: (metricId: Long, index: Int) -> Unit = { _, _ -> },
     onTakeSurvey: (surveyId: Long) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -918,6 +1057,16 @@ internal fun SingleMetricPanel(
                 modifier        = modifier,
             )
 
+        PanelInputType.REMINDER ->
+            ReminderPanelContent(
+                metric         = metric,
+                recentlyLogged = recentlyLogged,
+                onToggleItem   = { index -> onToggleReminder(metric.id, index) },
+                onViewData     = onViewData,
+                onLongPress    = onLongPress,
+                modifier       = modifier,
+            )
+
         PanelInputType.INTEGER -> {
             IntegerPanelContent(
                     metric             = metric,
@@ -954,6 +1103,7 @@ internal fun SingleMetricPanel(
                 onLogString    = { text -> onLogString(metric.id, text) },
                 onLongPress    = onLongPress,
                 onViewData     = onViewData,
+                onRequestInput = onStringEntry?.let { host -> { host(metric.id, metric.label()) } },
                 modifier       = modifier,
             )
 

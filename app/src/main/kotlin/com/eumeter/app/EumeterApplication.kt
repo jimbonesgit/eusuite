@@ -43,6 +43,7 @@ class EumeterApplication : Application() {
     @Inject lateinit var panelRepository: PanelRepository
     @Inject lateinit var timeKeeper: TimeKeeper
     @Inject lateinit var alarmEngine: AlarmEngine
+    @Inject lateinit var reminderEngine: com.eumeter.app.data.time.ReminderEngine
     @Inject lateinit var syncDao: com.eumeter.app.data.local.dao.SyncDao
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -173,6 +174,7 @@ class EumeterApplication : Application() {
         appScope.launch {
             timeKeeper.restore()
             alarmEngine.restore()
+            runCatching { reminderEngine.rescheduleAll() }
         }
         // Any metric change (create/edit/archive/delete) can change what should
         // ring when — re-arm from the source of truth, debounced.
@@ -180,6 +182,7 @@ class EumeterApplication : Application() {
             metricRepository.observeActive().collectLatest {
                 delay(500L)
                 runCatching { alarmEngine.rescheduleAll() }
+                runCatching { reminderEngine.rescheduleAll() }
             }
         }
         // Keep home-screen Panel widgets in sync: re-render on any entry or

@@ -50,6 +50,12 @@ The chooser never looks ahead or "races" timers. At every event we ask one
 question: *given the time-since-down and the max drift seen so far, which
 state are we in right now?* The state may only advance, never go back.
 
+One informational event sits outside the graph: **`Down`** fires the moment
+the primary pointer lands, before the machine can know what the gesture
+will become. It exists solely for immediate press feedback (the mouse
+dialect's press tint) — it carries no semantics, is always followed by
+exactly one terminal event, and ignoring it loses nothing.
+
 ---
 
 ## 2. The hard cases (the whole reason this spec exists)
