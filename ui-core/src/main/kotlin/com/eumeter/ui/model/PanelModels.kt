@@ -97,6 +97,8 @@ data class PanelBox(
     val positionInParent: Int = 0,
     /** Room this panel belongs to; null = the main home grid. */
     val roomId: Long? = null,
+    /** Drawer surface this panel sits on (FILING_CABINET_SPEC.md §3); null = the record's home grid. */
+    val drawerUid: String? = null,
 )
 
 /**
@@ -162,6 +164,14 @@ fun PanelWithContent.allMetricIds(): Set<Long> =
 /** All metric IDs across top-level panels, including all nested children. */
 fun List<PanelWithContent>.allMetricIds(): Set<Long> =
     flatMap { it.allMetricIds() }.toHashSet()
+
+/** Drawer identity for a drawer/cabinet door panel (FILING_CABINET_SPEC.md §10). */
+data class DrawerDoorInfo(
+    val name: String,
+    /** Notes and drawers inside, when known. */
+    val count: Int? = null,
+    val isCabinet: Boolean = false,
+)
 
 /** Room identity for a door panel. */
 data class RoomDoorInfo(

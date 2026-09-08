@@ -57,6 +57,10 @@ object MergeCore {
         "annotations"     to listOf("id", "entryKind", "entryId"),
         "rooms"           to listOf("id", "createdAt"),
         "roomSessions"    to listOf("id", "roomId", "startedAt"),
+        // Filing cabinets and drawers (FILING_CABINET_SPEC.md §3): born with
+        // uids, so the legacy key never decides anything; default cabinets
+        // carry DERIVED uids and converge across devices by uid alone.
+        "drawers"         to listOf("id", "createdAt"),
         "goalExprHistory"      to listOf("id", "metricId", "effectiveFrom"),
         "panelGoalExprHistory" to listOf("id", "panelId", "effectiveFrom"),
         // Device-name registry: one row per writer (uid = writerId), LWW on

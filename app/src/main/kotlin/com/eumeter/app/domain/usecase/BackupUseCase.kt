@@ -70,6 +70,8 @@ class BackupUseCase @Inject constructor(
     private val panelDao: PanelDao,
     private val tagDao: TagDao,
     private val surveyDao: SurveyDao,
+    private val drawerDao: com.eumeter.app.data.local.dao.DrawerDao,
+    private val repairCabinets: RepairCabinetsUseCase,
     private val goalExprHistoryDao: com.eumeter.app.data.local.dao.GoalExprHistoryDao,
     private val syncDao: com.eumeter.app.data.local.dao.SyncDao,
     private val syncIngest: SyncIngestUseCase,
@@ -303,6 +305,7 @@ class BackupUseCase @Inject constructor(
             answers = surveyDao.getAllAnswers(),
             surveyVersions = surveyDao.getAllVersions(),
             displayNames = emptyMap(),
+            drawers = drawerDao.getAllForBackup(),
         )
         val out = mutableListOf<Pair<String, org.json.JSONObject>>()
         for (table in MergeCore.MERGE_IDENTITY.keys) {
@@ -493,6 +496,10 @@ class BackupUseCase @Inject constructor(
                         // all rooms — user-removed doors stay removed); panels
                         // for arrived metrics via the archive invariant.
                         if (r.newRoomIds.isNotEmpty()) runCatching { repairMissingDoors(r.newRoomIds) }
+                        // Filing: arrived notes get their filing panels,
+                        // arrived cabinets/drawers their doors — scoped to
+                        // what arrived, like room doors.
+                        runCatching { repairCabinets(newDrawerIds = r.newDrawerIds) }
                         runCatching { repairArchiveInvariant() }
                         // Screens that hold text stable (the note editor) get
                         // an explicit nudge; everything Room-observed refreshes
@@ -853,6 +860,7 @@ class BackupUseCase @Inject constructor(
         answers: List<AnswerEntity>,
         surveyVersions: List<SurveyVersionEntity>,
         displayNames: Map<Long, String?>,
+        drawers: List<com.eumeter.app.data.local.entity.DrawerEntity> = emptyList(),
     ): JSONObject {
         // ── Sync fields (SYNC_ENGINE_SPEC.md §3–4) ───────────────────────
         // Every synced row exports uid/updatedAt/writerId, and every
@@ -999,6 +1007,9 @@ class BackupUseCase @Inject constructor(
                         put("inputType", m.inputType)
                         put("surveyId", m.surveyId ?: JSONObject.NULL)
                         put("config", m.config ?: JSONObject.NULL)
+                        // Filing: the drawer is already a uid inside config;
+                        // lifted to the row so scoping never parses config.
+                        ref("drawerUid", com.eumeter.app.domain.model.Filing.drawerUidOf(m.config))
                         put("unit", m.unit ?: JSONObject.NULL)
                         put("icon", m.icon ?: JSONObject.NULL)
                         put("completeColorHex", m.completeColorHex ?: JSONObject.NULL)
@@ -1189,6 +1200,20 @@ class BackupUseCase @Inject constructor(
                     })
                 }
             })
+            // FILING CABINETS: cabinets and drawers, refs verbatim (uids).
+            put("drawers", JSONArray().also { arr ->
+                drawers.forEach { d ->
+                    arr.put(JSONObject().apply {
+                        put("id", d.id)
+                        put("name", d.name)
+                        put("parentUid", d.parentUid ?: JSONObject.NULL)
+                        put("roomUid", d.roomUid ?: JSONObject.NULL)
+                        put("createdAt", d.createdAt)
+                        put("deletedAt", d.deletedAt ?: JSONObject.NULL)
+                        sync(d.uid, d.updatedAt, d.writerId)
+                    })
+                }
+            })
             put("roomSessions", JSONArray().also { arr ->
                 roomSessions.forEach { rs ->
                     arr.put(JSONObject().apply {
@@ -1282,6 +1307,7 @@ class BackupUseCase @Inject constructor(
                             put("positionInParent", p.positionInParent)
                             put("roomId", p.roomId ?: JSONObject.NULL)
                             ref("roomUid", p.roomId?.let { roomUidOf[it] })
+                            put("drawerUid", p.drawerUid ?: JSONObject.NULL)
                             val doorRoomId = runCatching {
                                 JSONObject(p.displayConfig).optLong("roomDoorFor", -1L)
                             }.getOrDefault(-1L)
@@ -1340,6 +1366,7 @@ class BackupUseCase @Inject constructor(
                                     put("parentPanelId", p.parentPanelId ?: JSONObject.NULL)
                                     put("positionInParent", p.positionInParent)
                                     ref("roomUid", roomUid)
+                                    put("drawerUid", p.drawerUid ?: JSONObject.NULL)
                                     val doorRoomId = runCatching {
                                         JSONObject(p.displayConfig).optLong("roomDoorFor", -1L)
                                     }.getOrDefault(-1L)
@@ -1573,7 +1600,7 @@ class BackupUseCase @Inject constructor(
         }
 
         var healedDuplicates = 0
-        for (dirName in listOf("quick-notes", "standing-notes", "audio", "exports", "rooms", "journal")) {
+        for (dirName in listOf("quick-notes", "standing-notes", "cabinets", "audio", "exports", "rooms", "journal")) {
             if (rootFilesNow.count { it.isDirectory && it.name == dirName } > 1) {
                 runCatching { findOrCreateDirectory(cr, root, rootFilesNow, dirName) }
                 changedPaths += "$dirName/ (healed duplicate)"
@@ -1651,6 +1678,7 @@ class BackupUseCase @Inject constructor(
         val goalHistoryM = goalExprHistoryDao.getAllMetricHistoryForBackup()
         val goalHistoryP = goalExprHistoryDao.getAllPanelHistoryForBackup()
         val allRooms     = roomDao.getAllRoomsForBackup()
+        val allDrawers   = drawerDao.getAllForBackup()
         val roomSessions = roomDao.getAllSessionsForBackup()
         val panels       = panelDao.getAllPanelsSuspend()
         val panelMetrics = panelDao.getAllPanelMetricsSuspend()
@@ -1771,7 +1799,10 @@ class BackupUseCase @Inject constructor(
         // disagree about what a room owns or what its folder is called.
         val liveRoomsById = allRooms.filter { it.deletedAt == null }.associateBy { it.id }
         val roomOwned: Map<Long, Long> =
-            RoomSyncSupport.roomOwned(panels, panelMetrics, metrics, liveRoomsById.values)
+            RoomSyncSupport.roomOwned(
+                panels, panelMetrics, metrics, liveRoomsById.values,
+                drawers = allDrawers.filter { it.deletedAt == null },
+            )
         val sessionRoomId: Map<Long, Long> = roomSessions.associate { it.id to it.roomId }
         val roomDirNames: Map<Long, String> = RoomSyncSupport.roomDirNames(liveRoomsById.values)
         // Lazy room folders (created only when a room has something to hold).
@@ -1822,6 +1853,7 @@ class BackupUseCase @Inject constructor(
             panelMetrics = panelMetrics, surveys = surveys,
             questions = questions, responses = responses, answers = answers,
             surveyVersions = surveyVersions, displayNames = displayNames,
+            drawers = allDrawers,
         )
 
         // (dataJsonCopies/parsedCopies were read before the ingest step —
@@ -2093,44 +2125,73 @@ class BackupUseCase @Inject constructor(
         }
         mark("journal")
 
-        // ── Readable projections (standing-notes/ + exports/) ────────────
-        // Derived, disposable views of the database — regenerated wholesale on
-        // every backup so app-side edits, renames and deletions propagate. The
-        // app owns both folders: anything it didn't generate this run is
-        // pruned. The machine records (main data.json + each room's own
-        // record) are the source; these are read-only conveniences and are
-        // never read back.
-        //   standing-notes/ — every NOTE metric (standing note) as a real markdown file, always.
+        // ── Readable projections (cabinets/ + exports/) ──────────────────
+        // Derived, disposable views of the database — regenerated on every
+        // backup so app-side edits, renames, moves and deletions propagate.
+        // The machine records (main data.json + each room's own record) are
+        // the source; these are read-only conveniences and are never read
+        // back (FILING_CABINET_SPEC.md §3: the switch from Obsidian is
+        // one-way).
+        //   cabinets/<cabinet>/<drawer>/…/<note>.md — every standing note,
+        //                where it is FILED. The folder tree mirrors the
+        //                drawers, so the record reads like the vault it was.
         //   exports/   — metrics with the "exportAsFile" config flag, as a
         //                dated .md log (text-like) or .csv (numeric / survey).
-        val standingNotesDir = findOrCreateDirectory(cr, root, rootFilesHealed, "standing-notes")
-        val exportsDir       = findOrCreateDirectory(cr, root, rootFilesHealed, "exports")
+        // The cabinet folders also hold the user's own files (attachments
+        // an import copied in), so pruning there is MANIFEST-DRIVEN: only a
+        // file this app wrote under a name it no longer writes is removed.
+        val exportsDir = findOrCreateDirectory(cr, root, rootFilesHealed, "exports")
+        val liveDrawers = allDrawers.filter { it.deletedAt == null }
+        val roomIdByUid = liveRoomsById.values.associate { it.uid to it.id }
 
         val entriesByMetric = liveEntries.groupBy { it.metricId }
-        val documentFiles = linkedMapOf<String, String>()
+        // (room id or null, directory segments under that record) → files.
+        val cabinetFiles = linkedMapOf<Pair<Long?, List<String>>, LinkedHashMap<String, String>>()
         val exportFiles   = linkedMapOf<String, String>()
         // Room-owned metrics project INTO their room's folder. Their old
         // copies in the general folders stop being expected and are pruned —
         // the content is data.json-derived and rewritten inside the room, so
         // the move loses nothing.
-        val roomDocumentFiles = mutableMapOf<Long, LinkedHashMap<String, String>>()
         val roomExportFiles   = mutableMapOf<Long, LinkedHashMap<String, String>>()
+
+        // A drawer's folder segment: its sanitised name, suffixed with the
+        // id only when a sibling sanitises to the same thing (names are
+        // unique among siblings, but "a/b" and "a b" both become "a b").
+        val segmentOf = mutableMapOf<String, String>()
+        fun segmentFor(d: com.eumeter.app.data.local.entity.DrawerEntity): String =
+            segmentOf.getOrPut(d.uid) { CabinetFolders.segmentFor(d, liveDrawers) }
+        val defaultCabinetSegment = com.eumeter.app.domain.sync.CabinetPaths
+            .segment(com.eumeter.app.domain.sync.SyncStamp.DEFAULT_CABINET_NAME)
 
         for (metric in liveMetrics) {
             val metricEntries = entriesByMetric[metric.id].orEmpty()
             val metricRoomId  = roomOwned[metric.id]?.takeIf { liveRoomsById.containsKey(it) }
-            val docTarget = if (metricRoomId != null)
-                roomDocumentFiles.getOrPut(metricRoomId) { linkedMapOf() } else documentFiles
             val expTarget = if (metricRoomId != null)
                 roomExportFiles.getOrPut(metricRoomId) { linkedMapOf() } else exportFiles
             if (metric.inputType == Metric.InputType.NOTE.name ||
                 metric.inputType == Metric.InputType.TODO.name
             ) {
-                // NOTE metrics (standing notes) skip the opt-in: they are markdown documents the
-                // user wrote — keeping them only inside a JSON string hides
-                // the user's own prose from them.
-                val name = projectionFilename(metric.name, metric.id, "md", docTarget.keys)
-                docTarget[name] = noteDocument(metric, metricEntries, displayDateFmt)
+                if (metric.isArchived) continue
+                // Standing notes skip the opt-in: they are markdown documents
+                // the user wrote — keeping them only inside a JSON string
+                // hides the user's own prose from them.
+                val chain = com.eumeter.app.domain.model.Filing.drawerUidOf(metric.config)
+                    ?.let { RoomSyncSupport.drawerPath(it, liveDrawers) }.orEmpty()
+                val target: Pair<Long?, List<String>> = if (chain.isNotEmpty()) {
+                    val cabinet = chain.first()
+                    val rid = cabinet.roomUid?.let { roomIdByUid[it] }
+                    // A cabinet of a room this device does not hold live
+                    // has no folder here — its record's device projects it.
+                    if (cabinet.roomUid != null && rid == null) continue
+                    rid to (listOf(com.eumeter.app.domain.sync.CabinetPaths.ROOT) + chain.map { segmentFor(it) })
+                } else {
+                    // Unfiled or broken chain: the record's default cabinet
+                    // folder, so nothing the user wrote goes unprojected.
+                    metricRoomId to listOf(com.eumeter.app.domain.sync.CabinetPaths.ROOT, defaultCabinetSegment)
+                }
+                val files = cabinetFiles.getOrPut(target) { linkedMapOf() }
+                val name = projectionFilename(metric.name, metric.id, "md", files.keys)
+                files[name] = noteDocument(metric, metricEntries, displayDateFmt)
                 continue
             }
             if (!configFlag(metric.config, "exportAsFile")) continue
@@ -2154,38 +2215,110 @@ class BackupUseCase @Inject constructor(
             }
         }
 
-        pruneProjections(standingNotesDir, documentFiles.keys)
-        pruneProjections(exportsDir, exportFiles.keys)
-        val documentsListing = standingNotesDir.listFiles()
-        val exportsListing   = exportsDir.listFiles()
-        documentFiles.forEach { (name, content) ->
-            if (writeTextFile(cr, standingNotesDir, name, content, listing = documentsListing, dirName = "standing-notes", disposable = true)) {
-                filesWritten++
-                changedPaths += "standing-notes/$name"
+        // Cabinet folders: found-or-created one segment at a time, each
+        // listing taken once per run. Keyed by record + path.
+        val cabinetDirCache = mutableMapOf<String, DocumentFile?>()
+        fun cabinetDir(rid: Long?, segments: List<String>, create: Boolean): DocumentFile? {
+            val key = "$rid|${segments.joinToString("/")}"
+            cabinetDirCache[key]?.let { return it }
+            if (cabinetDirCache.containsKey(key) && !create) return null
+            val base: DocumentFile = (if (rid == null) root else roomDirOf(rid)) ?: return null
+            var cur = base
+            var curListing: Array<DocumentFile> = if (rid == null) rootFilesHealed else base.listFiles()
+            for (seg in segments) {
+                val found = curListing.firstOrNull { it.isDirectory && it.name == seg }
+                cur = found ?: if (create) {
+                    runCatching { findOrCreateDirectory(cr, cur, curListing, seg) }.getOrNull()
+                        ?: return null.also { cabinetDirCache[key] = null }
+                } else return null
+                curListing = cur.listFiles()
+            }
+            cabinetDirCache[key] = cur
+            return cur
+        }
+        fun cabinetLabel(rid: Long?, segments: List<String>): String? {
+            val path = segments.joinToString("/")
+            if (rid == null) return path
+            val label = roomDirNames[rid] ?: return null
+            return "rooms/$label/$path"
+        }
+
+        val expectedCabinetKeys = mutableSetOf<String>()
+        cabinetFiles.forEach { (target, files) ->
+            val (rid, segments) = target
+            val label = cabinetLabel(rid, segments) ?: return@forEach
+            val dir = cabinetDir(rid, segments, create = true) ?: return@forEach
+            val listing = dir.listFiles()
+            files.forEach { (name, content) ->
+                expectedCabinetKeys += "$label/$name"
+                if (writeTextFile(cr, dir, name, content, listing = listing, dirName = label, disposable = true)) {
+                    filesWritten++
+                    changedPaths += "$label/$name"
+                }
             }
         }
+        // Manifest-driven prune: a projection this app wrote under a cabinet
+        // path it no longer writes (the note moved, was renamed, archived or
+        // deleted) is removed — and nothing else in those folders is touched.
+        manifest?.let { mf ->
+            val stale = mf.entries.keys.filter { key ->
+                (key.startsWith("cabinets/") || key.contains("/cabinets/")) && key !in expectedCabinetKeys
+            }
+            for (key in stale) {
+                val pinned = mf.entries[key]?.third
+                val deleted = runCatching {
+                    val doc = pinned?.let { DocumentFile.fromSingleUri(context, Uri.parse(it)) }
+                    if (doc != null && doc.exists()) doc.delete() else {
+                        // No pin: walk to the folder without creating anything.
+                        val name = key.substringAfterLast('/')
+                        val dirPath = key.substringBeforeLast('/')
+                        val (rid, segs) = if (dirPath.startsWith("rooms/")) {
+                            val label = dirPath.removePrefix("rooms/").substringBefore("/cabinets/")
+                            val ridFound = roomDirNames.entries.firstOrNull { it.value == label }?.key
+                            ridFound to dirPath.substringAfter("$label/").split('/')
+                        } else null to dirPath.split('/')
+                        val dir = if (rid == null && dirPath.startsWith("rooms/")) null
+                            else cabinetDir(rid, segs, create = false)
+                        dir?.listFiles()?.filter { it.name == name && !it.isDirectory }
+                            ?.all { it.delete() } ?: true
+                    }
+                }.getOrDefault(false)
+                if (deleted) {
+                    mf.entries.remove(key)
+                    diag("CABINET pruned stale projection $key")
+                }
+            }
+        }
+        // Retire the pre-cabinet folders: standing-notes/ at the top level
+        // and inside each room held only regenerated projections, all of
+        // which now live under cabinets/. Emptied, then removed.
+        fun retireStandingNotes(parent: DocumentFile, listing: Array<DocumentFile>, label: String) {
+            val legacy = listing.firstOrNull { it.isDirectory && it.name == "standing-notes" } ?: return
+            runCatching {
+                pruneProjections(legacy, emptySet())
+                if (legacy.listFiles().isEmpty()) legacy.delete()
+                manifest?.entries?.keys?.filter { it.startsWith("$label/") }
+                    ?.forEach { manifest?.entries?.remove(it) }
+                diag("CABINET retired $label/")
+            }
+        }
+        retireStandingNotes(root, rootFilesHealed, "standing-notes")
+        roomDirCache.forEach { (rid, dir) ->
+            val label = roomDirNames[rid] ?: return@forEach
+            if (dir != null) retireStandingNotes(dir, dir.listFiles(), "rooms/$label/standing-notes")
+        }
+
+        pruneProjections(exportsDir, exportFiles.keys)
+        val exportsListing   = exportsDir.listFiles()
         exportFiles.forEach { (name, content) ->
             if (writeTextFile(cr, exportsDir, name, content, listing = exportsListing, dirName = "exports", disposable = true)) {
                 filesWritten++
                 changedPaths += "exports/$name"
             }
         }
-        // Room projections — the room's own standing-notes/ and exports/.
-        (roomDocumentFiles.keys + roomExportFiles.keys).distinct().forEach { rid ->
+        // Room projections — the room's own exports/.
+        roomExportFiles.keys.forEach { rid ->
             val label = roomDirNames[rid] ?: return@forEach
-            roomDocumentFiles[rid]?.takeIf { it.isNotEmpty() }?.let { files ->
-                val dir = roomSubDir(rid, "standing-notes") ?: return@let
-                pruneProjections(dir, files.keys)
-                val listing = dir.listFiles()
-                files.forEach { (name, content) ->
-                    if (writeTextFile(cr, dir, name, content, listing = listing,
-                            dirName = "rooms/$label/standing-notes", disposable = true)
-                    ) {
-                        filesWritten++
-                        changedPaths += "rooms/$label/standing-notes/$name"
-                    }
-                }
-            }
             roomExportFiles[rid]?.takeIf { it.isNotEmpty() }?.let { files ->
                 val dir = roomSubDir(rid, "exports") ?: return@let
                 pruneProjections(dir, files.keys)

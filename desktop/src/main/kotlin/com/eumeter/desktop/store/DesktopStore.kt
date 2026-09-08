@@ -296,7 +296,7 @@ class DesktopStore(
         T.PULSES, T.NOTES, T.HUES, T.AUDIO,
         T.METRICS, T.ENTRIES, T.TAGS,
         T.SURVEYS, T.RESPONSES,
-        T.ANNOTATIONS, T.ROOMS,
+        T.ANNOTATIONS, T.ROOMS, T.DRAWERS,
     )
 
     /** How many live rows [writerId] wrote, per table. Empty = nothing. */

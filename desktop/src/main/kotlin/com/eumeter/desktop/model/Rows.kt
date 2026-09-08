@@ -74,4 +74,8 @@ object T {
     /** The tag vocabulary — an ordinary uid-keyed table since the phone's
      *  v35; before that its rows had no identity and could not sync. */
     const val TAGS = "tags"
+
+    /** Filing cabinets and drawers (FILING_CABINET_SPEC.md §3): a
+     *  parentless row is a cabinet; notes file into drawers by uid. */
+    const val DRAWERS = "drawers"
 }

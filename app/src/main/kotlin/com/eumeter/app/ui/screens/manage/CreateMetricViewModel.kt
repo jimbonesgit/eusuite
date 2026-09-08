@@ -182,6 +182,7 @@ class CreateMetricViewModel @Inject constructor(
     private val roomDao         : RoomDao,
     private val activeRoomStore : ActiveRoomStore,
     private val surveyRepository: SurveyRepository,
+    private val repairCabinets  : com.eumeter.app.domain.usecase.RepairCabinetsUseCase,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -304,7 +305,8 @@ class CreateMetricViewModel @Inject constructor(
                     panelRepository.insertPanel(
                         panel     = Panel(gridCol = col, gridRow = row, gridColSpan = 2, gridRowSpan = 2, displayConfig = displayConfig,
                                           gridPage = activeRoomStore.currentPage.value,
-                                          roomId = activeRoomStore.activeRoomId.value),
+                                          roomId = activeRoomStore.activeRoomId.value,
+                                          drawerUid = activeRoomStore.activeDrawerUid.value),
                         metricIds = emptyList(),
                     )
                     _uiState.value = _uiState.value.copy(isSaving = false, savedSuccessfully = true)
@@ -385,6 +387,7 @@ class CreateMetricViewModel @Inject constructor(
                                 .toString(),
                             gridPage = activeRoomStore.currentPage.value,
                             roomId  = activeRoomStore.activeRoomId.value,
+                            drawerUid = activeRoomStore.activeDrawerUid.value,
                         ),
                         metricIds = emptyList(),
                     )
@@ -406,7 +409,8 @@ class CreateMetricViewModel @Inject constructor(
                         panelRepository.insertPanel(
                             panel     = Panel(gridCol = col, gridRow = row, gridColSpan = 2, gridRowSpan = 2,
                                               gridPage = activeRoomStore.currentPage.value,
-                                              roomId = activeRoomStore.activeRoomId.value),
+                                              roomId = activeRoomStore.activeRoomId.value,
+                                          drawerUid = activeRoomStore.activeDrawerUid.value),
                             metricIds = listOf(surveyMetric.id),
                         )
                         _uiState.value = _uiState.value.copy(isSaving = false, savedSuccessfully = true)
@@ -428,7 +432,21 @@ class CreateMetricViewModel @Inject constructor(
                         return@launch
                     }
                 }
-                val config = buildConfig(state)
+                val builtConfig = buildConfig(state)
+                // FILING (FILING_CABINET_SPEC.md §3): every standing note has
+                // a drawer — the one you are standing in, else the record's
+                // default cabinet. The panel created below is then the
+                // filing panel (in a drawer) or a window (on home), and the
+                // repair supplies the filing panel for the window case.
+                val config = if (state.inputType.isNoteLike) {
+                    val drawer = activeRoomStore.activeDrawerUid.value ?: run {
+                        val room = activeRoomStore.activeRoomId.value
+                            ?.let { roomDao.getRoomById(it) }?.takeIf { it.deletedAt == null }
+                        if (room != null) com.eumeter.app.domain.sync.SyncStamp.defaultCabinetUid(room.uid)
+                        else com.eumeter.app.domain.sync.SyncStamp.HOME_CABINET_UID
+                    }
+                    com.eumeter.app.domain.model.Filing.file(builtConfig, drawer)
+                } else builtConfig
                 // INTEGER = no decimal precision; NUMERIC = allows decimals.
                 // accumulate is now stored separately in config, orthogonal to storage type.
                 val effectiveInputType = if (
@@ -466,11 +484,15 @@ class CreateMetricViewModel @Inject constructor(
                     panelRepository.insertPanel(
                         panel     = Panel(gridCol = col, gridRow = row, gridColSpan = 2, gridRowSpan = 2,
                                           gridPage = activeRoomStore.currentPage.value,
-                                          roomId = activeRoomStore.activeRoomId.value),
+                                          roomId = activeRoomStore.activeRoomId.value,
+                                          drawerUid = activeRoomStore.activeDrawerUid.value),
                         metricIds = listOf(metricId),
                     )
                 }
 
+                if (state.inputType.isNoteLike && activeRoomStore.activeDrawerUid.value == null) {
+                    runCatching { repairCabinets() }
+                }
                 _uiState.value = _uiState.value.copy(isSaving = false, savedSuccessfully = true)
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(isSaving = false, error = e.message)
@@ -485,7 +507,10 @@ class CreateMetricViewModel @Inject constructor(
         // user isn't watching.
         val page = activeRoomStore.currentPage.value
         val existing = panelRepository.observePanelsWithMetrics().first()
-            .filter { it.panel.gridPage == page && it.panel.roomId == activeRoomStore.activeRoomId.value }
+            .filter {
+                it.panel.gridPage == page && it.panel.roomId == activeRoomStore.activeRoomId.value &&
+                    it.panel.drawerUid == activeRoomStore.activeDrawerUid.value
+            }
         val occupied = buildSet<Pair<Int, Int>> {
             existing.forEach { pwm ->
                 for (r in 0 until pwm.panel.gridRowSpan)

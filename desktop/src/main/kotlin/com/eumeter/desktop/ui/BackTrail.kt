@@ -24,8 +24,10 @@ package com.eumeter.desktop.ui
  */
 class BackTrail(private val limit: Int = 32) {
 
-    /** A place is the tab plus the room key it was seen in (null = main). */
-    data class Place(val tab: Tab, val roomKey: String?)
+    /** A place is the tab plus the room key it was seen in (null = main),
+     *  and the drawer whose surface was open there (null = the room's or
+     *  home's own grid) — FILING_CABINET_SPEC.md §8. */
+    data class Place(val tab: Tab, val roomKey: String?, val drawerUid: String? = null)
 
     private val trail = ArrayDeque<Place>()
 

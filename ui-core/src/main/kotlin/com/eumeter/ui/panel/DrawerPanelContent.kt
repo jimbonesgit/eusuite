@@ -1,0 +1,93 @@
+package com.eumeter.ui.panel
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.eumeter.ui.gesture.PanelGestureEvent
+import com.eumeter.ui.gesture.panelGestures
+import com.eumeter.ui.trackPanelOrigin
+
+/**
+ * The DOOR panel for a drawer or cabinet (FILING_CABINET_SPEC.md §10): tap
+ * to enter its surface. The room door applied to the cabinet: a cabinet's
+ * door is the vault door on its record's home; a drawer's sits on its
+ * parent's surface. Drawn as a closed drawer — a handle bar over a muted
+ * ground — so it never passes for a room or a metric.
+ */
+@Composable
+fun DrawerPanelContent(
+    drawerUid   : String,
+    name        : String,
+    /** Notes and drawers inside, when known. */
+    count       : Int?,
+    isCabinet   : Boolean,
+    onOpenDrawer: (String) -> Unit,
+    onLongPress : () -> Unit,
+    modifier    : Modifier = Modifier,
+) {
+    val ground = MaterialTheme.colorScheme.surfaceVariant
+    val ink = MaterialTheme.colorScheme.onSurfaceVariant
+    val panelOrigin = androidx.compose.runtime.remember { com.eumeter.ui.PanelOrigin() }
+    androidx.compose.material3.Surface(
+        // Squarer than every other panel: the cabinet is furniture.
+        shape    = RoundedCornerShape(6.dp),
+        color    = ground,
+        modifier = modifier
+            .fillMaxSize()
+            .trackPanelOrigin(panelOrigin)
+            .panelGestures(key = drawerUid to "drawer") { event ->
+                when (event) {
+                    is PanelGestureEvent.Tap      -> { panelOrigin.capture(); onOpenDrawer(drawerUid) }
+                    is PanelGestureEvent.EditMode -> onLongPress()
+                    else                          -> Unit
+                }
+            },
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            // The handle.
+            Box(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 8.dp)
+                    .width(if (isCabinet) 34.dp else 26.dp)
+                    .height(5.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(ink.copy(alpha = 0.55f)),
+            )
+            Column(Modifier.align(Alignment.CenterStart).padding(horizontal = 10.dp).padding(top = 6.dp)) {
+                Text(
+                    text     = name,
+                    style    = MaterialTheme.typography.bodyMedium,
+                    color    = ink,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text  = (if (isCabinet) "cabinet" else "drawer") + " ▸",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ink.copy(alpha = 0.75f),
+                )
+                if (count != null) {
+                    Text(
+                        text  = when (count) { 0 -> "empty"; 1 -> "1 item"; else -> "$count items" },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ink.copy(alpha = 0.6f),
+                    )
+                }
+            }
+        }
+    }
+}

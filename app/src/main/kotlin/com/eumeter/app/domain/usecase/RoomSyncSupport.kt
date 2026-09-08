@@ -3,6 +3,7 @@ package com.eumeter.app.domain.usecase
 import com.eumeter.app.data.local.entity.AnnotationEntity
 import com.eumeter.app.data.local.entity.AnswerEntity
 import com.eumeter.app.data.local.entity.AudioEntity
+import com.eumeter.app.data.local.entity.DrawerEntity
 import com.eumeter.app.data.local.entity.HueEntity
 import com.eumeter.app.data.local.entity.MetricEntity
 import com.eumeter.app.data.local.entity.MetricEntryEntity
@@ -40,7 +41,19 @@ object RoomSyncSupport {
         panelMetrics: List<PanelMetricEntity>,
         metrics: List<MetricEntity>,
         liveRooms: Collection<RoomEntity>,
+        drawers: Collection<DrawerEntity> = emptyList(),
     ): Map<Long, Long> {
+        // FILED NOTES: the drawer decides (FILING_CABINET_SPEC.md §3). A
+        // note's record is its drawer's record — its cabinet's room, or
+        // home — and no panel placement can override that; every panel of
+        // it elsewhere is a window. Decided first, so the placement walk
+        // below never gets a say for these metrics.
+        val roomIdByUid = liveRooms.associate { it.uid to it.id }
+        val filed: Map<Long, Long?> = metrics.mapNotNull { m ->
+            val d = com.eumeter.app.domain.model.Filing.drawerUidOf(m.config) ?: return@mapNotNull null
+            val cabinet = cabinetOf(d, drawers) ?: return@mapNotNull null
+            m.id to cabinet.roomUid?.let { roomIdByUid[it] }
+        }.toMap()
         val panelById = panels.associateBy { it.id }
         fun roomOfPanel(panelId: Long): Long? {
             var next = panelById[panelId]
@@ -60,13 +73,42 @@ object RoomSyncSupport {
             runCatching { JSONObject(r.config).optLong("startSurveyId", -1L) }.getOrDefault(-1L)
                 .takeIf { it > 0 }?.let { it to r.id }
         }.toMap()
-        return panelMetrics
+        val placed = panelMetrics
+            .filter { it.metricId !in filed }
             .mapNotNull { pm -> roomOfPanel(pm.panelId)?.let { pm.metricId to it } }
             .groupBy({ it.first }, { it.second })
             .mapValues { (_, rids) -> rids.min() } +
-            metrics.mapNotNull { m ->
+            metrics.filter { it.id !in filed }.mapNotNull { m ->
                 m.surveyId?.let { sid -> startSurveyRoom[sid]?.let { m.id to it } }
             }
+        val filedInRooms = filed.mapNotNull { (id, rid) -> rid?.let { id to it } }.toMap()
+        return placed + filedInRooms
+    }
+
+    /** The cabinet (parentless drawer) a drawer chains up to, or null if broken. */
+    fun cabinetOf(drawerUid: String, drawers: Collection<DrawerEntity>): DrawerEntity? {
+        val byUid = drawers.associateBy { it.uid }
+        var cur = byUid[drawerUid] ?: return null
+        var hops = 0
+        while (cur.parentUid != null) {
+            if (hops++ >= 32) return null
+            cur = byUid[cur.parentUid] ?: return null
+        }
+        return cur
+    }
+
+    /** Drawer chain from the cabinet down to [drawerUid], inclusive; empty if broken. */
+    fun drawerPath(drawerUid: String, drawers: Collection<DrawerEntity>): List<DrawerEntity> {
+        val byUid = drawers.associateBy { it.uid }
+        val out = ArrayDeque<DrawerEntity>()
+        var cur = byUid[drawerUid] ?: return emptyList()
+        var hops = 0
+        while (true) {
+            out.addFirst(cur)
+            val p = cur.parentUid ?: return out.toList()
+            if (hops++ >= 32) return emptyList()
+            cur = byUid[p] ?: return emptyList()
+        }
     }
 
     /**
@@ -220,6 +262,7 @@ object RoomSyncSupport {
         val versions: List<SurveyVersionEntity>,
         val annotations: List<AnnotationEntity>,
         val goalHist: List<MetricGoalExprHistoryEntity>,
+        val drawers: List<DrawerEntity> = emptyList(),
     )
 
     /**
@@ -272,7 +315,13 @@ object RoomSyncSupport {
                 )
             }))
             put("metrics", arr(e.metrics.map { m ->
-                row(m.uid, "surveyUid" to m.surveyId?.let { surveyUidOf[it] })
+                row(
+                    m.uid, "surveyUid" to m.surveyId?.let { surveyUidOf[it] },
+                    "drawerUid" to com.eumeter.app.domain.model.Filing.drawerUidOf(m.config),
+                )
+            }))
+            put("drawers", arr(e.drawers.map { d ->
+                row(d.uid, "parentUid" to d.parentUid, "roomUid" to d.roomUid)
             }))
             put("metricEntries", arr(e.entries.map { en ->
                 row(

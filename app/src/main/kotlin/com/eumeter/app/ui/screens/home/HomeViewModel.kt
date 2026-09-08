@@ -7,6 +7,7 @@ import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.Panel
 import com.eumeter.app.domain.model.PanelWithMetrics
 import com.eumeter.app.domain.model.allMetricIds
+import com.eumeter.app.domain.usecase.RoomSyncSupport
 import com.eumeter.app.data.local.dao.RoomDao
 import com.eumeter.app.data.local.entity.RoomEntity
 import com.eumeter.app.data.local.entity.RoomSessionEntity
@@ -61,6 +62,10 @@ class HomeViewModel @Inject constructor(
     private val entryUndoStore: EntryUndoStore,
     private val resetMetrics: ResetMetricsUseCase,
     private val roomDao: RoomDao,
+    private val drawerDao: com.eumeter.app.data.local.dao.DrawerDao,
+    private val repairCabinets: com.eumeter.app.domain.usecase.RepairCabinetsUseCase,
+    @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context,
+    val importer: com.eumeter.app.domain.usecase.VaultImporter,
     private val activeRoomStore: ActiveRoomStore,
     private val surveyRepository: SurveyRepository,
     private val timeKeeper: com.eumeter.app.data.time.TimeKeeper,
@@ -152,7 +157,8 @@ class HomeViewModel @Inject constructor(
                                 runCatching {
                                     val cfg = JSONObject(child.panel.displayConfig)
                                     // Spacers and room doors are deliberately metric-less.
-                                    !cfg.optBoolean("spacer", false) && cfg.optLong("roomDoorFor", -1L) <= 0
+                                    !cfg.optBoolean("spacer", false) && cfg.optLong("roomDoorFor", -1L) <= 0 &&
+                                        cfg.optString("drawerDoorFor", "").isBlank()
                                 }.getOrDefault(true)
                         }
                 tops.flatMap { emptyChildren(it) }.forEach { empty ->
@@ -169,7 +175,9 @@ class HomeViewModel @Inject constructor(
         // skips the initial value, so returning to the home SCREEN (from the
         // log, manage, create flow…) never resets the viewed page/edit state.
         viewModelScope.launch {
-            activeRoomStore.activeRoomId
+            kotlinx.coroutines.flow.combine(
+                activeRoomStore.activeRoomId, activeRoomStore.activeDrawerUid,
+            ) { r, d -> r to d }
                 .drop(1)
                 .collect {
                     exitEditMode()
@@ -275,6 +283,273 @@ class HomeViewModel @Inject constructor(
     }
 
     fun dismissRoomParams() { _roomParamsRequest.value = null }
+
+    // ── Filing cabinet (FILING_CABINET_SPEC.md) ─────────────────────────────
+    // A drawer's interior is a panel surface like a room's; doors enter it,
+    // and the back stack walks out the way you came in.
+
+    val activeDrawerUid: StateFlow<String?> = activeRoomStore.activeDrawerUid
+
+    /** Live drawers and cabinets by uid. */
+    val drawers: StateFlow<Map<String, com.eumeter.app.data.local.entity.DrawerEntity>> =
+        drawerDao.observeLive()
+            .map { list -> list.associateBy { it.uid } }
+            .stateIn(viewModelScope, SharingStarted.Lazily, emptyMap())
+
+    fun enterDrawerView(drawerUid: String) {
+        viewModelScope.launch {
+            val all = drawerDao.getLive()
+            val cabinet = RoomSyncSupport.cabinetOf(drawerUid, all) ?: return@launch
+            val roomId = cabinet.roomUid?.let { ru -> roomDao.getAllRoomsForBackup().firstOrNull { it.uid == ru && it.deletedAt == null }?.id }
+            activeRoomStore.enterDrawer(drawerUid, roomId)
+        }
+    }
+
+    /** The surface a new panel lands on right now. */
+    private fun activeSurface() = com.eumeter.app.domain.usecase.Surface(
+        activeRoomStore.activeRoomId.value, activeRoomStore.activeDrawerUid.value,
+    )
+
+    /** Bottom of the current page on the active surface — the "drop it below everything" row. */
+    private suspend fun bottomRowOn(surface: com.eumeter.app.domain.usecase.Surface, page: Int): Int =
+        panelRepository.observePanelsWithMetrics().first()
+            .filter {
+                it.panel.gridPage == page && it.panel.roomId == surface.roomId &&
+                    it.panel.drawerUid == surface.drawerUid && it.panel.parentPanelId == null
+            }
+            .maxOfOrNull { it.panel.gridRow + it.panel.gridRowSpan } ?: 0
+
+    /** "New drawer" inside a drawer, "New cabinet" on a home surface: the
+     *  row, then its door on the surface you are looking at. */
+    fun createDrawer(name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isBlank()) return
+        viewModelScope.launch {
+            val parentUid = activeRoomStore.activeDrawerUid.value
+            val roomId = activeRoomStore.activeRoomId.value
+            val roomUid = if (parentUid == null) roomId?.let { roomDao.getRoomById(it)?.uid } else null
+            val siblings = drawerDao.getLive().filter {
+                it.parentUid == parentUid && (parentUid != null || it.roomUid == roomUid)
+            }
+            var finalName = trimmed
+            var n = 2
+            while (siblings.any { it.name.equals(finalName, ignoreCase = true) }) finalName = "$trimmed ·${n++}"
+            val id = drawerDao.insert(
+                com.eumeter.app.data.local.entity.DrawerEntity(
+                    name = finalName, parentUid = parentUid, roomUid = roomUid,
+                    createdAt = System.currentTimeMillis(),
+                ),
+            )
+            val row = drawerDao.getById(id) ?: return@launch
+            val page = currentPage.value
+            val surface = activeSurface()
+            panelRepository.insertPanel(
+                Panel(
+                    gridCol = 0, gridRow = bottomRowOn(surface, page), gridColSpan = 2, gridRowSpan = 2,
+                    gridPage = page, roomId = surface.roomId, drawerUid = surface.drawerUid,
+                    displayConfig = com.eumeter.app.domain.usecase.RepairCabinetsUseCase.doorConfig(row.uid, row.name),
+                ),
+                emptyList(),
+            )
+        }
+    }
+
+    fun renameDrawer(drawerUid: String, name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isBlank()) return
+        viewModelScope.launch {
+            val d = drawerDao.getByUid(drawerUid) ?: return@launch
+            drawerDao.update(d.copy(name = trimmed))
+            // Doors carry the name for the offline case; keep them honest.
+            panelRepository.observePanelsWithMetrics().first().forEach { top ->
+                fun walk(p: PanelWithMetrics) {
+                    val cfg = runCatching { JSONObject(p.panel.displayConfig) }.getOrNull()
+                    if (cfg != null && cfg.optString("drawerDoorFor", "") == drawerUid) {
+                        viewModelScope.launch {
+                            panelRepository.updatePanel(p.panel.copy(displayConfig = cfg.put("panelName", trimmed).toString()))
+                        }
+                    }
+                    p.childPanels.forEach { walk(it) }
+                }
+                walk(top)
+            }
+        }
+    }
+
+    /** Delete a drawer: its notes are archived (history kept), its child
+     *  drawers go with it, its doors and interior panels are removed. The
+     *  user asked for this explicitly, unlike a door arriving via sync. */
+    fun deleteDrawer(drawerUid: String) {
+        viewModelScope.launch {
+            val all = drawerDao.getLive()
+            val byParent = all.groupBy { it.parentUid }
+            val doomed = mutableListOf<com.eumeter.app.data.local.entity.DrawerEntity>()
+            fun collect(uid: String) {
+                val d = all.firstOrNull { it.uid == uid } ?: return
+                doomed += d
+                byParent[uid].orEmpty().forEach { collect(it.uid) }
+            }
+            collect(drawerUid)
+            val doomedUids = doomed.map { it.uid }.toSet()
+            if (doomedUids.isEmpty()) return@launch
+            // Notes filed in any doomed drawer: archived, filing kept for "bring back".
+            allMetrics.value.forEach { m ->
+                if (com.eumeter.app.domain.model.Filing.drawerUidOf(m.config) in doomedUids) {
+                    metricRepository.setArchived(m.id, true)
+                }
+            }
+            val panels = panelRepository.observePanelsWithMetrics().first()
+            panels.forEach { top ->
+                val door = runCatching { JSONObject(top.panel.displayConfig).optString("drawerDoorFor", "") }.getOrDefault("")
+                if (top.panel.drawerUid in doomedUids || door in doomedUids) panelRepository.deletePanel(top.panel)
+            }
+            doomed.forEach { drawerDao.softDelete(it.id) }
+            if (activeRoomStore.activeDrawerUid.value in doomedUids) activeRoomStore.exitToHome()
+        }
+    }
+
+    /** Re-parent a drawer (never a cabinet) and move its door onto the new parent's surface. */
+    fun moveDrawer(drawerUid: String, newParentUid: String) {
+        viewModelScope.launch {
+            val all = drawerDao.getLive()
+            val d = all.firstOrNull { it.uid == drawerUid } ?: return@launch
+            if (d.parentUid == null || drawerUid == newParentUid) return@launch
+            // Never into itself or its own descendant.
+            var cur: String? = newParentUid
+            var hops = 0
+            while (cur != null && hops++ < 32) { if (cur == drawerUid) return@launch; cur = all.firstOrNull { it.uid == cur }?.parentUid }
+            val srcCabinet = RoomSyncSupport.cabinetOf(drawerUid, all) ?: return@launch
+            val dstCabinet = RoomSyncSupport.cabinetOf(newParentUid, all) ?: return@launch
+            if (srcCabinet.roomUid != dstCabinet.roomUid) return@launch // cross-record: not in this build
+            drawerDao.update(d.copy(parentUid = newParentUid))
+            val roomId = dstCabinet.roomUid?.let { ru -> roomDao.getAllRoomsForBackup().firstOrNull { it.uid == ru }?.id }
+            val surface = com.eumeter.app.domain.usecase.Surface(roomId, newParentUid)
+            panelRepository.observePanelsWithMetrics().first().forEach { top ->
+                val door = runCatching { JSONObject(top.panel.displayConfig).optString("drawerDoorFor", "") }.getOrDefault("")
+                if (door == drawerUid) {
+                    panelRepository.updatePanel(
+                        top.panel.copy(
+                            gridCol = 0, gridRow = bottomRowOn(surface, 0), gridPage = 0,
+                            roomId = surface.roomId, drawerUid = surface.drawerUid, parentPanelId = null,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * File a note in another drawer. Its filing panel moves onto the new
+     * drawer's surface; windows in the same record stay; windows in another
+     * record are removed (a record is the sole holder of its content).
+     */
+    fun moveNoteToDrawer(metricId: Long, drawerUid: String) {
+        viewModelScope.launch {
+            val metric = metricRepository.getMetricById(metricId) ?: return@launch
+            if (!metric.inputType.isNoteLike) return@launch
+            val all = drawerDao.getLive()
+            val dstCabinet = RoomSyncSupport.cabinetOf(drawerUid, all) ?: return@launch
+            val oldDrawer = com.eumeter.app.domain.model.Filing.drawerUidOf(metric.config)
+            if (oldDrawer == drawerUid) return@launch
+            val dstRoomId = dstCabinet.roomUid?.let { ru -> roomDao.getAllRoomsForBackup().firstOrNull { it.uid == ru && it.deletedAt == null }?.id }
+            if (dstCabinet.roomUid != null && dstRoomId == null) return@launch
+            metricRepository.updateMetric(metric.copy(config = com.eumeter.app.domain.model.Filing.file(metric.config, drawerUid)))
+            val surface = com.eumeter.app.domain.usecase.Surface(dstRoomId, drawerUid)
+            val tops = panelRepository.observePanelsWithMetrics().first()
+            var moved = false
+            for (top in tops) {
+                if (metricId !in top.allMetricIds()) continue
+                val soleHolder = top.metrics.map { it.id } == listOf(metricId) && top.childPanels.isEmpty()
+                when {
+                    // The filing panel: follows the note.
+                    soleHolder && top.panel.drawerUid == oldDrawer && !moved -> {
+                        panelRepository.updatePanel(
+                            top.panel.copy(
+                                gridCol = 0, gridRow = bottomRowOn(surface, 0), gridPage = 0,
+                                roomId = surface.roomId, drawerUid = surface.drawerUid,
+                            ),
+                        )
+                        moved = true
+                    }
+                    // A window in another record cannot stay.
+                    top.panel.roomId != dstRoomId -> if (soleHolder) panelRepository.deletePanel(top.panel)
+                    else -> Unit
+                }
+            }
+            // Whatever was not movable, the repair supplies a fresh filing panel.
+            runCatching { repairCabinets() }
+        }
+    }
+
+    /** A panel dropped onto a drawer door: a single note is filed there; a
+     *  drawer door re-parents its drawer. Anything else is left alone. */
+    fun dropPanelOnDrawer(panelId: Long, drawerUid: String) {
+        viewModelScope.launch {
+            val pwm = panelRepository.observePanelsWithMetrics().first()
+                .firstOrNull { it.panel.id == panelId } ?: return@launch
+            val door = runCatching { JSONObject(pwm.panel.displayConfig).optString("drawerDoorFor", "") }.getOrDefault("")
+            if (door.isNotBlank()) { moveDrawer(door, drawerUid); return@launch }
+            val single = pwm.metrics.singleOrNull()?.takeIf { pwm.childPanels.isEmpty() } ?: return@launch
+            if (single.inputType.isNoteLike) moveNoteToDrawer(single.id, drawerUid)
+        }
+    }
+
+    /** A file of the drawer's own folder in the record — an attachment an import copied in. */
+    data class CabinetFile(val name: String, val uri: String, val size: Long, val mime: String)
+
+    /**
+     * The drawer folder's own files (FILING_CABINET_SPEC.md §8): never the
+     * note projections, dot-files or conflict copies. One listing per call;
+     * the caller keys it on the drawer and the last sync.
+     */
+    suspend fun listDrawerFiles(drawerUid: String): List<CabinetFile> =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val rootUri = settingsDataStore.storageFolderUri.first() ?: return@withContext emptyList()
+            val live = drawerDao.getLive()
+            val cabinet = RoomSyncSupport.cabinetOf(drawerUid, live) ?: return@withContext emptyList()
+            val segs = com.eumeter.app.domain.usecase.CabinetFolders.segments(drawerUid, live)
+                ?: return@withContext emptyList()
+            var dir = runCatching {
+                androidx.documentfile.provider.DocumentFile.fromTreeUri(appContext, android.net.Uri.parse(rootUri))
+            }.getOrNull() ?: return@withContext emptyList()
+            fun descend(name: String): Boolean {
+                dir = dir.listFiles().firstOrNull { it.isDirectory && it.name == name } ?: return false
+                return true
+            }
+            if (cabinet.roomUid != null) {
+                val liveRooms = roomDao.getAllRoomsForBackup().filter { it.deletedAt == null }
+                val rid = liveRooms.firstOrNull { it.uid == cabinet.roomUid }?.id ?: return@withContext emptyList()
+                val path = RoomSyncSupport.roomDirPath(rid, liveRooms)
+                if (path.isEmpty()) return@withContext emptyList()
+                if (!descend("rooms")) return@withContext emptyList()
+                path.forEachIndexed { i, seg ->
+                    if (!descend(seg)) return@withContext emptyList()
+                    if (i < path.lastIndex && !descend("rooms")) return@withContext emptyList()
+                }
+            }
+            for (seg in segs) if (!descend(seg)) return@withContext emptyList()
+            dir.listFiles()
+                .filter { f ->
+                    val n = f.name ?: return@filter false
+                    f.isFile && !n.startsWith(".") && !n.endsWith(".md", ignoreCase = true) && !n.contains(".conflict-")
+                }
+                .sortedBy { it.name?.lowercase() }
+                .map { f ->
+                    CabinetFile(
+                        name = f.name ?: "", uri = f.uri.toString(), size = f.length(),
+                        mime = f.type ?: com.eumeter.app.domain.usecase.VaultImporter.mimeFor(f.name ?: ""),
+                    )
+                }
+        }
+
+    /** Whether removing [panelId] would take a note's FILING panel with it
+     *  (its only panel on its own drawer) — the caller asks before archiving. */
+    fun isFilingPanel(pwm: PanelWithMetrics): Boolean {
+        val single = pwm.metrics.singleOrNull() ?: return false
+        return pwm.childPanels.isEmpty() && single.inputType.isNoteLike &&
+            com.eumeter.app.domain.model.Filing.drawerUidOf(single.config) == pwm.panel.drawerUid &&
+            pwm.panel.drawerUid != null
+    }
 
     /**
      * Start button. Precedence: a configured START SURVEY (a real survey — its
@@ -597,6 +872,22 @@ class HomeViewModel @Inject constructor(
     }
 
     companion object {
+        /** Door tiles' names and counts for every live drawer. */
+        fun drawerDoorInfos(
+            drawers: Map<String, com.eumeter.app.data.local.entity.DrawerEntity>,
+            metrics: List<Metric>,
+        ): Map<String, com.eumeter.ui.model.DrawerDoorInfo> {
+            val notes = metrics.filter { it.inputType.isNoteLike && !it.isArchived }
+                .groupingBy { com.eumeter.app.domain.model.Filing.drawerUidOf(it.config) ?: "" }.eachCount()
+            val children = drawers.values.groupingBy { it.parentUid ?: "" }.eachCount()
+            return drawers.values.associate { d ->
+                d.uid to com.eumeter.ui.model.DrawerDoorInfo(
+                    name = d.name,
+                    count = (notes[d.uid] ?: 0) + (children[d.uid] ?: 0),
+                    isCabinet = d.parentUid == null,
+                )
+            }
+        }
         /** Start prompts from a room's config. "label: a|b|c" = forced choice. */
         fun roomPrompts(room: RoomEntity): List<String> = runCatching {
             val arr = JSONObject(room.config).optJSONArray("prompts") ?: return emptyList()
@@ -676,7 +967,10 @@ class HomeViewModel @Inject constructor(
     /** Swipe navigation: step to the adjacent existing page in [direction] (±1), if any. */
     fun stepPage(direction: Int) {
         val panels = (_uiState.value as? HomeUiState.Success)?.panels
-            ?.filter { it.panel.roomId == activeRoomStore.activeRoomId.value } ?: return
+            ?.filter {
+                it.panel.roomId == activeRoomStore.activeRoomId.value &&
+                    it.panel.drawerUid == activeRoomStore.activeDrawerUid.value
+            } ?: return
         val pages  = pagesOf(panels)
         val cur    = activeRoomStore.currentPage.value
         val target = if (direction > 0) pages.firstOrNull { it > cur } else pages.lastOrNull { it < cur }
@@ -695,7 +989,7 @@ class HomeViewModel @Inject constructor(
             // Pages and occupancy are PER surface: main home and each room
             // have independent page/grid spaces.
             val allPanels = panelRepository.observePanelsWithMetrics().first()
-                .filter { it.panel.roomId == panel.roomId }
+                .filter { it.panel.roomId == panel.roomId && it.panel.drawerUid == panel.drawerUid }
             val pages     = pagesOf(allPanels)
             val cur       = panel.gridPage
             val target    = if (direction > 0) pages.firstOrNull { it > cur } ?: (pages.max() + 1)
@@ -912,7 +1206,7 @@ class HomeViewModel @Inject constructor(
                 p.childPanels.forEach { c ->
                     val cDoor = c.metrics.isEmpty() && runCatching {
                         org.json.JSONObject(c.panel.displayConfig)
-                            .optLong("roomDoorFor", -1L) > 0
+                            .let { o -> o.optLong("roomDoorFor", -1L) > 0 || o.optString("drawerDoorFor", "").isNotBlank() }
                     }.getOrDefault(false)
                     if (cDoor) panelRepository.detachChildPanel(c.panel.id)
                     else detachDoors(c)
@@ -964,7 +1258,8 @@ class HomeViewModel @Inject constructor(
             val occupied = buildSet<Pair<Int, Int>> {
                 allPanels.forEach { p ->
                     if (p.panel.gridPage != pwm.panel.gridPage ||
-                        p.panel.roomId != pwm.panel.roomId) return@forEach
+                        p.panel.roomId != pwm.panel.roomId ||
+                        p.panel.drawerUid != pwm.panel.drawerUid) return@forEach
                     for (r in 0 until p.panel.gridRowSpan)
                         for (c in 0 until p.panel.gridColSpan)
                             add((p.panel.gridCol + c) to (p.panel.gridRow + r))
@@ -986,6 +1281,7 @@ class HomeViewModel @Inject constructor(
                     gridRowSpan = 2,
                     gridPage    = pwm.panel.gridPage,
                     roomId      = pwm.panel.roomId,
+                    drawerUid   = pwm.panel.drawerUid,
                 ),
                 listOf(metricId),
             )
@@ -1340,7 +1636,7 @@ class HomeViewModel @Inject constructor(
             val page = currentPage.value
             val surface = activeRoomStore.activeRoomId.value
             val maxRow = panels
-                .filter { it.panel.gridPage == page && it.panel.roomId == surface && it.panel.parentPanelId == null }
+                .filter { it.panel.gridPage == page && it.panel.roomId == surface && it.panel.drawerUid == activeRoomStore.activeDrawerUid.value && it.panel.parentPanelId == null }
                 .maxOfOrNull { it.panel.gridRow + it.panel.gridRowSpan } ?: 0
             panelRepository.insertPanel(
                 src.panel.copy(
@@ -1349,6 +1645,7 @@ class HomeViewModel @Inject constructor(
                     gridRow          = maxRow,
                     gridPage         = page,
                     roomId           = surface,
+                    drawerUid        = activeRoomStore.activeDrawerUid.value,
                     parentPanelId    = null,
                     positionInParent = 0,
                 ),
@@ -1367,7 +1664,7 @@ class HomeViewModel @Inject constructor(
             val surface = activeRoomStore.activeRoomId.value
             val panels  = (uiState.value as? HomeUiState.Success)?.panels ?: emptyList()
             val maxRow  = panels
-                .filter { it.panel.gridPage == page && it.panel.roomId == surface && it.panel.parentPanelId == null }
+                .filter { it.panel.gridPage == page && it.panel.roomId == surface && it.panel.drawerUid == activeRoomStore.activeDrawerUid.value && it.panel.parentPanelId == null }
                 .maxOfOrNull { it.panel.gridRow + it.panel.gridRowSpan } ?: 0
             panelRepository.insertPanel(
                 Panel(
@@ -1377,6 +1674,7 @@ class HomeViewModel @Inject constructor(
                     gridRowSpan   = 2,
                     gridPage      = page,
                     roomId        = surface,
+                    drawerUid     = activeRoomStore.activeDrawerUid.value,
                     displayConfig = if (superRoom) JSONObject().put("superRoom", true).toString() else "{}",
                 ),
                 listOf(metricId),

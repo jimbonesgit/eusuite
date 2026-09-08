@@ -37,6 +37,9 @@ object IngestPlanner {
         "tags",
         "rooms",
         "roomSessions",
+        // parentUid/roomUid are uids and travel verbatim — no remap, so the
+        // position only has to come after rooms for readability.
+        "drawers",
         "surveyResponses",
         "answers",
         "surveyVersions",

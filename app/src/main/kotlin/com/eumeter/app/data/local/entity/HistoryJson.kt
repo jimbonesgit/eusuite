@@ -152,6 +152,16 @@ fun RoomEntity.toHistoryJson(): JSONObject = JSONObject().apply {
     putSyncStamps(uid, updatedAt, writerId)
 }
 
+fun DrawerEntity.toHistoryJson(): JSONObject = JSONObject().apply {
+    put("id", id)
+    put("name", name)
+    put("parentUid", parentUid ?: JSONObject.NULL)
+    put("roomUid", roomUid ?: JSONObject.NULL)
+    put("createdAt", createdAt)
+    put("deletedAt", deletedAt ?: JSONObject.NULL)
+    putSyncStamps(uid, updatedAt, writerId)
+}
+
 fun AnnotationEntity.toHistoryJson(): JSONObject = JSONObject().apply {
     put("id", id)
     put("entryKind", entryKind)

@@ -220,6 +220,17 @@ object SyncRowCodec {
     )
 
     /** [config] arrives already rewritten (startSurveyId → local id). */
+    fun drawer(row: JSONObject, uid: String) = DrawerEntity(
+        name = row.reqStr("name", "drawers"),
+        // Both refs are uids and travel verbatim — no resolution pass, no
+        // ordering hazard (the parentRoomUid argument, applied here).
+        parentUid = (row.opt("parentUid") as? String)?.takeIf { it.isNotBlank() },
+        roomUid = (row.opt("roomUid") as? String)?.takeIf { it.isNotBlank() },
+        createdAt = row.lng("createdAt") ?: 0L,
+        deletedAt = row.lng("deletedAt"),
+        uid = uid, updatedAt = row.stamp(), writerId = row.writer(),
+    )
+
     fun room(row: JSONObject, config: String, uid: String) = RoomEntity(
         name = row.reqStr("name", "rooms"),
         config = config,

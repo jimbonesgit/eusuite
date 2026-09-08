@@ -53,6 +53,7 @@ class SyncIngestUseCase @Inject constructor(
     private val goalExprHistoryDao: GoalExprHistoryDao,
     private val tagDao: TagDao,
     private val syncDao: SyncDao,
+    private val drawerDao: com.eumeter.app.data.local.dao.DrawerDao,
 ) {
 
     data class Result(
@@ -65,6 +66,10 @@ class SyncIngestUseCase @Inject constructor(
          *  derives door panels for them (§7). */
         val newRoomIds: List<Long>,
         val maxForeignStamp: Long,
+        /** Drawers/cabinets that did not exist locally before this ingest —
+         *  the caller derives doors (and cabinet doors on home) for them,
+         *  scoped exactly like room doors. */
+        val newDrawerIds: List<Long> = emptyList(),
     ) {
         val changedAnything: Boolean get() = inserted + updated + adopted > 0
     }
@@ -99,6 +104,7 @@ class SyncIngestUseCase @Inject constructor(
         val annotations = annotationDao.getAllForBackup()
         val goalHist = goalExprHistoryDao.getAllMetricHistoryForBackup()
         val tagRows = tagDao.getAllForBackup()
+        val drawers = drawerDao.getAllForBackup()
 
         fun idx(rows: List<Triple<Long, String, Long>>, keys: List<String>) =
             rows.mapIndexed { i, (id, uid, upd) ->
@@ -138,6 +144,8 @@ class SyncIngestUseCase @Inject constructor(
                 goalHist.map { key(it.id, it.metricId, it.effectiveFrom) }),
             "tags" to idx(tagRows.map { Triple(it.id, it.uid, it.updatedAt) },
                 tagRows.map { key(it.id, it.name) }),
+            "drawers" to idx(drawers.map { Triple(it.id, it.uid, it.updatedAt) },
+                drawers.map { key(it.id, it.createdAt) }),
         )
 
         val plan = IngestPlanner.plan(foreign, local)
@@ -152,6 +160,7 @@ class SyncIngestUseCase @Inject constructor(
         var adopted = 0
         val skipped = mutableListOf<String>()
         val newRoomIds = mutableListOf<Long>()
+        val newDrawerIds = mutableListOf<Long>()
         val ingestedTagCsvs = mutableListOf<String?>()
 
         fun res(table: String, row: JSONObject, field: String): Long? =
@@ -178,6 +187,7 @@ class SyncIngestUseCase @Inject constructor(
         val annotationById = annotations.associateBy { it.id }
         val goalById = goalHist.associateBy { it.id }
         val tagById = tagRows.associateBy { it.id }
+        val drawerById = drawers.associateBy { it.id }
 
         // Metric names are UNIQUE — concurrent creators may collide.
         val takenMetricNames = metrics.map { it.name.lowercase() }.toMutableSet()
@@ -218,6 +228,7 @@ class SyncIngestUseCase @Inject constructor(
                         "annotations" -> annotationDao.update(annotationById.getValue(a.localId).copy(uid = a.uid))
                         "goalExprHistory" -> goalExprHistoryDao.updateMetricHistoryRaw(goalById.getValue(a.localId).copy(uid = a.uid))
                         "tags" -> tagDao.updateFromSync(tagById.getValue(a.localId).copy(uid = a.uid))
+                        "drawers" -> drawerDao.updateFromSync(drawerById.getValue(a.localId).copy(uid = a.uid))
                     }
                     uidId[t]?.put(a.uid, a.localId)
                     adopted++
@@ -231,6 +242,8 @@ class SyncIngestUseCase @Inject constructor(
                     val newId: Long? = when (t) {
                         "surveys" -> surveyDao.insertSurvey(SyncRowCodec.survey(row, ins.uid))
                         "tags" -> tagDao.insertRaw(SyncRowCodec.tag(row, ins.uid))
+                        "drawers" -> drawerDao.insertRaw(SyncRowCodec.drawer(row, ins.uid))
+                            .also { if (it > 0) newDrawerIds += it }
                         "surveyQuestions" -> surveyDao.insertQuestion(
                             SyncRowCodec.question(row, req(t, row, "surveyUid", "surveys"), ins.uid),
                         )
@@ -403,6 +416,11 @@ class SyncIngestUseCase @Inject constructor(
                         "tags" -> tagDao.updateFromSync(
                             SyncRowCodec.tag(row, u.uid).copy(id = u.localId),
                         )
+                        "drawers" -> {
+                            val old = drawerById.getValue(u.localId)
+                            syncDao.recordHistory(historyRowFor(old.uid, t, old.toHistoryJson(), "lww-loss"))
+                            drawerDao.updateFromSync(SyncRowCodec.drawer(row, u.uid).copy(id = u.localId))
+                        }
                         "surveyQuestions" -> surveyDao.updateQuestionRaw(
                             SyncRowCodec.question(row, req(t, row, "surveyUid", "surveys"), u.uid)
                                 .copy(id = u.localId),
@@ -488,7 +506,7 @@ class SyncIngestUseCase @Inject constructor(
                 }
         }
 
-        return Result(inserted, updated, adopted, skipped, newRoomIds, plan.maxForeignStamp)
+        return Result(inserted, updated, adopted, skipped, newRoomIds, plan.maxForeignStamp, newDrawerIds)
     }
 
     companion object {

@@ -1,7 +1,8 @@
 # eumeter — filing cabinet specification
 
-> **Status:** DRAFT v3.1 2026-09-08 — direction agreed in conversation; §15
-> defaults await Jim's sign-off before build. Supersedes the Obsidian
+> **Status:** v3.2 2026-09-08 — APPROVED and BUILT (steps 1 and 2, same day;
+> see "As built" at the end for the deviations). §15 records the settled
+> defaults. Supersedes the Obsidian
 > section of [SYNC_AND_INTERFACES.md](SYNC_AND_INTERFACES.md).
 >
 > v2 (Jim): a markdown file in a drawer and a standing note are **the
@@ -13,6 +14,11 @@
 > entities with uids so panels, moves and future backlinks reference
 > identity, never paths (§3, §11). Room vs cabinet, sharing and the "large
 > vault" rule unpacked (§5, §12).
+> v3.2 (Jim): **panels all the way down**. A cabinet or drawer interior
+> is a panel surface like a room interior: every note in it has a panel
+> there, every child drawer a door, and the user rearranges. The cabinet's
+> door sits on home. A note panel anywhere else is a **window** onto the
+> note — the room-window idea applied to cabinets (§8, §10).
 >
 > Companion docs: [BACKUP_SPEC.md](BACKUP_SPEC.md) (folder contract this
 > extends), [SYNC_ENGINE_SPEC.md](SYNC_ENGINE_SPEC.md) (§3 uids, §4b
@@ -34,10 +40,11 @@ Files eumeter cannot render open in an external app.
 - A **record** is the unit of ownership, sync and sharing: the general
   record, or one room. This word is for this document; the UI says "home"
   or the room's name.
-- A **cabinet** is a top-level file system of a record. The general record
-  has cabinets; every room has its own. A record may hold several (one per
+- A **cabinet** is a top-level file system *inside* a record. Home has
+  cabinets; every room has its own. A record may hold several (one per
   imported vault, say); the first one is created for the user and holds all
-  their existing standing notes.
+  their existing standing notes. An imported vault is one cabinet; inside
+  it are its drawers and notes all the way down.
 - A **drawer** is a folder inside a cabinet. Drawers nest. Structurally a
   cabinet *is* a drawer with no parent (§3).
 - A **note** in a drawer *is* a standing note (NOTE or TODO metric).
@@ -100,8 +107,8 @@ metric has one; the migration files existing notes in the default cabinet.
 columns every synced table carries (the `tag_list` lesson):
 
 ```
-drawers: uid, name, parentUid (null = this is a cabinet), roomUid (only on
-         cabinets; null = general record), updatedAt, writerId, deletedAt
+drawers: uid, name, parentUid (null = this is a cabinet), roomUid (on cabinets:
+         the room this cabinet is in; null = home), updatedAt, writerId, deletedAt
 ```
 
 Why entities and not path strings: a rename touches one row instead of
@@ -124,13 +131,32 @@ record's "Standing notes" cabinet, and `hash("default-cabinet", roomUid)`
 for each room's. The reset-identity trick.
 
 **Ownership.** Today `RoomSyncSupport.roomOwned` derives a metric's room
-from where its panels sit (a super-room panel being a window that keeps the
-metric general). For filed notes, **the drawer decides**: a note's room is
-its cabinet's `roomUid`. Placement is made to agree rather than compete:
-placing a note panel inside room R files the note in R's default cabinet
-(ownership follows placement, as today, and filing follows ownership);
-filing a note into R's cabinet from the cabinet screen re-homes any panel
-of it into R. Non-note metrics keep today's placement rule untouched.
+from where its panels sit (a super-room panel being a window that keeps
+the metric general). For filed notes **the drawer decides**: a note's room
+is its cabinet's `roomUid`, and panels never change it. Non-note metrics
+keep today's placement rule untouched.
+
+**Surfaces (v3.2).** Panels gain a `drawerUid` surface column beside
+`roomId`. A drawer's interior is the set of panels whose surface is that
+drawer, rendered by the same grid, drag, resize and paging as home and room
+interiors (`HomeViewModel`'s surface filter gains the drawer; the desktop's
+`OpenRoomHandle` gets a drawer twin). Two repairs keep a surface complete,
+on the door-repair pattern: every note filed in a drawer has a **filing
+panel** on that drawer's surface (auto-placed if missing), and every child
+drawer has a **door** there; every cabinet has a door on its record's home
+surface. Doors are never auto-removed. Layout stays device-local and
+unsynced; another device auto-places on arrival exactly as room interiors
+do.
+
+**Filing panel vs window.** A note panel whose surface is the note's own
+drawer is its filing panel. A note panel on any other surface — home, a
+room interior, another drawer — is a **window**: it shows and edits the
+same note and owns nothing. Windows are derived, not flagged: `surface !=
+note.drawerUid`. Removing a window never archives; removing a filing panel
+is "archive this note" and asks. After the migration every existing
+standing note is filed in the default cabinet (filing panel auto-placed
+there) and its existing home panel becomes a window, so home looks exactly
+as before.
 
 **Filing operations** are row edits: rename note = metric rename; move
 note = `drawerUid` change; rename drawer = one `drawers` row; move drawer =
@@ -145,14 +171,14 @@ delete + add, which is fine for the few files this concerns.
 device; the directory on disk is created when something is projected into
 it. This replaces v3's "device-local until filled" caveat.
 
-**The archive invariant, amended.** "Archived ⇔ no home panel" guaranteed
-nothing becomes unreachable. A filed note is reachable through its drawer,
-so for NOTE/TODO the rule becomes **archived ⇔ not filed**:
-`RepairArchiveInvariantUseCase` never auto-places filed notes; archiving a
-note clears `drawerUid`; "bring back" re-files it in its last drawer (kept
-as `lastDrawerUid` in config) or the default cabinet if that drawer is gone.
-Deleting a drawer that still holds notes asks, then archives them.
-Non-note metrics keep today's rule.
+**The archive invariant, unchanged in spirit.** "Archived ⇔ no panel" stays
+true once drawer surfaces count as panels: a filed note always has its
+filing panel, so it is never an orphan. `RepairArchiveInvariantUseCase`
+places an orphan NOTE/TODO on its drawer's surface, not on home; a note
+with no `drawerUid` and no panel is archived as today. Archiving clears
+`drawerUid` (kept as `lastDrawerUid`); "bring back" re-files it there or
+in the default cabinet if that drawer is gone. Deleting a drawer that
+still holds notes asks, then archives them.
 
 ## 4. On-disk layout
 
@@ -293,11 +319,12 @@ with `SafTree` (Android, `internal` to `:eusync` today) and `FileTree`
 
 ## 8. Screens
 
-One shared implementation in `:ui-core` (`ui-core/.../cabinet/`), fed a
-`CabinetSource` by each platform as the log engine is fed a `LogSource`.
-A drawer's contents are the union of **notes whose `drawerUid` is this
-drawer** and **child drawers** (both from the record) and **non-note
-files in its directory** (from the tree).
+The spatial view is the existing home surface with a different filter;
+the classic view and the breadcrumb are shared in `:ui-core`
+(`ui-core/.../cabinet/`), fed by each platform as the log engine is fed a
+`LogSource`. A drawer's contents are its **surface panels** (filing panels
+for notes whose `drawerUid` is this drawer, doors for child drawers) plus
+**non-note files in its directory** (from the tree).
 
 **Entry points.** Phone: `Screen.Cabinet` route (`cabinet/{drawerUid}`) in
 `Screen.kt` + `EumeterNavHost.kt`, from the Home corner menu. Desktop:
@@ -311,12 +338,15 @@ cabinet tiles at the top with "New cabinet" and "Import…".
 
 **Two views, one toggle, remembered per device.**
 
-- *Spatial (default)* — `PanelGridLayout` with drawers and notes as items.
-  A drawer is a distinct tile (closed-drawer motif, name, count) that opens
-  in place; a breadcrumb sits above the grid; Back pops one level. A note
-  tile *is* `NotePanelContent`, so a drawer reads like a home page of
-  notes. Tap opens the real editor by metric id.
-- *Classic* — name / modified / size, sort by any, drawers first.
+- *Spatial (default)* — the drawer's panel surface, rendered by the home
+  grid engine: drawer doors (closed-drawer motif, name, count) that enter
+  the child surface, note filing panels (`NotePanelContent`, tap opens the
+  editor), and non-note files as plain tiles placed after the panels. Drag,
+  resize, pages and compounds work as on home. A breadcrumb sits above the
+  grid; Back pops one surface (the `ActiveRoomStore` stack gains drawer
+  frames).
+- *Classic* — the same surface as a list: name / modified / size, sort by
+  any, drawers first.
 
 **Visually distinguished from home**: a subtle paper ground, squarer tile
 corners, the breadcrumb bar. No new colour tokens.
@@ -335,31 +365,36 @@ cabinet** = the importer aimed at the current drawer.
 
 ## 9. Spatial layout persistence
 
-- **v1: deterministic auto-pack.** Drawers first, then notes, then other
-  files, each by name; drawers 2×2, notes 2×2 with preview, others 2×1.
-- **v2: `<drawer>/.eumeter-drawer.json`** — `{ version, items: [{uid | name,
-  col, row, colSpan, rowSpan}] }` (uid for notes and drawers, name for
-  files), written only when the user drags; travels with the drawer.
-  Concurrent drags give a `.conflict-N` copy of a tiny file; the viewer
-  takes the newer and offers "restore other device's arrangement".
+Drawer surfaces are panels, so layout persists exactly as home does:
+device-local rows, arranged by drag, auto-placed on arrival elsewhere,
+adoptable through the existing §7a layout snapshots. The per-drawer JSON
+file of earlier drafts is dropped; non-note files (which have no panel)
+simply pack after the panels by name.
 
 ## 10. Panels
 
-**Notes need no new panel kind.** A pinned note is a NOTE/TODO panel on a
-filed metric — the existing panel, editor, autosave and version graph. The
-panel references the metric (id locally, uid in the export), never a path,
-so **moving a note between drawers or cabinets never touches its panel**;
-pinning before or after moving is the same thing.
+**Notes need no new panel kind.** A note panel is a NOTE/TODO panel on a
+filed metric — the existing panel, editor, autosave and version graph. It
+references the metric (id locally, uid in the export), never a path, so
+**moving a note between drawers or cabinets never touches its panels**.
+On its own drawer's surface it is the filing panel; anywhere else it is a
+**window** (§3): home can hold a window onto a note three drawers deep in
+a vault, and so can a room interior or another drawer. In this build
+windows stay within a record (home ↔ home's cabinets, a room ↔ its own
+cabinets); a window from home into a room's cabinet follows the super-room
+precedent and is a later item (§14).
 
-**One new kind: DRAWER**, patterned on door panels (no metric, pointer in
-`displayConfig`): `{ "drawerUid": "<uid>", "panelName": … }`.
-`PanelInputType` gains `DRAWER`; `PanelAdapters.kt` / `HomeAdapter.kt` map
-it field-for-field. Tap opens the cabinet screen at that drawer, pushing
-onto the cabinet's breadcrumb, never onto `ActiveRoomStore`. A renamed or
-re-parented drawer keeps its panel. A *deleted* drawer's panel shows "no
-longer in the cabinet" with Remove; never auto-removed (the door rule).
-Repairs that place or create panels treat DRAWER like doors. A DRAWER
-panel in a room may only point into that room's cabinets.
+**One new kind: DOOR for drawers**, the room door applied to cabinets:
+`{ "drawerDoorFor": "<drawer uid>", "panelName": … }` (`roomDoorFor` is
+the existing twin). `PanelInputType` gains `DRAWER`; `PanelAdapters.kt` /
+`HomeAdapter.kt` map it field-for-field. A cabinet's door lives on its
+record's home surface — the vault door; a drawer's door lives on its
+parent's surface. Tap enters the drawer surface (pushes a frame on the
+surface stack). A renamed or re-parented drawer keeps its door (uid). A
+deleted drawer's door shows "no longer in the cabinet" with Remove; never
+auto-removed (the door rule). Repairs that place or create panels treat
+drawer doors like room doors, and `RepairMissingDoorsUseCase` grows a
+drawer twin.
 
 ## 11. Rooms, cabinets, sharing and moves
 
@@ -378,12 +413,10 @@ the note's rows (metric, entries, annotations, goal history) re-home into
 the destination record via the existing scope stripping, under the scope
 guard. Consequences the UI states before confirming:
 
-- The note's home panels move with it: a general-home panel is removed and
-  the note auto-placed on the room's interior (or the reverse). A note
-  cannot appear on two records' surfaces, because a record is the sole
-  holder of its content. (A "window into a room" panel — the inverse of
-  today's super-room window — is a possible later extension and needs its
-  own sign-off; not assumed here.)
+- The note's filing panel moves with it onto the destination cabinet's
+  surface. Windows in the source record are removed (a record is the sole
+  holder of its content; cross-record windows are a later item) and the
+  UI says how many.
 - Moving into a **shared** room shares the note with its members from the
   next sync. The action is labelled with that fact: "Move to Garden
   (shared with Anna)". Personal tags travel only if the user keeps them
@@ -491,10 +524,10 @@ backup: the switch is done and editing happens in eumeter from then on.
 
 | Step | Delivers | Notes |
 |---|---|---|
-| 1. Filing | `drawers` table (DB migration, export/ingest, merge identity); `drawerUid` on NOTE/TODO config; default cabinets with derived uids; ownership from drawer in `roomOwned` + placement agreement; projection writer relocated with manifest-only pruner; `standing-notes/` retired; archive invariant amended; desktop reads the new rows | invisible to a light user except the folder move |
-| 2. The cabinet | `:tree-android`, `children()` on `LocalTree`, cabinet screen (both views, both platforms), non-note preview + open externally, hidden-file rule, actions incl. move to room, DRAWER panel, importer (cabinet / room / top-level drawers as rooms) with size guidance, make room from drawer, desktop watch + digest names | **the switch from Obsidian is complete here** |
-| 3. Growth | version thinning, `.eumeter-drawer.json` hand layout, inline images, wikilink resolution by name, text-only "export for Obsidian" | |
-| Deferred | outside-edit ingestion (two-way editing), backlinks/graph + `note_links` index, window-into-room panels, remote servers in-app, health/other-app integrations, generic FILE panel | explicitly later |
+| 1. Filing | `drawers` table (DB migration, export/ingest, merge identity); `drawerUid` on NOTE/TODO config and as a panel surface; default cabinets with derived uids, their doors on home, filing panels for every existing note; ownership from drawer in `roomOwned`; projection writer relocated with manifest-only pruner; `standing-notes/` retired; archive repair places on drawer surfaces; desktop reads the new rows | home looks the same; a cabinet door appears |
+| 2. The cabinet | drawer surfaces on the home engine (phone + desktop) with breadcrumb and surface stack, drawer doors + repairs, classic view, `:tree-android` + `children()` on `LocalTree`, non-note tiles + open externally, hidden-file rule, actions incl. move to room, importer (cabinet / room / top-level drawers as rooms) with size guidance, make room from drawer, desktop watch + digest names | **the switch from Obsidian is complete here** |
+| 3. Growth | version thinning, cross-record windows (home → a room's cabinet), inline images, wikilink resolution by name, text-only "export for Obsidian" | |
+| Deferred | outside-edit ingestion (two-way editing), backlinks/graph + `note_links` index, remote servers in-app, health/other-app integrations, generic FILE panel | explicitly later |
 
 ## 15. Decisions — defaults for sign-off
 
@@ -504,16 +537,16 @@ backup: the switch is done and editing happens in eumeter from then on.
 | 2 | Outside edits | unsupported; projections regenerate; Settings says so in one line |
 | 3 | Drawers | synced entities (`drawers` table, cabinet = parentless drawer); notes carry `drawerUid`; paths derived |
 | 4 | References | uids only — note, drawer, room; no stored paths anywhere |
-| 5 | Ownership | a note's record is its drawer's record; placing inside a room files the note there; filing into a room re-homes its panels |
+| 5 | Ownership | a note's record is its drawer's record; panels never change it |
 | 6 | Layout | `cabinets/<name>/` per record; default cabinet "Standing notes" with a fixed uid; rooms get `rooms/<r>/cabinets/`; `standing-notes/` retired |
 | 7 | Import destination | a meaning, not a size: cabinet in home (default) / a room / top-level drawers as rooms |
 | 8 | Size rule | soft ceiling 16 MB of note text per record (recommend a split), hard 64 MB (require one); user decides, importer informs |
 | 9 | Import | one-time copy; `.md` → note (verbatim text, `tags:` seeds tags), dirs → drawers, other files copied, dot-dirs skipped; re-run safe |
 | 10 | Foreign folders | never linked; no new permissions |
-| 11 | Archive invariant for notes | archived ⇔ not filed; repair never auto-places filed notes |
-| 12 | Cross-record moves | ownership change under the scope guard; panels follow into the destination; shared-room moves are labelled as sharing |
-| 13 | Panels | NOTE panels are the note panels; one new DRAWER kind referencing `drawerUid` |
-| 14 | Default view | spatial; toggle remembered per device; v1 auto-pack, v2 per-drawer JSON |
+| 11 | Archive invariant | unchanged: every filed note has a filing panel on its drawer surface; orphans are placed there, never on home |
+| 12 | Cross-record moves | ownership change under the scope guard; the filing panel follows, source windows are removed; shared-room moves are labelled as sharing |
+| 13 | Panels | surfaces all the way down: `drawerUid` on panels; filing panel vs derived window; DRAWER doors (`drawerDoorFor`) on the room-door pattern; cabinet door on home |
+| 14 | Default view | spatial (the surface); classic list toggle remembered per device; layout is panel layout, device-local, adoptable |
 | 15 | Version thinning | step 3, rule as §12; not assumed by the import |
 
 ---
@@ -526,3 +559,47 @@ point across the whole record (quick notes, log, tags) since the same index
 serves all of it. It is deliberately not in this spec; it gets its own once
 the cabinet exists to search. The uid groundwork of §11a is also what a
 search result needs to open the right thing.
+
+---
+
+## As built (2026-09-08)
+
+Steps 1 and 2 of §14 shipped together. Where the build departed from the
+text above:
+
+- **No `:tree-android` module and no `children()` on `LocalTree`.** The
+  drawer's own files are listed directly per platform (`DocumentFile` on
+  the phone in `HomeViewModel.listDrawerFiles`, `java.io.File` on the
+  desktop in `CabinetFiles`), one listing per drawer visit. The shared
+  piece is `CabinetPaths` in `:core-sync`, so the projection writer, the
+  listing and the importer resolve the same folder for the same drawer.
+- **Filing repair, not a migration.** `MIGRATION_36_37` only creates the
+  `drawers` table and `panels.drawerUid`. `RepairCabinetsUseCase` (phone,
+  at startup before the archive invariant and after every ingest) and
+  `CabinetOps.ensure` (desktop, on every revision) do the data work:
+  default cabinet with the derived uid, file every unfiled note, filing
+  panels, doors scoped to what was created or arrived.
+- **Ownership:** `RoomSyncSupport.roomOwned` decides filed notes by their
+  drawer first; `RoomScope.filterRecord` adds notes whose row-level
+  `drawerUid` twin is in the room's drawers, and `scopeSkeleton` emits it.
+- **Moves.** Drag a note panel onto a drawer door to file it there (phone
+  and desktop edit mode); drag a drawer door onto another to re-parent.
+  Cross-record moves via drag are refused on the desktop and, on the phone,
+  remove the source record's windows as §11 says. A "Move to room…" menu
+  action was not built — the drop does it.
+- **Import.** Phone: home add menu → "Import a folder of notes…" → one-shot
+  folder pick → confirm with counts and destination (into this drawer / new
+  cabinet / new room) → progress dialog; runs in `VaultImporter`'s own
+  scope so leaving the screen never abandons it. Desktop: layout menu →
+  same, into a new cabinet of the record you are on (no "as a room" on the
+  desktop; rooms there are folders the Rooms screen creates). Non-note files
+  are copied only when the record folder is chosen; the count of files not
+  copied is reported.
+- **Classic view** is a "list" toggle in the breadcrumb bar; remembered
+  across configuration changes on the phone, per window on the desktop.
+- **Deferred as planned:** FILE panels, per-drawer layout JSON, cross-record
+  windows, inline images, wikilinks, version thinning. Also deferred: hiding
+  filed notes from the Manage/metric-picker lists (they appear as ordinary
+  standing notes there), and a per-device persisted list/grid preference.
+- **Search** remains the next item.
+

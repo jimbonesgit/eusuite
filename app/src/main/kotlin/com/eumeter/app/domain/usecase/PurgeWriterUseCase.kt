@@ -46,7 +46,7 @@ class PurgeWriterUseCase @Inject constructor(
         "pulses", "notes", "hues", "audio_recordings",
         "metrics", "metric_entries", "tag_list",
         "surveys", "survey_responses",
-        "annotations", "rooms",
+        "annotations", "rooms", "drawers",
     )
 
     /**

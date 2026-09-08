@@ -36,6 +36,8 @@ import com.eumeter.app.data.local.entity.SurveyEntity
 import com.eumeter.app.data.local.entity.SurveyResponseEntity
 import com.eumeter.app.data.local.entity.SurveyVersionEntity
 import com.eumeter.app.data.local.entity.SyncHistoryEntity
+import com.eumeter.app.data.local.entity.DrawerEntity
+import com.eumeter.app.data.local.dao.DrawerDao
 import com.eumeter.app.data.local.entity.TagEntity
 
 @Database(
@@ -60,8 +62,9 @@ import com.eumeter.app.data.local.entity.TagEntity
         RoomSessionEntity::class,
         PanelGoalExprHistoryEntity::class,
         SyncHistoryEntity::class,
+        DrawerEntity::class,
     ],
-    version = 36,
+    version = 37,
     exportSchema = true,
 )
 abstract class EumeterDatabase : RoomDatabase() {
@@ -78,6 +81,7 @@ abstract class EumeterDatabase : RoomDatabase() {
     abstract fun annotationDao(): AnnotationDao
     abstract fun roomDao(): RoomDao
     abstract fun syncDao(): SyncDao
+    abstract fun drawerDao(): DrawerDao
 }
 
 val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -605,6 +609,41 @@ val MIGRATION_31_32 = object : Migration(31, 32) {
                 "`writerId` TEXT NOT NULL)",
         )
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_sync_history_uid` ON `sync_history` (`uid`)")
+    }
+}
+
+val MIGRATION_36_37 = object : Migration(36, 37) {
+    // FILING CABINETS (FILING_CABINET_SPEC.md). Two things:
+    //
+    //  1. `drawers` — the synced table of cabinets and drawers, born with
+    //     the stage-1 columns (the tag_list lesson: never add a table
+    //     without its sync identity).
+    //  2. `panels.drawerUid` — a second SURFACE dimension beside roomId: a
+    //     drawer's interior is a panel surface like a room's. Nullable;
+    //     every existing panel stays exactly where it is.
+    //
+    // No data moves here. Filing every existing standing note into the
+    // default cabinet (with a derived uid, so devices converge) and giving
+    // it a filing panel there is a Kotlin repair at startup
+    // (RepairCabinetsUseCase) — it needs the stamping DAOs, and it must be
+    // idempotent anyway because sync can deliver the same rows first.
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `drawers` (" +
+                "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`name` TEXT NOT NULL, " +
+                "`parentUid` TEXT, " +
+                "`roomUid` TEXT, " +
+                "`createdAt` INTEGER NOT NULL, " +
+                "`deletedAt` INTEGER, " +
+                "`uid` TEXT NOT NULL, " +
+                "`updatedAt` INTEGER NOT NULL, " +
+                "`writerId` TEXT NOT NULL)",
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_drawers_parentUid` ON `drawers` (`parentUid`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_drawers_roomUid` ON `drawers` (`roomUid`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_drawers_uid` ON `drawers` (`uid`)")
+        db.execSQL("ALTER TABLE `panels` ADD COLUMN `drawerUid` TEXT")
     }
 }
 

@@ -332,6 +332,10 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
     val roomNames = remember { mutableMapOf<String, String>() }
     val rev by store.revision.collectAsState()
     var openRoom by remember { mutableStateOf<OpenRoomHandle?>(null) }
+    // The drawer whose surface the home grid is showing (null = the grid
+    // itself). Travels with the trail so back walks out of a drawer the
+    // way it went in.
+    var openDrawer by remember { mutableStateOf<String?>(null) }
     // Set when a home panel asks for a specific standing note, so the
     // editor opens on THAT note rather than whatever was last selected.
     var openStandingUid by remember { mutableStateOf<String?>(null) }
@@ -352,6 +356,7 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
     val wsTabs = remember { mutableMapOf<Int, Tab>() }
     val wsRoomKeys = remember { mutableMapOf<Int, String?>() }
     val wsTrails = remember { mutableMapOf<Int, BackTrail>() }
+    val wsDrawers = remember { mutableMapOf<Int, String?>() }
 
     /**
      * Go somewhere, remembering where we stood. Navigating to the place you
@@ -361,13 +366,14 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
      * The trail is capped: it exists to walk back a few steps, not to hold a
      * session's entire wandering.
      */
-    fun goTo(next: Tab, room: OpenRoomHandle? = openRoom) {
-        val from = BackTrail.Place(tab, roomKeyOf(openRoom))
-        val to = BackTrail.Place(next, roomKeyOf(room))
+    fun goTo(next: Tab, room: OpenRoomHandle? = openRoom, drawer: String? = null) {
+        val from = BackTrail.Place(tab, roomKeyOf(openRoom), openDrawer)
+        val to = BackTrail.Place(next, roomKeyOf(room), drawer)
         if (!trail.push(from, to)) return
         trailDepth = trail.size
         tab = next
         openRoom = room
+        openDrawer = drawer
     }
 
     // A screen that is showing a SUB-SCREEN of its own (a metric's history,
@@ -401,6 +407,7 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
             if (roomKeyOf(openRoom) == key) openRoom
             else roomStores[key]?.let { OpenRoomHandle(roomNames[key] ?: "room", it) }
         }
+        openDrawer = place.drawerUid
         trailDepth = trail.size
         // Carrying a deep-open backwards would re-open the note or survey we
         // just backed out of, so back would refuse to move.
@@ -576,6 +583,7 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
         wsTabs[activeWs] = tab
         wsRoomKeys[activeWs] = roomKeyOf(openRoom)
         wsTrails[activeWs] = trail
+        wsDrawers[activeWs] = openDrawer
     }
     fun restoreWorkspace(id: Int) {
         activeWs = id
@@ -584,6 +592,7 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
             roomStores[k]?.let { st -> OpenRoomHandle(roomNames[k] ?: "room", st) }
         }
         trail = wsTrails.getOrPut(id) { BackTrail() }
+        openDrawer = wsDrawers[id]
         trailDepth = trail.size
         clearDeepOpens()
     }
@@ -1067,6 +1076,9 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                         Tab.HOME -> LayoutGridScreen(
                             store,
                             roomStore = if (inRoom) room!!.store else null,
+                            drawerUid = openDrawer,
+                            onEnterDrawer = { uid -> goTo(Tab.HOME, openRoom, uid) },
+                            onLeaveDrawer = { trail.pop()?.let { land(it) } ?: goTo(Tab.HOME, openRoom, null) },
                             onEnterRoom = { roomUid, name ->
                                 roomFolderFor(contentStore, roomUid)
                                     ?.let { openRoomDir(it, name) }

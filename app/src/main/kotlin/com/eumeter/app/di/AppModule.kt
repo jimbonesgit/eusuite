@@ -77,6 +77,7 @@ object DatabaseModule {
                 com.eumeter.app.data.local.MIGRATION_33_34,
                 com.eumeter.app.data.local.MIGRATION_34_35,
                 com.eumeter.app.data.local.MIGRATION_35_36,
+                com.eumeter.app.data.local.MIGRATION_36_37,
             )
             .build()
 
@@ -117,6 +118,9 @@ object DatabaseModule {
 
     @Provides
     fun provideRoomDao(db: EumeterDatabase): RoomDao = db.roomDao()
+
+    @Provides
+    fun provideDrawerDao(db: EumeterDatabase): com.eumeter.app.data.local.dao.DrawerDao = db.drawerDao()
 }
 
 @Module

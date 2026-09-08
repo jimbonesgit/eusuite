@@ -45,6 +45,7 @@ object ChangeSummary {
         "surveyResponses" -> "survey answer"
         "answers" -> "answer"
         "annotations" -> "annotation"
+        "drawers" -> "drawer"
         else -> table
     }
 
@@ -85,7 +86,8 @@ object ChangeSummary {
         return when {
             ConflictSet.isJournalPath(path) -> "recent changes"
             name == "data.json" -> "the record"
-            dir.endsWith("standing-notes") -> "standing note “${name.removeSuffix(".md")}”"
+            ConflictSet.isCabinetNote(path) || dir.endsWith("standing-notes") ->
+                "standing note “${name.removeSuffix(".md")}”"
             dir.endsWith("quick-notes") -> "quick note"
             dir.endsWith("audio") -> "recording"
             dir.endsWith("exports") -> "export “$name”"

@@ -163,6 +163,7 @@ fun Panel.toPanelBox(): PanelBox = PanelBox(
     parentPanelId    = parentPanelId,
     positionInParent = positionInParent,
     roomId           = roomId,
+    drawerUid        = drawerUid,
 )
 
 /** Recursive: child panels convert with their parent, as the renderer draws them. */

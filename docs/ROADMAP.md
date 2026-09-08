@@ -83,8 +83,8 @@ Design: [SYNC_ENGINE_SPEC.md](SYNC_ENGINE_SPEC.md) (stages summarized):
       folder, hues capture, charts, drag-editing the desktop grid;
       phone-side layout adopt (needs panel goal-history re-homing first)
 
-- [ ] **Filing cabinet** ([FILING_CABINET_SPEC.md](FILING_CABINET_SPEC.md),
-      drafted 2026-09-07): a file explorer inside the record (`cabinet/`),
+- [x] **Filing cabinet** ([FILING_CABINET_SPEC.md](FILING_CABINET_SPEC.md),
+      built 2026-09-08 — steps 1+2; DB v37): a file explorer inside the record (`cabinet/`),
       spatial or classic view, markdown viewer/editor, import-by-copy of an
       Obsidian vault (a one-time, one-way switch), and ONE kind of note:
       every standing note is filed in a cabinet; the `.md` stays a

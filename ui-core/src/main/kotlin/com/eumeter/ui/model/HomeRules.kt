@@ -65,8 +65,13 @@ val PanelBox.spacerColorHex: String? get() = cfg().optString("spacerColor", "").
  *  metric-less and MUST stay clickable — they are how rooms are entered. */
 val PanelBox.doorRoomId: Long? get() = cfg().optLong("roomDoorFor", -1L).takeIf { it > 0 }
 
+/** Drawer uid this panel is a door to, or null. A cabinet's door is the
+ *  vault door on its record's home; a drawer's door sits on its parent's
+ *  surface. Like room doors: metric-less, and how drawers are entered. */
+val PanelBox.doorDrawerUid: String? get() = cfg().optString("drawerDoorFor", "").takeIf { it.isNotBlank() }
+
 /** Panels that hold no data by design and so must never be culled as empty. */
-val PanelBox.isStructural: Boolean get() = isSpacer || doorRoomId != null
+val PanelBox.isStructural: Boolean get() = isSpacer || doorRoomId != null || doorDrawerUid != null
 
 // ── Grid composition ────────────────────────────────────────────────────────
 
@@ -79,8 +84,11 @@ val PanelBox.isStructural: Boolean get() = isSpacer || doorRoomId != null
  * archived is not on the home screen. This is the archive ⇔ no-home-panel
  * invariant, and it holds identically on both platforms.
  */
-fun List<PanelWithContent>.onSurface(roomId: Long?): List<PanelWithContent> =
-    filter { it.panel.parentPanelId == null && it.panel.roomId == roomId && it.isVisible() }
+fun List<PanelWithContent>.onSurface(roomId: Long?, drawerUid: String? = null): List<PanelWithContent> =
+    filter {
+        it.panel.parentPanelId == null && it.panel.roomId == roomId &&
+            it.panel.drawerUid == drawerUid && it.isVisible()
+    }
 
 /** Whether this panel should appear at all. */
 fun PanelWithContent.isVisible(): Boolean = when {

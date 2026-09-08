@@ -54,6 +54,8 @@ class SharedRoomSyncUseCase @Inject constructor(
     private val panelDao: PanelDao,
     private val syncIngest: SyncIngestUseCase,
     private val repairMissingDoors: RepairMissingDoorsUseCase,
+    private val drawerDao: com.eumeter.app.data.local.dao.DrawerDao,
+    private val repairCabinets: RepairCabinetsUseCase,
 ) {
 
     // ── Linked-rooms registry (device-local, like the storage URI) ────────
@@ -198,7 +200,10 @@ class SharedRoomSyncUseCase @Inject constructor(
         val panels = panelDao.getAllPanelsSuspend()
         val joins = panelDao.getAllPanelMetricsSuspend()
         val liveRooms = entities.rooms.filter { it.deletedAt == null }
-        val owned = RoomSyncSupport.roomOwned(panels, joins, entities.metrics, liveRooms)
+        val owned = RoomSyncSupport.roomOwned(
+            panels, joins, entities.metrics, liveRooms,
+            drawers = entities.drawers.filter { it.deletedAt == null },
+        )
         val localRoomId = entities.rooms.firstOrNull { it.uid == roomUid }?.id
         val metricUidById = entities.metrics.associate { it.id to it.uid }
         val roomMetricUids = owned.filterValues { it == localRoomId }
@@ -228,6 +233,7 @@ class SharedRoomSyncUseCase @Inject constructor(
             ?: return RoomIngestResult(0, guarded.rejected, 0, false, "ingest failed")
 
         if (r.newRoomIds.isNotEmpty()) runCatching { repairMissingDoors(r.newRoomIds) }
+        runCatching { repairCabinets(newDrawerIds = r.newDrawerIds) }
 
         // Interior placement (§10.4): metrics that just arrived through THIS
         // room go into this room's grid, before the archive invariant could
@@ -276,6 +282,7 @@ class SharedRoomSyncUseCase @Inject constructor(
         versions = surveyDao.getAllVersions(),
         annotations = annotationDao.getAllForBackup(),
         goalHist = goalExprHistoryDao.getAllMetricHistoryForBackup(),
+        drawers = drawerDao.getAllForBackup(),
     )
 
     /** 2×2 free-slot placement inside the room's grid — same shape the other

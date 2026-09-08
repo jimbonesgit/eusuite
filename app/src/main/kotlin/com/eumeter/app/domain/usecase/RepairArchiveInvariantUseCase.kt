@@ -1,22 +1,33 @@
 package com.eumeter.app.domain.usecase
 
+import com.eumeter.app.data.local.dao.DrawerDao
+import com.eumeter.app.data.local.dao.PanelDao
+import com.eumeter.app.data.local.dao.RoomDao
+import com.eumeter.app.domain.model.Filing
 import com.eumeter.app.domain.model.Panel
 import com.eumeter.app.domain.model.allMetricIds
 import com.eumeter.app.domain.repository.MetricRepository
 import com.eumeter.app.domain.repository.PanelRepository
-import com.eumeter.ui.grid.GRID_COLUMNS
 import kotlinx.coroutines.flow.first
 import javax.inject.Inject
 
 /**
- * One-shot repair: enforces the "archived ⇔ no home panel" invariant on
+ * One-shot repair: enforces the "archived ⇔ no panel" invariant on
  * existing data. Generous direction only — non-archived metrics with no
- * home panel get a fresh 2×2 panel. Archived metrics are left alone (any
+ * panel anywhere get a fresh 2×2 panel. Archived metrics are left alone (any
  * stale join rows are already hidden by PanelRepositoryImpl's display filter).
+ *
+ * FILED NOTES (FILING_CABINET_SPEC.md §3) are placed on their DRAWER's
+ * surface — their filing panel — never on home: a vault import must not
+ * spill thousands of tiles onto the home grid. Everything else lands on
+ * home as before.
  */
 class RepairArchiveInvariantUseCase @Inject constructor(
     private val metricRepository: MetricRepository,
     private val panelRepository: PanelRepository,
+    private val panelDao: PanelDao,
+    private val drawerDao: DrawerDao,
+    private val roomDao: RoomDao,
 ) {
     suspend operator fun invoke() {
         val activeMetrics = metricRepository.observeActive().first()
@@ -26,31 +37,24 @@ class RepairArchiveInvariantUseCase @Inject constructor(
         val orphans = activeMetrics.filter { it.id !in onHome }
         if (orphans.isEmpty()) return
 
-        val occupied = mutableSetOf<Pair<Int, Int>>().apply {
-            panels.forEach { pwm ->
-                for (r in 0 until pwm.panel.gridRowSpan)
-                    for (c in 0 until pwm.panel.gridColSpan)
-                        add((pwm.panel.gridCol + c) to (pwm.panel.gridRow + r))
-            }
-        }
+        val drawers = drawerDao.getLive()
+        val roomIdByUid = roomDao.getAllRoomsForBackup()
+            .filter { it.deletedAt == null }.associate { it.uid to it.id }
+        val placement = SurfacePlacement(panelDao.getAllPanelsSuspend())
         orphans.forEach { metric ->
-            val (col, row) = findFree2x2Slot(occupied)
-            for (r in 0 until 2) for (c in 0 until 2) occupied.add((col + c) to (row + r))
+            val drawerUid = Filing.drawerUidOf(metric.config)
+            val cabinet = drawerUid?.let { RoomSyncSupport.cabinetOf(it, drawers) }
+            val surface = if (drawerUid != null && cabinet != null) {
+                Surface(cabinet.roomUid?.let { roomIdByUid[it] }, drawerUid)
+            } else Surface.HOME
+            val (col, row) = placement.claim2x2(surface)
             panelRepository.insertPanel(
-                Panel(gridCol = col, gridRow = row, gridColSpan = 2, gridRowSpan = 2),
+                Panel(
+                    gridCol = col, gridRow = row, gridColSpan = 2, gridRowSpan = 2,
+                    roomId = surface.roomId, drawerUid = surface.drawerUid,
+                ),
                 listOf(metric.id),
             )
         }
-    }
-
-    private fun findFree2x2Slot(occupied: Set<Pair<Int, Int>>): Pair<Int, Int> {
-        for (r in 0..9999) {
-            for (c in 0 until GRID_COLUMNS step 2) {
-                if ((c to r) !in occupied && (c + 1 to r) !in occupied
-                    && (c to r + 1) !in occupied && (c + 1 to r + 1) !in occupied
-                ) return c to r
-            }
-        }
-        return 0 to 0
     }
 }

@@ -161,6 +161,18 @@ object Prefs {
         store(p)
     }
 
+    /** Drawers this device has already given a door to (FILING_CABINET_SPEC.md
+     *  §10): a door is created on FIRST SIGHT only, so one the user removed
+     *  stays removed — the room-door rule, kept by a seen-set here. */
+    fun seenDrawerUids(): Set<String> =
+        load().getProperty("seenDrawerUids").orEmpty().split(',').filter { it.isNotBlank() }.toSet()
+
+    fun markDrawersSeen(uids: Set<String>) {
+        val p = load()
+        p.setProperty("seenDrawerUids", uids.joinToString(","))
+        store(p)
+    }
+
     fun railExpanded(): Boolean = load().getProperty("railExpanded") != "false"
 
     fun setRailExpanded(on: Boolean) {

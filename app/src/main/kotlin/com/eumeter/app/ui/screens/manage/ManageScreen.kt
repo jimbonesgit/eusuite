@@ -2767,7 +2767,7 @@ internal fun MetricTypeFields(
     // ── Readable file in backup ──────────────────────────────────────────
     // Opt-in per metric: backup writes this metric's history into exports/
     // as a plain .md/.csv projection, regenerated on every backup. Hidden for
-    // NOTE (always exported to standing-notes/) and SPACER (no data to export).
+    // NOTE (always projected into its cabinet drawer) and SPACER (no data to export).
     if (state.inputType != Metric.InputType.SPACER && !state.inputType.isNoteLike) {
         Spacer(Modifier.height(12.dp))
         Row(

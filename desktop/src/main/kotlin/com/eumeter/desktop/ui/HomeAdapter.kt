@@ -133,6 +133,8 @@ class HomeAdapter(private val store: DesktopStore) {
         // Same story as the door: the record carries roomUid, the renderer
         // wants the local id, so a room panel lands on the right surface.
         roomId = p.strOrNull("roomUid")?.let { roomIdOf[it] } ?: p.lngOrNull("roomId"),
+        // A drawer surface is keyed by uid on every device — no remap.
+        drawerUid = p.strOrNull("drawerUid"),
     )
 
     /**
@@ -253,6 +255,23 @@ class HomeAdapter(private val store: DesktopStore) {
 
     fun metricUidById(): Map<Long, String> =
         metrics().second.entries.associate { (uid, id) -> id to uid }
+
+    /** Drawer-door identity: names and counts for every live drawer (FILING_CABINET_SPEC.md §10). */
+    fun drawerDoorInfo(): Map<String, com.eumeter.ui.model.DrawerDoorInfo> {
+        val drawers = store.rows(T.DRAWERS).filter { it.isLive }
+        val notes = store.rows(T.METRICS)
+            .filter { it.isLive && !it.optBoolean("isArchived") && com.eumeter.desktop.store.CabinetOps.isNote(it) }
+            .groupingBy { com.eumeter.desktop.store.CabinetOps.drawerUidOf(it) ?: "" }.eachCount()
+        val children = drawers.groupingBy { it.strOrNull("parentUid") ?: "" }.eachCount()
+        return drawers.associate { d ->
+            val uid = d.optString("uid")
+            uid to com.eumeter.ui.model.DrawerDoorInfo(
+                name = d.optString("name").ifBlank { "Drawer" },
+                count = (notes[uid] ?: 0) + (children[uid] ?: 0),
+                isCabinet = d.isNull("parentUid"),
+            )
+        }
+    }
 
     /** Door-panel identity, for rooms the record still holds. */
     fun roomDoorInfo(): Map<Long, RoomDoorInfo> {

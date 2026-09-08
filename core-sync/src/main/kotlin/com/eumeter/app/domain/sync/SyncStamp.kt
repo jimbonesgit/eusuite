@@ -170,6 +170,36 @@ object SyncStamp {
         return REMINDER_PREFIX + body.substring(0, 30)
     }
 
+    private const val CABINET_PREFIX = "c0"
+
+    /**
+     * The uid of the DEFAULT CABINET of home — the "Standing notes" cabinet
+     * every record has (FILING_CABINET_SPEC.md §3). A fixed literal, so two
+     * devices migrating independently create ONE row between them and the
+     * uid-first merge folds them together; no coordination, no duplicate.
+     */
+    const val HOME_CABINET_UID = "c0standingnotes00000000000000000"
+
+    /**
+     * The uid of a ROOM's default cabinet — derived from the room's uid the
+     * way a reset's is from its date, for the same reason: every device
+     * that opens the room must land on the same row.
+     */
+    fun defaultCabinetUid(roomUid: String): String {
+        val seed = "default-cabinet@$roomUid"
+        var h1 = -0x340d631b_7bdd_2c77L
+        var h2 = 0x100000001b3L
+        for (c in seed) {
+            h1 = (h1 xor c.code.toLong()) * 0x100000001b3L
+            h2 = (h2 + c.code.toLong()) * -0x61c8864680b583ebL
+        }
+        val body = "%016x%016x".format(h1, h2)
+        return CABINET_PREFIX + body.substring(0, 30)
+    }
+
+    /** The display name every default cabinet is born with. */
+    const val DEFAULT_CABINET_NAME = "Standing notes"
+
     /** Feed an observed stamp (own DB max at startup; ingested rows later). */
     fun observe(stamp: Long) {
         lastStamp.updateAndGet { prev -> maxOf(prev, stamp) }

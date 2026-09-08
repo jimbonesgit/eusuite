@@ -682,6 +682,20 @@ private fun watchSignature(dir: File): Long {
         sig = sig * 31 + room.name.hashCode()
         (room.listFiles() ?: emptyArray()).sortedBy { it.name }.forEach { if (it.isFile) mix(it) }
     }
+    // The filing cabinets (FILING_CABINET_SPEC.md §12): a note edit lands
+    // in the journal, which the walk above already sees, but an imported
+    // vault's own files land deep in cabinets/ — a bounded local walk of
+    // those folders (top level and each room's) is a few stats more.
+    fun walkCabinets(d: File, depth: Int) {
+        if (depth > 12) return
+        (d.listFiles() ?: return).sortedBy { it.name }.forEach { f ->
+            if (f.isDirectory) { sig = sig * 31 + f.name.hashCode(); walkCabinets(f, depth + 1) } else mix(f)
+        }
+    }
+    walkCabinets(File(dir, "cabinets"), 0)
+    (File(dir, "rooms").listFiles() ?: emptyArray()).forEach { room ->
+        if (room.isDirectory) walkCabinets(File(room, "cabinets"), 0)
+    }
     return sig
 }
 

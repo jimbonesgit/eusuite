@@ -104,9 +104,9 @@ private val SECTIONS = listOf(
         "stored on its version rows and cleared at reset, like period tags. " +
         "A period belongs to the day/week/month it STARTED, respecting your boundary times — " +
         "a daily note resetting at 04:00 on the 7th is the 6th's entry. " +
-        "The backup file (standing-notes/*.md) is a parseable list of FINAL states: one '## <period> · <name>' block per period " +
+        "The backup file (cabinets/<cabinet>/<drawer>/<note>.md — where the note is filed) is a parseable list of FINAL states: one '## <period> · <name>' block per period " +
         "under '---' rules, newest first, blank periods skipped, the in-progress entry on top. " +
-        "A standing note living in a room writes to rooms/<room>/standing-notes/ instead — room content stays in the room. " +
+        "A standing note filed in a room's cabinet writes under rooms/<room>/cabinets/ instead — room content stays in the room. " +
         "The data view offers Final states (default) or All edits.",
     ),
     DocSection(
@@ -161,7 +161,7 @@ private val SECTIONS = listOf(
         "data.json in the exact schema of the main store, filtered to the room (take the folder " +
         "and you have the room); sessions/ with ONE readable file per session (its entries and " +
         "captures inline — navigate by session) plus outside-sessions.md; quick-notes/ with one " +
-        "file per session-kept note in exactly the base format; standing-notes/, exports/, and " +
+        "file per session-kept note in exactly the base format; cabinets/, exports/, and " +
         "audio/ for session-linked recordings. Nothing of a room blends into the general " +
         "folders, and nothing about it is organized differently from the base level. The room's " +
         "folder is the room's OWN complete machine record — the main data.json holds only your " +
@@ -189,13 +189,13 @@ private val SECTIONS = listOf(
         "Where it all lives",
         "The backup folder's data.json holds every table as a named array, tombstones included, " +
         "and is merged entry-by-entry on every backup — never overwritten, never pruned. " +
-        "Alongside it: quick-notes/ and standing-notes/ (markdown), audio/ (recordings), " +
+        "Alongside it: quick-notes/ and cabinets/ (markdown — standing notes in their drawers, plus any files an import copied in), audio/ (recordings), " +
         "with NAME-SORTABLE dated filenames throughout — \"2026-08-19_143210 first words.md\" for " +
         "quick notes, \"2026-08-19_143210.m4a\" for recordings (dates in names are trustworthy " +
         "where file dates are not; existing files were renamed in place, keeping sync identity). " +
         "quick-notes/_all-quick-notes.md holds every loose note in one parseable document, newest " +
         "first — per-note files remain. " +
-        "rooms/<name>/ (the room's own sessions.md, standing-notes, exports and audio), and readable exports. " +
+        "rooms/<name>/ (the room's own sessions.md, cabinets, exports and audio), and readable exports. " +
         "Metric configuration (schedules, presets, goals, colours) travels inside each metric's config field in data.json.",
     ),
 )

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
@@ -189,6 +190,9 @@ fun HomeScreen(
     val editModeActive         by viewModel.editModeActive.collectAsStateWithLifecycle()
     val currentPage            by viewModel.currentPage.collectAsStateWithLifecycle()
     val activeRoomId           by viewModel.activeRoomId.collectAsStateWithLifecycle()
+    val activeDrawerUid        by viewModel.activeDrawerUid.collectAsStateWithLifecycle()
+    val drawers                by viewModel.drawers.collectAsStateWithLifecycle()
+    val drawerInfo             = remember(drawers, allMetrics) { HomeViewModel.drawerDoorInfos(drawers, allMetrics) }
     val rooms                  by viewModel.rooms.collectAsStateWithLifecycle()
     val activeSessions         by viewModel.activeSessions.collectAsStateWithLifecycle()
     val roomParamsRequest      by viewModel.roomParamsRequest.collectAsStateWithLifecycle()
@@ -223,6 +227,19 @@ fun HomeScreen(
     var addChooserOpen by remember { mutableStateOf(false) }
     var addPickMetric  by remember { mutableStateOf(false) }
     var addSuperRoom   by remember { mutableStateOf(false) }
+    var newDrawerDialog by remember { mutableStateOf(false) }
+    // The one-time switch (FILING_CABINET_SPEC.md §5): a one-shot folder
+    // pick — no persisted grant — then a confirm with the counts.
+    var importUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    val importLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree(),
+    ) { uri -> if (uri != null) importUri = uri }
+    val importProgress by viewModel.importer.progress.collectAsStateWithLifecycle()
+    var listView by rememberSaveable { mutableStateOf(false) }
+    var drawerFiles by remember { mutableStateOf<List<HomeViewModel.CabinetFile>>(emptyList()) }
+    LaunchedEffect(activeDrawerUid, importProgress?.finished) {
+        drawerFiles = activeDrawerUid?.let { viewModel.listDrawerFiles(it) } ?: emptyList()
+    }
     val requestAddPanel: () -> Unit = {
         if (allMetrics.isEmpty()) onCreatePanel(null)
         else { addPickMetric = false; addSuperRoom = false; addChooserOpen = true }
@@ -256,6 +273,7 @@ fun HomeScreen(
             folderNavStack.isNotEmpty() -> folderNavStack = folderNavStack.dropLast(1)
             compoundManageId != null -> compoundManageId = null
             editModeActive           -> viewModel.exitEditMode()
+            activeDrawerUid != null  -> viewModel.backRoomView()
             activeRoomId != null     -> viewModel.backRoomView()
             else                     -> activity?.finish()
         }
@@ -270,7 +288,7 @@ fun HomeScreen(
     // ViewModel (transition-only) so screen re-entry never resets anything.
     // Reset AFTER the outgoing surface has fully faded (80ms) — resetting at
     // t=0 visibly yanked the still-showing old surface to the top.
-    LaunchedEffect(activeRoomId) { delay(80); scrollState.scrollTo(0) }
+    LaunchedEffect(activeRoomId, activeDrawerUid) { delay(80); scrollState.scrollTo(0) }
     Column(
         modifier = Modifier
             .let { if (inRoomChrome) it else it.statusBarsPadding() }
@@ -414,6 +432,18 @@ fun HomeScreen(
         } // end !inRoom header gate
         Spacer(Modifier.height(8.dp))
 
+        activeDrawerUid?.let { cur ->
+            DrawerBreadcrumb(
+                chain        = drawerChain(drawers, cur),
+                onBack       = { viewModel.backRoomView() },
+                listView     = listView,
+                onToggleView = { listView = !listView },
+            )
+            if (drawerFiles.isNotEmpty() && !listView) {
+                DrawerFilesStrip(files = drawerFiles, onOpen = { openCabinetFile(context, it) })
+            }
+            Spacer(Modifier.height(6.dp))
+        }
         if (activeRoomId == null && activeSessions.isNotEmpty()) {
             // Sessions keep running while you're back on the main home — a slim
             // tinted strip per active session so none is ever forgotten.
@@ -449,7 +479,7 @@ fun HomeScreen(
         // live grids on screen at once: the old overlapped crossfade plus the
         // shared scroll/pager state was exactly the artifact factory.
         AnimatedContent(
-            targetState = activeRoomId,
+            targetState = activeRoomId to activeDrawerUid,
             // As simple as possible (Jim): a plain quick crossfade — no
             // scale, no sequenced delay (the 80ms gap flashed the background
             // and the grow-pop read as a glitch). The exit surface staying
@@ -459,18 +489,18 @@ fun HomeScreen(
                 fadeIn(tween(150)).togetherWith(fadeOut(tween(150)))
             },
             label = "home-surface",
-        ) { surfaceRoomId ->
+        ) { (surfaceRoomId, surfaceDrawerUid) ->
         // A surface animating OUT must go DEAF to the shared page/scroll
         // state — reacting mid-exit is what looked like "snapping back to
         // home": the dying pager animated to the new surface's page.
-        val isActiveSurface by rememberUpdatedState(surfaceRoomId == activeRoomId)
+        val isActiveSurface by rememberUpdatedState(surfaceRoomId == activeRoomId && surfaceDrawerUid == activeDrawerUid)
         when (val state = uiState) {
             is HomeUiState.Loading -> { /* Empty — grid appears as data loads */ }
 
             is HomeUiState.Success -> {
                 // ── Surface filter: the main home and each room are separate
                 // panel spaces sharing this one screen.
-                val surfacePanels = state.panels.filter { it.panel.roomId == surfaceRoomId }
+                val surfacePanels = state.panels.filter { it.panel.roomId == surfaceRoomId && it.panel.drawerUid == surfaceDrawerUid }
                 // ── Home pages: filter to the current page; keep currentPage valid
                 // when a page empties out (its last panel moved/deleted).
                 val pages = viewModel.pagesOf(surfacePanels)
@@ -528,8 +558,26 @@ fun HomeScreen(
                     Spacer(Modifier.height(16.dp))
                 }
 
-                if (surfaceRoomId == null && state.panels.isEmpty()) {
+                if (surfaceRoomId == null && surfaceDrawerUid == null && state.panels.isEmpty()) {
                     HomeEmptyState(onCreatePanel = requestAddPanel)
+                } else if (listView && surfaceDrawerUid != null) {
+                    // THE CLASSIC VIEW: the same surface as a list.
+                    com.eumeter.ui.cabinet.DrawerListView(
+                        items = drawerListItems(surfacePanels, drawerInfo, rooms, drawerFiles),
+                        onOpen = { item ->
+                            when (item.kind) {
+                                com.eumeter.ui.cabinet.DrawerListItem.Kind.CABINET,
+                                com.eumeter.ui.cabinet.DrawerListItem.Kind.DRAWER ->
+                                    viewModel.enterDrawerView(item.key.removePrefix("drawer:"))
+                                com.eumeter.ui.cabinet.DrawerListItem.Kind.NOTE ->
+                                    item.key.removePrefix("note:").toLongOrNull()?.let { if (viewModel.sessionGateOk()) onOpenNote(it) }
+                                com.eumeter.ui.cabinet.DrawerListItem.Kind.PANEL ->
+                                    item.key.removePrefix("room:").toLongOrNull()?.let { viewModel.enterRoomView(it) }
+                                com.eumeter.ui.cabinet.DrawerListItem.Kind.FILE ->
+                                    drawerFiles.firstOrNull { "file:" + it.uri == item.key }?.let { openCabinetFile(context, it) }
+                            }
+                        },
+                    )
                 } else {
                     HorizontalPager(
                         state                   = pagerState,
@@ -566,6 +614,8 @@ fun HomeScreen(
                             onTakeSurvey            = { id -> if (viewModel.sessionGateOk()) onTakeSurvey(id) },
                             onOpenRoom              = { roomId -> viewModel.enterRoomView(roomId) },
                             onViewRoomData          = onOpenRoomData,
+                            onOpenDrawer            = { uid -> viewModel.enterDrawerView(uid) },
+                            drawerDoorInfo          = { uid -> drawerInfo[uid] },
                             roomDoorInfo            = { roomId ->
                                 rooms[roomId]?.let { room ->
                                     RoomDoorInfo(
@@ -682,8 +732,25 @@ fun HomeScreen(
                         ) { onCreatePanel("ROOM") }
                         addOption(
                             "New standing note",
-                            "A living document you keep editing, full history kept",
+                            "A living document you keep editing, full history kept" +
+                                (if (activeDrawerUid != null) " — filed in this drawer" else ""),
                         ) { onCreatePanel("NOTE") }
+                        if (activeDrawerUid != null) {
+                            addOption(
+                                "New drawer",
+                                "A folder inside this one — notes and drawers all the way down",
+                            ) { newDrawerDialog = true }
+                        } else {
+                            addOption(
+                                "New cabinet",
+                                "A filing cabinet for notes — a fresh one, or where an imported vault lands",
+                            ) { newDrawerDialog = true }
+                        }
+                        addOption(
+                            "Import a folder of notes…",
+                            "Copy a vault or folder of markdown in — every note filed where its folder was. " +
+                                "One-time; the source is never touched.",
+                        ) { importLauncher.launch(null) }
                         addOption(
                             "New reminder",
                             "Nudges as plain notifications — one-off, daily, or every so often",
@@ -865,6 +932,8 @@ fun HomeScreen(
                 onBack                  = { folderNavStack = folderNavStack.dropLast(1) },
                 onClose                 = { folderNavStack = emptyList() },
                 onPushChildPanel        = { childId -> folderNavStack = folderNavStack + childId },
+                onOpenDrawer            = { uid -> folderNavStack = emptyList(); viewModel.enterDrawerView(uid) },
+                drawerDoorInfo          = { uid -> drawerInfo[uid] },
                 roomDoorInfo            = { roomId ->
                     rooms[roomId]?.let { room ->
                         RoomDoorInfo(
@@ -955,6 +1024,60 @@ fun HomeScreen(
         // Panel edit sheet — rendered at screen-root level so its fillMaxSize
         // actually fills the screen. settingsPanelId is set by the gear tap in
         // EditPanelGrid (via HomePanelGrid.onOpenSettings).
+        if (newDrawerDialog) {
+            DrawerNameDialog(
+                title     = if (activeDrawerUid != null) "New drawer" else "New cabinet",
+                initial   = "",
+                onConfirm = { viewModel.createDrawer(it); newDrawerDialog = false },
+                onDismiss = { newDrawerDialog = false },
+            )
+        }
+        importUri?.let { uri ->
+            VaultImportDialog(
+                uri        = uri,
+                plan       = { viewModel.importer.plan(uri) },
+                inDrawer   = activeDrawerUid,
+                inRoom     = activeRoomId,
+                roomParentUid = activeRoomId?.let { rooms[it]?.uid },
+                onStart    = { dest -> viewModel.importer.start(uri, dest); importUri = null },
+                onDismiss  = { importUri = null },
+            )
+        }
+        importProgress?.let { prog ->
+            AlertDialog(
+                onDismissRequest = { if (prog.finished) viewModel.importer.clear() },
+                title = { Text(if (prog.finished) (if (prog.error == null) "Imported" else "Import failed") else "Importing…") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (!prog.finished) {
+                            androidx.compose.material3.LinearProgressIndicator(
+                                progress = { if (prog.total > 0) prog.done.toFloat() / prog.total else 0f },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        Text(
+                            "${prog.notes} notes · ${prog.drawers} drawers · ${prog.files} other files" +
+                                (if (prog.skippedNotes > 0) " · ${prog.skippedNotes} already here" else "") +
+                                (if (prog.filesNotCopied > 0) " · ${prog.filesNotCopied} files not copied (no record folder yet)" else ""),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        prog.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                        if (!prog.finished) {
+                            Text(
+                                "Best on Wi-Fi and charging for a large vault. You can leave this screen; the import carries on.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { viewModel.importer.clear() }, enabled = prog.finished) {
+                        Text(if (prog.finished) "Done" else "Working…")
+                    }
+                },
+            )
+        }
         val settingsId = settingsPanelId
         if (settingsId != null) {
             val allPanels = (uiState as? HomeUiState.Success)?.panels ?: emptyList()
@@ -972,8 +1095,21 @@ fun HomeScreen(
                     org.json.JSONObject(it.panel.displayConfig).optLong("roomDoorFor", -1L).takeIf { id -> id > 0 }
                 }.getOrNull()
             }
+            val doorDrawerUid = targetPwm?.takeIf { it.metrics.isEmpty() }?.let {
+                runCatching {
+                    org.json.JSONObject(it.panel.displayConfig).optString("drawerDoorFor", "")
+                }.getOrDefault("").takeIf { u -> u.isNotBlank() }
+            }
             if (targetPwm == null) {
                 settingsPanelId = null
+            } else if (doorDrawerUid != null) {
+                DrawerSettingsDialog(
+                    drawer    = drawers[doorDrawerUid],
+                    onRename  = { viewModel.renameDrawer(doorDrawerUid, it); settingsPanelId = null },
+                    onDelete  = { viewModel.deleteDrawer(doorDrawerUid); settingsPanelId = null },
+                    onRemoveDoor = { viewModel.removePanel(settingsId, skipDoorPrompt = true); settingsPanelId = null },
+                    onDismiss = { settingsPanelId = null },
+                )
             } else if (doorRoomId != null) {
                 val room = rooms[doorRoomId]
                 if (room == null) {
@@ -1435,6 +1571,8 @@ private fun HomePanelGrid(
     onOpenRoom              : (roomId: Long) -> Unit = {},
     onViewRoomData          : (roomId: Long) -> Unit = {},
     roomDoorInfo            : (Long) -> RoomDoorInfo? = { null },
+    onOpenDrawer            : (drawerUid: String) -> Unit = {},
+    drawerDoorInfo          : (String) -> com.eumeter.ui.model.DrawerDoorInfo? = { null },
     minSurfaceHeight        : androidx.compose.ui.unit.Dp = 0.dp,
 ) {
     val density       = androidx.compose.ui.platform.LocalDensity.current
@@ -1688,6 +1826,9 @@ private fun HomePanelGrid(
                                                         val rid = tgt?.let { doorRoomIdOf(panelsLatest, it) }
                                                         if (rid != null && tgt != null) {
                                                             viewModel.requestAddToRoom(pid, rid, tgt)
+                                                        } else if (tgt != null) {
+                                                            // A drawer door: file the note (or re-parent the drawer).
+                                                            doorDrawerUidOf(panelsLatest, tgt)?.let { viewModel.dropPanelOnDrawer(pid, it) }
                                                         }
                                                     }
                                                     PanelGhostState.INVALID -> { /* snap back */ }
@@ -1777,6 +1918,8 @@ private fun HomePanelGrid(
                             onOpenRoom    = onOpenRoom,
                             onViewRoomData = onViewRoomData,
                             roomDoorInfo  = roomDoorInfo,
+                            onOpenDrawer  = onOpenDrawer,
+                            drawerDoorInfo = drawerDoorInfo,
                         )
                         if (isSuperRoomConfig(pwm.panel.displayConfig)) {
                             // SUPER-ROOM window: visibly NOT of the room —
@@ -1869,7 +2012,9 @@ private fun HomePanelGrid(
                 },
                 onMoveToPage      = { id, dir -> viewModel.movePanelToAdjacentPage(id, dir) },
                 onDropOnDoor      = { pid, doorId ->
-                    doorRoomIdOf(panels, doorId)?.let { viewModel.requestAddToRoom(pid, it, doorId) }
+                    val rid = doorRoomIdOf(panels, doorId)
+                    if (rid != null) viewModel.requestAddToRoom(pid, rid, doorId)
+                    else doorDrawerUidOf(panels, doorId)?.let { viewModel.dropPanelOnDrawer(pid, it) }
                 },
                 onEdgeHover       = { viewModel.setDragEdgeDir(it) },
                 onDeadSpaceTap    = { viewModel.exitEditMode() },
@@ -2255,6 +2400,8 @@ private fun CompoundFolderAccessOverlay(
     onPushChildPanel : (panelId: Long) -> Unit = {},
     roomDoorInfo     : (Long) -> RoomDoorInfo? = { null },
     onOpenRoom       : (roomId: Long) -> Unit = {},
+    onOpenDrawer     : (drawerUid: String) -> Unit = {},
+    drawerDoorInfo   : (String) -> com.eumeter.ui.model.DrawerDoorInfo? = { null },
     onTapBoolean     : (metricId: Long, current: Boolean?) -> Unit,
     onTapIncrement   : (metricId: Long, current: Double?, increment: Double) -> Unit,
     onTapIncrementInt: (metricId: Long, current: Long?, increment: Long) -> Unit,
@@ -2412,7 +2559,21 @@ private fun CompoundFolderAccessOverlay(
                                     org.json.JSONObject(item.panel.displayConfig)
                                         .optLong("roomDoorFor", -1L).takeIf { it > 0 }
                                 }.getOrNull() else null
-                                if (doorRoomId != null) {
+                                val doorDrawerUid = if (item.metrics.isEmpty()) runCatching {
+                                    org.json.JSONObject(item.panel.displayConfig).optString("drawerDoorFor", "")
+                                }.getOrDefault("").takeIf { it.isNotBlank() } else null
+                                if (doorDrawerUid != null) {
+                                    val info = drawerDoorInfo(doorDrawerUid)
+                                    com.eumeter.ui.panel.DrawerPanelContent(
+                                        drawerUid    = doorDrawerUid,
+                                        name         = info?.name ?: "Drawer",
+                                        count        = info?.count,
+                                        isCabinet    = info?.isCabinet == true,
+                                        onOpenDrawer = { uid -> onClose(); onOpenDrawer(uid) },
+                                        onLongPress  = onClose,
+                                        modifier     = Modifier.fillMaxSize(),
+                                    )
+                                } else if (doorRoomId != null) {
                                     // A door nested in this compound: render it
                                     // as the door it is — tappable, opens the
                                     // room — never as an empty compound face.
@@ -3389,6 +3550,322 @@ private fun doorRoomIdOf(
     panelId: Long,
 ): Long? = panels.firstOrNull { it.panel.id == panelId }?.let { doorRoomIdIn(it) }
 
+/** The drawer behind a door panel, or null when the panel is not a drawer door. */
+private fun doorDrawerUidOf(
+    panels: List<com.eumeter.app.domain.model.PanelWithMetrics>,
+    panelId: Long,
+): String? = panels.firstOrNull { it.panel.id == panelId }?.let { pwm ->
+    runCatching {
+        org.json.JSONObject(pwm.panel.displayConfig).optString("drawerDoorFor", "")
+    }.getOrDefault("").takeIf { it.isNotBlank() }
+}
+
+/** Cabinet → … → this drawer, for the breadcrumb. */
+private fun drawerChain(
+    drawers: Map<String, com.eumeter.app.data.local.entity.DrawerEntity>,
+    uid: String,
+): List<com.eumeter.app.data.local.entity.DrawerEntity> {
+    val out = ArrayDeque<com.eumeter.app.data.local.entity.DrawerEntity>()
+    var cur = drawers[uid]
+    var hops = 0
+    while (cur != null && hops++ < 32) {
+        out.addFirst(cur)
+        cur = cur.parentUid?.let { drawers[it] }
+    }
+    return out.toList()
+}
+
+/** The grid's items as list rows — doors, notes, other panels, then the folder's files. */
+private fun drawerListItems(
+    surfacePanels: List<PanelWithMetrics>,
+    drawerInfo: Map<String, com.eumeter.ui.model.DrawerDoorInfo>,
+    rooms: Map<Long, RoomEntity>,
+    files: List<HomeViewModel.CabinetFile>,
+): List<com.eumeter.ui.cabinet.DrawerListItem> {
+    val out = mutableListOf<com.eumeter.ui.cabinet.DrawerListItem>()
+    surfacePanels.forEach { pwm ->
+        val cfg = runCatching { org.json.JSONObject(pwm.panel.displayConfig) }.getOrDefault(org.json.JSONObject())
+        val drawerUid = cfg.optString("drawerDoorFor", "").takeIf { it.isNotBlank() }
+        val roomId = cfg.optLong("roomDoorFor", -1L).takeIf { it > 0 }
+        val single = pwm.metrics.singleOrNull()?.takeIf { pwm.childPanels.isEmpty() }
+        when {
+            drawerUid != null && pwm.metrics.isEmpty() -> {
+                val info = drawerInfo[drawerUid]
+                out += com.eumeter.ui.cabinet.DrawerListItem(
+                    key = "drawer:$drawerUid",
+                    kind = if (info?.isCabinet == true) com.eumeter.ui.cabinet.DrawerListItem.Kind.CABINET
+                    else com.eumeter.ui.cabinet.DrawerListItem.Kind.DRAWER,
+                    name = info?.name ?: cfg.optString("panelName", "Drawer"),
+                    detail = info?.count?.let { c -> when (c) { 0 -> "empty"; 1 -> "1 item"; else -> "$c items" } } ?: "",
+                )
+            }
+            roomId != null && pwm.metrics.isEmpty() -> out += com.eumeter.ui.cabinet.DrawerListItem(
+                key = "room:$roomId", kind = com.eumeter.ui.cabinet.DrawerListItem.Kind.PANEL,
+                name = rooms[roomId]?.name ?: "Room", detail = "room",
+            )
+            single != null && single.inputType.isNoteLike -> out += com.eumeter.ui.cabinet.DrawerListItem(
+                key = "note:${single.id}", kind = com.eumeter.ui.cabinet.DrawerListItem.Kind.NOTE,
+                name = single.label(), detail = if (single.inputType == Metric.InputType.TODO) "to-do" else "note",
+            )
+            cfg.optBoolean("spacer", false) -> Unit
+            else -> out += com.eumeter.ui.cabinet.DrawerListItem(
+                key = "panel:${pwm.panel.id}", kind = com.eumeter.ui.cabinet.DrawerListItem.Kind.PANEL,
+                name = pwm.metrics.firstOrNull()?.label() ?: cfg.optString("panelName", "Panel"),
+                detail = if (pwm.metrics.size > 1) "${pwm.metrics.size} metrics" else "",
+            )
+        }
+    }
+    files.forEach { f ->
+        out += com.eumeter.ui.cabinet.DrawerListItem(
+            key = "file:${f.uri}", kind = com.eumeter.ui.cabinet.DrawerListItem.Kind.FILE,
+            name = f.name, detail = humanSize(f.size),
+        )
+    }
+    return out
+}
+
+private fun humanSize(bytes: Long): String = when {
+    bytes < 1024 -> "$bytes B"
+    bytes < 1024 * 1024 -> "${bytes / 1024} KB"
+    else -> String.format(java.util.Locale.ROOT, "%.1f MB", bytes / (1024.0 * 1024.0))
+}
+
+/** Open a cabinet file in whatever app handles it — the SAF document uri with a read grant, no FileProvider. */
+private fun openCabinetFile(context: android.content.Context, f: HomeViewModel.CabinetFile) {
+    runCatching {
+        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW)
+            .setDataAndType(android.net.Uri.parse(f.uri), f.mime)
+            .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        context.startActivity(android.content.Intent.createChooser(intent, "Open ${f.name}"))
+    }.onFailure {
+        android.widget.Toast.makeText(context, "No app can open ${f.name}", android.widget.Toast.LENGTH_SHORT).show()
+    }
+}
+
+@Composable
+private fun DrawerFilesStrip(
+    files: List<HomeViewModel.CabinetFile>,
+    onOpen: (HomeViewModel.CabinetFile) -> Unit,
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp)
+            .horizontalScroll(rememberScrollState()),
+    ) {
+        files.forEach { f ->
+            androidx.compose.material3.AssistChip(
+                onClick = { onOpen(f) },
+                label = { Text(f.name, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
+            )
+        }
+    }
+}
+
+/** The confirm step of the one-time switch: what will happen, and where it goes. */
+@Composable
+private fun VaultImportDialog(
+    uri: android.net.Uri,
+    plan: suspend () -> com.eumeter.app.domain.usecase.VaultImporter.Plan?,
+    inDrawer: String?,
+    inRoom: Long?,
+    roomParentUid: String?,
+    onStart: (com.eumeter.app.domain.usecase.VaultImporter.Destination) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var planned by remember(uri) { mutableStateOf<com.eumeter.app.domain.usecase.VaultImporter.Plan?>(null) }
+    var failed by remember(uri) { mutableStateOf(false) }
+    LaunchedEffect(uri) {
+        val p = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { plan() }.getOrNull() }
+        if (p == null) failed = true else planned = p
+    }
+    var name by remember(planned?.folderName) { mutableStateOf(planned?.folderName ?: "") }
+    // 0 = into this drawer (only when standing in one), 1 = new cabinet, 2 = new room
+    var choice by remember(inDrawer) { mutableStateOf(if (inDrawer != null) 0 else 1) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Import a folder of notes") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val p = planned
+                when {
+                    failed -> Text("That folder could not be read.")
+                    p == null -> Text("Counting…")
+                    else -> {
+                        Text(
+                            "${p.notes} notes · ${p.drawers} folders · ${p.files} other files · ${humanSize(p.bytes)}",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        if (p.bytes > 16L * 1024 * 1024) {
+                            Text(
+                                "A large vault: it will take a while, and its history will grow the record. " +
+                                    "Importing it as a room keeps the general record small.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Text(
+                            "Every note is filed where its folder was; other files are copied beside it; " +
+                                "Obsidian's own settings are skipped. Nothing in the source is changed.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (inDrawer != null) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                androidx.compose.material3.RadioButton(selected = choice == 0, onClick = { choice = 0 })
+                                Text("Into this drawer")
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            androidx.compose.material3.RadioButton(selected = choice == 1, onClick = { choice = 1 })
+                            Text(if (inRoom != null) "A new cabinet in this room" else "A new cabinet in home")
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            androidx.compose.material3.RadioButton(selected = choice == 2, onClick = { choice = 2 })
+                            Text("A new room" + (if (inRoom != null) " inside this one" else ""))
+                        }
+                        if (choice != 0) {
+                            OutlinedTextField(
+                                value = name, onValueChange = { name = it },
+                                label = { Text(if (choice == 2) "Room name" else "Cabinet name") },
+                                singleLine = true, modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = planned != null && (choice == 0 || name.isNotBlank()),
+                onClick = {
+                    val dest = when (choice) {
+                        0 -> com.eumeter.app.domain.usecase.VaultImporter.Destination.IntoDrawer(inDrawer!!)
+                        2 -> com.eumeter.app.domain.usecase.VaultImporter.Destination.NewRoom(name.trim(), roomParentUid)
+                        else -> com.eumeter.app.domain.usecase.VaultImporter.Destination.NewCabinet(name.trim(), inRoom)
+                    }
+                    onStart(dest)
+                },
+            ) { Text("Import") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun DrawerBreadcrumb(
+    chain : List<com.eumeter.app.data.local.entity.DrawerEntity>,
+    onBack: () -> Unit,
+    listView: Boolean = false,
+    onToggleView: () -> Unit = {},
+) {
+    Surface(
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
+            }
+            Text(
+                text = chain.joinToString("  ›  ") { it.name },
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            // Spatial ⇄ classic: the same surface, as a grid or as a list.
+            TextButton(onClick = onToggleView) { Text(if (listView) "grid" else "list") }
+        }
+    }
+}
+
+@Composable
+private fun DrawerNameDialog(
+    title    : String,
+    initial  : String,
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var name by remember { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            OutlinedTextField(
+                value = name, onValueChange = { name = it },
+                label = { Text("Name") }, singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(name) }, enabled = name.isNotBlank()) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** The gear on a drawer door: rename, remove the door, or delete the drawer. */
+@Composable
+private fun DrawerSettingsDialog(
+    drawer      : com.eumeter.app.data.local.entity.DrawerEntity?,
+    onRename    : (String) -> Unit,
+    onDelete    : () -> Unit,
+    onRemoveDoor: () -> Unit,
+    onDismiss   : () -> Unit,
+) {
+    var name by remember(drawer?.uid) { mutableStateOf(drawer?.name ?: "") }
+    var confirmDelete by remember { mutableStateOf(false) }
+    val kind = if (drawer?.parentUid == null) "cabinet" else "drawer"
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (drawer == null) "Door" else "This $kind") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (drawer == null) {
+                    Text("This door leads to a $kind that is no longer in the cabinet.")
+                } else {
+                    OutlinedTextField(
+                        value = name, onValueChange = { name = it },
+                        label = { Text("Name") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (confirmDelete) {
+                        Text(
+                            "Delete this $kind? Its notes are archived (their history is kept) " +
+                                "and the drawers inside it go with it.",
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+                TextButton(onClick = onRemoveDoor) { Text("Remove this door only") }
+            }
+        },
+        confirmButton = {
+            if (drawer == null) TextButton(onClick = onRemoveDoor) { Text("Remove door") }
+            else if (confirmDelete) TextButton(onClick = onDelete) { Text("Delete $kind") }
+            else TextButton(onClick = { onRename(name) }, enabled = name.isNotBlank()) { Text("Save") }
+        },
+        dismissButton = {
+            Row {
+                if (drawer != null && !confirmDelete) {
+                    TextButton(onClick = { confirmDelete = true }) {
+                        Text("Delete…", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        },
+    )
+}
+
 /** The room behind a panel: its own door config, or a nested door child's. */
 private fun doorRoomIdIn(pwm: com.eumeter.app.domain.model.PanelWithMetrics): Long? {
     runCatching {
@@ -3416,7 +3893,8 @@ private fun List<com.eumeter.app.domain.model.PanelWithMetrics>.toGridBoxes():
         colSpan = pwm.panel.gridColSpan,
         rowSpan = pwm.panel.gridRowSpan,
         isSpacer = pwm.metrics.isEmpty() && cfg.optBoolean("spacer", false),
-        isDoor = pwm.metrics.isEmpty() && cfg.optLong("roomDoorFor", -1L) > 0,
+        isDoor = pwm.metrics.isEmpty() &&
+            (cfg.optLong("roomDoorFor", -1L) > 0 || cfg.optString("drawerDoorFor", "").isNotBlank()),
         doorInside = hasDoorInside(pwm),
     )
 }
@@ -3425,7 +3903,8 @@ private fun List<com.eumeter.app.domain.model.PanelWithMetrics>.toGridBoxes():
 private fun hasDoorInside(pwm: com.eumeter.app.domain.model.PanelWithMetrics): Boolean =
     pwm.childPanels.any { c ->
         (c.metrics.isEmpty() && runCatching {
-            org.json.JSONObject(c.panel.displayConfig).optLong("roomDoorFor", -1L) > 0
+            org.json.JSONObject(c.panel.displayConfig)
+                .let { it.optLong("roomDoorFor", -1L) > 0 || it.optString("drawerDoorFor", "").isNotBlank() }
         }.getOrDefault(false)) || hasDoorInside(c)
     }
 

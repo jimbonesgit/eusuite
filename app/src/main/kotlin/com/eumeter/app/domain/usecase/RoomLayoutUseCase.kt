@@ -134,6 +134,7 @@ class RoomLayoutUseCase @Inject constructor(
                     parentPanelId = parentForeign?.let { idMap[it] },
                     positionInParent = p.optInt("positionInParent"),
                     roomId = roomId,
+                    drawerUid = if (p.isNull("drawerUid")) null else p.optString("drawerUid").takeIf { it.isNotBlank() },
                 ),
             )
             idMap[foreignId] = newId
@@ -257,6 +258,9 @@ class RoomLayoutUseCase @Inject constructor(
                     parentPanelId = parentForeign?.let { idMap[it] },
                     positionInParent = p.optInt("positionInParent"),
                     roomId = null,
+                    // Drawer surfaces of home travel with home's layout;
+                    // the surface key is a uid, so it needs no remap.
+                    drawerUid = if (p.isNull("drawerUid")) null else p.optString("drawerUid").takeIf { it.isNotBlank() },
                 ),
             )
             idMap[foreignId] = newId

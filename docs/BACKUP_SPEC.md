@@ -37,10 +37,15 @@ invariants that keep those clients calm:
   quick-notes/
     2026-05-29_081500 first-line-slug.md   ← one .md per live quick note (FREE_NOTE)
     _all-quick-notes.md                    ← meta-file, all quick notes newest-first
-  standing-notes/
-    <metric name>.md           ← one .md per NOTE/TODO metric: frontmatter
-                                 (metric/tags/updated), current text, then one
-                                 block per completed reset period
+  cabinets/                    ← the filing cabinets (FILING_CABINET_SPEC.md)
+    <cabinet>/<drawer>/…/
+      <metric name>.md         ← one .md per NOTE/TODO metric, WHERE IT IS FILED:
+                                 frontmatter (metric/tags/updated), current text,
+                                 then one block per completed reset period. Pruned
+                                 only when the manifest says eumeter wrote it —
+                                 the folders also hold files an import copied in.
+                                 (standing-notes/ was the pre-cabinet home; it is
+                                 emptied and removed on the first backup after.)
   exports/
     <metric name>.md | .csv    ← opt-in per metric ("exportAsFile" config flag):
                                  .md day-grouped log (STRING/MULTIPLE_CHOICE),
@@ -58,7 +63,7 @@ invariants that keep those clients calm:
                                    sync surface with its own journal/
       journal/                 ←   per-writer journals for THIS room's participants
       sessions/                ←   one readable .md per session + outside-sessions.md
-      quick-notes/  standing-notes/  exports/  audio/
+      quick-notes/  cabinets/  exports/  audio/
   *.conflict-N.*               ← divergent copies preserved by healing, never deleted
 ```
 

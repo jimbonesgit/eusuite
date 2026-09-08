@@ -70,6 +70,10 @@ internal fun EditGridPane(
     labels: Map<Long, String>,
     /** panelId → (roomUid, roomName) for door panels. */
     doorRooms: Map<Long, Pair<String, String>>,
+    /** panelId → drawerUid for drawer/cabinet door panels. */
+    doorDrawers: Map<Long, String> = emptyMap(),
+    /** A single note dropped on a drawer door is FILED there. */
+    onDropOnDrawer: (panelId: Long, drawerUid: String) -> Unit = { _, _ -> },
     /** panelId → what a room-drop would carry. */
     carriedFor: (Long) -> CarriedPanel?,
     onDropOnDoor: (CarriedPanel, doorPanelId: Long, roomUid: String, roomName: String) -> Unit,
@@ -114,7 +118,7 @@ internal fun EditGridPane(
             isSpacer = pwm.metrics.isEmpty() && runCatching {
                 org.json.JSONObject(p.displayConfig).optBoolean("spacer", false)
             }.getOrDefault(false),
-            isDoor = pwm.panel.id in doorRooms &&
+            isDoor = (pwm.panel.id in doorRooms || pwm.panel.id in doorDrawers) &&
                 pwm.metrics.isEmpty() && pwm.childPanels.isEmpty(),
             // A compound holding a nested door: doorRooms maps it to the
             // nested door's room, and its centre drop offers that room too.
@@ -326,6 +330,8 @@ internal fun EditGridPane(
                                                         val carried = carriedFor(p.id)
                                                         if (room != null && carried != null) {
                                                             tgt?.let { d -> onDropOnDoor(carried, d, room.first, room.second) }
+                                                        } else if (room == null) {
+                                                            tgt?.let { doorDrawers[it] }?.let { onDropOnDrawer(p.id, it) }
                                                         }
                                                     }
                                                     GridEdit.GhostState.INVALID -> Unit // snap back

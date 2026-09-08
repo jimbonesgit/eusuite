@@ -114,9 +114,33 @@ fun PanelCard(
     onViewRoomData: (roomId: Long) -> Unit = {},
     /** roomId → (name, bannerColorHex, sessionActive, sessionPaused) for door panels. */
     roomDoorInfo: (Long) -> RoomDoorInfo? = { null },
+    /** A drawer door was tapped: enter that drawer's surface. */
+    onOpenDrawer: (drawerUid: String) -> Unit = {},
+    drawerDoorInfo: (String) -> com.eumeter.ui.model.DrawerDoorInfo? = { null },
     modifier: Modifier = Modifier,
 ) {
     val metrics = panelWithMetrics.metrics
+
+    // Drawer / cabinet door: no metrics, displayConfig carries the drawer uid.
+    val doorDrawerUid = if (metrics.isEmpty()) runCatching {
+        JSONObject(panelWithMetrics.panel.displayConfig).optString("drawerDoorFor", "")
+    }.getOrDefault("").takeIf { it.isNotBlank() } else null
+    if (doorDrawerUid != null) {
+        val info = drawerDoorInfo(doorDrawerUid)
+        val fallback = runCatching {
+            JSONObject(panelWithMetrics.panel.displayConfig).optString("panelName", "")
+        }.getOrDefault("").ifBlank { "Drawer" }
+        DrawerPanelContent(
+            drawerUid    = doorDrawerUid,
+            name         = info?.name ?: fallback,
+            count        = info?.count,
+            isCabinet    = info?.isCabinet == true,
+            onOpenDrawer = onOpenDrawer,
+            onLongPress  = onLongPress,
+            modifier     = modifier,
+        )
+        return
+    }
 
     // Room door panel: no metrics, displayConfig carries the room id.
     val doorRoomId = if (metrics.isEmpty()) runCatching {
@@ -236,6 +260,8 @@ fun PanelCard(
                 onOpenRoom    = onOpenRoom,
                 onViewRoomData = onViewRoomData,
                 roomDoorInfo  = roomDoorInfo,
+                onOpenDrawer  = onOpenDrawer,
+                drawerDoorInfo = drawerDoorInfo,
                 modifier                = modifier,
             )
     }
@@ -287,6 +313,8 @@ private fun CompoundSlidingPanel(
     onOpenRoom    : (roomId: Long) -> Unit = {},
     onViewRoomData: (roomId: Long) -> Unit = {},
     roomDoorInfo  : (Long) -> RoomDoorInfo? = { null },
+    onOpenDrawer  : (drawerUid: String) -> Unit = {},
+    drawerDoorInfo: (String) -> com.eumeter.ui.model.DrawerDoorInfo? = { null },
     modifier      : Modifier = Modifier,
 ) {
     val satisfiedColor = remember(displayConfig) {
@@ -470,8 +498,21 @@ private fun CompoundSlidingPanel(
                             JSONObject(item.child.panel.displayConfig)
                                 .optLong("roomDoorFor", -1L).takeIf { it > 0 }
                         }.getOrNull() else null
+                        val childDoorDrawerUid = if (item.child.metrics.isEmpty()) runCatching {
+                            JSONObject(item.child.panel.displayConfig).optString("drawerDoorFor", "")
+                        }.getOrDefault("").takeIf { it.isNotBlank() } else null
                         Box(modifier = Modifier.fillMaxSize()) {
-                            if (childDoorRoomId != null) {
+                            if (childDoorDrawerUid != null) {
+                                val info = drawerDoorInfo(childDoorDrawerUid)
+                                DrawerPanelContent(
+                                    drawerUid    = childDoorDrawerUid,
+                                    name         = info?.name ?: "Drawer",
+                                    count        = info?.count,
+                                    isCabinet    = info?.isCabinet == true,
+                                    onOpenDrawer = onOpenDrawer,
+                                    onLongPress  = onLongPress,
+                                )
+                            } else if (childDoorRoomId != null) {
                                 val info = roomDoorInfo(childDoorRoomId)
                                 RoomPanelContent(
                                     roomId         = childDoorRoomId,
@@ -788,7 +829,11 @@ internal fun CompoundFrontFace(
                                 JSONObject(childPwm.panel.displayConfig)
                                     .optLong("roomDoorFor", -1L) > 0
                             }.getOrDefault(false)
-                        ) "Room" else "PanelBox"
+                        ) "Room" else if (runCatching {
+                                JSONObject(childPwm.panel.displayConfig)
+                                    .optString("drawerDoorFor", "").isNotBlank()
+                            }.getOrDefault(false)
+                        ) "Drawer" else "PanelBox"
                     }
                     Column(
                         modifier = Modifier

@@ -21,7 +21,7 @@ object PanelOps {
     private fun JSONArray.objects(): List<JSONObject> =
         (0 until length()).mapNotNull { optJSONObject(it) }
 
-    private fun List<JSONObject>.toArray(): JSONArray =
+    internal fun List<JSONObject>.toArray(): JSONArray =
         JSONArray().also { arr -> forEach(arr::put) }
 
     /** The panel rows of a layout, or empty. */
@@ -118,14 +118,17 @@ object PanelOps {
          *  super-room WINDOW passes {"superRoom":true}, which is what gives
          *  it the hard-cut corners and keeps its metric general. */
         displayConfig: String = "{}",
+        /** The drawer surface to land on (FILING_CABINET_SPEC.md §3); null = this record's home. */
+        drawerUid: String? = null,
     ): Boolean = store.editOwnLayout {
         val id = nextPanelId(this)
         val existing = panelsOf(this)
-        // Drop it below everything already on that page rather than guessing
-        // at a gap: a panel that lands on top of another is worse than one
-        // that lands at the end.
-        val nextRow = existing.filter { it.optInt("gridPage") == page }
-            .maxOfOrNull { it.optInt("gridRow") + it.optInt("gridRowSpan", 1) } ?: 0
+        // Drop it below everything already on that page OF THIS SURFACE
+        // rather than guessing at a gap: a panel that lands on top of
+        // another is worse than one that lands at the end.
+        val nextRow = existing.filter {
+            it.optInt("gridPage") == page && it.optString("drawerUid", "") == (drawerUid ?: "")
+        }.maxOfOrNull { it.optInt("gridRow") + it.optInt("gridRowSpan", 1) } ?: 0
         val panel = JSONObject()
             .put("id", id)
             .put("gridCol", 0)
@@ -135,6 +138,7 @@ object PanelOps {
             .put("gridPage", page)
             .put("displayConfig", displayConfig)
             .put("sortOrder", existing.size)
+            .apply { drawerUid?.let { put("drawerUid", it) } }
         put("panels", (existing + panel).toArray())
 
         val links = optJSONArray("panelMetrics")?.objects().orEmpty()
@@ -221,11 +225,34 @@ object PanelOps {
         )
     }
 
-    /** Is this panel row a door (nothing but the room's door)? */
+    /** A metric-less DOOR panel for a drawer or cabinet, on [surfaceDrawerUid]'s surface. */
+    fun addDoorPanel(store: DesktopStore, displayConfig: String, surfaceDrawerUid: String?): Boolean =
+        store.editOwnLayout {
+            val id = nextPanelId(this)
+            val existing = panelsOf(this)
+            val nextRow = existing.filter {
+                it.optInt("gridPage") == 0 && it.optString("drawerUid", "") == (surfaceDrawerUid ?: "")
+            }.maxOfOrNull { it.optInt("gridRow") + it.optInt("gridRowSpan", 1) } ?: 0
+            val panel = JSONObject()
+                .put("id", id)
+                .put("gridCol", 0)
+                .put("gridRow", nextRow)
+                .put("gridColSpan", 2)
+                .put("gridRowSpan", 2)
+                .put("gridPage", 0)
+                .put("displayConfig", displayConfig)
+                .put("sortOrder", existing.size)
+                .apply { surfaceDrawerUid?.let { put("drawerUid", it) } }
+            put("panels", (existing + panel).toArray())
+        }
+
+    /** Is this panel row a door (nothing but a room's or a drawer's door)? */
     private fun isDoorRow(p: JSONObject, hasMetrics: Boolean): Boolean =
         !hasMetrics && (
             runCatching { JSONObject(p.optString("displayConfig")) }
-                .getOrDefault(JSONObject()).optLong("roomDoorFor", -1L) > 0 ||
+                .getOrDefault(JSONObject()).let {
+                    it.optLong("roomDoorFor", -1L) > 0 || it.optString("drawerDoorFor", "").isNotBlank()
+                } ||
                 !p.optString("doorRoomUid").isNullOrBlank()
             )
 

@@ -23,7 +23,7 @@ object RoomScope {
 
     /** Array names a room record carries, in the main record's shapes. */
     val ROOM_TABLES: List<String> = listOf(
-        "rooms", "roomSessions", "metrics", "metricEntries",
+        "rooms", "roomSessions", "drawers", "metrics", "metricEntries",
         "pulses", "notes", "hues", "audioRecordings",
         "goalExprHistory",
         "surveys", "surveyQuestions", "surveyVersions", "surveyResponses", "answers",
@@ -60,7 +60,15 @@ object RoomScope {
         val roomRows = rowsOf(full, "rooms").filter { MergeCore.uidOf(it) == roomUid }
         val sessions = rowsOf(full, "roomSessions").filter { str(it, "roomUid") == roomUid }
         val sessionUids = sessions.mapNotNull { MergeCore.uidOf(it) }.toSet()
-        val metrics = rowsOf(full, "metrics").filter { MergeCore.uidOf(it) in roomMetricUids }
+        // The room's cabinets and every drawer beneath them. A filed note's
+        // record is its drawer's record (FILING_CABINET_SPEC.md §3), so the
+        // metrics closure is the caller's layout-derived set PLUS every
+        // note filed in one of these drawers.
+        val drawers = roomDrawers(rowsOf(full, "drawers"), roomUid)
+        val drawerUids = drawers.mapNotNull { MergeCore.uidOf(it) }.toSet()
+        val metrics = rowsOf(full, "metrics").filter {
+            MergeCore.uidOf(it) in roomMetricUids || str(it, "drawerUid") in drawerUids
+        }
         val metricUids = metrics.mapNotNull { MergeCore.uidOf(it) }.toSet()
         val surveyUids = buildSet {
             roomRows.forEach { str(it, "startSurveyUid")?.let { u -> add(u) } }
@@ -95,6 +103,7 @@ object RoomScope {
 
         val included = mapOf(
             "rooms" to roomRows, "roomSessions" to sessions,
+            "drawers" to drawers,
             "metrics" to metrics, "metricEntries" to entries,
             "pulses" to pulses, "notes" to notes, "hues" to hues,
             "audioRecordings" to audios,
@@ -145,6 +154,30 @@ object RoomScope {
             put("journalWatermarks", marks)
         }
     }
+
+    /**
+     * The drawers of [roomUid]: its cabinets (parentless rows whose roomUid
+     * is the room) and their transitive children, tombstones included so a
+     * deletion propagates. Pure over the rows given.
+     */
+    fun roomDrawers(all: List<JSONObject>, roomUid: String): List<JSONObject> {
+        val byParent = all.groupBy { str(it, "parentUid") ?: "" }
+        val out = mutableListOf<JSONObject>()
+        val seen = mutableSetOf<String>()
+        fun walk(row: JSONObject, depth: Int) {
+            val uid = MergeCore.uidOf(row) ?: return
+            if (depth > 32 || !seen.add(uid)) return
+            out += row
+            byParent[uid].orEmpty().forEach { walk(it, depth + 1) }
+        }
+        all.filter { str(it, "parentUid") == null && str(it, "roomUid") == roomUid }
+            .forEach { walk(it, 0) }
+        return out
+    }
+
+    /** Uids of every drawer of [roomUid] in [all] — see [roomDrawers]. */
+    fun roomDrawerUids(all: List<JSONObject>, roomUid: String): Set<String> =
+        roomDrawers(all, roomUid).mapNotNull { MergeCore.uidOf(it) }.toSet()
 
     /** Capture tables carrying the per-kind scope flag: inRoomOnly == false
      *  with a room link means "BOTH" — the user chose to keep the capture in
@@ -276,6 +309,16 @@ object RoomScope {
             if (str(row, "roomUid") == roomUid) null else "session of another room"
         }
         val sessionUids = inScope("roomSessions") + acceptedUids("roomSessions")
+        // Drawers chain to the room through their cabinet: a cabinet by its
+        // roomUid, a drawer by a parent that is (or chains to) one — among
+        // the foreign rows or already known locally in scope.
+        val foreignDrawerUids = roomDrawerUids(foreign["drawers"].orEmpty(), roomUid)
+        take("drawers") { row ->
+            val uid = MergeCore.uidOf(row)
+            val ok = uid in foreignDrawerUids ||
+                str(row, "parentUid").let { it != null && it in inScope("drawers") }
+            if (ok) null else "drawer not in this room's cabinets"
+        }
         take("metrics") { null } // outside-guard above is the only metric gate
         val metricUids = inScope("metrics") + acceptedUids("metrics")
         take("surveys") { row ->

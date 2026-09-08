@@ -19,4 +19,6 @@ data class Panel(
     val positionInParent: Int = 0,
     /** Room this panel belongs to; null = the main home grid. */
     val roomId: Long? = null,
+    /** Drawer surface this panel sits on; null = the record's home grid. */
+    val drawerUid: String? = null,
 )

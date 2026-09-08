@@ -17,4 +17,10 @@ data class PanelEntity(
     val positionInParent: Int = 0,
     /** Room this panel belongs to; null = the main home grid. */
     val roomId: Long? = null,
+    /**
+     * Drawer whose SURFACE this panel sits on (FILING_CABINET_SPEC.md §3);
+     * null = the record's home grid. A drawer inside a room carries the
+     * room's id here too, so every room rule keeps working unchanged.
+     */
+    val drawerUid: String? = null,
 )

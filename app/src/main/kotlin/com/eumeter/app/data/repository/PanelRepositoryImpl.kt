@@ -76,7 +76,8 @@ class PanelRepositoryImpl @Inject constructor(
                 }.getOrDefault(org.json.JSONObject())
                 val isSpacerPanel = cfg.optBoolean("spacer", false)
                 val isRoomDoor    = cfg.optLong("roomDoorFor", -1L) > 0
-                if (pwm.metrics.isEmpty() && childPanels.isEmpty() && !isSpacerPanel && !isRoomDoor) return@mapNotNull null
+                val isDrawerDoor  = cfg.optString("drawerDoorFor", "").isNotBlank()
+                if (pwm.metrics.isEmpty() && childPanels.isEmpty() && !isSpacerPanel && !isRoomDoor && !isDrawerDoor) return@mapNotNull null
 
                 pwm.copy(childPanels = childPanels)
             }
@@ -152,6 +153,7 @@ class PanelRepositoryImpl @Inject constructor(
         parentPanelId    = parentPanelId,
         positionInParent = positionInParent,
         roomId           = roomId,
+        drawerUid        = drawerUid,
     )
 
     private fun Panel.toEntity() = com.eumeter.app.data.local.entity.PanelEntity(
@@ -166,5 +168,6 @@ class PanelRepositoryImpl @Inject constructor(
         parentPanelId    = parentPanelId,
         positionInParent = positionInParent,
         roomId           = roomId,
+        drawerUid        = drawerUid,
     )
 }

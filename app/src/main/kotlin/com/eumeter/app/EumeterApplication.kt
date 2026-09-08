@@ -35,6 +35,7 @@ class EumeterApplication : Application() {
     @Inject lateinit var logPeriodSummaries: LogPeriodSummariesUseCase
     @Inject lateinit var generatePeriodReports: GeneratePeriodReportsUseCase
     @Inject lateinit var repairArchiveInvariant: RepairArchiveInvariantUseCase
+    @Inject lateinit var repairCabinets: com.eumeter.app.domain.usecase.RepairCabinetsUseCase
     @Inject lateinit var repairRoomSurveyResidue: RepairRoomSurveyResidueUseCase
     @Inject lateinit var repairDuplicateSessions: RepairDuplicateSessionsUseCase
     @Inject lateinit var repairOrphanRoomCaptures: RepairOrphanRoomCapturesUseCase
@@ -91,6 +92,10 @@ class EumeterApplication : Application() {
             generatePeriodReports()
         }
         appScope.launch {
+            // Filing first: an unfiled note gets its cabinet and filing
+            // panel here, so the archive invariant below never has to
+            // guess a surface for it.
+            runCatching { repairCabinets() }
             repairArchiveInvariant()
         }
         appScope.launch {

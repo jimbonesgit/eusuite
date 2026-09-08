@@ -46,6 +46,24 @@ object ConflictSet {
 
     // ── Files that resolve themselves ───────────────────────────────────
 
+
+    /**
+     * A standing note's projection inside a filing cabinet
+     * (FILING_CABINET_SPEC.md §4): `cabinets/<cabinet>/<drawer…>/<note>.md`,
+     * at the record's top level or inside a room. Regenerated from the
+     * record on every backup, so a conflict here resolves by regeneration.
+     */
+    fun isCabinetNote(path: String): Boolean {
+        if (!path.endsWith(".md")) return false
+        val segs = path.split('/')
+        val i = segs.indexOf("cabinets")
+        if (i < 0) return false
+        // Inside a room: rooms/<name>/cabinets/… ; at top level: cabinets/…
+        val topLevel = i == 0
+        val inRoom = i >= 2 && segs[i - 2] == "rooms"
+        return (topLevel || inRoom) && segs.size >= i + 3
+    }
+
     /**
      * A journal file: `journal/<writerId>.jsonl`, append-only, and written
      * by exactly ONE writer (SYNC_ENGINE_SPEC §5).
@@ -141,7 +159,7 @@ object ConflictSet {
                         "a spreadsheet eumeter writes out of your record$inRoom"
                     name.endsWith(".csv") ->
                         "a spreadsheet of recorded data$inRoom"
-                    dir.endsWith("standing-notes") ->
+                    dir.endsWith("standing-notes") || isCabinetNote(originalPath) ->
                         "a standing note you write and rewrite over time$inRoom"
                     dir.endsWith("quick-notes") -> "a quick note you captured$inRoom"
                     dir.endsWith("audio") -> "an audio recording$inRoom"
@@ -180,7 +198,8 @@ object ConflictSet {
         val regenerated: Boolean
             get() {
                 val dir = originalPath.substringBeforeLast('/', "")
-                return dir.endsWith("exports") || dir.endsWith("standing-notes")
+                return dir.endsWith("exports") || dir.endsWith("standing-notes") ||
+                    isCabinetNote(originalPath)
             }
 
         /** Where this file lives, said in words rather than as a path. */

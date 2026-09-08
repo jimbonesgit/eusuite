@@ -48,6 +48,7 @@ object JournalDigest {
         "roomSessions" to ("room visit" to "room visits"),
         "tags" to ("tag" to "tags"),
         "annotations" to ("annotation" to "annotations"),
+        "drawers" to ("drawer" to "drawers"),
     )
 
     /** Tables that are pure sync machinery — counted, never named. */
