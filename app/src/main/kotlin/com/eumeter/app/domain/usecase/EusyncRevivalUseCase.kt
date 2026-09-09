@@ -65,7 +65,9 @@ class EusyncRevivalUseCase @Inject constructor(
         if (settings.storageFolderUri.first() == null) return false
 
         val status = context.getSharedPreferences("eusync_status", Context.MODE_PRIVATE)
-        val lastCarry = status.getLong("at", 0L)
+        // The last carry that SUCCEEDED (okAt); older installs only have
+        // the last report at all.
+        val lastCarry = status.getLong("okAt", status.getLong("at", 0L))
         // Never carried at all is NOT stale — it is unconfigured, and
         // hijacking the screen of someone who has not finished setting up
         // says nothing useful. eusync's own welcome flow owns that case.

@@ -25,6 +25,9 @@ interface MetricRepository {
     suspend fun getEntryById(id: Long): MetricEntry?
     suspend fun getLatestEntry(metricId: Long): MetricEntry?
     suspend fun getEntryByUid(uid: String): MetricEntry?
+
+    /** Like [getEntryByUid] but tombstones included. */
+    suspend fun getEntryByUidIncludingDeleted(uid: String): MetricEntry?
     suspend fun getMetricUid(id: Long): String?
     suspend fun enforceEntryLocks(nowEpochMillis: Long)
     suspend fun getRawEntriesInRange(metricId: Long, startMs: Long, endMs: Long): List<MetricEntry>

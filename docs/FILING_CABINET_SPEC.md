@@ -587,19 +587,28 @@ text above:
   Cross-record moves via drag are refused on the desktop and, on the phone,
   remove the source record's windows as §11 says. A "Move to room…" menu
   action was not built — the drop does it.
-- **Import.** Phone: home add menu → "Import a folder of notes…" → one-shot
-  folder pick → confirm with counts and destination (into this drawer / new
-  cabinet / new room) → progress dialog; runs in `VaultImporter`'s own
-  scope so leaving the screen never abandons it. Desktop: layout menu →
-  same, into a new cabinet of the record you are on (no "as a room" on the
-  desktop; rooms there are folders the Rooms screen creates). Non-note files
-  are copied only when the record folder is chosen; the count of files not
-  copied is reported.
-- **Classic view** is a "list" toggle in the breadcrumb bar; remembered
-  across configuration changes on the phone, per window on the desktop.
+- **Import.** Both platforms: Settings → "Import a folder of notes…"
+  (2026-09-09: moved off the home add menu — importing a vault is a
+  record-level move, not adding a panel). Phone: one-shot folder pick →
+  confirm with counts and destination (new cabinet / new room) → progress
+  dialog; runs in `VaultImporter`'s own scope so leaving the screen never
+  abandons it. Desktop: same, into a new cabinet of the record you are on
+  (no "as a room" on the desktop; rooms there are folders the Rooms screen
+  creates). Non-note files are copied only when the record folder is
+  chosen; the count of files not copied is reported.
+- **Classic view** (2026-09-09) is a file-manager list: columns Name /
+  Kind / Modified / Opened / Size under a clickable sort header (sort chips
+  when narrower than 560dp), drawers first, then the chosen attribute.
+  "Modified" is a note's latest version, a drawer's own row, a file's mtime;
+  "Opened" is a device-local ledger (`OpenedLedger`, phone DataStore /
+  desktop Prefs — never in the record); "Size" is a note's text length, a
+  file's bytes, a drawer's item count. The list ⇄ grid choice and the sort
+  are ONE device preference: the last view chosen is the view every drawer
+  opens in until switched (phone `SettingsDataStore.cabinetListView`,
+  desktop `Prefs.cabinetListView`). Page dots are spatial-only.
 - **Deferred as planned:** FILE panels, per-drawer layout JSON, cross-record
   windows, inline images, wikilinks, version thinning. Also deferred: hiding
   filed notes from the Manage/metric-picker lists (they appear as ordinary
-  standing notes there), and a per-device persisted list/grid preference.
+  standing notes there).
 - **Search** remains the next item.
 

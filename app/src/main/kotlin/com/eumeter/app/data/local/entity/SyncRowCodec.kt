@@ -191,6 +191,7 @@ object SyncRowCodec {
         config = row.str("config") ?: "{}",
         sortOrder = row.intOrNull("sortOrder") ?: 0,
         isRequired = row.boolOr("isRequired", false),
+        deletedAt = row.lng("deletedAt"),
         uid = uid, updatedAt = row.stamp(), writerId = row.writer(),
     )
 

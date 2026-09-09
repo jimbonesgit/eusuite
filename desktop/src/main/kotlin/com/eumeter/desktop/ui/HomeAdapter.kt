@@ -4,6 +4,7 @@ import com.eumeter.desktop.model.metricLabel
 import com.eumeter.desktop.model.T
 import com.eumeter.desktop.model.isLive
 import com.eumeter.desktop.model.lngOrNull
+import com.eumeter.desktop.model.renderId
 import com.eumeter.desktop.model.strOrNull
 import com.eumeter.desktop.model.timestampMs
 import com.eumeter.desktop.store.DesktopStore
@@ -44,9 +45,9 @@ class HomeAdapter(private val store: DesktopStore) {
         val idOf = mutableMapOf<String, Long>()
         store.rows(T.METRICS).filter { it.isLive }.forEachIndexed { index, row ->
             val uid = row.optString("uid").ifBlank { return@forEachIndexed }
-            // Prefer the record's own id; fall back to a stable synthetic one
-            // so a row that predates ids still renders.
-            val id = row.lngOrNull("id") ?: (index + 1).toLong()
+            // The uid-derived render id (Rows.renderId); a row that predates
+            // both ids and uids still renders under a synthetic one.
+            val id = row.renderId.takeIf { it != 0L } ?: (index + 1).toLong()
             idOf[uid] = id
             byUid[uid] = PanelMetric(
                 id = id,

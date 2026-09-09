@@ -63,6 +63,7 @@ import com.google.zxing.qrcode.QRCodeWriter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -100,6 +101,8 @@ class SyncManager {
     val status = MutableStateFlow("idle")
     val error = MutableStateFlow<String?>(null)
     val kind = MutableStateFlow(TrayKind.IDLE)
+    private val activeRuns = java.util.concurrent.atomic.AtomicInteger(0)
+    @Volatile private var sawError = false
 
 
 
@@ -158,24 +161,36 @@ class SyncManager {
         // OURS first: any local journal whose stat moved past the agreed
         // one is carried on its own — a couple of requests each, instead of
         // the recursive remote walk that made desktop quick syncs slow.
-        File(room.localDir, "journal").listFiles()
-            ?.filter { it.isFile && it.name.endsWith(".jsonl") }
-            ?.forEach { f ->
-                val rel = "journal/" + f.name
+        // EVERY journal directory — the record's and each room's, nested
+        // two deep — not only the root one. An in-room capture on this
+        // desktop appends rooms/<r>/journal/<writer>.jsonl, and the quick
+        // pass never looked there: it crossed only on the nightly walk.
+        MirrorSync.journalDirs(local).flatMap { dir ->
+            (File(room.localDir, dir).listFiles() ?: emptyArray())
+                .filter { it.isFile && it.name.endsWith(".jsonl") }
+                .map { dir to it }
+        }
+            .forEach { (dir, f) ->
+                val rel = "$dir/" + f.name
                 val known = state[rel]
                 if (known == null || known.localStat != (local.stat(rel) ?: "")) {
-                    mirror.syncOnePath(state, rel)?.let { r ->
-                        pushed += r.pushed
-                        pulledOwn += r.pulled
-                        pushedPaths += r.pushedPaths
-                        lists += r.listRequests
-                        listMs += r.listMs
-                        transferMs += r.transferMs
-                    }
+                    // A journal that MOVED locally and could not be carried
+                    // on its own (remote moved too, or the listing failed)
+                    // is a decline of the whole quick pass — never a quiet
+                    // pass that reports nothing pushed and leaves the rows
+                    // here. Null hands the room to the full run, which
+                    // knows how to keep both sides.
+                    val r = mirror.syncOnePath(state, rel) ?: return null
+                    pushed += r.pushed
+                    pulledOwn += r.pulled
+                    pushedPaths += r.pushedPaths
+                    lists += r.listRequests
+                    listMs += r.listMs
+                    transferMs += r.transferMs
                 }
             }
         // THEIRS: whatever changed remotely in journal/, in one listing.
-        val got = mirror.pullRecentChanges(state, null) ?: return null
+        val got = mirror.pullRecentChanges(state, eumeterWriterId()) ?: return null
         val result = MirrorSync.Result(
             pulled = pulledOwn + got.pulled,
             pushed = pushed + got.pushed,
@@ -194,12 +209,52 @@ class SyncManager {
         return result
     }
 
+    /**
+     * eumeter-desktop's own writer id, read best-effort from its prefs
+     * (~/.config/eumeter/desktop.properties). The quick pull must never
+     * receive THIS machine's journal over itself: with the id unknown it
+     * relied on a remote sig that never moved — and the moment another
+     * device's first-sight union re-uploaded that journal, the pull wrote
+     * the remote copy back over the desktop's only copy. Null when the
+     * file is not there; the engine's own local-moved guard still stands.
+     */
+    private fun eumeterWriterId(): String? = runCatching {
+        val base = System.getenv("XDG_CONFIG_HOME")?.takeIf { it.isNotBlank() }
+            ?: (System.getProperty("user.home") + "/.config")
+        val f = File(base, "eumeter/desktop.properties")
+        java.util.Properties().apply { f.inputStream().use { load(it) } }
+            .getProperty("writerId")?.takeIf { it.isNotBlank() }
+    }.getOrNull()
+
     fun syncRoom(room: DeskPrefs.Room, thorough: Boolean = false, quick: Boolean = false): String = synchronized(syncLock) {
         // Shared-in-place rooms have no local mirror — eumeter's own backup
         // keeps them fresh; a mirror run against "" would write into the
         // process's working directory.
         if (room.localDir.isBlank()) return "shared in place"
-        carryingNow = true
+        // REVOKED? The phone stood down when its record said so; the desktop
+        // only ever WROTE the list and never read it — a removed laptop kept
+        // carrying. Same rule here: the list in the mirror (kept current by
+        // the quick pull) names this machine → say so, acknowledge, and do
+        // not touch the endpoint. Fails open: an unreadable list revokes
+        // nobody.
+        val me = eumeterWriterId()
+        val revokedText = runCatching {
+            File(room.localDir, Revocations.FILE_NAME).takeIf { it.isFile }?.readText()
+        }.getOrNull()
+        val revocation = Revocations.entryFor(Revocations.parse(revokedText), me)
+        if (revocation != null) {
+            val who = revocation.byName.takeIf { it.isNotBlank() }?.let { " by $it" } ?: ""
+            if (revocation.acknowledgedAt == 0L && me != null) {
+                runCatching {
+                    val updated = Revocations.parse(revokedText).map {
+                        if (it.writerId == me) it.copy(acknowledgedAt = System.currentTimeMillis()) else it
+                    }
+                    File(room.localDir, Revocations.FILE_NAME).writeText(Revocations.render(updated))
+                }
+            }
+            throw IllegalStateException("stopped syncing — this device was removed$who")
+        }
+        carryDepth.incrementAndGet()
         try {
         val startedAt = System.currentTimeMillis()
         val state = DeskPrefs.loadSyncState(room.key)
@@ -283,7 +338,7 @@ class SyncManager {
         refresh()
         return result.note()
         } finally {
-            carryingNow = false
+            carryDepth.decrementAndGet()
         }
     }
 
@@ -298,6 +353,13 @@ class SyncManager {
     fun syncAll(thorough: Boolean = false, quick: Boolean = false): String {
         val list = DeskPrefs.rooms().filter { it.localDir.isNotBlank() }
         if (list.isEmpty()) return "nothing set up to carry yet"
+        // COUNT the runs in flight. A press while the heartbeat is carrying
+        // queues behind it (syncRoom is serialised), and when the FIRST run
+        // ended it set the tray to rest while the second was still
+        // working — an idle plane over a sync in progress. Rest only when
+        // the last one is done.
+        activeRuns.incrementAndGet()
+        carryDepth.incrementAndGet()
         kind.value = TrayKind.SYNCING
         var ok = 0
         var firstError: String? = null
@@ -317,7 +379,12 @@ class SyncManager {
                     if (firstError == null) firstError = "${room.name}: ${e.message}"
                 }
         }
-        kind.value = if (ok == list.size) TrayKind.IDLE else TrayKind.ERROR
+        if (ok != list.size) sawError = true
+        carryDepth.decrementAndGet()
+        if (activeRuns.decrementAndGet() == 0) {
+            kind.value = if (sawError) TrayKind.ERROR else TrayKind.IDLE
+            sawError = false
+        }
         error.value = firstError
         val parts = mutableListOf<String>()
         if (hasRecord) parts += if (recordOk) "record carried" else "record FAILED"
@@ -377,7 +444,9 @@ class SyncManager {
      *  whole local eumeter folder to a Drive folder or a WebDAV server.
      *  The merge engine's own conflict handling (per-writer journals,
      *  conflict copies it heals) is what makes a dumb mirror safe here. */
-    fun setupMainSync(localDir: String, recipe: String, endpoint: org.json.JSONObject) {
+    fun setupMainSync(localDir: String, recipe: String, endpoint: org.json.JSONObject) = synchronized(syncLock) {
+        // Under the sync lock: a run in flight would otherwise checkpoint
+        // the OLD endpoint's agreements back over the clean slate below.
         // Changing who carries the record keeps the same key — but the
         // per-file sync state is an agreement with the OLD endpoint. Reused
         // against a new one, every local file reads as "remotely healed
@@ -538,14 +607,28 @@ private val showWindowRequests = MutableStateFlow(0L)
  */
 private val syncRequests = MutableStateFlow(0L to true)
 
+/**
+ * ONE atomic bump. The socket thread, the startup pass and the window all
+ * asked with `value = value.first + 1 to x` — a read-modify-write that let
+ * two near-simultaneous asks (eumeter's on-open ask lands at ~5s, the same
+ * moment as the startup pass) compute the same counter, and StateFlow
+ * dedupes an equal pair: one request simply vanished.
+ */
+private fun askSync(quick: Boolean) {
+    syncRequests.update { (n, _) -> n + 1 to quick }
+}
+
 /** What a line arriving on the instance socket asks this process to do. */
 internal enum class InstanceCommand { SHOW_WINDOW, SYNC_QUICK, SYNC_FULL, PING, STATUS }
 
-/** Is a carry in flight right now? Written by [SyncManager.syncRoom],
- *  read by the socket thread to answer STATUS — so eumeter's sync arrow
- *  can keep spinning until the CARRY is done, not just its own write. */
-@Volatile
-internal var carryingNow: Boolean = false
+/** Is a carry in flight right now? Counted by [SyncManager.syncRoom] and
+ *  syncAll, read by the socket thread to answer STATUS — so eumeter's sync
+ *  arrow can keep spinning until the CARRY is done, not just its own write.
+ *  Runs in flight — a whole syncAll counts as one, so eumeter's arrow does
+ *  not see "idle" in the gap between the record and the first shared room
+ *  and reload before the rooms are carried. */
+internal val carryDepth = java.util.concurrent.atomic.AtomicInteger(0)
+internal val carryingNow: Boolean get() = carryDepth.get() > 0
 
 /**
  * Read one socket line as a command.
@@ -621,9 +704,9 @@ fun main(args: Array<String>) {
                     val line = sock.getInputStream().bufferedReader().readLine()
                     when (parseInstanceCommand(line)) {
                         InstanceCommand.SYNC_QUICK ->
-                            syncRequests.value = syncRequests.value.first + 1 to true
+                            askSync(quick = true)
                         InstanceCommand.SYNC_FULL ->
-                            syncRequests.value = syncRequests.value.first + 1 to false
+                            askSync(quick = false)
                         InstanceCommand.SHOW_WINDOW -> showWindowRequests.value += 1
                         InstanceCommand.PING -> Unit
                         InstanceCommand.STATUS -> runCatching {
@@ -676,12 +759,18 @@ private fun watchSignature(dir: File): Long {
     // Every journal — where a quick push lands.
     (File(dir, "journal").listFiles() ?: emptyArray()).sortedBy { it.name }
         .forEach { if (it.isFile) mix(it) }
-    // Each room's own files, one level in.
-    (File(dir, "rooms").listFiles() ?: emptyArray()).sortedBy { it.name }.forEach { room ->
-        if (!room.isDirectory) return@forEach
+    // Each room's own files, one level in — AND its journal, which is where
+    // an in-room capture actually lands (nested rooms two deep as well).
+    fun mixRoom(room: File, depth: Int) {
+        if (!room.isDirectory || depth > MirrorSync.ROOM_DEPTH) return
         sig = sig * 31 + room.name.hashCode()
         (room.listFiles() ?: emptyArray()).sortedBy { it.name }.forEach { if (it.isFile) mix(it) }
+        (File(room, "journal").listFiles() ?: emptyArray()).sortedBy { it.name }
+            .forEach { if (it.isFile) mix(it) }
+        (File(room, "rooms").listFiles() ?: emptyArray()).sortedBy { it.name }
+            .forEach { mixRoom(it, depth + 1) }
     }
+    (File(dir, "rooms").listFiles() ?: emptyArray()).sortedBy { it.name }.forEach { mixRoom(it, 0) }
     // The filing cabinets (FILING_CABINET_SPEC.md §12): a note edit lands
     // in the journal, which the walk above already sees, but an imported
     // vault's own files land deep in cabinets/ — a bounded local walk of
@@ -740,6 +829,26 @@ private fun runApp(args: Array<String>) = application {
                 .getOrElse { "sync failed: ${it.message}" }
         }
         manager.status.value = note
+        // LINGER after a hand-asked quick sync. The phone's push is not
+        // instant: its eusync is WorkManager work, scheduled seconds (on a
+        // bad day, tens of seconds) after eumeter asks. So "tap Quick sync
+        // on both" pulled here BEFORE the phone's journal had landed, found
+        // nothing, and then nothing looked again until the heartbeat —
+        // a quarter of an hour of "sync says idle but my note is not
+        // here" (Jim). Two quiet follow-up pulls — journals only, a
+        // couple of listings each — catch what arrives in the next
+        // minute or two. A new request cancels them (this effect is keyed
+        // on the request), so pressing again never stacks passes.
+        if (syncRequest.second) {
+            for (wait in listOf(30_000L, 90_000L)) {
+                delay(wait)
+                val again = withContext(Dispatchers.IO) {
+                    runCatching { manager.syncAll(quick = true) }
+                        .getOrElse { "sync failed: ${it.message}" }
+                }
+                manager.status.value = again
+            }
+        }
     }
     val status by manager.status.collectAsState()
     val kind by manager.kind.collectAsState()
@@ -824,7 +933,7 @@ private fun runApp(args: Array<String>) = application {
     // every other ask and never races a press.
     LaunchedEffect(Unit) {
         delay(5_000L)
-        syncRequests.value = syncRequests.value.first + 1 to true
+        askSync(quick = true)
     }
 
     // Java's AWT tray drops PNG alpha on Linux — the icon composited onto an
@@ -851,11 +960,11 @@ private fun runApp(args: Array<String>) = application {
     // The flag is inverted at the far end (thorough = !second), so `true`
     // here is the quick pass and `false` the thorough one.
     val doQuickSync = {
-        syncRequests.value = syncRequests.value.first + 1 to true
+        askSync(quick = true)
         Unit
     }
     val doFullCheck = {
-        syncRequests.value = syncRequests.value.first + 1 to false
+        askSync(quick = false)
         Unit
     }
     val dorkTray = remember {
@@ -952,23 +1061,64 @@ private fun runApp(args: Array<String>) = application {
         // step. Deduping cuts menu/tooltip traffic to real changes, and IO
         // keeps the compose thread breathing even if the native side ever
         // blocks again.
-        LaunchedEffect(kind, syncFrame) {
+        // ONE LANE FOR THE ICON, IN ORDER — and a resting icon that is
+        // asserted under a NEW NAME.
+        //
+        // The old shape was one LaunchedEffect per (kind, frame): each
+        // change cancelled the last effect and started a fresh IO hop, so
+        // two setImage calls could be in flight on two IO threads at once
+        // and reach GTK in either order. When the resting image overtook
+        // the last animation frame, the tray was left showing a
+        // half-drawn trail — the "stable at just the dots while the menu
+        // says idle" Jim kept seeing, worst at startup while the JVM is
+        // still cold and thread scheduling is jittery. The 700ms
+        // re-assert could not heal it: libappindicator only raises
+        // NewIcon when the icon NAME changes, so setting tray-idle.png
+        // again over tray-idle.png is a no-op at the library — a lie left
+        // standing all day.
+        //
+        // Now: every wanted icon goes down one channel and ONE consumer
+        // applies them strictly in order (animation frames that queued up
+        // are skipped ahead, never reordered). Once the icon is at rest and
+        // the lane has been quiet for a moment, the resting image is
+        // asserted again under its twin name (tray-idle-2.png — identical
+        // pixels, different file), which the library cannot dedupe, so the
+        // desktop's indicator is made to redraw. A couple of alternating
+        // beats, then silence.
+        val iconLane = remember { kotlinx.coroutines.channels.Channel<String>(kotlinx.coroutines.channels.Channel.UNLIMITED) }
+        LaunchedEffect(kind, syncFrame) { iconLane.trySend(trayIconName()) }
+        LaunchedEffect(Unit) {
             withContext(Dispatchers.IO) {
-                runCatching { tray.setImage(javaClass.getResource("/" + trayIconName())) }
-            }
-            // SELF-HEALING RESTING ICON. The animation fires setImage every
-            // 350ms, and the backend (AppIndicator/SNI via dorkbox) can
-            // drop or fail one of the burst — harmless mid-animation, but
-            // when the dropped frame is the LAST one the tray stays stuck
-            // on a half-drawn trail after the sync is long done (Jim).
-            // Once the state is at rest, assert the resting image again
-            // after the burst has settled — a repeat set of the same image
-            // is free, a missed final frame is a lie in the corner of the
-            // screen all day.
-            if (kind != TrayKind.SYNCING) {
-                delay(700)
-                withContext(Dispatchers.IO) {
-                    runCatching { tray.setImage(javaClass.getResource("/" + trayIconName())) }
+                fun apply(name: String) {
+                    runCatching { tray.setImage(javaClass.getResource("/$name")) }
+                }
+                fun twin(name: String): String =
+                    if (name.endsWith("-2.png")) name.removeSuffix("-2.png") + ".png"
+                    else name.removeSuffix(".png") + "-2.png"
+                var shown: String? = null
+                var restingBeats = 0
+                while (true) {
+                    val next = kotlinx.coroutines.withTimeoutOrNull(1_200L) { iconLane.receive() }
+                    if (next != null) {
+                        // Skip ahead to the newest wanted icon — a backlog
+                        // of animation frames is not worth replaying, and
+                        // the order of what IS applied is still the order
+                        // it was asked for.
+                        var latest = next
+                        while (true) {
+                            latest = iconLane.tryReceive().getOrNull() ?: break
+                        }
+                        apply(latest)
+                        shown = latest
+                        restingBeats = 0
+                        continue
+                    }
+                    val at = shown ?: continue
+                    if (at.startsWith("tray-sync-") || restingBeats >= 2) continue
+                    val alias = twin(at)
+                    apply(alias)
+                    shown = alias
+                    restingBeats++
                 }
             }
         }

@@ -320,6 +320,120 @@ class BackupUseCase @Inject constructor(
         return out
     }
 
+    /**
+     * Metadata of every OTHER writer's files this folder holds — journals
+     * in the main folder, in every room folder (nested) and in every
+     * linked room, plus data.json conflict copies.
+     *
+     * Taken before a run reads them and again after it has written, and
+     * compared: the post-run fingerprint is computed from a FRESH listing,
+     * so a pull that landed while the run was reading — or finished a
+     * half-written journal the read had already parsed — was baked into
+     * it as "seen". Every later scheduled run then took the fast path and
+     * the rows in that pull waited for whatever next moved the folder, or
+     * the daily full pass. When these two digests differ the fingerprint
+     * is simply not saved, and the next run reads the folder properly.
+     */
+    /** The fast path's report — its own method because performBackup is
+     *  at the JVM's size limit for one method. */
+    private suspend fun reportFastPath(trigger: String, runT0: Long): BackupResult.Success {
+        diag("FAST-PATH fingerprint unchanged — full run skipped")
+        val took = (System.currentTimeMillis() - runT0) / 1000.0
+        settings.setLastBackupReport(
+            java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT)
+                .format(Date()) +
+                " — nothing changed (fast check) · via $trigger · took ${"%.1f".format(took)}s",
+        )
+        flushDiagnostics(trigger, "fast-path: no changes anywhere")
+        return BackupResult.Success(filesWritten = 0, filesCopied = 0)
+    }
+
+    private suspend fun foreignDigestOrNull(
+        rootFiles: Array<DocumentFile>,
+        writerInstallId: String,
+    ): String? = runCatching { foreignFilesDigest(rootFiles, writerInstallId) }.getOrNull()
+
+    /** The post-run fingerprint — its own method because performBackup is
+     *  at the JVM's size limit for one method. Not saved when other
+     *  devices' files moved during the run (see [foreignFilesDigest]). */
+    @Volatile private var foreignBeforeDigest: String? = null
+    @Volatile private var deferredRowsThisRun = false
+
+    private suspend fun savePostRunFingerprint(
+        folderUri: Uri,
+        root: DocumentFile,
+        writerInstallId: String,
+    ) {
+        val foreignBefore = foreignBeforeDigest
+        foreignBeforeDigest = null
+        val deferred = deferredRowsThisRun
+        deferredRowsThisRun = false
+        runCatching {
+            val after = root.listFiles()
+            val foreignAfter = foreignDigestOrNull(after, writerInstallId)
+            if (deferred) {
+                diag("FINGERPRINT not saved — rows deferred for parents not here yet")
+            } else if (foreignBefore != null && foreignAfter != null && foreignBefore != foreignAfter) {
+                // Another device's files moved while this run was reading:
+                // a fingerprint of the folder as it stands would vouch for
+                // rows this run never saw. Leave the old one; the next run
+                // reads properly.
+                diag("FINGERPRINT not saved — other devices' files moved during the run")
+            } else {
+                settings.setSyncFingerprint(computeSyncFingerprint(folderUri, after))
+            }
+            settings.setLastFullSyncAt(System.currentTimeMillis())
+        }
+    }
+
+    private suspend fun foreignFilesDigest(
+        rootFiles: Array<DocumentFile>,
+        writerInstallId: String,
+    ): String {
+        val own = Journal.fileNameFor(writerInstallId)
+        val sb = StringBuilder()
+        fun meta(f: DocumentFile) =
+            "${f.name}:${runCatching { f.length() }.getOrDefault(-1L)}:" +
+                "${runCatching { f.lastModified() }.getOrDefault(-1L)}"
+        fun journals(tag: String, files: Array<DocumentFile>) {
+            files.firstOrNull { it.isDirectory && it.name == Journal.DIR_NAME }?.let { jd ->
+                runCatching {
+                    jd.listFiles()
+                        .filter {
+                            !it.isDirectory && it.name?.endsWith(".jsonl") == true && it.name != own
+                        }
+                        .sortedBy { it.name ?: "" }
+                        .forEach { sb.append(tag).append(meta(it)).append('\n') }
+                }
+            }
+        }
+        journals("jrn=", rootFiles)
+        // Conflict copies are deliberately NOT part of this digest: the run
+        // itself consumes and deletes them, so they would differ before and
+        // after every run that healed one and cost a needless full pass.
+        for (link in sharedRoomSync.parseLinks(settings.linkedRooms.first())) {
+            runCatching { DocumentFile.fromTreeUri(context, Uri.parse(link.uri)) }
+                .getOrNull()?.let { journals("lrm=", it.listFiles()) }
+        }
+        rootFiles.firstOrNull { it.isDirectory && it.name == "rooms" }?.let { roomsDir ->
+            runCatching {
+                fun walk(dir: DocumentFile, depth: Int) {
+                    if (depth > RoomSyncSupport.MAX_ROOM_DEPTH) return
+                    dir.listFiles().filter { it.isDirectory }
+                        .sortedBy { it.name ?: "" }
+                        .forEach { room ->
+                            val files = room.listFiles()
+                            journals("hrm=", files)
+                            files.firstOrNull { it.isDirectory && it.name == "rooms" }
+                                ?.let { walk(it, depth + 1) }
+                        }
+                }
+                walk(roomsDir, 0)
+            }
+        }
+        return sb.toString()
+    }
+
     private suspend fun computeSyncFingerprint(
         folderUri: Uri,
         rootFiles: Array<DocumentFile>,
@@ -486,6 +600,10 @@ class BackupUseCase @Inject constructor(
                     .getOrNull()
                 if (r != null) {
                     r.skipped.take(20).forEach { diag("INGEST-SKIP $it") }
+                    // Rows deferred for a parent not here yet are retried
+                    // only by a run that reads the folder — so this one
+                    // must not hand out a "nothing changed" fingerprint.
+                    if (r.skipped.any { "unresolved" in it }) deferredRowsThisRun = true
                     if (r.changedAnything) {
                         diag(
                             "INGEST applied: ${r.inserted} inserted, ${r.updated} updated, " +
@@ -631,7 +749,7 @@ class BackupUseCase @Inject constructor(
                         val res = runCatching { sharedRoomSync.ingestRoomFolder(cr, dir, roomUid) }
                             .onFailure { diag("ROOM-INGEST-FAIL rooms/$path: ${it.message}") }
                             .getOrNull()
-                        if (res != null) {
+                        if (res != null && res.error == null) {
                             applied += res.applied
                             placed += res.placedInRoom
                             res.rejected.take(10).forEach { diag("ROOM-GUARD-REJECT $it") }
@@ -1145,6 +1263,7 @@ class BackupUseCase @Inject constructor(
                         put("config", q.config)
                         put("sortOrder", q.sortOrder)
                         put("isRequired", q.isRequired)
+                        put("deletedAt", q.deletedAt ?: JSONObject.NULL)
                         sync(q.uid, q.updatedAt, q.writerId)
                         ref("surveyUid", surveyUidOf[q.surveyId])
                     })
@@ -1541,17 +1660,7 @@ class BackupUseCase @Inject constructor(
         val thoroughRun = trigger == "manual" || healVerifyRun || fullPassDue || !initialized
         if (trigger != "manual" && initialized && !healVerifyRun && !fullPassDue) {
             val fp = computeSyncFingerprint(folderUri, rootFiles)
-            if (fp == settings.syncFingerprint.first()) {
-                diag("FAST-PATH fingerprint unchanged — full run skipped")
-                val took = (System.currentTimeMillis() - runT0) / 1000.0
-                settings.setLastBackupReport(
-                    java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT)
-                        .format(Date()) +
-                        " — nothing changed (fast check) · via $trigger · took ${"%.1f".format(took)}s",
-                )
-                flushDiagnostics(trigger, "fast-path: no changes anywhere")
-                return BackupResult.Success(filesWritten = 0, filesCopied = 0)
-            }
+            if (fp == settings.syncFingerprint.first()) return reportFastPath(trigger, runT0)
         }
 
         // Folder terminology: quick notes (timestamped captures) live in
@@ -1608,6 +1717,14 @@ class BackupUseCase @Inject constructor(
             }
         }
         val rootFilesHealed = if (healedDuplicates > 0) root.listFiles() else rootFilesNow
+        // What the other devices' files look like NOW, before anything is
+        // read — compared again after the run (see foreignFilesDigest).
+        // Kept in a FIELD, not a local: performBackup is a suspend function
+        // at the JVM's method-size limit, and a local that stays live to
+        // the end of the run is spilled at every suspension point in
+        // between — enough bytecode to push it over. The run holds
+        // backupMutex, so the field is this run's alone.
+        foreignBeforeDigest = foreignDigestOrNull(rootFilesHealed, writerInstallId)
 
         // ── Sync ingest (SYNC_ENGINE_SPEC.md §6) ─────────────────────────
         // Read the folder BEFORE exporting: what other writers recorded —
@@ -1886,6 +2003,11 @@ class BackupUseCase @Inject constructor(
                 val known = runCatching { JSONObject(settings.knownWriters.first()) }
                     .getOrDefault(JSONObject())
                 known.keys().forEach { w ->
+                    // Never ourselves: right after adopting a smaller
+                    // userUid the registry still holds this writer under
+                    // the old one, and for that one run every row this
+                    // device authored was stripped from its own record.
+                    if (w == writerInstallId) return@forEach
                     val uu = known.optJSONObject(w)?.optString("userUid")
                         ?.takeIf { it.isNotBlank() }
                     if (uu != null && uu != ownUserUid) add(w)
@@ -3078,10 +3200,7 @@ class BackupUseCase @Inject constructor(
 
         // Post-run fingerprint (our own writes changed the folder metadata it
         // includes) so the next unchanged scheduled run takes the fast path.
-        runCatching {
-            settings.setSyncFingerprint(computeSyncFingerprint(folderUri, root.listFiles()))
-            settings.setLastFullSyncAt(System.currentTimeMillis())
-        }
+        savePostRunFingerprint(folderUri, root, writerInstallId)
 
         // Hand the finished record to eusync (Jim: eumeter writes, eusync
         // carries): an explicit broadcast — cheap, silent, and a no-op when

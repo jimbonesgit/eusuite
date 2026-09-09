@@ -85,25 +85,31 @@ interface SurveyDao {
         updateQuestionRaw(question.copy(uid = old.uid, updatedAt = SyncStamp.now(), writerId = SyncStamp.writerId))
     }
 
-    @Query("SELECT * FROM questions WHERE surveyId = :surveyId ORDER BY sortOrder ASC")
+    @Query("SELECT * FROM questions WHERE surveyId = :surveyId AND deletedAt IS NULL ORDER BY sortOrder ASC")
     suspend fun getQuestionsForSurvey(surveyId: Long): List<QuestionEntity>
 
     @Query("SELECT * FROM questions")
     suspend fun getAllQuestions(): List<QuestionEntity>
 
-    @Query("DELETE FROM questions WHERE surveyId = :surveyId AND id IN (:ids)")
-    suspend fun deleteQuestionsByIds(surveyId: Long, ids: List<Long>)
+    /** Soft delete, stamped — a removed question is a tombstone that travels,
+     *  never a hard DELETE the merge would undo. Answers stay: history. */
+    @Query("UPDATE questions SET deletedAt = :now, updatedAt = :stamp, writerId = :writer WHERE surveyId = :surveyId AND id IN (:ids)")
+    suspend fun softDeleteQuestionsRaw(surveyId: Long, ids: List<Long>, now: Long, stamp: Long, writer: String)
 
     /**
      * Reconciles a survey's question list in one transaction. Existing questions
      * (id != 0) are updated in place so historical answers keep their FK target;
-     * removed questions are deleted (cascading their answers); new ones inserted.
+     * removed questions are tombstoned (their answers stay as history); new ones inserted.
      */
     @Transaction
     suspend fun reconcileQuestions(surveyId: Long, questions: List<QuestionEntity>) {
         val keptIds = questions.mapNotNull { it.id.takeIf { id -> id != 0L } }
         val removed = getQuestionsForSurvey(surveyId).map { it.id }.filterNot { it in keptIds }
-        if (removed.isNotEmpty()) deleteQuestionsByIds(surveyId, removed)
+        if (removed.isNotEmpty()) {
+            softDeleteQuestionsRaw(
+                surveyId, removed, System.currentTimeMillis(), SyncStamp.now(), SyncStamp.writerId,
+            )
+        }
         questions.forEach { q ->
             if (q.id == 0L) insertQuestion(q) else updateQuestion(q)
         }

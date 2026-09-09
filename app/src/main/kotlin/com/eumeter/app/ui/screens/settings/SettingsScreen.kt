@@ -406,6 +406,47 @@ fun SettingsScreen(
         HorizontalDivider()
         Spacer(Modifier.height(16.dp))
 
+        // ── Import a folder of notes ──────────────────────────────────────
+        // The one-time switch: a vault or folder of markdown copied in as a
+        // new cabinet (or a new room). Record-level, so it lives here.
+        var importUri by remember { mutableStateOf<Uri?>(null) }
+        val importLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree(),
+        ) { uri -> if (uri != null) importUri = uri }
+        val importProgress by viewModel.importer.progress.collectAsStateWithLifecycle()
+        Text(
+            text  = "Notes",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(Modifier.height(4.dp))
+        Button(onClick = { importLauncher.launch(null) }) {
+            Text("Import a folder of notes\u2026")
+        }
+        Text(
+            text  = "Copy a vault or folder of markdown in — every note filed where its folder was. " +
+                "One-time; the source is never touched.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        importUri?.let { uri ->
+            VaultImportDialog(
+                uri           = uri,
+                plan          = { viewModel.importer.plan(uri) },
+                inDrawer      = null,
+                inRoom        = null,
+                roomParentUid = null,
+                onStart       = { dest -> viewModel.importer.start(uri, dest); importUri = null },
+                onDismiss     = { importUri = null },
+            )
+        }
+        importProgress?.let { prog ->
+            VaultImportProgressDialog(prog = prog, onClear = { viewModel.importer.clear() })
+        }
+        Spacer(Modifier.height(24.dp))
+        HorizontalDivider()
+        Spacer(Modifier.height(16.dp))
+
         // ── Storage folder ────────────────────────────────────────────────
         Text(
             text  = "Storage folder",

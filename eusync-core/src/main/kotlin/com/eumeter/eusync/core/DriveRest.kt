@@ -76,7 +76,21 @@ class DriveRest(
         var attempt = 0
         while (true) {
             try {
-                return requestOnce(method, url, body, contentType, retryOnAuthFail)
+                val r = requestOnce(method, url, body, contentType, retryOnAuthFail)
+                // RATE LIMITS AND SERVER HICCUPS ARE TRANSIENT TOO. Only a
+                // transport failure was retried; a 429, a 5xx, or Drive's
+                // 403 "rate limit exceeded" came straight back as a failed
+                // request — and on a first full walk, where hundreds of
+                // calls go out in a burst, that aborted the whole room
+                // (tray red) for a limit that clears in seconds.
+                val transient = r.first == 429 || r.first in 500..599 ||
+                    (r.first == 403 && String(r.second).contains("ateLimit"))
+                if (transient && attempt < backoff.size) {
+                    Thread.sleep(backoff[attempt])
+                    attempt++
+                    continue
+                }
+                return r
             } catch (e: Unretryable) {
                 throw e
             } catch (e: IOException) {
@@ -155,8 +169,15 @@ class DriveRest(
             val q = enc("'$folderId' in parents and trashed=false")
             val fields = enc("nextPageToken,files(id,name,mimeType,md5Checksum)")
             val page = pageToken?.let { "&pageToken=${enc(it)}" } ?: ""
+            // ORDERED, so every device sees the same "first" of a
+            // duplicate-name pair: DriveEndpoint.list heals duplicates by
+            // keeping the first and trashing the rest, and an unordered
+            // listing let two devices keep different ones — and trash
+            // both. Oldest first: the original survives, the retry's
+            // twin goes.
+            val order = enc("createdTime")
             val o = expectJson(
-                request("GET", "$API/files?q=$q&fields=$fields&pageSize=1000$page"),
+                request("GET", "$API/files?q=$q&fields=$fields&orderBy=$order&pageSize=1000$page"),
                 "list children",
             )
             val files: JSONArray = o.optJSONArray("files") ?: JSONArray()

@@ -32,7 +32,32 @@ object DeskPrefs {
     }
 
     private fun store(p: Properties) {
-        propsFile.outputStream().use { p.store(it, "eusync desktop") }
+        atomicWrite(propsFile) { out -> p.store(out, "eusync desktop") }
+    }
+
+    /**
+     * TEMP + RENAME, for every file this object owns. A plain truncating
+     * write leaves a torn file if the process dies (or a reader lands)
+     * mid-write — and a torn properties file loses the Drive token and
+     * this machine's identity for good, a torn sync state makes every file
+     * first-sight (conflict copies), a torn rooms.json reads as "nothing
+     * set up" and the tray carries nothing from then on.
+     */
+    private fun atomicWrite(target: File, write: (java.io.OutputStream) -> Unit) {
+        target.parentFile?.mkdirs()
+        val tmp = File(target.parentFile, target.name + ".tmp")
+        tmp.outputStream().use { write(it) }
+        try {
+            java.nio.file.Files.move(
+                tmp.toPath(), target.toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+            )
+        } catch (e: Exception) {
+            java.nio.file.Files.move(
+                tmp.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+            )
+        }
     }
 
     private fun get(key: String): String? = synchronized(lock) {
@@ -102,7 +127,10 @@ object DeskPrefs {
     // quick periodic (EusyncWorker's eusync-quick-periodic), so the two
     // directions promise the same freshness.
     var syncIntervalMin: Int
-        get() = get("syncIntervalMin")?.toIntOrNull() ?: 15
+        // A persisted 360 is the old "full check every six hours" default,
+        // not a choice — the tick is quick now and 15 is its floor and
+        // its default; anything at or past the old value reads as legacy.
+        get() = get("syncIntervalMin")?.toIntOrNull()?.takeIf { it in 1..359 } ?: 15
         set(v) = set("syncIntervalMin", v.toString())
 
     // ── Google Drive (loopback OAuth — desktop-type client) ──────────────
@@ -158,8 +186,24 @@ object DeskPrefs {
 
     private val roomsFile = File(dir, "rooms.json")
 
-    fun rooms(): List<Room> = runCatching {
-        val arr = JSONArray(roomsFile.readText())
+    /** One writer at a time to rooms.json — the sync thread's putRoom
+     *  after every run and the window's own edits used to interleave. */
+    private val roomsLock = Any()
+
+    /** The last list that parsed. A file that fails to parse is NOT an
+     *  empty list — it is a torn write — and rewriting on top of "empty"
+     *  is how a record vanished from the carrier for good. */
+    @Volatile private var lastGoodRooms: List<Room>? = null
+
+    fun rooms(): List<Room> = synchronized(roomsLock) {
+        if (!roomsFile.exists()) return emptyList()
+        runCatching { parseRooms(roomsFile.readText()) }
+            .onSuccess { lastGoodRooms = it }
+            .getOrElse { lastGoodRooms ?: emptyList() }
+    }
+
+    private fun parseRooms(text: String): List<Room> = run {
+        val arr = JSONArray(text)
         (0 until arr.length()).mapNotNull { i ->
             val o = arr.optJSONObject(i) ?: return@mapNotNull null
             Room(
@@ -175,9 +219,9 @@ object DeskPrefs {
                 displayNameAt = o.optLong("displayNameAt"),
             )
         }
-    }.getOrDefault(emptyList())
+    }
 
-    private fun writeRooms(rooms: List<Room>) {
+    private fun writeRooms(rooms: List<Room>) = synchronized(roomsLock) {
         val arr = JSONArray()
         rooms.forEach { r ->
             arr.put(
@@ -194,15 +238,16 @@ object DeskPrefs {
                     .put("displayNameAt", r.displayNameAt),
             )
         }
-        roomsFile.writeText(arr.toString())
+        atomicWrite(roomsFile) { it.write(arr.toString().toByteArray()) }
+        lastGoodRooms = rooms
     }
 
-    fun putRoom(room: Room) {
+    fun putRoom(room: Room) = synchronized(roomsLock) {
         writeRooms(rooms().filter { it.key != room.key } + room)
         writeIdentityFile()
     }
 
-    fun removeRoom(key: String) {
+    fun removeRoom(key: String) = synchronized(roomsLock) {
         writeRooms(rooms().filter { it.key != key })
         stateFile(key).delete()
         writeIdentityFile()
@@ -539,6 +584,6 @@ object DeskPrefs {
                     .put("localStat", v.localStat),
             )
         }
-        stateFile(key).writeText(o.toString())
+        atomicWrite(stateFile(key)) { it.write(o.toString().toByteArray()) }
     }
 }

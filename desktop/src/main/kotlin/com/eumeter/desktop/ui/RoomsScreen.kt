@@ -283,43 +283,30 @@ fun RoomsScreen(
     }
 
     if (showCreate) {
-        var name by remember { mutableStateOf("") }
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { showCreate = false },
-            title = { Text("New room") },
-            text = {
-                Column(
-                    Modifier
-                        .heightIn(max = 420.dp)
-                        .verticalScroll(rememberScrollState()),
-                ) {
-                    Text(
-                        "Name it here; colours, surveys and capture scopes are edited " +
-                            "on the phone (room settings) for now. The room appears on " +
-                            "your phone's home screen after its next sync.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.padding(4.dp))
-                    androidx.compose.material3.OutlinedTextField(
-                        value = name, onValueChange = { name = it },
-                        label = { Text("Room name") }, singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
+        // The same dialog the door's gear opens on Home — a room is made with
+        // its colour, session rules and capture scopes, as on the phone.
+        RoomSettingsDialog(
+            store = store,
+            room = null,
+            onSaved = { showCreate = false },
+            onCreated = { dir, name ->
+                showCreate = false
+                val uid = RoomOpsAlias.roomRecordUidOf(dir)
+                if (uid != null) {
+                    com.eumeter.desktop.store.PanelOps.addDoorPanel(
+                        store,
+                        JSONObject().put("doorRoomUid", uid).put("panelName", name).toString(),
+                        null,
                     )
                 }
+                onOpenRoom(dir, name)
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    showCreate = false
-                    createRoom(name)
-                }) { Text("Create & enter") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showCreate = false }) { Text("Cancel") }
-            },
+            onDismiss = { showCreate = false },
         )
     }
 }
+
+private typealias RoomOpsAlias = com.eumeter.desktop.store.RoomOps
 
 /**
  * The folder holding the room whose record uid is [roomUid], if this install

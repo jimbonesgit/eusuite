@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
@@ -131,7 +132,17 @@ class TodoEditorViewModel @Inject constructor(
     private val metricRepository: MetricRepository,
     private val logMetricEntry: LogMetricEntryUseCase,
     private val quickPush: com.eumeter.app.domain.usecase.QuickPushUseCase,
+    private val addWindowUseCase: com.eumeter.app.domain.usecase.AddWindowUseCase,
 ) : ViewModel() {
+
+    // ── Add a window (from the list itself) ─────────────────────────────
+    private val _windowDestinations = MutableStateFlow<List<com.eumeter.ui.cabinet.WindowDestination>?>(null)
+    val windowDestinations: StateFlow<List<com.eumeter.ui.cabinet.WindowDestination>?> = _windowDestinations.asStateFlow()
+    fun openAddWindow() { viewModelScope.launch { _windowDestinations.value = addWindowUseCase.destinations(metricId) } }
+    fun closeAddWindow() { _windowDestinations.value = null }
+    fun addWindow(key: String, onDone: (Boolean) -> Unit) {
+        viewModelScope.launch { onDone(addWindowUseCase.add(metricId, key)); _windowDestinations.value = null }
+    }
 
     /** Leaving the list commits the ticks you just made — queued on the
      *  save lane so it always follows the final save, never precedes it. */
@@ -407,6 +418,31 @@ fun TodoEditorScreen(
                         contentDescription = "Undo",
                         tint               = MaterialTheme.colorScheme.onSurfaceVariant
                             .copy(alpha = if (canUndo) 1f else 0.35f),
+                    )
+                }
+                // Add a window: another panel onto this list, wherever you like.
+                val windowCtx = androidx.compose.ui.platform.LocalContext.current
+                val windowDests by viewModel.windowDestinations.collectAsStateWithLifecycle()
+                windowDests?.let { dests ->
+                    com.eumeter.ui.cabinet.WindowDestinationDialog(
+                        title = "Add a window",
+                        destinations = dests,
+                        onPick = { d ->
+                            viewModel.addWindow(d.key) { ok ->
+                                android.widget.Toast.makeText(
+                                    windowCtx, if (ok) "Window added to ${d.label}" else "Couldn't add the window",
+                                    android.widget.Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        },
+                        onDismiss = { viewModel.closeAddWindow() },
+                    )
+                }
+                IconButton(onClick = { viewModel.openAddWindow() }) {
+                    Icon(
+                        imageVector        = Icons.Outlined.OpenInNew,
+                        contentDescription = "Add a window",
+                        tint               = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 IconButton(onClick = { viewModel.loadHistory(); showHistory = true }) {

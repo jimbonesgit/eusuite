@@ -46,10 +46,13 @@ interface AnnotationDao {
         when {
             existing == null && trimmed.isEmpty() && tags == null -> Unit
             existing == null ->
+                // updatedAt from the HLC, never the wall clock: a stamp
+                // below the journal watermark (a clock step back, or a
+                // desktop whose clock runs ahead) never left this phone.
                 insert(AnnotationEntity(
                     entryKind = kind, entryId = entryId,
                     text = trimmed, tags = tags,
-                    createdAt = now, updatedAt = now,
+                    createdAt = now, updatedAt = SyncStamp.now(),
                 ))
             trimmed.isEmpty() && tags == null -> {
                 recordHistory(historyRowFor(existing.uid, "annotations", existing.toHistoryJson()))

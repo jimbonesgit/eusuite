@@ -398,6 +398,34 @@ object PanelOps {
         return ok
     }
 
+    /** The phone's duplicatePanel: the same metrics, another spot — a new
+     *  panel with the same size, display config and metric links, dropped
+     *  below everything on the source's page and surface. */
+    fun duplicatePanel(store: DesktopStore, panelId: Long): Boolean = store.editOwnLayout {
+        val all = panelsOf(this)
+        val src = all.firstOrNull { it.optLong("id") == panelId } ?: return@editOwnLayout
+        val id = nextPanelId(this)
+        val page = src.optInt("gridPage", 0)
+        val drawerUid = src.optString("drawerUid", "")
+        val nextRow = all.filter {
+            it.optInt("gridPage") == page && it.optString("drawerUid", "") == drawerUid &&
+                it.opt("parentPanelId") !is Number
+        }.maxOfOrNull { it.optInt("gridRow") + it.optInt("gridRowSpan", 1) } ?: 0
+        val copy = JSONObject(src.toString()).apply {
+            put("id", id)
+            put("gridCol", 0)
+            put("gridRow", nextRow)
+            put("sortOrder", all.size)
+            remove("parentPanelId")
+            remove("positionInParent")
+        }
+        put("panels", (all + copy).toArray())
+        val links = optJSONArray("panelMetrics")?.objects().orEmpty()
+        val mine = links.filter { it.optLong("panelId") == panelId }
+            .map { JSONObject(it.toString()).put("panelId", id) }
+        put("panelMetrics", (links + mine).toArray())
+    }
+
     /** Move a panel to another page of the grid. */
     fun setPage(store: DesktopStore, panelId: Long, page: Int): Boolean =
         store.editOwnLayout {

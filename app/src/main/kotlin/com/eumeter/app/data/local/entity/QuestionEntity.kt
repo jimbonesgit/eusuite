@@ -25,6 +25,11 @@ data class QuestionEntity(
     val config: String,
     val sortOrder: Int,
     val isRequired: Boolean = false,
+    /** Soft delete (v38). A removed question used to be a hard DELETE, and
+     *  the merge's retention rule — no row that was ever backed up
+     *  disappears — brought it straight back on the next pull, answers and
+     *  all. A tombstone travels; a missing row reads as "never heard of it". */
+    val deletedAt: Long? = null,
     /** Sync (SYNC_ENGINE_SPEC.md §3–4): stable row identity — immutable; every update path carries it from the stored row. */
     val uid: String = com.eumeter.app.domain.sync.SyncStamp.newUid(),
     /** Sync: last-edit stamp (HLC-lite) — bumped by the DAO write wrappers on every mutation. */

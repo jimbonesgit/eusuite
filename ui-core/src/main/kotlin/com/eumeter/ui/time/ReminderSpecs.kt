@@ -120,6 +120,20 @@ fun configWithRemindersDisarmed(config: String?, indices: Set<Int>): String? {
     return if (changed) out else null
 }
 
+/**
+ * The panel's KIND (Jim, 2026-09-09: "we want BOTH types of reminders as
+ * valid"): a SINGLE reminder — one thing, a one-off or a cycle, the panel
+ * shows it and a tap arms it, like an alarm — or a MANAGER, a set behind
+ * one door that a tap opens. Stored as `reminderMode`; a config written
+ * before the key existed is read by its shape (several items = manager).
+ */
+fun reminderMode(config: String?): String {
+    val cfg = runCatching { JSONObject(config ?: "{}") }.getOrElse { JSONObject() }
+    cfg.optString("reminderMode", "").takeIf { it == "single" || it == "manager" }?.let { return it }
+    val n = cfg.optJSONArray("reminders")?.length() ?: 0
+    return if (n > 1) "manager" else "single"
+}
+
 /** The earliest upcoming firing across [items]: (whenMs, index, item). */
 fun nextReminderAt(
     items: List<ReminderItem>,

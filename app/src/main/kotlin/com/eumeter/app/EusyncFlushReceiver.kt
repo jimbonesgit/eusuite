@@ -53,11 +53,16 @@ interface EusyncFlushEntryPoint {
  */
 class EusyncFlushReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        runCatching {
+        // goAsync: the append outlives onReceive, and a receiver-started
+        // process is otherwise killable the moment this returns.
+        val pending = runCatching { goAsync() }.getOrNull()
+        val started = runCatching {
             EntryPointAccessors.fromApplication(
                 context.applicationContext,
                 EusyncFlushEntryPoint::class.java,
-            ).quickPush().flushOnly("eusync-asked")
-        }
+            ).quickPush().flushOnly("eusync-asked") { runCatching { pending?.finish() } }
+            true
+        }.getOrDefault(false)
+        if (!started) runCatching { pending?.finish() }
     }
 }

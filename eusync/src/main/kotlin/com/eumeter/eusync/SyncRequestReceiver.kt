@@ -54,7 +54,10 @@ class SyncRequestReceiver : BroadcastReceiver() {
             // else's — the fastest possible "my note is on the other
             // device, and I have theirs".
             quick && changed != null ->
-                EusyncWorker.quickSyncNow(context.applicationContext, changedPath = changed)
+                EusyncWorker.quickSyncNow(
+                    context.applicationContext, changedPath = changed,
+                    append = intent.getBooleanExtra("append", false),
+                )
             // Quick with nothing named: opening the app or a note, where
             // there is nothing new to send but other devices' recent work
             // is wanted now.

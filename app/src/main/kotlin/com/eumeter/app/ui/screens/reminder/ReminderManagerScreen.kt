@@ -1,0 +1,83 @@
+package com.eumeter.app.ui.screens.reminder
+
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import com.eumeter.app.data.time.ReminderEngine
+import com.eumeter.app.domain.model.Metric
+import com.eumeter.app.domain.repository.MetricRepository
+import com.eumeter.ui.reminder.ReminderManagerContent
+import com.eumeter.ui.util.ReminderEditItem
+import com.eumeter.ui.util.parseReminderEditItems
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+/**
+ * The reminder manager screen: what a tap on a reminder panel opens. The
+ * whole set behind that panel — add, edit, remove, arm each — with the
+ * shared [ReminderManagerContent] doing the drawing (the desktop shows the
+ * same). Every valid change is written at once through the engine, so a
+ * reminder added here is scheduled before the screen is left.
+ */
+@Composable
+fun ReminderManagerScreen(
+    onBack: () -> Unit,
+    onOpenMetricSettings: (Long) -> Unit = {},
+    viewModel: ReminderManagerViewModel = hiltViewModel(),
+) {
+    val metric by viewModel.metric.collectAsStateWithLifecycle()
+    val items = metric?.let { parseReminderEditItems(it.config) } ?: emptyList()
+    Surface(Modifier.fillMaxSize()) {
+        ReminderManagerContent(
+            title         = metric?.name ?: "Reminders",
+            items         = items,
+            onItemsChange = { viewModel.replaceItems(it) },
+            onToggleArmed = { index, armed -> viewModel.setArmed(index, armed) },
+            onBack        = onBack,
+            onOpenSettings = { onOpenMetricSettings(viewModel.metricId) },
+            modifier      = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding(),
+        )
+    }
+}
+
+@HiltViewModel
+class ReminderManagerViewModel @Inject constructor(
+    savedStateHandle: SavedStateHandle,
+    metricRepository: MetricRepository,
+    private val reminderEngine: ReminderEngine,
+) : ViewModel() {
+    val metricId: Long = checkNotNull(savedStateHandle["metricId"])
+
+    /** The live metric row — the manager follows the record (a sync can
+     *  change the set under it), and every edit lands there. */
+    val metric: StateFlow<Metric?> = metricRepository.observeActive()
+        .map { list -> list.firstOrNull { it.id == metricId } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    fun replaceItems(items: List<ReminderEditItem>) {
+        viewModelScope.launch { reminderEngine.replaceItems(metricId, items) }
+    }
+
+    fun setArmed(index: Int, armed: Boolean) {
+        viewModelScope.launch { reminderEngine.setArmed(metricId, index, armed) }
+    }
+}

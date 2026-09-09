@@ -168,4 +168,26 @@ class IngestPlannerTest {
         simApply(a, IngestPlanner.plan(mapOf("pulses" to exportOf(b)), indexOf(a)).tables.first { it.table == "pulses" })
         assertEquals(before, canon(a))
     }
+
+    @Test
+    fun `legacy twins - the larger uid is never inserted even when the snapshot carries both`() {
+        // Local holds twin "bb"; the foreign snapshot (our own rows come
+        // back to us) carries BOTH "aa" and "bb" with the same legacy key.
+        val local = localOf(row("bb", 100, 5, 10))
+        val p = planPulses(listOf(row("aa", 100, 5, 10), row("bb", 100, 5, 10)), local)
+        assertTrue("no duplicate insert", p.inserts.isEmpty())
+        assertEquals(listOf("aa"), p.adoptions.map { it.uid })
+    }
+
+    @Test
+    fun `legacy twins - a larger foreign uid is never inserted, its newer content lands under ours`() {
+        val local = localOf(row("aa", 100, 5, 10))
+        val p = planPulses(listOf(row("bb", 500, 5, 10, note = "newer")), local)
+        assertTrue(p.inserts.isEmpty() && p.adoptions.isEmpty())
+        val u = p.updates.single()
+        assertEquals("aa", u.uid)
+        assertEquals("newer", u.row.optString("note"))
+        // Older content: nothing at all — ours stands, nothing is inserted.
+        assertTrue(planPulses(listOf(row("bb", 50, 5, 10)), local).isEmpty)
+    }
 }

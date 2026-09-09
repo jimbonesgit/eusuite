@@ -28,7 +28,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.eumeter.app.data.local.dao.RoomDao
 import com.eumeter.app.data.local.entity.RoomEntity
-import com.eumeter.app.domain.RoomCodec
+import com.eumeter.ui.room.RoomCodec
 import com.eumeter.app.domain.model.Panel
 import com.eumeter.app.domain.repository.PanelRepository
 import com.eumeter.ui.grid.GRID_COLUMNS
@@ -201,7 +201,7 @@ class RoomsManageViewModel @Inject constructor(
 
     /** Imports a shared room DEFINITION (file/text) — creates the room + door. */
     fun importRoom(text: String, onResult: (String?) -> Unit) {
-        val portable = com.eumeter.app.domain.RoomCodec.decode(text)
+        val portable = com.eumeter.ui.room.RoomCodec.decode(text)
         if (portable == null) {
             onResult("That file doesn't look like a room definition.")
             return

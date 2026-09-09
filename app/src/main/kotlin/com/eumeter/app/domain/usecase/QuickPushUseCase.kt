@@ -48,8 +48,28 @@ class QuickPushUseCase @Inject constructor(
     @ApplicationContext private val context: Context,
     private val settings: SettingsDataStore,
     private val syncDao: SyncDao,
+    private val panelDao: com.eumeter.app.data.local.dao.PanelDao,
     private val backupUseCase: BackupUseCase,
 ) {
+
+    /**
+     * The grid, digested cheaply: two small tables, no content reads.
+     * Panels carry no updatedAt, so a rearranged grid moved nothing the
+     * stamp gate below can see — the layout offer on the other device (and
+     * a desktop that auto-follows this one) stayed stale until the next
+     * data write or full pass.
+     */
+    private suspend fun layoutSig(): String {
+        val panels = panelDao.getAllPanelsSuspend().sortedBy { it.id }.joinToString("|") {
+            "${it.id},${it.gridCol},${it.gridRow},${it.gridColSpan},${it.gridRowSpan}," +
+                "${it.gridPage},${it.sortOrder},${it.parentPanelId},${it.positionInParent}," +
+                "${it.roomId},${it.drawerUid},${it.displayConfig}"
+        }
+        val joins = panelDao.getAllPanelMetricsSuspend()
+            .sortedWith(compareBy({ it.panelId }, { it.position }))
+            .joinToString("|") { "${it.panelId},${it.metricId},${it.position}" }
+        return (panels + "#" + joins).hashCode().toString()
+    }
 
     /**
      * The broadcast that reaches eusync — INCLUDING WHEN IT IS NOT RUNNING.
@@ -141,6 +161,31 @@ class QuickPushUseCase @Inject constructor(
     }
 
     /**
+     * THE SYNC BUTTON: push, then pull — in that order, as one exchange.
+     *
+     * The button used to fire [request] and [requestPull] side by side.
+     * The pull broadcast left at once; the push was still reading the
+     * database, so eusync's quick run started from the PULL, carried a
+     * journal that did not yet have the new rows, and the push's own
+     * broadcast a moment later had to replace a run already under way.
+     * On a slow moment that replacement lost the race and the press
+     * carried nothing new — while the desktop's press, which pushes
+     * in-process before it pulls, always did. The asymmetry Jim saw.
+     *
+     * Now the journal is written first; if that wrote anything it has
+     * already asked eusync for the round trip (a quick exchange carries
+     * the named file AND pulls), and only when there was nothing to write
+     * is a bare pull asked for. One broadcast, the right one, after the
+     * file it names is on disk.
+     */
+    fun requestSync(reason: String) {
+        scope.launch {
+            val told = runCatching { push(reason, force = true) }.getOrDefault(false)
+            if (!told) requestPull(reason, force = true)
+        }
+    }
+
+    /**
      * Write the journal, and DO NOT ask eusync to carry it.
      *
      * For the one caller that is eusync itself: it is about to carry, and
@@ -156,8 +201,55 @@ class QuickPushUseCase @Inject constructor(
      * receiver's lifetime ends when onReceive returns, and the append must
      * outlive it.
      */
-    fun flushOnly(reason: String) {
-        scope.launch { runCatching { push(reason, tellEusync = false, force = true) } }
+    fun flushOnly(reason: String, onDone: () -> Unit = {}) {
+        // The receiver that asks holds its process open (goAsync) until
+        // [onDone] — once, whichever comes first: the append finishing, or
+        // the receiver's own deadline. Without that the process was fair
+        // game the moment onReceive returned, and a flush on a cold start
+        // could be killed before the journal was written.
+        val done = java.util.concurrent.atomic.AtomicBoolean(false)
+        fun finish() { if (done.compareAndSet(false, true)) runCatching { onDone() } }
+        scope.launch {
+            kotlinx.coroutines.delay(9_000)
+            finish()
+        }
+        scope.launch {
+            try { flushNow(reason) } finally { finish() }
+        }
+    }
+
+    private suspend fun flushNow(reason: String) {
+        run {
+            val t0 = System.currentTimeMillis()
+            val wrote = runCatching { push(reason, tellEusync = false, force = true) }
+                .getOrDefault(false)
+            // eusync waits THREE SECONDS after asking, then reads the
+            // journal. This append reads the whole database first, and on
+            // a big record that alone can take longer than the wait — so
+            // the carry that prompted it went out with the OLD journal and
+            // the rows it just wrote sat here until the next cycle,
+            // exactly the staleness this ask exists to prevent. If the
+            // write landed late, say so: one quick ask, queued behind the
+            // run in flight, carries what it missed. Nothing is sent in the
+            // common case of a prompt write or nothing to write.
+            if (wrote && System.currentTimeMillis() - t0 > 2_500) {
+                runCatching {
+                    context.sendBroadcast(
+                        eusyncIntent()
+                            .putExtra("writer_id", com.eumeter.app.domain.sync.SyncStamp.writerId)
+                            .putExtra(
+                                "changed_path",
+                                Journal.DIR_NAME + "/" +
+                                    Journal.fileNameFor(com.eumeter.app.domain.sync.SyncStamp.writerId),
+                            )
+                            .putExtra("quick", true)
+                            // Queue behind a run in flight — never cancel a
+                            // press the user is waiting on.
+                            .putExtra("append", true),
+                    )
+                }
+            }
+        }
     }
 
     /** One pending trailing push at most — see the floor below. */
@@ -172,18 +264,20 @@ class QuickPushUseCase @Inject constructor(
         }
     }
 
+    /** True when this call wrote the journal AND (when [tellEusync]) eusync
+     *  was asked to carry it; with [tellEusync] off, true means "wrote". */
     private suspend fun push(
         reason: String,
         tellEusync: Boolean = true,
         force: Boolean = false,
-    ): Unit = lock.withLock {
+    ): Boolean = lock.withLock {
         // No schedule gate: eumeter always commits what it has written.
         // Timing belongs to eusync; this is only "get what I just did out
         // of this process and into the folder".
-        val folderUri = settings.storageFolderUri.first()?.let { Uri.parse(it) } ?: return
+        val folderUri = settings.storageFolderUri.first()?.let { Uri.parse(it) } ?: return@withLock false
         // Only meaningful once a full pass has established the folder — the
         // journal is a delta on top of a snapshot, never a substitute for one.
-        if (settings.backupInitializedUri.first() != folderUri.toString()) return
+        if (settings.backupInitializedUri.first() != folderUri.toString()) return@withLock false
 
         val now = System.currentTimeMillis()
         val sinceLast = now - lastPushAt
@@ -197,7 +291,7 @@ class QuickPushUseCase @Inject constructor(
             // burst; if nothing new is pending by then, it no-ops on the
             // watermark check like any other call.
             scheduleTrailingPush(reason, tellEusync, 5_200 - sinceLast)
-            return
+            return@withLock false
         }
 
         val mirror = File(context.filesDir, "sync-journal-${folderUri.toString().hashCode()}.jsonl")
@@ -205,26 +299,31 @@ class QuickPushUseCase @Inject constructor(
         // Nothing recorded here is newer than what the journal already holds.
         val watermark = Journal.maxStamp(mirrorText)
         val maxStamp = runCatching { syncDao.maxKnownStamp() }.getOrNull() ?: 0L
-        if (maxStamp <= watermark) return
+        val layoutNow = runCatching { layoutSig() }.getOrNull()
+        val layoutMoved = layoutNow != null && layoutNow != settings.quickLayoutSig.first()
+        if (maxStamp <= watermark && !layoutMoved) return@withLock false
 
         val writerId = com.eumeter.app.domain.sync.SyncStamp.writerId
         val rows = backupUseCase.journalRowsNewerThan(watermark)
-        if (rows.isEmpty()) return
+        // The export above minted the layout stamp if the grid changed, so
+        // the digest is current from here on either way.
+        layoutNow?.let { runCatching { settings.setQuickLayoutSig(it) } }
+        if (rows.isEmpty()) return@withLock false
 
         val appended = StringBuilder()
         rows.forEach { (table, row) -> appended.append(Journal.line(table, row)).append('\n') }
         val content = (mirrorText.ifBlank { Journal.headerLine(writerId) + "\n" })
             .trimEnd('\n') + "\n" + appended
 
-        val root = runCatching { DocumentFile.fromTreeUri(context, folderUri) }.getOrNull() ?: return
+        val root = runCatching { DocumentFile.fromTreeUri(context, folderUri) }.getOrNull() ?: return@withLock false
         val journalDir = root.listFiles()
             .firstOrNull { it.isDirectory && it.name == Journal.DIR_NAME }
             ?: root.createDirectory(Journal.DIR_NAME)
-            ?: return
+            ?: return@withLock false
         val name = Journal.fileNameFor(writerId)
         val target = journalDir.listFiles().firstOrNull { !it.isDirectory && it.name == name }
             ?: journalDir.createFile("application/json", name)
-            ?: return
+            ?: return@withLock false
         // The mirror is only advanced once the folder copy is actually
         // written: a failed write must be retried, never silently skipped
         // by a watermark that moved without the rows landing.
@@ -234,7 +333,7 @@ class QuickPushUseCase @Inject constructor(
             } ?: return@runCatching false
             true
         }.getOrDefault(false)
-        if (!wrote) return
+        if (!wrote) return@withLock false
         runCatching { mirror.writeText(content) }
         lastPushAt = now
 
@@ -245,8 +344,8 @@ class QuickPushUseCase @Inject constructor(
         // desktop" took minutes instead of seconds, and why the cheap path
         // looked like it never worked. The whole point of a quick push is
         // that it arrives quickly.
-        if (!tellEusync) return
-        runCatching {
+        if (!tellEusync) return@withLock true
+        val told = runCatching {
             context.sendBroadcast(
                 eusyncIntent()
                     .putExtra("writer_id", com.eumeter.app.domain.sync.SyncStamp.writerId)
@@ -255,6 +354,7 @@ class QuickPushUseCase @Inject constructor(
                     .putExtra("changed_path", Journal.DIR_NAME + "/" + name)
                     .putExtra("quick", true),
             )
-        }
+        }.isSuccess
+        told
     }
 }

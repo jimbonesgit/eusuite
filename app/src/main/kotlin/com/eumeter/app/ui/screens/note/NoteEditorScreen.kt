@@ -32,6 +32,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.automirrored.outlined.Redo
 import androidx.compose.material.icons.automirrored.outlined.Undo
@@ -177,6 +178,31 @@ fun NoteEditorScreen(
                     maxLines   = 1,
                     overflow   = TextOverflow.Ellipsis,
                 )
+                // Add a window: another panel onto this note, wherever you like.
+                val windowCtx = androidx.compose.ui.platform.LocalContext.current
+                val windowDests by viewModel.windowDestinations.collectAsStateWithLifecycle()
+                windowDests?.let { dests ->
+                    com.eumeter.ui.cabinet.WindowDestinationDialog(
+                        title = "Add a window",
+                        destinations = dests,
+                        onPick = { d ->
+                            viewModel.addWindow(d.key) { ok ->
+                                android.widget.Toast.makeText(
+                                    windowCtx, if (ok) "Window added to ${d.label}" else "Couldn't add the window",
+                                    android.widget.Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        },
+                        onDismiss = { viewModel.closeAddWindow() },
+                    )
+                }
+                IconButton(onClick = { viewModel.openAddWindow() }) {
+                    Icon(
+                        imageVector        = Icons.Outlined.OpenInNew,
+                        contentDescription = "Add a window",
+                        tint               = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 // It's all logged anyway — let the user see it from here:
                 // edit versions AND submit history (resets = auto-submits).
                 IconButton(onClick = { viewModel.loadHistory(); showHistory = true }) {
@@ -505,9 +531,9 @@ fun NoteEditorScreen(
             text             = {
                 Text(
                     if (multi)
-                        "Logs the note to history and clears it, ready for the next entry. Submit just this page, or all pages?"
+                        "Logs the note to history and clears it, ready for the next entry — the same thing a period reset does by itself, done now. Submit just this page, or all pages?"
                     else
-                        "Logs the note to history and clears it, ready for the next entry.",
+                        "Logs the note to history and clears it, ready for the next entry — the same thing a period reset does by itself, done now.",
                 )
             },
             confirmButton    = {

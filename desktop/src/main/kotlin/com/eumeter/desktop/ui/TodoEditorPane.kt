@@ -87,8 +87,14 @@ internal fun TodoEditorPane(
     onEditAsText: () -> Unit,
 ) {
     val metricId = metric.optLong("id")
+    // By UID: numeric metric ids are per-device and can collide or flip
+    // (see Rows.renderId); the uid is the identity the entries carry.
+    val metricUid = metric.optString("uid")
     val allRows: List<JSONObject> = store.rows(T.ENTRIES)
-        .filter { it.isLive && it.optLong("metricId") == metricId }
+        .filter {
+            it.isLive && if (metricUid.isNotBlank()) it.optString("metricUid") == metricUid
+            else it.optLong("metricId") == metricId
+        }
     // The phone's load: the newest entry, unless it is a reset (a fresh
     // period = a fresh list).
     val newest: JSONObject? = allRows

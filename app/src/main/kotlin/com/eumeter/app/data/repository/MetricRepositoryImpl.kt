@@ -105,6 +105,9 @@ class MetricRepositoryImpl @Inject constructor(
     override suspend fun getEntryByUid(uid: String): MetricEntry? =
         entryDao.getByUid(uid)?.toDomain()
 
+    override suspend fun getEntryByUidIncludingDeleted(uid: String): MetricEntry? =
+        entryDao.getByUidAny(uid)?.toDomain()
+
     override suspend fun getMetricUid(id: Long): String? =
         metricDao.getUid(id)
 

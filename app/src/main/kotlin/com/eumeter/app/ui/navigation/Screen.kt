@@ -63,6 +63,12 @@ sealed class Screen(val route: String) {
         fun route(metricId: Long) = "note/$metricId"
     }
 
+    // ── Reminder manager ─────────────────────────────────────────────────────
+    /** The set of reminders behind one reminder panel — a tap on the panel opens it. */
+    data object ReminderManager : Screen("reminders/{metricId}") {
+        fun route(metricId: Long) = "reminders/$metricId"
+    }
+
     // ── Surveys ──────────────────────────────────────────────────────────────
     // Hub reached from Settings; survey panels on Home open SurveyTake; survey
     // response rows in the Log open SurveyResponse.

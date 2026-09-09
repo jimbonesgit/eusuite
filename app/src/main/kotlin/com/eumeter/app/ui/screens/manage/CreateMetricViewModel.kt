@@ -94,6 +94,7 @@ data class CreateMetricUiState(
     val alarmSound: String = "",                       // ring sound URI ("" = system default alarm)
     val alarmSnooze: String = "10",                    // snooze choices, comma-separated minutes ("" = none)
     val reminderItems: List<com.eumeter.ui.util.ReminderEditItem> = emptyList(), // REMINDER: the managed list
+    val reminderMode: String = "single",               // REMINDER: "single" (the panel IS one reminder) | "manager" (a set behind a door)
     val noteColourMode: String = "auto",               // NOTE panel colour: "auto" | "lit" | "unlit" | "length" (lerp by content length) | "checkDone" (bright when all tasks ticked) | "checkProgress" (lerp by tasks done)
     val noteLengthFull: String = "500",                // NOTE "length" mode: characters at which the panel is fully lit
     val todoCleanup: String = "reset",                 // TODO: finished-task sweep cadence: "reset" (with the reset) | "daily" | "weekly" | "monthly" | "never"
@@ -320,7 +321,7 @@ class CreateMetricViewModel @Inject constructor(
                 if (state.inputType == Metric.InputType.ROOM) {
                     // A pasted room code (shared definition) wins over the form.
                     val imported = state.roomImportCode.takeIf { it.isNotBlank() }
-                        ?.let { com.eumeter.app.domain.RoomCodec.decode(it) }
+                        ?.let { com.eumeter.ui.room.RoomCodec.decode(it) }
                     if (state.roomImportCode.isNotBlank() && imported == null) {
                         _uiState.value = _uiState.value.copy(isSaving = false, error = "That doesn't look like a room code")
                         return@launch

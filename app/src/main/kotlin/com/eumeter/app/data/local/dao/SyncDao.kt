@@ -25,6 +25,15 @@ interface SyncDao {
      * Largest updatedAt stamp anywhere in the record — seeds SyncStamp at app
      * start so HLC-lite monotonicity survives process death even if the wall
      * clock moved backwards meanwhile.
+     *
+     * ALSO THE QUICK PUSH'S GATE (QuickPushUseCase): "has anything moved past
+     * what the journal already carries?" is answered by this number, so
+     * EVERY table the journal merges (MergeCore.MERGE_IDENTITY) that stamps
+     * updatedAt must be in here. tag_list and drawers were not: a tag
+     * renamed or a drawer changed on its own never moved this stamp, the
+     * quick push answered "nothing new" and the change sat on the phone
+     * until the next full pass — one of the ways the phone-to-desktop quick
+     * path was quietly less reliable than the reverse.
      */
     @Query(
         """
@@ -45,6 +54,8 @@ interface SyncDao {
             UNION ALL SELECT MAX(updatedAt) FROM annotations
             UNION ALL SELECT MAX(updatedAt) FROM metric_goal_expr_history
             UNION ALL SELECT MAX(updatedAt) FROM panel_goal_expr_history
+            UNION ALL SELECT MAX(updatedAt) FROM tag_list
+            UNION ALL SELECT MAX(updatedAt) FROM drawers
             UNION ALL SELECT MAX(recordedAt) FROM sync_history
         )
         """,

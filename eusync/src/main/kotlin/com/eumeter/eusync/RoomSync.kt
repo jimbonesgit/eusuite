@@ -239,7 +239,18 @@ class RoomSync(
         // the named file goes up AND everyone else's changes come back —
         // one round trip, not a push that forgets to listen.
         var namedPush: MirrorSync.Result? = null
-        if (changedPath != null) {
+        // NOT IN THIS MIRROR = NOTHING TO PUSH HERE. eumeter names the ONE
+        // file it wrote — its main-record journal — and the worker hands
+        // that same name to every mirrored room. A shared room this phone
+        // has never written in has no such file, and syncOnePath's null
+        // for "missing locally" was read as "needs a full check": every
+        // quick sync from eumeter walked every such room in full, holding
+        // the lock and turning a seconds-long press into minutes. Absence
+        // is answered here, before the engine is asked, so a missing file
+        // simply falls through to the ordinary quick exchange.
+        val namedMissing = changedPath != null &&
+            SafTree(context, root).stat(changedPath) == null
+        if (changedPath != null && !namedMissing) {
             namedPush = MirrorSync(
                 SafTree(context, root), endpoint, onProgress,
                 onCheckpoint = { store.saveSyncState(room.key, it) },
@@ -256,9 +267,17 @@ class RoomSync(
                 if (!namedPush.skipped) store.setSyncSignature(room.key, null)
                 if (!quick) return namedPush
             } else {
-                onProgress("that file needs a full check")
                 // Could not be carried on its own — a full run must settle
-                // it, so do not report a quick success.
+                // it, so do not report a quick success. And a HAND-PRESSED
+                // quick must not quietly become that full run either (the
+                // same rule the quick block below states): say so, and the
+                // periodic pass escalates and reconciles on its own.
+                if (quick && !escalate) {
+                    throw java.io.IOException(
+                        "couldn't exchange quickly — the next full pass will catch up",
+                    )
+                }
+                onProgress("that file needs a full check")
                 if (quick) return syncLocked(room, thorough, null, false, escalate, onProgress)
             }
         }
@@ -274,15 +293,47 @@ class RoomSync(
             // spend time asking what everyone else did. Already done when a
             // named file was carried above.
             var pushed: MirrorSync.Result? = namedPush
-            if (pushed == null && me != null) {
-                pushed = mirror.syncOnePath(
-                    state, "${com.eumeter.app.domain.sync.Journal.DIR_NAME}/$me.jsonl",
-                )
+            // Did OUR journal fail to go? syncOnePath answers null both
+            // when there is no journal yet (nothing to send — fine) and
+            // when the remote copy has moved from the agreement (a push
+            // now would clobber it — a full run must settle it). The
+            // second case used to vanish here: pushed stayed null, the
+            // pull below succeeded, and the run reported "up to date"
+            // with this phone's newest rows still sitting on the phone —
+            // on every quick pass, until a full walk happened to run.
+            //
+            // DECIDED BEFORE THE PULL. A pull that ran first and then
+            // fell through to the decline path reported pulled=0, so the
+            // journals it had just written were never handed to eumeter's
+            // ingest. Declined means: nothing pulled here, the walk (or
+            // the next pass) carries both ways.
+            var ownDeclined = false
+            val tree = SafTree(context, root)
+            val roomPushes = mutableListOf<MirrorSync.Result>()
+            if (me != null) {
+                val ownPath = "${com.eumeter.app.domain.sync.Journal.DIR_NAME}/$me.jsonl"
+                if (pushed == null) {
+                    pushed = mirror.syncOnePath(state, ownPath)
+                    if (pushed == null && tree.stat(ownPath) != null) ownDeclined = true
+                }
+                // EVERY ROOM'S JOURNAL TOO — rooms/<r>/journal/<me>.jsonl,
+                // which the quick pass never carried: an in-room capture
+                // crossed only on the six-hourly walk.
+                if (!ownDeclined) {
+                    for (path in MirrorSync.ownJournalPaths(tree, me)) {
+                        if (path == ownPath) continue
+                        val r = mirror.syncOnePath(state, path)
+                        if (r == null) { ownDeclined = true; break }
+                        roomPushes += r
+                    }
+                }
             }
-            val got = mirror.pullRecentChanges(state, me)
+            val got = if (ownDeclined) null else mirror.pullRecentChanges(state, me)
             store.saveSyncState(room.key, state)
-            if (pushed != null || got != null) {
-                val moved = (got?.pulled ?: 0) > 0 || (pushed?.pushed ?: 0) > 0
+            if (ownDeclined) onProgress("this device's journal needs a full check")
+            if (!ownDeclined && (pushed != null || got != null)) {
+                val pushedCount = (pushed?.pushed ?: 0) + roomPushes.sumOf { it.pushed }
+                val moved = (got?.pulled ?: 0) > 0 || pushedCount > 0
                 // ONLY invalidate when the folder actually moved. A quiet
                 // quick pass — the overwhelmingly common case, every 15
                 // minutes — must leave the fingerprint standing, or the
@@ -290,15 +341,17 @@ class RoomSync(
                 if (moved) store.setSyncSignature(room.key, null)
                 return MirrorSync.Result(
                     pulled = got?.pulled ?: 0,
-                    pushed = pushed?.pushed ?: 0,
+                    pushed = pushedCount,
                     conflicts = 0,
                     deleted = 0,
                     pulledPaths = got?.pulledPaths ?: emptyList(),
-                    pushedPaths = pushed?.pushedPaths ?: emptyList(),
-                    skipped = (got?.pulled ?: 0) == 0 && (pushed?.pushed ?: 0) == 0,
-                    listRequests = (got?.listRequests ?: 0) + (pushed?.listRequests ?: 0),
-                    listMs = (got?.listMs ?: 0L) + (pushed?.listMs ?: 0L),
-                    transferMs = (got?.transferMs ?: 0L) + (pushed?.transferMs ?: 0L),
+                    pushedPaths = (pushed?.pushedPaths ?: emptyList()) + roomPushes.flatMap { it.pushedPaths },
+                    skipped = (got?.pulled ?: 0) == 0 && pushedCount == 0,
+                    listRequests = (got?.listRequests ?: 0) + (pushed?.listRequests ?: 0) +
+                        roomPushes.sumOf { it.listRequests },
+                    listMs = (got?.listMs ?: 0L) + (pushed?.listMs ?: 0L) + roomPushes.sumOf { it.listMs },
+                    transferMs = (got?.transferMs ?: 0L) + (pushed?.transferMs ?: 0L) +
+                        roomPushes.sumOf { it.transferMs },
                 )
             }
             if (!escalate) {
@@ -579,17 +632,52 @@ internal class SafTree(
         }.getOrNull()
     }
 
+    /**
+     * ATOMIC where the provider allows it: the bytes land in `<name>.part`
+     * and are renamed into place, so eumeter's ingest — which reads these
+     * files while eusync writes them — never parses a truncated journal,
+     * and a death mid-write leaves the old file whole instead of a torn
+     * one that the next walk would union into everyone's copy. Falls back
+     * to the plain truncating write when the provider cannot rename.
+     */
     override fun write(relpath: String, bytes: ByteArray) {
         val dir = dirFor(relpath, create = true)
             ?: throw IllegalStateException("cannot create local dir for $relpath")
         val name = relpath.substringAfterLast('/')
+        val partName = "$name.part"
+        val done = runCatching {
+            dir.findFile(partName)?.delete()
+            val part = dir.createFile("application/octet-stream", partName)
+                ?: return@runCatching false
+            if (part.name != partName) part.renameTo(partName)
+            context.contentResolver.openOutputStream(part.uri, "wt")?.use { it.write(bytes) }
+                ?: return@runCatching false
+            dir.findFile(name)?.takeIf { !it.isDirectory }?.delete()
+            part.renameTo(name) && part.name == name
+        }.getOrDefault(false)
+        if (!done) {
+            runCatching { dir.findFile(partName)?.delete() }
+            writeInPlace(dir, name, bytes)
+        }
+    }
+
+    private fun writeInPlace(dir: DocumentFile, name: String, bytes: ByteArray) {
         val target = dir.findFile(name)?.takeIf { !it.isDirectory }
             ?: dir.createFile("application/octet-stream", name)
             ?: throw IllegalStateException("cannot create $name")
-        // Providers may mangle names on create; rename back like the engine does.
         if (target.name != name) target.renameTo(name)
         context.contentResolver.openOutputStream(target.uri, "wt")?.use { it.write(bytes) }
             ?: throw IllegalStateException("cannot write $name")
+    }
+
+    override fun listDir(relpath: String): List<Pair<String, Boolean>>? {
+        var dir = root
+        if (relpath.isNotEmpty()) {
+            for (p in relpath.split('/')) {
+                dir = dir.findFile(p)?.takeIf { it.isDirectory } ?: return null
+            }
+        }
+        return dir.listFiles().mapNotNull { f -> f.name?.let { it to f.isDirectory } }
     }
 
     override fun delete(relpath: String) {

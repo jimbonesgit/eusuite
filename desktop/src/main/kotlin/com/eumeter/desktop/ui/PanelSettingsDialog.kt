@@ -1,0 +1,543 @@
+package com.eumeter.desktop.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import com.eumeter.ui.model.PanelInputType
+import com.eumeter.ui.model.PanelMetric
+import com.eumeter.ui.model.PanelWithContent
+import com.eumeter.ui.model.SatRule
+import com.eumeter.ui.util.COLOUR_PRESETS
+import com.eumeter.ui.util.label
+import com.eumeter.ui.util.parseColorOrDefault
+import org.json.JSONObject
+
+// A PORT OF the phone's PanelEditSheet.kt (compound panels and spacers —
+// single-metric panels go straight to the metric editor, as on the phone)
+// and its DrawerSettingsDialog (HomeScreen.kt). Same sections, same strings,
+// same live-commit behaviour: every change is pushed at once so the panel
+// updates behind the dialog. What could not be copied: the bottom-sheet
+// swipe-down (touch) — this is a dialog with the same Done button — and the
+// hue-arc drag picker, for which the shared HueWheel stands in.
+
+private val COLOR_SWATCHES: List<String?> = COLOUR_PRESETS
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+internal fun PanelSettingsDialog(
+    panelWithMetrics: PanelWithContent,
+    allMetrics: List<PanelMetric>,
+    onDismiss: () -> Unit,
+    onDisplayConfigChange: (String) -> Unit,
+    onDelete: () -> Unit,
+    onDuplicate: (() -> Unit)? = null,
+) {
+    val panel = panelWithMetrics.panel
+    val cfg = remember(panel.displayConfig) {
+        try { JSONObject(panel.displayConfig) } catch (_: Exception) { JSONObject() }
+    }
+    val isSpacerPanel = panelWithMetrics.metrics.isEmpty() && cfg.optBoolean("spacer", false)
+    val selectedMetricIds = remember { panelWithMetrics.metrics.map { it.id } }
+    var colorHex by remember { mutableStateOf<String?>(
+        if (isSpacerPanel) cfg.optString("spacerColor").ifBlank { null }
+        else cfg.optString("colorHex").ifBlank { null }
+    ) }
+    val isCompound by remember { derivedStateOf { selectedMetricIds.size > 1 } }
+    var panelName        by remember { mutableStateOf(cfg.optString("panelName", "")) }
+    var showFrontPage    by remember { mutableStateOf(cfg.optBoolean("showFrontPage", false)) }
+    var satisfactionMode by remember { mutableStateOf(cfg.optString("satisfactionMode", "all")) }
+    var satisfactionRule by remember {
+        mutableStateOf(
+            if (cfg.has("satisfactionRule"))
+                SatRule.fromJson(cfg.getJSONObject("satisfactionRule"))
+                    ?.let { it as? SatRule.Group }
+                    ?: SatRule.defaultFor(selectedMetricIds)
+            else
+                SatRule.defaultFor(selectedMetricIds)
+        )
+    }
+    var frontNumericMode by remember { mutableStateOf(cfg.optString("frontNumericMode", "none")) }
+    var partialIllumination by remember { mutableStateOf(cfg.optBoolean("partialIllumination", true)) }
+    val hasNumericOrInteger = panelWithMetrics.metrics.any {
+        it.inputType == PanelInputType.NUMERIC || it.inputType == PanelInputType.INTEGER
+    }
+
+    // Live commit: push every change immediately, exactly as the phone does.
+    // Keys the phone's sheet does not model (the panel's own period settings,
+    // valueMode, timerSound) ride through untouched.
+    fun pushDisplayConfig() {
+        if (isSpacerPanel) {
+            val out = JSONObject()
+            out.put("spacer", true)
+            colorHex?.let { out.put("spacerColor", it) }
+            onDisplayConfigChange(out.toString())
+            return
+        }
+        val out = JSONObject(cfg.toString())
+        val ours = listOf(
+            "colorHex", "satisfactionMode", "panelName", "satisfactionRule",
+            "showFrontPage", "frontNumericMode", "partialIllumination",
+        )
+        ours.forEach { out.remove(it) }
+        colorHex?.let { out.put("colorHex", it) }
+        if (satisfactionMode != "all") out.put("satisfactionMode", satisfactionMode)
+        if (isCompound) {
+            if (panelName.isNotBlank()) out.put("panelName", panelName.trim())
+            if (satisfactionMode == "custom") out.put("satisfactionRule", satisfactionRule.toJson())
+            if (showFrontPage) out.put("showFrontPage", true)
+            if (frontNumericMode != "none") out.put("frontNumericMode", frontNumericMode)
+            if (!partialIllumination) out.put("partialIllumination", false)
+        }
+        onDisplayConfigChange(out.toString())
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Panel settings", style = MaterialTheme.typography.titleMedium) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 520.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                HorizontalDivider()
+
+                if (isCompound) {
+                    SheetSection(title = "Shared front page") {
+                        OutlinedTextField(
+                            value         = panelName,
+                            onValueChange = { panelName = it; pushDisplayConfig() },
+                            label         = { Text("Folder name (optional)") },
+                            singleLine    = true,
+                            modifier      = Modifier.fillMaxWidth(),
+                        )
+                        SwitchRow(
+                            label           = "Show front summary page",
+                            checked         = showFrontPage,
+                            onCheckedChange = { showFrontPage = it; pushDisplayConfig() },
+                        )
+                        if (showFrontPage && hasNumericOrInteger) {
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text  = "Numeric summary:",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf("none" to "None", "sum" to "Sum", "average" to "Average")
+                                    .forEach { (key, label) ->
+                                        FilterChip(
+                                            selected = frontNumericMode == key,
+                                            onClick  = { frontNumericMode = key; pushDisplayConfig() },
+                                            label    = { Text(label) },
+                                        )
+                                    }
+                            }
+                        }
+                    }
+                    HorizontalDivider()
+                    SheetSection(title = "Goal state") {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(
+                                "any"          to "Any",
+                                "all"          to "All",
+                                "custom"       to "Custom",
+                                "always-true"  to "Always met",
+                                "always-false" to "Always unmet",
+                            ).forEach { (key, label) ->
+                                FilterChip(
+                                    selected = satisfactionMode == key,
+                                    onClick  = {
+                                        satisfactionMode = key
+                                        if (key == "custom" && satisfactionRule.children.isEmpty()) {
+                                            satisfactionRule = SatRule.defaultFor(selectedMetricIds)
+                                        }
+                                        pushDisplayConfig()
+                                    },
+                                    label    = { Text(label) },
+                                )
+                            }
+                        }
+                        if (satisfactionMode == "custom") {
+                            Spacer(Modifier.height(8.dp))
+                            RuleGroupEditor(
+                                group     = satisfactionRule,
+                                metrics   = allMetrics.filter { it.id in selectedMetricIds },
+                                onUpdate  = { satisfactionRule = it; pushDisplayConfig() },
+                                onRemove  = null,
+                            )
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        SwitchRow(
+                            label           = "Partial illumination",
+                            checked         = partialIllumination,
+                            onCheckedChange = { partialIllumination = it; pushDisplayConfig() },
+                        )
+                        Text(
+                            text  = "When off, the panel only glows if active this period (ignores goal history)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    HorizontalDivider()
+                }
+
+                if (!isSpacerPanel && !isCompound) SheetSection(title = "Goal state") {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(
+                            "all"          to "Natural",
+                            "always-true"  to "Always met",
+                            "always-false" to "Always unmet",
+                        ).forEach { (key, label) ->
+                            FilterChip(
+                                selected = if (key == "all")
+                                    satisfactionMode !in setOf("always-true", "always-false")
+                                else
+                                    satisfactionMode == key,
+                                onClick  = {
+                                    satisfactionMode = if (key == "all") "all" else key
+                                    pushDisplayConfig()
+                                },
+                                label    = { Text(label) },
+                            )
+                        }
+                    }
+                }
+                if (!isSpacerPanel && !isCompound) HorizontalDivider()
+
+                if (isSpacerPanel || showFrontPage) {
+                SheetSection(title = if (isSpacerPanel) "Colour" else "Display") {
+                    if (!isSpacerPanel) {
+                    Text("Panel colour", style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 8.dp))
+                    Text("Tints the shared front summary page",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        COLOR_SWATCHES.forEach { hex ->
+                            val isSelected = hex == colorHex
+                            val bg = parseColorOrDefault(hex, MaterialTheme.colorScheme.surfaceVariant)
+                            Box(
+                                modifier = Modifier
+                                    .padding(vertical = 4.dp)
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .background(bg)
+                                    .border(
+                                        width = if (isSelected) 2.dp else 0.dp,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        shape = CircleShape,
+                                    )
+                                    .clickable { colorHex = hex; pushDisplayConfig() }
+                                    .handCursor(),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (hex == null) Text("✕", style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (isSelected && hex != null) Icon(
+                                    Icons.Outlined.Check, contentDescription = null,
+                                    modifier = Modifier.size(16.dp), tint = Color.White)
+                            }
+                        }
+                    }
+                    // Custom colour: the shared hue wheel in place of the arc drag.
+                    val isCustomPanel = colorHex != null && colorHex !in COLOR_SWATCHES
+                    var wheelOpen by remember { mutableStateOf(false) }
+                    Box(
+                        modifier = Modifier
+                            .padding(vertical = 4.dp)
+                            .size(64.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (isCustomPanel) parseColorOrDefault(colorHex, MaterialTheme.colorScheme.surfaceVariant)
+                                else MaterialTheme.colorScheme.surfaceVariant,
+                            )
+                            .border(
+                                width = if (isCustomPanel) 2.dp else 0.dp,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                shape = CircleShape,
+                            )
+                            .clickable { wheelOpen = true }
+                            .handCursor(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (isCustomPanel) Icon(Icons.Outlined.Check, contentDescription = null,
+                            modifier = Modifier.size(28.dp), tint = Color.White)
+                        else Text("…", style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (wheelOpen) {
+                        AlertDialog(
+                            onDismissRequest = { wheelOpen = false },
+                            title = { Text("Custom colour") },
+                            text = {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    com.eumeter.ui.capture.HueWheel(
+                                        onPick = { c ->
+                                            colorHex = "#%02X%02X%02X".format(
+                                                (c.red * 255).toInt(), (c.green * 255).toInt(), (c.blue * 255).toInt(),
+                                            )
+                                            pushDisplayConfig()
+                                            wheelOpen = false
+                                        },
+                                    )
+                                }
+                            },
+                            confirmButton = {
+                                if (isCustomPanel) TextButton(onClick = { colorHex = null; pushDisplayConfig(); wheelOpen = false }) { Text("Clear") }
+                            },
+                            dismissButton = { TextButton(onClick = { wheelOpen = false }) { Text("Cancel") } },
+                        )
+                    }
+                }
+                HorizontalDivider()
+                }
+
+                if (onDuplicate != null) {
+                    TextButton(onClick = { onDuplicate(); onDismiss() }) {
+                        Text("Duplicate panel — same metric, another spot")
+                    }
+                }
+                TextButton(
+                    onClick  = { onDelete(); onDismiss() },
+                    modifier = Modifier.align(Alignment.End),
+                ) {
+                    Icon(Icons.Outlined.Delete, contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error)
+                    Spacer(Modifier.width(4.dp))
+                    Text("Remove panel", color = MaterialTheme.colorScheme.error)
+                }
+            }
+        },
+        confirmButton = {
+            FilledTonalButton(onClick = onDismiss, modifier = Modifier.handCursor()) { Text("Done") }
+        },
+    )
+}
+
+@Composable
+private fun SheetSection(title: String, content: @Composable () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(title, style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurface)
+        content()
+    }
+}
+
+@Composable
+private fun SwitchRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(
+        modifier          = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+/** Recursive editor for a [SatRule.Group] node — the phone's, verbatim. */
+@Composable
+private fun RuleGroupEditor(
+    group: SatRule.Group,
+    metrics: List<PanelMetric>,
+    onUpdate: (SatRule.Group) -> Unit,
+    onRemove: (() -> Unit)?,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.small)
+            .padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.weight(1f)) {
+                SegmentedButton(
+                    shape    = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                    selected = group.isAnd,
+                    onClick  = { onUpdate(group.copy(isAnd = true)) },
+                    label    = { Text("AND") },
+                )
+                SegmentedButton(
+                    shape    = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                    selected = !group.isAnd,
+                    onClick  = { onUpdate(group.copy(isAnd = false)) },
+                    label    = { Text("OR") },
+                )
+            }
+            if (onRemove != null) {
+                IconButton(onClick = onRemove) {
+                    Icon(Icons.Outlined.Delete, contentDescription = "Remove group")
+                }
+            }
+        }
+        group.children.forEachIndexed { idx, child ->
+            when (child) {
+                is SatRule.Leaf -> {
+                    val metric = metrics.find { it.id == child.metricId }
+                    Row(
+                        verticalAlignment     = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier              = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text     = metric?.label() ?: "Unknown",
+                            style    = MaterialTheme.typography.bodyMedium,
+                            color    = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(onClick = {
+                            onUpdate(group.copy(children = group.children.toMutableList().also { it.removeAt(idx) }))
+                        }) {
+                            Icon(Icons.Outlined.Delete, contentDescription = "Remove metric")
+                        }
+                    }
+                }
+                is SatRule.Group -> {
+                    RuleGroupEditor(
+                        group    = child,
+                        metrics  = metrics,
+                        onUpdate = { updated ->
+                            val newChildren = group.children.toMutableList()
+                            newChildren[idx] = updated
+                            onUpdate(group.copy(children = newChildren))
+                        },
+                        onRemove = {
+                            onUpdate(group.copy(children = group.children.toMutableList().also { it.removeAt(idx) }))
+                        },
+                    )
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Box {
+                var showPicker by remember { mutableStateOf(false) }
+                TextButton(onClick = { showPicker = true }) { Text("+ Metric") }
+                DropdownMenu(
+                    expanded         = showPicker,
+                    onDismissRequest = { showPicker = false },
+                ) {
+                    metrics.forEach { m ->
+                        DropdownMenuItem(
+                            text    = { Text(text = m.label(), color = MaterialTheme.colorScheme.onSurface) },
+                            onClick = {
+                                showPicker = false
+                                onUpdate(group.copy(children = group.children + SatRule.Leaf(m.id)))
+                            },
+                        )
+                    }
+                }
+            }
+            TextButton(onClick = {
+                val newGroup = SatRule.Group(isAnd = true, children = emptyList())
+                onUpdate(group.copy(children = group.children + newGroup))
+            }) { Text("+ Group") }
+        }
+    }
+}
+
+/** The gear on a drawer door: rename, remove the door, or delete the drawer.
+ *  The phone's DrawerSettingsDialog, on the desktop's drawer rows. */
+@Composable
+internal fun DrawerSettingsDialog(
+    drawer      : JSONObject?,
+    onRename    : (String) -> Unit,
+    onDelete    : () -> Unit,
+    onRemoveDoor: () -> Unit,
+    onDismiss   : () -> Unit,
+) {
+    var name by remember(drawer?.optString("uid")) { mutableStateOf(drawer?.optString("name") ?: "") }
+    var confirmDelete by remember { mutableStateOf(false) }
+    val kind = if (drawer?.optString("parentUid").isNullOrBlank()) "cabinet" else "drawer"
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (drawer == null) "Door" else "This $kind") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (drawer == null) {
+                    Text("This door leads to a $kind that is no longer in the cabinet.")
+                } else {
+                    OutlinedTextField(
+                        value = name, onValueChange = { name = it },
+                        label = { Text("Name") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (confirmDelete) {
+                        Text(
+                            "Delete this $kind? Its notes are archived (their history is kept) " +
+                                "and the drawers inside it go with it.",
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+                TextButton(onClick = onRemoveDoor) { Text("Remove this door only") }
+            }
+        },
+        confirmButton = {
+            if (drawer == null) TextButton(onClick = onRemoveDoor) { Text("Remove door") }
+            else if (confirmDelete) TextButton(onClick = onDelete) { Text("Delete $kind") }
+            else TextButton(onClick = { onRename(name) }, enabled = name.isNotBlank()) { Text("Save") }
+        },
+        dismissButton = {
+            Row {
+                if (drawer != null && !confirmDelete) {
+                    TextButton(onClick = { confirmDelete = true }) {
+                        Text("Delete…", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        },
+    )
+}

@@ -69,6 +69,7 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
                 onOpenRoomData        = { id -> navController.navigate(Screen.RoomDetail.route(id)) },
                 onViewMetricLog       = { id -> navController.navigate(Screen.MetricData.route(id)) },
                 onOpenNote            = { id -> navController.navigate(Screen.NoteEditor.route(id)) },
+                onOpenReminders       = { id -> navController.navigate(Screen.ReminderManager.route(id)) },
                 onTakeSurvey          = { surveyId -> navController.navigate(Screen.SurveyTake.route(surveyId)) },
                 onNavigateToSurveys   = { navController.navigate(Screen.Manage.route("surveys")) },
                 onNavigateToTags      = { navController.navigate(Screen.Manage.route("tags")) },
@@ -223,6 +224,34 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
                 onBack = { navController.popBackStack() },
                 // The gear inside the todo goes to the SAME metric editor as
                 // every other gear in the app — one icon, one destination.
+                onOpenMetricSettings = { id ->
+                    navController.navigate(Screen.MetricDetail.route(id))
+                },
+            )
+        }
+
+        composable(
+            route     = Screen.ReminderManager.route,
+            arguments = listOf(navArgument("metricId") { type = NavType.LongType }),
+            // Like a standing note, the manager pops OUT of its panel.
+            enterTransition   = {
+                fadeIn(tween(150)) + scaleIn(
+                    animationSpec   = tween(230),
+                    initialScale    = 0.45f,
+                    transformOrigin = PanelOriginStore.origin,
+                )
+            },
+            popExitTransition = {
+                fadeOut(tween(160)) + scaleOut(
+                    animationSpec   = tween(200),
+                    targetScale     = 0.6f,
+                    transformOrigin = PanelOriginStore.origin,
+                )
+            },
+        ) { backStack ->
+            backStack.arguments?.getLong("metricId") ?: return@composable
+            com.eumeter.app.ui.screens.reminder.ReminderManagerScreen(
+                onBack = { navController.popBackStack() },
                 onOpenMetricSettings = { id ->
                     navController.navigate(Screen.MetricDetail.route(id))
                 },

@@ -1,5 +1,7 @@
 package com.eumeter.desktop.ui
 
+import com.eumeter.desktop.model.renderId
+
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
@@ -1077,13 +1079,20 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                             store,
                             roomStore = if (inRoom) room!!.store else null,
                             drawerUid = openDrawer,
-                            onEnterDrawer = { uid -> goTo(Tab.HOME, openRoom, uid) },
+                            // Entering a drawer or opening a note is an OPEN for
+                            // the classic view's Opened column (device-local).
+                            onEnterDrawer = { uid ->
+                                com.eumeter.desktop.store.Prefs.markCabinetOpened("drawer:$uid")
+                                goTo(Tab.HOME, openRoom, uid)
+                            },
                             onLeaveDrawer = { trail.pop()?.let { land(it) } ?: goTo(Tab.HOME, openRoom, null) },
                             onEnterRoom = { roomUid, name ->
+                                com.eumeter.desktop.store.Prefs.markCabinetOpened("room:$roomUid")
                                 roomFolderFor(contentStore, roomUid)
                                     ?.let { openRoomDir(it, name) }
                             },
                             onOpenNote = { metricUid ->
+                                com.eumeter.desktop.store.Prefs.markCabinetOpened("note:$metricUid")
                                 openStandingUid = metricUid
                                 goTo(Tab.STANDING)
                             },
@@ -1100,7 +1109,7 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                             onTimerStop = { metricId ->
                                 timeKeeper.stopAndLog(metricId)?.let { entry ->
                                     val m = store.rows(com.eumeter.desktop.model.T.METRICS)
-                                        .firstOrNull { it.optLong("id") == metricId }
+                                        .firstOrNull { it.renderId == metricId }
                                     recent.add(
                                         (m?.let { com.eumeter.desktop.store.TapLog.labelOf(it) }
                                             ?: "timer") + " ${entry.optLong("valueInt")}s",
@@ -1157,6 +1166,10 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                             contentStore,
                             initialUid = openStandingUid,
                             onConsumedInitial = { openStandingUid = null },
+                            onResolveRoomStore = { roomUid, roomName ->
+                                roomFolderFor(contentStore, roomUid)
+                                    ?.let { acquireRoomStore(it, roomName) }
+                            },
                         )
                         Tab.METRICS -> MetricsScreen(
                             contentStore,
@@ -1198,7 +1211,7 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                             onTimerStop = { id ->
                                 timeKeeper.stopAndLog(id)?.let { entry ->
                                     val m = store.rows(com.eumeter.desktop.model.T.METRICS)
-                                        .firstOrNull { it.optLong("id") == id }
+                                        .firstOrNull { it.renderId == id }
                                     recent.add(
                                         (m?.let { com.eumeter.desktop.store.TapLog.labelOf(it) }
                                             ?: "timer") + " ${entry.optLong("valueInt")}s",
@@ -1249,7 +1262,7 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                 val finishedIds by timeKeeper.finished.collectAsState()
                 finishedIds.firstOrNull()?.let { metricId ->
                     val name = contentStore.rows(com.eumeter.desktop.model.T.METRICS)
-                        .firstOrNull { it.optLong("id") == metricId }
+                        .firstOrNull { it.renderId == metricId }
                         ?.metricLabel() ?: "Timer"
                     Surface(
                         color = MaterialTheme.colorScheme.primaryContainer,

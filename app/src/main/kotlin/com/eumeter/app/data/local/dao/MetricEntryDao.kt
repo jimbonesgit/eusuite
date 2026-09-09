@@ -74,6 +74,12 @@ interface MetricEntryDao {
     @Query("SELECT * FROM metric_entries WHERE uid = :uid AND deletedAt IS NULL LIMIT 1")
     suspend fun getByUid(uid: String): MetricEntryEntity?
 
+    /** Tombstones included — for DERIVED uids (resets, reminder firings),
+     *  which must never be minted a second time under a uid that already
+     *  exists as a deleted row. */
+    @Query("SELECT * FROM metric_entries WHERE uid = :uid LIMIT 1")
+    suspend fun getByUidAny(uid: String): MetricEntryEntity?
+
     @Query(
         """
         SELECT * FROM metric_entries

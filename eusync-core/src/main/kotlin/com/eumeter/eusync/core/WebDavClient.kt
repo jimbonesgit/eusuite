@@ -69,8 +69,13 @@ class WebDavClient(
     )
 
     private fun propfind(url: String, depth: Int): List<DavEntry> {
+        // A collection is asked for with its trailing slash. A depth-0
+        // stat of a FILE (the sig fallback after a PUT with no ETag) must
+        // not get one: "file/" is a 404 on most servers, the sig came back
+        // blank, and every quick push of that file then declined forever.
+        val target = if (depth == 0 && !url.endsWith("/")) url else url.trimEnd('/') + "/"
         val req = Request.Builder()
-            .url(url.trimEnd('/') + "/")
+            .url(target)
             .method("PROPFIND", propfindBody.toRequestBody("application/xml; charset=utf-8".toMediaType()))
             .header("Depth", depth.toString())
             .auth()
@@ -133,10 +138,17 @@ class WebDavClient(
     // ── Endpoint ─────────────────────────────────────────────────────────
 
     override fun list(dirRef: String): List<Endpoint.Entry> {
-        val self = dirRef.trimEnd('/')
+        // Compared as DECODED paths: a server may spell an apostrophe,
+        // parenthesis or space in its href differently from the way the
+        // URL was built, and a collection that fails to recognise itself
+        // becomes its own child — the whole subtree then walks into a
+        // nested duplicate of itself.
+        fun canon(u: String) = runCatching { java.net.URI(u).path }.getOrNull()
+            ?.let { java.net.URLDecoder.decode(it, "UTF-8") }?.trimEnd('/') ?: u.trimEnd('/')
+        val self = canon(dirRef)
         return propfind(dirRef, 1)
             .map { it.toEntry() }
-            .filter { it.ref.trimEnd('/') != self }
+            .filter { canon(it.ref) != self }
     }
 
     override fun download(ref: String): ByteArray {

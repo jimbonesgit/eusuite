@@ -30,6 +30,8 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import com.eumeter.desktop.model.lngOrNull
+import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.graphics.SolidColor
@@ -98,6 +100,8 @@ fun StandingNotesScreen(
     /** Open on this note (a home panel asked for it), not the last selection. */
     initialUid: String? = null,
     onConsumedInitial: () -> Unit = {},
+    /** "Add a window" into a room: that room's own store, opened without navigating. */
+    onResolveRoomStore: (roomUid: String, roomName: String) -> DesktopStore? = { _, _ -> null },
 ) {
     val standing = store.rows(T.METRICS)
         .filter { it.isLive && it.optString("inputType") in setOf("NOTE", "TODO") && !it.optBoolean("isArchived") }
@@ -226,14 +230,18 @@ fun StandingNotesScreen(
             if (metric.optString("inputType") == "TODO" && !asText) {
                 TodoEditorPane(store, metric, onEditAsText = { asText = true })
             } else {
-                StandingEditor(store, metric)
+                StandingEditor(store, metric, onResolveRoomStore)
             }
         }
     }
 }
 
 @Composable
-private fun StandingEditor(store: DesktopStore, metric: JSONObject) {
+private fun StandingEditor(
+    store: DesktopStore,
+    metric: JSONObject,
+    onResolveRoomStore: (roomUid: String, roomName: String) -> DesktopStore? = { _, _ -> null },
+) {
     val metricId = metric.optLong("id")
     // SCOPED TO THE CURRENT PERIOD — the phone's periodVersions(), ported.
     // A fixed-period note is reset at each boundary: the old text is closed
@@ -244,8 +252,13 @@ private fun StandingEditor(store: DesktopStore, metric: JSONObject) {
     // have overwritten the current text with last week's. Reset rows carry
     // no uid and no parents, so the DAG cannot see them; they are applied
     // here, exactly as on the phone.
+    // By UID (see Rows.renderId): numeric metric ids are per-device.
+    val metricUid = metric.optString("uid")
     val allRows: List<JSONObject> = store.rows(T.ENTRIES)
-        .filter { row -> row.isLive && row.optLong("metricId") == metricId }
+        .filter { row ->
+            row.isLive && if (metricUid.isNotBlank()) row.optString("metricUid") == metricUid
+            else row.optLong("metricId") == metricId
+        }
     val boundaries: List<Long> = allRows
         .filter { it.optBoolean("isReset") }
         .map { it.timestampMs }
@@ -363,6 +376,8 @@ private fun StandingEditor(store: DesktopStore, metric: JSONObject) {
     var showSource by remember(metric.rowUid) { mutableStateOf(false) }
     var showSubmit by remember(metric.rowUid) { mutableStateOf(false) }
     var showAddPage by remember(metric.rowUid) { mutableStateOf(false) }
+    var showAddWindow by remember(metric.rowUid) { mutableStateOf(false) }
+    var windowNote by remember(metric.rowUid) { mutableStateOf<String?>(null) }
     // The entry's own name, carried on its `note` field — and blank again
     // once the period has lapsed, since the name belongs to the piece that
     // stood, not to the next one.
@@ -769,15 +784,140 @@ private fun StandingEditor(store: DesktopStore, metric: JSONObject) {
         // that list can be collapsed — and is, automatically, whenever a
         // home panel opened this note — so leaning on it left the editor
         // with nothing naming the thing being written.
+        //
+        // RENAME IN PLACE: the name is shown here, so this is where a hand
+        // goes to change it (Jim). Click the name, type, Enter — Escape
+        // or clicking away leaves it as it was. The rename is the metric's
+        // own name, so the list, every panel and the phone all follow.
+        var renaming by remember(metric.rowUid) { mutableStateOf(false) }
+        var renameField by remember(metric.rowUid) { mutableStateOf(TextFieldValue("")) }
+        val renameFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+        com.eumeter.ui.LocalDismissHandler.current.Register(renaming) { renaming = false }
+        fun commitRename() {
+            val trimmed = renameField.text.trim()
+            if (trimmed.isNotEmpty() && trimmed != metric.metricLabel()) {
+                store.editRow(T.METRICS, metric.rowUid) {
+                    put("name", trimmed)
+                    // A display name set in config wins over the stored
+                    // name everywhere (metricLabel); leaving an old one
+                    // behind would make this rename change nothing on
+                    // screen. Move it along with the name.
+                    val cfg = runCatching { JSONObject(optString("config").ifBlank { "{}" }) }
+                        .getOrDefault(JSONObject())
+                    if (cfg.has("displayName")) {
+                        cfg.put("displayName", trimmed)
+                        put("config", cfg.toString())
+                    }
+                }
+            }
+            renaming = false
+        }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Text(
-                metric.metricLabel(),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).padding(end = 8.dp),
-            )
+            if (renaming) {
+                var hadFocus by remember { mutableStateOf(false) }
+                BasicTextField(
+                    value = renameField,
+                    onValueChange = { renameField = it },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.titleLarge.copy(
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    modifier = Modifier.weight(1f).padding(end = 8.dp)
+                        .focusRequester(renameFocus)
+                        .onFocusChanged {
+                            if (it.isFocused) hadFocus = true
+                            else if (hadFocus && renaming) commitRename()
+                        }
+                        .onEnterKey { commitRename() },
+                )
+                LaunchedEffect(Unit) { renameFocus.requestFocus() }
+            } else {
+                Text(
+                    metric.metricLabel(),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp)
+                        .handCursor()
+                        .clickable {
+                            val name = metric.metricLabel()
+                            renameField = TextFieldValue(
+                                name,
+                                selection = androidx.compose.ui.text.TextRange(0, name.length),
+                            )
+                            renaming = true
+                        },
+                )
+            }
+            // Add a window: another panel onto this note, wherever you like
+            // (the phone's OpenInNew in the same row).
+            IconButton(onClick = { showAddWindow = true }, modifier = Modifier.handCursor()) {
+                Icon(
+                    Icons.Outlined.OpenInNew,
+                    contentDescription = "Add a window",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (showAddWindow) {
+                val drawers = com.eumeter.desktop.store.CabinetOps.drawersLive(store)
+                fun chain(uid: String) = com.eumeter.desktop.store.CabinetOps.chain(uid, drawers)
+                    .joinToString(" › ") { it.optString("name") }
+                val destinations = buildList {
+                    add(com.eumeter.ui.cabinet.WindowDestination(
+                        "home", if (store.roomMode) "This room's home" else "Home",
+                        if (store.roomMode) "" else "the main home screen",
+                    ))
+                    drawers.sortedBy { chain(it.optString("uid")).lowercase() }.forEach { d ->
+                        add(com.eumeter.ui.cabinet.WindowDestination(
+                            "drawer:" + d.optString("uid"), chain(d.optString("uid")),
+                            if (d.strOrNull("parentUid") == null) "cabinet" else "drawer",
+                        ))
+                    }
+                    if (!store.roomMode) {
+                        store.rows(T.ROOMS).filter { it.isLive && !it.optBoolean("isArchived") }.forEach { r ->
+                            add(com.eumeter.ui.cabinet.WindowDestination(
+                                "room:" + r.optString("uid"), r.optString("name"),
+                                "room — a super-room window; the note stays general",
+                            ))
+                        }
+                    }
+                }
+                com.eumeter.ui.cabinet.WindowDestinationDialog(
+                    title = "Add a window",
+                    destinations = destinations,
+                    onPick = { d ->
+                        val uid = metric.optString("uid")
+                        val id = metric.lngOrNull("id")
+                        val ok = when {
+                            d.key == "home" -> com.eumeter.desktop.store.PanelOps.addPanelForMetric(store, uid, id)
+                            d.key.startsWith("drawer:") ->
+                                com.eumeter.desktop.store.PanelOps.addPanelForMetric(
+                                    store, uid, id, drawerUid = d.key.removePrefix("drawer:"),
+                                )
+                            d.key.startsWith("room:") -> {
+                                val rs = onResolveRoomStore(d.key.removePrefix("room:"), d.label)
+                                rs != null && com.eumeter.desktop.store.PanelOps.addPanelForMetric(
+                                    rs, uid, id, displayConfig = "{\"superRoom\":true}",
+                                )
+                            }
+                            else -> false
+                        }
+                        windowNote = if (ok) "Window added to ${d.label}" else "Couldn't add the window"
+                        showAddWindow = false
+                    },
+                    onDismiss = { showAddWindow = false },
+                )
+            }
+            windowNote?.let { note ->
+                Text(
+                    note, style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.clickable { windowNote = null },
+                )
+            }
             // It's all logged anyway — let the user see it from here.
             IconButton(onClick = { showHistory = true }) {
                 Icon(
@@ -1342,7 +1482,8 @@ private fun StandingEditor(store: DesktopStore, metric: JSONObject) {
 private fun SubmitDialog(onSubmit: () -> Unit, onDismiss: () -> Unit) {
     ConfirmDialog(
         title = "Submit",
-        body = "Logs the note to history and clears it, ready for the next entry.",
+        body = "Logs the note to history and clears it, ready for the next entry — " +
+            "the same thing a period reset does by itself, done now.",
         confirmLabel = "Submit",
         onDismiss = onDismiss,
         onConfirm = onSubmit,

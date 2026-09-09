@@ -1,4 +1,4 @@
-package com.eumeter.app.domain
+package com.eumeter.ui.room
 
 import org.json.JSONException
 import org.json.JSONObject

@@ -5,6 +5,7 @@ import com.eumeter.desktop.model.T
 import com.eumeter.desktop.model.isLive
 import com.eumeter.desktop.model.intOrNull
 import com.eumeter.desktop.model.lngOrNull
+import com.eumeter.desktop.model.renderId
 import com.eumeter.desktop.model.strOrNull
 import com.eumeter.desktop.model.timestampMs
 import com.eumeter.desktop.store.DesktopStore
@@ -49,7 +50,9 @@ class LogAdapter(private val store: DesktopStore) {
     private fun metrics(): Pair<List<PanelMetric>, Map<String, Long>> {
         val idByUid = mutableMapOf<String, Long>()
         val list = store.rows(T.METRICS).filter { it.isLive }.mapIndexed { i, row ->
-            val id = idOf(row, i)
+            // Metrics render under their uid-derived id (Rows.renderId) —
+            // the home grid, the log and the editors must agree on it.
+            val id = row.renderId.takeIf { it != 0L } ?: (i + 1).toLong()
             row.strOrNull("uid")?.let { idByUid[it] = id }
             PanelMetric(
                 id = id,

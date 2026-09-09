@@ -113,7 +113,10 @@ class ReminderEngine @Inject constructor(
             // Derived identity makes duplicate deliveries (and the other
             // device's identical write arriving by sync) harmless: one row.
             val existing = metricRepository.getEntryByUid(fireUid)
-            if (existing == null) {
+            // Tombstones count: a firing the user deleted must not be
+            // minted again under the same uid by a repeated delivery.
+            val everExisted = existing ?: metricRepository.getEntryByUidIncludingDeleted(fireUid)
+            if (everExisted == null) {
                 logMetricEntry(
                     metricId  = metricId,
                     valueText = item.text,
@@ -178,6 +181,35 @@ class ReminderEngine @Inject constructor(
         metricRepository.updateMetric(metric.copy(config = next))
         // The metric-change observer also reschedules, but debounced — do
         // it now so a just-armed one-off is live immediately.
+        rescheduleAllLocked()
+    }
+
+    /** The manager's arm switch for one item — a patch, never a rewrite. */
+    suspend fun setArmed(metricId: Long, index: Int, armed: Boolean) = mutex.withLock {
+        val metric = metricRepository.getMetricById(metricId) ?: return@withLock
+        val next = com.eumeter.ui.time.configWithReminderArmed(metric.config, index, armed)
+            ?: return@withLock
+        metricRepository.updateMetric(metric.copy(config = next))
+        rescheduleAllLocked()
+    }
+
+    /**
+     * The manager's edits: the whole set, re-serialised through the form's
+     * own serialiser (the same path the metric editor's Save takes), under
+     * the engine lock so an auto-disarm can't interleave, then rescheduled
+     * at once so a new reminder is live before the screen is closed.
+     */
+    suspend fun replaceItems(
+        metricId: Long,
+        items: List<com.eumeter.ui.util.ReminderEditItem>,
+    ) = mutex.withLock {
+        val metric = metricRepository.getMetricById(metricId) ?: return@withLock
+        val cfg = runCatching { org.json.JSONObject(metric.config ?: "{}") }
+            .getOrElse { org.json.JSONObject() }
+        cfg.put("reminders", com.eumeter.ui.util.remindersToJson(items))
+        val next = cfg.toString()
+        if (next == metric.config) return@withLock
+        metricRepository.updateMetric(metric.copy(config = next))
         rescheduleAllLocked()
     }
 

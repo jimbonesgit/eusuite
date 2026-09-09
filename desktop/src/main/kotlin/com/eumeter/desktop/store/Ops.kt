@@ -179,6 +179,12 @@ object Ops {
             if (form.groupTag.isBlank()) remove("groupTag") else put("groupTag", form.groupTag.trim())
             if (form.tags.isBlank()) remove("tags") else put("tags", form.tags.trim())
             if (form.surveyId > 0) put("surveyId", form.surveyId) else remove("surveyId")
+            // The phone's rule: standing notes and to-do lists are always
+            // editable — that is the point of a standing note.
+            val noteLike = form.inputType == com.eumeter.ui.model.PanelInputType.NOTE ||
+                form.inputType == com.eumeter.ui.model.PanelInputType.TODO
+            put("editLockMode", if (noteLike) "ALWAYS_EDITABLE" else form.editLockMode)
+            put("editGraceMinutes", form.editGraceMinutes.toIntOrNull() ?: 5)
         }
 
         if (existing == null) {
@@ -186,8 +192,6 @@ object Ops {
                 applyForm()
                 put("isArchived", false)
                 put("createdAt", now)
-                put("editLockMode", "GRACE_WINDOW")
-                put("editGraceMinutes", 5)
                 put(
                     "lifecycleLog",
                     org.json.JSONArray().put(

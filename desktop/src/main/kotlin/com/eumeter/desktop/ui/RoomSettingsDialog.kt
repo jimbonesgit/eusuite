@@ -1,0 +1,431 @@
+package com.eumeter.desktop.ui
+
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.eumeter.desktop.model.T
+import com.eumeter.desktop.model.isLive
+import com.eumeter.desktop.store.DesktopStore
+import com.eumeter.desktop.store.RoomOps
+import org.json.JSONObject
+
+// A PORT OF the phone's RoomSettingsDialog (HomeScreen.kt): the door
+// panel's gear. Same sections, same strings, same builtRoom() config
+// writer. On the desktop the same dialog also CREATES a room (room = null),
+// with the fields the phone's "New room" form has — a room is the same
+// thing on both devices, a definition row plus its own folder. What could
+// not be copied: "+ New survey" / "Edit selected survey" (the survey
+// builder is its own tab here) and the phone's share-sheet — the share
+// file is saved through the native file dialog instead.
+
+/** The phone's CAPTURE_KINDS, for the per-kind scope chooser. */
+private val CAPTURE_KINDS = listOf(
+    "pulses" to "Pulses",
+    "words"  to "Words",
+    "notes"  to "Quick notes",
+    "hues"   to "Hues",
+    "audio"  to "Audio",
+)
+
+/** The phone's CaptureScopeSelector, verbatim. */
+@Composable
+private fun CaptureScopeSelector(
+    scopes  : Map<String, String>,
+    onChange: (kind: String, scope: String) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth()) {
+        Text(
+            text  = "Where captures go",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text  = "Super-room: your main record, as if taken anywhere else. In room: kept only in the room. Both: room-kept and in your main streams.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+        )
+        CAPTURE_KINDS.forEach { (kind, kindLabel) ->
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text     = kindLabel,
+                    style    = MaterialTheme.typography.bodySmall,
+                    color    = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                listOf("general" to "Super-room", "room" to "In room", "both" to "Both")
+                    .forEach { (value, chipLabel) ->
+                        FilterChip(
+                            selected = (scopes[kind] ?: "general") == value,
+                            onClick  = { onChange(kind, value) },
+                            label    = { Text(chipLabel, style = MaterialTheme.typography.labelSmall) },
+                            modifier = Modifier.padding(start = 4.dp),
+                        )
+                    }
+            }
+        }
+    }
+}
+
+/**
+ * Room settings via the door panel's gear: name, colour, start survey,
+ * capture scope, session rules, tags, share, archive, delete. [room] null
+ * = creating one (Save creates it; [onCreated] gets the folder).
+ */
+@Composable
+internal fun RoomSettingsDialog(
+    store           : DesktopStore,
+    room            : JSONObject?,
+    /** The room's own store when the host can open it (layouts, repaint, surveys). */
+    roomStore       : DesktopStore? = null,
+    onSaved         : () -> Unit,
+    onCreated       : (dir: java.io.File, name: String) -> Unit = { _, _ -> },
+    onDismiss       : () -> Unit,
+    onArchive       : (() -> Unit)? = null,
+    onDelete        : (() -> Unit)? = null,
+    isShared        : Boolean = false,
+) {
+    val uid = room?.optString("uid").orEmpty()
+    val config = room?.optString("config").orEmpty().ifBlank { "{}" }
+    var showDeleteConfirm by remember(uid) { mutableStateOf(false) }
+    var name by remember(uid) { mutableStateOf(room?.optString("name").orEmpty()) }
+    var colorHex by remember(uid) {
+        mutableStateOf(
+            runCatching { JSONObject(config).optString("bannerColorHex") }.getOrDefault("")
+                .ifBlank {
+                    if (room == null) {
+                        val count = store.rows(T.ROOMS).count { it.isLive }
+                        com.eumeter.ui.util.ROOM_COLOUR_SEQUENCE[count % com.eumeter.ui.util.ROOM_COLOUR_SEQUENCE.size]
+                    } else ""
+                },
+        )
+    }
+    var roomTags by remember(uid) {
+        mutableStateOf(runCatching { JSONObject(config).optString("tags") }.getOrDefault("").ifBlank { null })
+    }
+    var captureScopes by remember(uid) {
+        mutableStateOf(CAPTURE_KINDS.associate { (kind, _) -> kind to RoomOps.roomCaptureScope(config, kind) })
+    }
+    var requireSession by remember(uid) {
+        mutableStateOf(runCatching { JSONObject(config).optBoolean("requireSession", true) }.getOrDefault(true))
+    }
+    var startSurveyId by remember(uid) {
+        mutableStateOf(runCatching { JSONObject(config).optLong("startSurveyId", -1L).takeIf { it > 0 } }.getOrNull())
+    }
+    var sessionCleanSlate by remember(uid) {
+        mutableStateOf(runCatching { JSONObject(config).optBoolean("sessionCleanSlate", true) }.getOrDefault(true))
+    }
+    var storeInPersonal by remember(uid) {
+        mutableStateOf(runCatching { JSONObject(config).optBoolean("personalRecord", false) }.getOrDefault(false))
+    }
+    val rev by store.revision.collectAsState()
+    val availableSurveys = remember(rev, roomStore) {
+        ((roomStore?.rows(T.SURVEYS).orEmpty()) + store.rows(T.SURVEYS))
+            .filter { it.isLive }
+            .map { it.optLong("id") to it.optString("title").ifBlank { "Survey" } }
+            .distinctBy { it.first }
+    }
+
+    // One builder for the saved config so every path out carries the draft.
+    fun builtConfig(): String {
+        val cfg = runCatching { JSONObject(config) }.getOrDefault(JSONObject())
+        if (colorHex.isBlank()) cfg.remove("bannerColorHex") else cfg.put("bannerColorHex", colorHex.trim())
+        startSurveyId?.let { cfg.put("startSurveyId", it) } ?: cfg.remove("startSurveyId")
+        roomTags?.takeIf { it.isNotBlank() }?.let { cfg.put("tags", it) } ?: cfg.remove("tags")
+        if (requireSession) cfg.remove("requireSession") else cfg.put("requireSession", false)
+        cfg.remove("roomCaptures")   // legacy single switch — superseded per kind
+        if (captureScopes.values.all { it == "general" }) cfg.remove("captureScope")
+        else cfg.put("captureScope", JSONObject().apply {
+            captureScopes.forEach { (k, v) -> if (v != "general") put(k, v) }
+        })
+        if (sessionCleanSlate) cfg.remove("sessionCleanSlate") else cfg.put("sessionCleanSlate", false)
+        if (storeInPersonal && !isShared) cfg.put("personalRecord", true) else cfg.remove("personalRecord")
+        return cfg.toString()
+    }
+    fun save() {
+        if (room == null) {
+            val n = name.trim()
+            if (n.isBlank()) return
+            val (_, dir) = RoomOps.createRoom(store, n, builtConfig())
+            onCreated(dir, dir.name)
+        } else {
+            RoomOps.saveRoom(store, uid, name.trim().ifBlank { room.optString("name") }, builtConfig())
+            onSaved()
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title            = { Text(if (room == null) "New room" else "Room settings") },
+        text             = {
+            // THIS COLUMN MUST SCROLL (the phone's lesson: without it the
+            // capture-scope chooser sat below the fold, unreachable).
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()),
+            ) {
+                OutlinedTextField(
+                    value         = name,
+                    onValueChange = { name = it },
+                    label         = { Text("Name") },
+                    singleLine    = true,
+                    modifier      = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    text  = "Room colour",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                ColourPickerRow(
+                    selectedHex = colorHex.ifBlank { null },
+                    onSelectHex = { hex -> colorHex = hex ?: "" },
+                )
+                if (room == null) {
+                    Text(
+                        text  = "The room's colour everywhere — its door, its banner, its session strip.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                // LAYOUT FROM ANOTHER PARTICIPANT — a one-time copy, chosen by name.
+                if (room != null && isShared && roomStore != null) {
+                    val offers = roomStore.otherRoomLayouts()
+                    Text(
+                        text  = "How this room is arranged",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (offers.isEmpty()) {
+                        Text(
+                            text  = "Only your own arrangement so far. When someone " +
+                                "else in this room syncs theirs, you can take a copy " +
+                                "of it from here.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        Text(
+                            text  = "Take a copy of someone else's arrangement of this " +
+                                "room. Yours is replaced; nothing recorded changes, and " +
+                                "the two drift apart from then on.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        offers.forEach { offer ->
+                            val wid = offer.optString("writerId")
+                            var confirm by remember(wid) { mutableStateOf(false) }
+                            val isOwnDevice = store.rows("writers").any {
+                                it.optString("writerId") == wid && it.optString("userUid") == store.userUid
+                            }
+                            val panelCount = com.eumeter.desktop.store.PanelOps.panelsOf(offer).size
+                            TextButton(onClick = {
+                                if (confirm) { roomStore.adoptLayout(offer); confirm = false } else confirm = true
+                            }, modifier = Modifier.handCursor()) {
+                                Text(
+                                    if (confirm) "Tap again — replaces your arrangement of this room"
+                                    else if (isOwnDevice) "Match your ${store.displayNameFor(wid)} ($panelCount panels)"
+                                    else "Use ${store.displayNameFor(wid)}'s arrangement ($panelCount panels)",
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                            }
+                        }
+                    }
+                }
+                // Lowkey bulk action: recolour the room's existing metrics to match.
+                if (room != null && roomStore != null && colorHex.isNotBlank()) {
+                    var confirmRepaint by remember(uid) { mutableStateOf(false) }
+                    TextButton(onClick = {
+                        if (confirmRepaint) { RoomOps.repaintContents(roomStore, colorHex); confirmRepaint = false }
+                        else confirmRepaint = true
+                    }, modifier = Modifier.handCursor()) {
+                        Text(
+                            if (confirmRepaint) "Tap again — repaints every metric in this room"
+                            else "Repaint room contents to match",
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                }
+                Text(
+                    text  = "Start survey — asked when a session begins",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                ) {
+                    FilterChip(
+                        selected = startSurveyId == null,
+                        onClick  = { startSurveyId = null },
+                        label    = { Text("None") },
+                    )
+                    availableSurveys.forEach { (id, title) ->
+                        FilterChip(
+                            selected = startSurveyId == id,
+                            onClick  = { startSurveyId = id },
+                            label    = { Text(title) },
+                        )
+                    }
+                }
+                Text(
+                    text  = "Build or import surveys on the Surveys screen. Answers save as normal survey responses, linked to the session.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                CaptureScopeSelector(
+                    scopes   = captureScopes,
+                    onChange = { kind, scope -> captureScopes = captureScopes + (kind to scope) },
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Require a session to record",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface)
+                        Text(
+                            text  = if (requireSession)
+                                        "Recording needs a running session; entries link to it."
+                                    else
+                                        "Record freely — entries link to a session only while one runs.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                        )
+                    }
+                    Switch(checked = requireSession, onCheckedChange = { requireSession = it })
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("New session starts clean",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface)
+                        Text(
+                            text  = if (sessionCleanSlate)
+                                        "Starting a session clears every metric in the room — a blank slate, even for never-resetting metrics. Past data stays."
+                                    else
+                                        "Metrics carry their state from one session into the next.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                        )
+                    }
+                    Switch(checked = sessionCleanSlate, onCheckedChange = { sessionCleanSlate = it })
+                }
+                Spacer(Modifier.height(8.dp))
+                if (!isShared) {
+                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Store in personal data",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface)
+                            Text(
+                                text  = if (storeInPersonal)
+                                            "This room's data is also woven into your main personal record."
+                                        else
+                                            "Sectioned off (default): this room's data lives only in the room's own folder.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                            )
+                        }
+                        Switch(checked = storeInPersonal, onCheckedChange = { storeInPersonal = it })
+                    }
+                } else {
+                    Text(
+                        text  = "Shared room — kept fully apart from your personal record.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                TagField(
+                    value = roomTags.orEmpty(),
+                    onValueChange = { roomTags = it.ifBlank { null } },
+                    known = remember(store, rev) { store.tags() },
+                    onCreateTag = { store.addTag(it) },
+                )
+                if (room != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = {
+                            val surveyJson = startSurveyId?.let { sid ->
+                                (roomStore?.let { SurveyAdapter(it).surveyById(sid) } ?: SurveyAdapter(store).surveyById(sid))
+                                    ?.let { runCatching { com.eumeter.ui.survey.SurveyCodec.encode(it) }.getOrNull() }
+                            }
+                            val text = com.eumeter.ui.room.RoomCodec.encode(room.optString("name"), builtConfig(), surveyJson)
+                            val safe = room.optString("name").replace(Regex("[\\\\/:*?\"<>|]"), " ").trim()
+                            pickSaveFileNative("$safe.eumeter-room.json")?.let { path ->
+                                runCatching { java.io.File(path).writeText(text) }
+                            }
+                        }, modifier = Modifier.handCursor()) { Text("Share file") }
+                        Spacer(Modifier.weight(1f))
+                        if (onArchive != null) TextButton(onClick = { onArchive(); onDismiss() }) { Text("Archive") }
+                        if (onDelete != null) TextButton(onClick = { showDeleteConfirm = true }) {
+                            Text("Delete", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                    if (showDeleteConfirm) {
+                        Text(
+                            text  = "Delete this room? Its sessions stay in your data; the room, its door and its layout are removed. Tap Delete again to confirm.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        TextButton(onClick = { onDelete?.invoke(); onDismiss() }) {
+                            Text("Delete room permanently", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            FilledTonalButton(onClick = { save() }, enabled = room != null || name.isNotBlank(), modifier = Modifier.handCursor()) {
+                Text(if (room == null) "Create & enter" else "Save")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** Native save dialog (zenity / kdialog), Swing fallback — the folder picker's sibling. */
+internal fun pickSaveFileNative(suggested: String): String? {
+    val candidates = listOf(
+        listOf("zenity", "--file-selection", "--save", "--confirm-overwrite", "--filename=$suggested", "--title=Save room file"),
+        listOf("kdialog", "--getsavefilename", suggested),
+    )
+    for (cmd in candidates) {
+        try {
+            val p = ProcessBuilder(cmd).start()
+            val out = p.inputStream.bufferedReader().readText().trim()
+            val code = p.waitFor()
+            if (code == 0 && out.isNotBlank()) return out
+            if (code == 1) return null
+        } catch (_: Exception) { }
+    }
+    val chooser = javax.swing.JFileChooser().apply {
+        dialogTitle = "Save room file"
+        selectedFile = java.io.File(suggested)
+        preferredSize = java.awt.Dimension(820, 540)
+    }
+    return if (chooser.showSaveDialog(null) == javax.swing.JFileChooser.APPROVE_OPTION) chooser.selectedFile.absolutePath else null
+}

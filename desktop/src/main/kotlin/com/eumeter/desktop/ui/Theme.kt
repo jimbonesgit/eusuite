@@ -1,7 +1,36 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
 package com.eumeter.desktop.ui
 
+import androidx.compose.foundation.ContextMenuItem
+import androidx.compose.foundation.ContextMenuRepresentation
+import androidx.compose.foundation.ContextMenuState
+import androidx.compose.foundation.LocalContextMenuRepresentation
 import androidx.compose.foundation.LocalScrollbarStyle
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.defaultScrollbarStyle
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
+import androidx.compose.ui.window.rememberCursorPositionProvider
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -151,6 +180,65 @@ private val EumeterShapes = Shapes(
     extraLarge  = RoundedCornerShape(28.dp), // full-screen sheets
 )
 
+/**
+ * THE RIGHT-CLICK MENU, IN EUMETER'S OWN CLOTHES.
+ *
+ * Compose Desktop draws the text-field context menu (Copy · Cut · Paste ·
+ * Select all) with its stock light representation unless told otherwise:
+ * a white box with black system-font text, square corners and a hard
+ * shadow, floating over a dark warm surface — every other menu in the app
+ * comes from Material in the theme's colours and type, and this one
+ * looked pasted in from another program (Jim: "right click menus in
+ * general look kinda janky"). Same items, same cursor anchoring, same
+ * Escape-to-close as the stock one; only the drawing is ours — theme
+ * surface, the outline, the panel radius, the bundled typeface, and a
+ * hover wash in the accent.
+ */
+private object EumeterContextMenuRepresentation : ContextMenuRepresentation {
+    @Composable
+    override fun Representation(state: ContextMenuState, items: () -> List<ContextMenuItem>) {
+        if (state.status !is ContextMenuState.Status.Open) return
+        val close = { state.status = ContextMenuState.Status.Closed }
+        Popup(
+            popupPositionProvider = rememberCursorPositionProvider(),
+            onDismissRequest = close,
+            properties = PopupProperties(focusable = true),
+            onKeyEvent = { e ->
+                if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) { close(); true } else false
+            },
+        ) {
+            val shape = MaterialTheme.shapes.small
+            Column(
+                Modifier
+                    .shadow(elevation = 6.dp, shape = shape)
+                    .background(SurfaceOverlay, shape)
+                    .border(1.dp, OutlineSubtle, shape)
+                    .padding(vertical = 4.dp)
+                    .width(IntrinsicSize.Max),
+            ) {
+                items().forEach { item ->
+                    val interaction = remember { MutableInteractionSource() }
+                    val hovered by interaction.collectIsHoveredAsState()
+                    Text(
+                        item.label,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = OnSurfaceWarm,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .hoverable(interaction)
+                            .background(if (hovered) AmberGlow.copy(alpha = 0.16f) else Color.Transparent)
+                            .clickable(interactionSource = interaction, indication = null) {
+                                close()
+                                item.onClick()
+                            }
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun EumeterTheme(content: @Composable () -> Unit) {
     MaterialTheme(
@@ -172,6 +260,7 @@ fun EumeterTheme(content: @Composable () -> Unit) {
             // invisible pulse button, which is what happened.
             LocalEumeterLogo provides painterResource("eumeter-icon.png"),
             LocalDismissHandler provides EscapeDismissHandler,
+            LocalContextMenuRepresentation provides EumeterContextMenuRepresentation,
             content = content,
         )
     }

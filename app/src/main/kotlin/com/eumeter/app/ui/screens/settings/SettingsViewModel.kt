@@ -16,6 +16,9 @@ import javax.inject.Inject
 class SettingsViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val settings: SettingsDataStore,
+    /** The one-time vault import (FILING_CABINET_SPEC.md §5) — a record-level
+     *  move, offered here rather than on the home add menu. */
+    val importer: com.eumeter.app.domain.usecase.VaultImporter,
 ) : ViewModel() {
 
     val pulseGraceMinutes: StateFlow<Int> = settings.pulseGraceMinutes

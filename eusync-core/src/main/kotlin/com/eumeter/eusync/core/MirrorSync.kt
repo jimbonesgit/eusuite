@@ -48,6 +48,13 @@ interface LocalTree {
         for (path in files()) out[path] = stat(path) ?: return null
         return out
     }
+
+    /**
+     * ONE directory's children as (name, isDirectory) — "" for the root.
+     * Null when the directory does not exist. The quick paths use it to
+     * find every room's journal folder without walking the whole mirror.
+     */
+    fun listDir(relpath: String): List<Pair<String, Boolean>>? = null
 }
 
 /**
@@ -288,6 +295,15 @@ class MirrorSync(
         state: MutableMap<String, FileState>,
         path: String,
     ): Result? {
+        // STAT BEFORE READ. The agreement records this stat as "the file
+        // as it stood when we hashed it". Taken AFTER the upload, an
+        // append that landed between the read and the stat gave the
+        // agreement a fresh stat over a stale md5 — the walk's unchanged
+        // shortcut then called the file settled and its tail never went,
+        // and the desktop's quick pass (which trusts the stat) never
+        // re-hashed it either. A stat from before the read can only err
+        // towards one extra read.
+        val statBefore = local.stat(path) ?: ""
         val localBytes = local.read(path) ?: return null
         val localMd5 = Digest.md5(localBytes)
         val known = state[path]
@@ -324,6 +340,22 @@ class MirrorSync(
             ref = created.first
             sig = created.second
         } else {
+            // ALREADY THERE. Our own earlier push whose response was lost
+            // (a timeout on a big journal — the client retries the PUT,
+            // gives up, and the bytes were on the server all along), or
+            // another device carried the same bytes. The remote sig no
+            // longer matched the agreement, so this declined — and with a
+            // hand-pressed quick sync that decline surfaced as "couldn't
+            // exchange quickly" on EVERY press until a full walk happened
+            // to run. Same bytes is agreement, not conflict: record it.
+            if (existing.sig != null && existing.sig == localMd5) {
+                state[path] = FileState(existing.ref, existing.sig, localMd5, localStat = statBefore)
+                onCheckpoint(state)
+                return Result(
+                    0, 0, 0, 0, skipped = true,
+                    listRequests = requests, listMs = listMs,
+                )
+            }
             // The remote may have moved too. A quick push must never
             // clobber that — leave it to a full run, which knows how to
             // keep both versions.
@@ -334,7 +366,7 @@ class MirrorSync(
         }
         state[path] = FileState(
             ref, sig ?: "", localMd5,
-            localStat = local.stat(path) ?: "",
+            localStat = statBefore,
         )
         onCheckpoint(state)
         return Result(
@@ -369,6 +401,13 @@ class MirrorSync(
      * Returns null when the journal folder cannot be reached, so the caller
      * can fall back rather than reporting a quiet success it did not have.
      */
+    /** `journal/<writer>.jsonl` (and its archive), at the mirror root or
+     *  inside a room folder — the single-writer, append-only files. */
+    private fun isJournalPath(path: String): Boolean =
+        path.endsWith(".jsonl") &&
+            (path.startsWith(com.eumeter.app.domain.sync.Journal.DIR_NAME + "/") ||
+                path.contains("/" + com.eumeter.app.domain.sync.Journal.DIR_NAME + "/"))
+
     fun pullRecentChanges(
         state: MutableMap<String, FileState>,
         /** This device's own journal — never pulled over the top of itself. */
@@ -377,31 +416,50 @@ class MirrorSync(
         val t0 = System.currentTimeMillis()
         var requests = 1
         val root = runCatching { endpoint.list(endpoint.rootRef) }.getOrNull() ?: return null
-        val journalDir = root.firstOrNull {
-            it.isDir && it.name == com.eumeter.app.domain.sync.Journal.DIR_NAME
-        } ?: return Result(0, 0, 0, 0, skipped = true, listRequests = requests)
-
-        requests++
-        val entries = runCatching { endpoint.list(journalDir.ref) }.getOrNull() ?: return null
-        val listMs = System.currentTimeMillis() - t0
-
-        val t1 = System.currentTimeMillis()
+        var listMs = 0L
+        var transferMs = 0L
         var pulled = 0
         val pulledPaths = mutableListOf<String>()
-        for (f in entries) {
-            if (f.isDir || !f.name.endsWith(".jsonl")) continue
-            // Our own journal is ours to write, never to receive.
-            if (selfWriterId != null && f.name == "$selfWriterId.jsonl") continue
-            val path = "${com.eumeter.app.domain.sync.Journal.DIR_NAME}/${f.name}"
+        fun <T> listed(block: () -> T): T {
+            val a = System.currentTimeMillis()
+            val r = block()
+            listMs += System.currentTimeMillis() - a
+            return r
+        }
+
+        /** One remote file into [path], when its signature has moved. */
+        fun pullIfMoved(f: Endpoint.Entry, path: String) {
             val known = state[path]
             // Unchanged since we last agreed — no download.
-            if (known != null && f.sig != null && known.remoteSig == f.sig) continue
-            val bytes = runCatching { endpoint.download(f.ref) }.getOrNull() ?: continue
+            if (known != null && f.sig != null && known.remoteSig == f.sig) return
+            val a = System.currentTimeMillis()
+            val bytes = runCatching { endpoint.download(f.ref) }.getOrNull()
+            transferMs += System.currentTimeMillis() - a
+            bytes ?: return
             val md5 = Digest.md5(bytes)
             if (known != null && known.localMd5 == md5) {
                 // Same content, new signature: record it so we stop asking.
                 state[path] = FileState(f.ref, f.sig ?: "", md5, local.stat(path) ?: "")
-                continue
+                return
+            }
+            // NEVER OVER A LOCAL COPY THAT HAS MOVED. A journal has one
+            // writer; if the copy here differs from the agreement, this
+            // device is that writer (the desktop, whose eusync does not
+            // always know its own writer id) or the walk's union is owed.
+            // Writing the remote bytes over it here threw away every line
+            // appended since the agreement — permanently on the desktop,
+            // which keeps no private mirror of its journal.
+            val mine = local.read(path)
+            if (mine != null) {
+                val mineMd5 = Digest.md5(mine)
+                if (mineMd5 == md5) {
+                    state[path] = FileState(f.ref, f.sig ?: "", md5, local.stat(path) ?: "")
+                    return
+                }
+                if (known == null || mineMd5 != known.localMd5) {
+                    onProgress("$path moved on both sides — left for the full check")
+                    return
+                }
             }
             local.write(path, bytes)
             state[path] = FileState(f.ref, f.sig ?: "", md5, local.stat(path) ?: "")
@@ -410,12 +468,67 @@ class MirrorSync(
             onProgress("got recent changes from another device")
             onCheckpoint(state)
         }
+
+        fun pullJournalDir(prefix: String, entries: List<Endpoint.Entry>) {
+            for (f in entries) {
+                if (f.isDir || !f.name.endsWith(".jsonl")) continue
+                // Our own journal is ours to write, never to receive.
+                if (selfWriterId != null && f.name == "$selfWriterId.jsonl") continue
+                pullIfMoved(f, prefix + com.eumeter.app.domain.sync.Journal.DIR_NAME + "/" + f.name)
+            }
+        }
+
+        // The record's own journals.
+        root.firstOrNull { it.isDir && it.name == com.eumeter.app.domain.sync.Journal.DIR_NAME }
+            ?.let { jd ->
+                requests++
+                val entries = listed { runCatching { endpoint.list(jd.ref) }.getOrNull() } ?: return null
+                pullJournalDir("", entries)
+            }
+        // REVOCATIONS RIDE ALONG. The stand-down list lives beside data.json
+        // and used to reach a device only through the full walk — up to a
+        // day of carrying after being removed, and one last push in the
+        // very walk that fetched it. It is one small file in the root
+        // listing this pass already holds, so it costs nothing to keep
+        // current; the next run's check then honours it.
+        root.firstOrNull { !it.isDir && it.name == Revocations.FILE_NAME }
+            ?.let { pullIfMoved(it, Revocations.FILE_NAME) }
+        // EVERY ROOM FOLDER IS A SYNC SURFACE — including here. The quick
+        // pass looked only at the record's own journal/, so a capture made
+        // inside a room (rooms/<r>/journal/<writer>.jsonl) crossed only on
+        // the night-gated full walk: a day, for the same tap that crosses
+        // in seconds outside a room. Bounded — a listing per room and per
+        // journal, nested rooms two deep, and a ceiling on requests — so it
+        // stays a quick pass on a record with many rooms.
+        fun pullRooms(roomsRef: String, prefix: String, depth: Int) {
+            if (depth > ROOM_DEPTH || requests > 48) return
+            requests++
+            val rooms = listed { runCatching { endpoint.list(roomsRef) }.getOrNull() } ?: return
+            for (room in rooms) {
+                if (!room.isDir) continue
+                if (requests > 48) return
+                requests++
+                val inside = listed { runCatching { endpoint.list(room.ref) }.getOrNull() } ?: continue
+                val rp = "$prefix$ROOMS_DIR/${room.name}/"
+                inside.firstOrNull { it.isDir && it.name == com.eumeter.app.domain.sync.Journal.DIR_NAME }
+                    ?.let { jd ->
+                        requests++
+                        listed { runCatching { endpoint.list(jd.ref) }.getOrNull() }
+                            ?.let { pullJournalDir(rp, it) }
+                    }
+                inside.firstOrNull { it.isDir && it.name == ROOMS_DIR }
+                    ?.let { pullRooms(it.ref, rp, depth + 1) }
+            }
+        }
+        root.firstOrNull { it.isDir && it.name == ROOMS_DIR }?.let { pullRooms(it.ref, "", 0) }
+        listMs += 0L
         return Result(
             pulled = pulled, pushed = 0, conflicts = 0, deleted = 0,
             pulledPaths = pulledPaths.toList(),
             skipped = pulled == 0,
-            listMs = listMs, listRequests = requests,
-            transferMs = System.currentTimeMillis() - t1,
+            listMs = listMs + (System.currentTimeMillis() - t0 - listMs - transferMs).coerceAtLeast(0L),
+            listRequests = requests,
+            transferMs = transferMs,
         )
     }
 
@@ -496,6 +609,10 @@ class MirrorSync(
         // Paths this run wrote locally: their pre-loop stat is stale, so
         // their agreement must not claim it.
         val writtenThisRun = mutableSetOf<String>()
+        // Files present but unreadable this run. A run that skipped one
+        // must not hand out a "nothing changed" fingerprint — the next
+        // run has to read it, not skip on the strength of this one.
+        var skippedUnreadable = 0
 
         // The reserved bookkeeping key is not a file — excluded here or the
         // loop would treat it as one deleted on both sides and try to
@@ -574,12 +691,43 @@ class MirrorSync(
                 )
             }
 
+            // A file that IS here but could not be read this run (a SAF
+            // hiccup, a file mid-write) is not absent. "Treat it as absent"
+            // sent it down the missing-local branch, which — with an
+            // agreement on record and the remote unchanged — DELETED THE
+            // REMOTE COPY as a healed-away file. One failed read of a
+            // journal deleted that journal from the server. Skip it: the
+            // agreement stands, and the next run reads it again.
+            if (hasLocal && !localUsable) {
+                onProgress("could not read $path — left for the next run")
+                skippedUnreadable++
+                continue
+            }
+            // Journals are append-only with one writer, and absence on one
+            // side proves nothing: a listing that lags a fresh upload, a
+            // duplicate that healing trashed, the unreadable-file case
+            // above on another device. Deleting the other copy to "follow"
+            // that absence is how a device's whole journal — the desktop's
+            // only copy of its own — vanished. Journal deletions are never
+            // propagated in either direction; the file simply stays.
+            val journalNeverDeleted = isJournalPath(path)
             val remoteChanged = remote != null && remote.sig != known?.remoteSig
             val localChanged = localMd5 != null && localMd5 != known?.localMd5
 
             when {
                 remote != null && !localUsable -> {
                     if (known == null || remoteChanged) {
+                        onProgress("pulling $path")
+                        val bytes = timed { endpoint.download(remote.ref) }
+                        local.write(path, bytes); writtenThisRun += path
+                        agree(remote.ref, remote.sig ?: "", Digest.md5(bytes))
+                        pulled++
+                        pulledPaths += path
+                        onCheckpoint(state)
+                    } else if (journalNeverDeleted) {
+                        // A journal missing HERE is fetched back, not
+                        // deleted THERE — absence proves nothing about a
+                        // single-writer append-only file.
                         onProgress("pulling $path")
                         val bytes = timed { endpoint.download(remote.ref) }
                         local.write(path, bytes); writtenThisRun += path
@@ -604,6 +752,21 @@ class MirrorSync(
                             endpoint.uploadNew(
                                 dirRef, path.substringAfterLast('/'), bytesOf()!!,
                             )
+                        }
+                        agree(ref, sig ?: "", localMd5!!)
+                        pushed++
+                        pushedPaths += path
+                        onCheckpoint(state)
+                    } else if (journalNeverDeleted) {
+                        // A journal missing THERE is put back, not deleted
+                        // HERE: a listing that lagged a fresh upload, or a
+                        // twin that duplicate-healing trashed, must not
+                        // cost anyone the file. The ordered listing keeps
+                        // any twin this creates deterministic.
+                        onProgress("pushing $path")
+                        val dirRef = remoteDirFor(path, remoteDirs)
+                        val (ref, sig) = timed {
+                            endpoint.uploadNew(dirRef, path.substringAfterLast('/'), bytesOf()!!)
                         }
                         agree(ref, sig ?: "", localMd5!!)
                         pushed++
@@ -647,6 +810,11 @@ class MirrorSync(
                                 agree(remote.ref, sig ?: "", Digest.md5(fused))
                                 pushed++
                                 pushedPaths += path
+                                // The union brought THEIR lines here too —
+                                // it is a pull as much as a push, and the
+                                // ingest nudge keys off pulls.
+                                pulled++
+                                pulledPaths += path
                                 onCheckpoint(state)
                                 continue
                             }
@@ -680,7 +848,7 @@ class MirrorSync(
                         remoteChanged && !localChanged -> {
                             onProgress("pulling $path")
                             val bytes = timed { endpoint.download(remote.ref) }
-                            local.write(path, bytes); writtenThisRun += path; writtenThisRun += path
+                            local.write(path, bytes); writtenThisRun += path
                             agree(remote.ref, remote.sig ?: "", Digest.md5(bytes))
                             pulled++
                             pulledPaths += path
@@ -702,11 +870,15 @@ class MirrorSync(
                             } else {
                                 val fused = selfResolve(path, bytesOf()!!, bytes)
                                 if (fused != null) {
-                                    local.write(path, fused); writtenThisRun += path; writtenThisRun += path
+                                    local.write(path, fused); writtenThisRun += path
                                     val sig = timed { endpoint.uploadUpdate(remote.ref, fused) }
                                     agree(remote.ref, sig ?: "", Digest.md5(fused))
                                     pushed++
                                     pushedPaths += path
+                                    // Their lines arrived in the union — a
+                                    // pull as much as a push (see above).
+                                    pulled++
+                                    pulledPaths += path
                                     onCheckpoint(state)
                                     continue
                                 }
@@ -739,14 +911,18 @@ class MirrorSync(
         // never disagree about what "unchanged" means. Recorded only when it
         // can be taken in full: a half-answer here would authorise a skip on
         // evidence the next run never actually had.
-        remoteProbe()?.let { state[ROOT_SIG_KEY] = FileState("", it, "") }
+        if (skippedUnreadable == 0) {
+            remoteProbe()?.let { state[ROOT_SIG_KEY] = FileState("", it, "") }
+        } else {
+            state.remove(ROOT_SIG_KEY)
+        }
         return Result(
             pulled, pushed, conflicts, deleted, conflictPaths.toList(),
             pulledPaths = pulledPaths.toList(),
             pushedPaths = pushedPaths.toList(),
             deletedPaths = deletedPaths.toList(),
             skipped = false,
-            signature = localSignature(),
+            signature = if (skippedUnreadable == 0) localSignature() else null,
             listMs = listMs,
             listRequests = listRequests,
             transferMs = transferMs,
@@ -754,6 +930,44 @@ class MirrorSync(
     }
 
     companion object {
+        /** The folder that holds a record's rooms, each one a sync surface. */
+        const val ROOMS_DIR = "rooms"
+
+        /** How deep rooms may nest before the quick paths stop looking. */
+        const val ROOM_DEPTH = 2
+
+        /**
+         * Every journal directory in this mirror — the record's own, and
+         * each room's (nested rooms included, bounded): "journal",
+         * "rooms/A/journal", "rooms/A/rooms/B/journal". Only directories
+         * that exist. Needs [LocalTree.listDir]; a tree without it answers
+         * the root journal only.
+         */
+        fun journalDirs(local: LocalTree): List<String> {
+            val out = mutableListOf<String>()
+            fun visit(prefix: String, depth: Int) {
+                val here = local.listDir(prefix.trimEnd('/')) ?: return
+                if (here.any { (n, d) -> d && n == com.eumeter.app.domain.sync.Journal.DIR_NAME }) {
+                    out += prefix + com.eumeter.app.domain.sync.Journal.DIR_NAME
+                }
+                if (depth >= ROOM_DEPTH) return
+                if (here.none { (n, d) -> d && n == ROOMS_DIR }) return
+                val rooms = local.listDir(prefix + ROOMS_DIR) ?: return
+                for ((name, isDir) in rooms) if (isDir) visit("$prefix$ROOMS_DIR/$name/", depth + 1)
+            }
+            visit("", 0)
+            return out
+        }
+
+        /** This writer's journal in every journal directory that has one. */
+        fun ownJournalPaths(local: LocalTree, writerId: String): List<String> {
+            val file = com.eumeter.app.domain.sync.Journal.fileNameFor(writerId)
+            return journalDirs(local).mapNotNull { dir ->
+                val kids = local.listDir(dir) ?: return@mapNotNull null
+                if (kids.any { (n, d) -> !d && n == file }) "$dir/$file" else null
+            }
+        }
+
         /** Reserved state key holding the remote root's listing signature.
          *  Prefixed so it can never collide with a real relative path. */
         const val ROOT_SIG_KEY = "\u0000root-sig"
@@ -785,12 +999,6 @@ class FileTree(private val root: java.io.File) : LocalTree {
     override fun read(relpath: String): ByteArray? =
         runCatching { resolve(relpath).readBytes() }.getOrNull()
 
-    override fun write(relpath: String, bytes: ByteArray) {
-        val f = resolve(relpath)
-        f.parentFile?.mkdirs()
-        f.writeBytes(bytes)
-    }
-
     override fun delete(relpath: String) {
         runCatching { resolve(relpath).delete() }
     }
@@ -802,4 +1010,34 @@ class FileTree(private val root: java.io.File) : LocalTree {
         val f = resolve(relpath)
         if (f.isFile) "${f.length()}:${f.lastModified()}" else null
     }.getOrNull()
+
+    override fun listDir(relpath: String): List<Pair<String, Boolean>>? {
+        val d = if (relpath.isEmpty()) root else resolve(relpath)
+        val kids = d.listFiles() ?: return null
+        return kids.map { it.name to it.isDirectory }
+    }
+
+    /** ATOMIC: the bytes land under a temp name and are renamed into place,
+     *  so a reader — eumeter's folder watcher fires on the first byte — never
+     *  sees a half-written journal, and a crash mid-write leaves the old
+     *  file whole rather than a truncated one. */
+    override fun write(relpath: String, bytes: ByteArray) {
+        val f = resolve(relpath)
+        f.parentFile?.mkdirs()
+        val tmp = java.io.File(f.parentFile, f.name + ".part")
+        tmp.writeBytes(bytes)
+        try {
+            java.nio.file.Files.move(
+                tmp.toPath(), f.toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+            )
+        } catch (e: Exception) {
+            runCatching {
+                java.nio.file.Files.move(
+                    tmp.toPath(), f.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                )
+            }.getOrElse { f.writeBytes(bytes); tmp.delete() }
+        }
+    }
 }

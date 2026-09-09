@@ -97,6 +97,40 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch { settingsDataStore.setCloudMigrationPromptDismissed() }
     }
 
+    // ── Cabinet classic view (FILING_CABINET_SPEC.md §8) ─────────────────
+    // The last chosen view is THE view — every drawer opens in it until you
+    // switch — and the sort rides with it. Both are device preferences.
+    val cabinetListView: StateFlow<Boolean> = settingsDataStore.cabinetListView
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    fun setCabinetListView(list: Boolean) {
+        viewModelScope.launch { settingsDataStore.setCabinetListView(list) }
+    }
+
+    /** (column name, ascending) — see [com.eumeter.ui.cabinet.DrawerSort]. */
+    val cabinetSort: StateFlow<Pair<com.eumeter.ui.cabinet.DrawerSort, Boolean>> = settingsDataStore.cabinetSort
+        .map { raw ->
+            val parts = raw.split(":")
+            com.eumeter.ui.cabinet.DrawerSort.fromName(parts.getOrNull(0)) to (parts.getOrNull(1) != "desc")
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, com.eumeter.ui.cabinet.DrawerSort.NAME to true)
+
+    fun setCabinetSort(sort: com.eumeter.ui.cabinet.DrawerSort, ascending: Boolean) {
+        viewModelScope.launch {
+            settingsDataStore.setCabinetSort(sort.name + ":" + (if (ascending) "asc" else "desc"))
+        }
+    }
+
+    /** List-item key → when this device last opened it (the Opened column). */
+    val cabinetOpened: StateFlow<Map<String, Long>> = settingsDataStore.cabinetOpened
+        .map { com.eumeter.ui.cabinet.OpenedLedger.parse(it) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    /** Records an open for the ledger — a drawer entered, a note or file opened. */
+    fun markCabinetOpened(key: String) {
+        viewModelScope.launch { settingsDataStore.markCabinetOpened(key) }
+    }
+
     /** panelId → label of the child page the user last had visible on a
      *  compound pager, so edit mode can show WHICH child you came from. */
     private val _compoundViewedChild = MutableStateFlow<Map<Long, String>>(emptyMap())
@@ -297,6 +331,7 @@ class HomeViewModel @Inject constructor(
             .stateIn(viewModelScope, SharingStarted.Lazily, emptyMap())
 
     fun enterDrawerView(drawerUid: String) {
+        markCabinetOpened("drawer:$drawerUid")
         viewModelScope.launch {
             val all = drawerDao.getLive()
             val cabinet = RoomSyncSupport.cabinetOf(drawerUid, all) ?: return@launch
@@ -495,7 +530,7 @@ class HomeViewModel @Inject constructor(
     }
 
     /** A file of the drawer's own folder in the record — an attachment an import copied in. */
-    data class CabinetFile(val name: String, val uri: String, val size: Long, val mime: String)
+    data class CabinetFile(val name: String, val uri: String, val size: Long, val mime: String, val modifiedAt: Long? = null)
 
     /**
      * The drawer folder's own files (FILING_CABINET_SPEC.md §8): never the
@@ -538,6 +573,7 @@ class HomeViewModel @Inject constructor(
                     CabinetFile(
                         name = f.name ?: "", uri = f.uri.toString(), size = f.length(),
                         mime = f.type ?: com.eumeter.app.domain.usecase.VaultImporter.mimeFor(f.name ?: ""),
+                        modifiedAt = f.lastModified().takeIf { it > 0L },
                     )
                 }
         }
@@ -830,7 +866,7 @@ class HomeViewModel @Inject constructor(
             }.getOrNull()
                 ?.let { surveyRepository.getSurvey(it) }
                 ?.let { com.eumeter.ui.survey.SurveyCodec.encode(it) }
-            onText(com.eumeter.app.domain.RoomCodec.encode(room.name, room.config, surveyJson))
+            onText(com.eumeter.ui.room.RoomCodec.encode(room.name, room.config, surveyJson))
         }
     }
 

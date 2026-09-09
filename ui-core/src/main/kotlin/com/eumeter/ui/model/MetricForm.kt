@@ -99,6 +99,8 @@ data class MetricForm(
 
     // ── Reminders (the alarm that doesn't ring) ────────────────────────────
     val reminderItems: List<com.eumeter.ui.util.ReminderEditItem> = emptyList(),
+    /** "single" (one reminder, the panel IS it) | "manager" (a set behind a door). */
+    val reminderMode: String = "single",
 
     // ── Note / to-do ────────────────────────────────────────────────────────
     /** "auto" | "lit" | "unlit" | "length" | "checkDone" | "checkProgress" */
@@ -132,6 +134,11 @@ data class MetricForm(
     val goalPeriodFixedTime: String = "04:00",
     val goalPeriodFixedWeekdays: List<String> = listOf("MON"),
     val goalPeriodFixedDaysOfMonth: List<Int> = listOf(1),
+
+    // ── Edit lock (metric ROW columns, not config) ──────────────────────────
+    /** "GRACE_WINDOW" | "ALWAYS_EDITABLE"; note-like types are always editable. */
+    val editLockMode: String = "GRACE_WINDOW",
+    val editGraceMinutes: String = "5",
 
     // ── Panel / record behaviour ────────────────────────────────────────────
     val showValue: Boolean = true,
@@ -264,9 +271,14 @@ fun MetricForm.toConfigJson(): String {
         }
 
         PanelInputType.REMINDER -> {
-            if (reminderItems.isNotEmpty()) {
-                obj.put("reminders", com.eumeter.ui.util.remindersToJson(reminderItems))
+            // A single reminder keeps ONE item — extra rows from a manager
+            // that was switched to single are dropped at save, as the form
+            // shows only the first.
+            val kept = if (reminderMode == "single") reminderItems.take(1) else reminderItems
+            if (kept.isNotEmpty()) {
+                obj.put("reminders", com.eumeter.ui.util.remindersToJson(kept))
             }
+            obj.put("reminderMode", if (reminderMode == "manager") "manager" else "single")
         }
 
         PanelInputType.BOOLEAN -> {
@@ -384,7 +396,7 @@ private val KNOWN_CONFIG_KEYS: Set<String> = setOf(
     // alarm
     "alarms", "alarmsOn", "alarmMessage", "alarmSound", "snoozeMinutes",
     // reminders
-    "reminders",
+    "reminders", "reminderMode",
     // periods
     "resetMode", "resetValue", "entryBehavior", "periodHours", "periodResetAnchor",
     "goalPeriodMode", "goalPeriodHours", "goalPeriodAnchor",
@@ -426,6 +438,8 @@ fun metricFormOf(
     groupTag: String? = null,
     tags: String? = null,
     surveyId: Long? = null,
+    editLockMode: String? = null,
+    editGraceMinutes: Int? = null,
 ): MetricForm {
     val cfg = runCatching { JSONObject(config ?: "{}") }.getOrDefault(JSONObject())
 
@@ -526,6 +540,7 @@ fun metricFormOf(
         timerSound = cfg.optString("timerSound", "none").ifBlank { "none" },
         alarmItems = parseAlarmEditItems(cfg.toString()),
         reminderItems = parseReminderEditItems(cfg.toString()),
+        reminderMode = com.eumeter.ui.time.reminderMode(cfg.toString()),
         alarmsOn = cfg.optBoolean("alarmsOn", true),
         alarmMessage = cfg.optString("alarmMessage", ""),
         alarmSound = cfg.optString("alarmSound", ""),
@@ -559,6 +574,9 @@ fun metricFormOf(
         goalPeriodFixedTime = gpTime,
         goalPeriodFixedWeekdays = gpWeekdays,
         goalPeriodFixedDaysOfMonth = gpDays,
+
+        editLockMode = editLockMode?.ifBlank { null } ?: "GRACE_WINDOW",
+        editGraceMinutes = (editGraceMinutes ?: 5).toString(),
 
         showValue = cfg.optBoolean("showValue", true),
         exportAsFile = cfg.optBoolean("exportAsFile", false),

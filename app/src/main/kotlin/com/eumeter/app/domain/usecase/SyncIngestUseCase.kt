@@ -170,6 +170,21 @@ class SyncIngestUseCase @Inject constructor(
             res(refTable, row, field)
                 ?: throw IllegalArgumentException("$table row: unresolved $field")
 
+        /**
+         * An OPTIONAL link that, when the row names one, must resolve. A
+         * capture with no session or room is general and links to nothing;
+         * a capture that NAMES a room whose row is not here yet is
+         * deferred — thrown, skipped, retried next run — never inserted
+         * with a null link. Inserted with null it became a general capture
+         * for good (known rows only update on a newer stamp), and an
+         * in-room-only capture then walked into the personal record.
+         */
+        fun optRef(refTable: String, row: JSONObject, field: String): Long? {
+            val uid = (row.opt(field) as? String)?.takeIf { it.isNotBlank() } ?: return null
+            return uidId[refTable]?.get(uid)
+                ?: throw IllegalArgumentException("row: unresolved $field ($refTable)")
+        }
+
         // Entity-by-id maps for history + device-local-field preservation.
         val pulseById = pulses.associateBy { it.id }
         val noteById = notes.associateBy { it.id }
@@ -191,9 +206,24 @@ class SyncIngestUseCase @Inject constructor(
 
         // Metric names are UNIQUE — concurrent creators may collide.
         val takenMetricNames = metrics.map { it.name.lowercase() }.toMutableSet()
-        fun freeMetricName(wanted: String, ownId: Long?): String {
+        // ...but a DELETED metric must not keep a name a live one wants:
+        // "Sleep" re-created on the desktop arrived here as "Sleep ·2"
+        // under the same uid, and the two devices kept different names for
+        // one metric forever. The tombstone steps aside instead.
+        val tombstonedByName = metrics.filter { it.deletedAt != null }
+            .groupBy { it.name.lowercase() }.toMutableMap()
+        suspend fun freeMetricName(wanted: String, ownId: Long?): String {
             val ownName = ownId?.let { metricById[it]?.name?.lowercase() }
             if (wanted.lowercase() == ownName || wanted.lowercase() !in takenMetricNames) return wanted
+            val holders = tombstonedByName[wanted.lowercase()]
+            if (holders != null && metrics.none { it.deletedAt == null && it.name.equals(wanted, true) }) {
+                holders.forEach { gone ->
+                    metricDao.update(gone.copy(name = "${gone.name} (deleted ${gone.uid.take(6)})"))
+                }
+                tombstonedByName.remove(wanted.lowercase())
+                takenMetricNames -= wanted.lowercase()
+                return wanted
+            }
             var n = 2
             while ("$wanted ·$n".lowercase() in takenMetricNames) n++
             return "$wanted ·$n"
@@ -290,21 +320,21 @@ class SyncIngestUseCase @Inject constructor(
                             SyncRowCodec.surveyVersion(row, req(t, row, "surveyUid", "surveys"), ins.uid),
                         )
                         "pulses" -> pulseDao.insert(
-                            SyncRowCodec.pulse(row, res("roomSessions", row, "sessionUid"), res("rooms", row, "roomUid"), ins.uid),
+                            SyncRowCodec.pulse(row, optRef("roomSessions", row, "sessionUid"), optRef("rooms", row, "roomUid"), ins.uid),
                         )
                         "notes" -> noteDao.insert(
-                            SyncRowCodec.note(row, res("roomSessions", row, "sessionUid"), res("rooms", row, "roomUid"), ins.uid),
+                            SyncRowCodec.note(row, optRef("roomSessions", row, "sessionUid"), optRef("rooms", row, "roomUid"), ins.uid),
                         )
                         "hues" -> hueDao.insert(
-                            SyncRowCodec.hue(row, res("roomSessions", row, "sessionUid"), res("rooms", row, "roomUid"), ins.uid),
+                            SyncRowCodec.hue(row, optRef("roomSessions", row, "sessionUid"), optRef("rooms", row, "roomUid"), ins.uid),
                         )
                         "audioRecordings" -> audioDao.insert(
-                            SyncRowCodec.audio(row, res("roomSessions", row, "sessionUid"), res("rooms", row, "roomUid"), ins.uid),
+                            SyncRowCodec.audio(row, optRef("roomSessions", row, "sessionUid"), optRef("rooms", row, "roomUid"), ins.uid),
                         )
                         "metricEntries" -> metricEntryDao.insert(
                             SyncRowCodec.metricEntry(
                                 row, req(t, row, "metricUid", "metrics"),
-                                res("roomSessions", row, "sessionUid"), ins.uid,
+                                optRef("roomSessions", row, "sessionUid"), ins.uid,
                             ),
                         )
                         "goalExprHistory" -> {
@@ -361,7 +391,7 @@ class SyncIngestUseCase @Inject constructor(
                             val old = pulseById.getValue(u.localId)
                             syncDao.recordHistory(historyRowFor(old.uid, t, old.toHistoryJson(), "lww-loss"))
                             pulseDao.updateRaw(
-                                SyncRowCodec.pulse(row, res("roomSessions", row, "sessionUid"), res("rooms", row, "roomUid"), u.uid)
+                                SyncRowCodec.pulse(row, optRef("roomSessions", row, "sessionUid"), optRef("rooms", row, "roomUid"), u.uid)
                                     .copy(id = u.localId),
                             )
                         }
@@ -369,7 +399,7 @@ class SyncIngestUseCase @Inject constructor(
                             val old = noteById.getValue(u.localId)
                             syncDao.recordHistory(historyRowFor(old.uid, t, old.toHistoryJson(), "lww-loss"))
                             noteDao.updateRaw(
-                                SyncRowCodec.note(row, res("roomSessions", row, "sessionUid"), res("rooms", row, "roomUid"), u.uid)
+                                SyncRowCodec.note(row, optRef("roomSessions", row, "sessionUid"), optRef("rooms", row, "roomUid"), u.uid)
                                     .copy(id = u.localId),
                             )
                         }
@@ -377,7 +407,7 @@ class SyncIngestUseCase @Inject constructor(
                             val old = hueById.getValue(u.localId)
                             syncDao.recordHistory(historyRowFor(old.uid, t, old.toHistoryJson(), "lww-loss"))
                             hueDao.updateRaw(
-                                SyncRowCodec.hue(row, res("roomSessions", row, "sessionUid"), res("rooms", row, "roomUid"), u.uid)
+                                SyncRowCodec.hue(row, optRef("roomSessions", row, "sessionUid"), optRef("rooms", row, "roomUid"), u.uid)
                                     .copy(id = u.localId),
                             )
                         }
@@ -385,7 +415,7 @@ class SyncIngestUseCase @Inject constructor(
                             val old = audioById.getValue(u.localId)
                             syncDao.recordHistory(historyRowFor(old.uid, t, old.toHistoryJson(), "lww-loss"))
                             audioDao.updateRaw(
-                                SyncRowCodec.audio(row, res("roomSessions", row, "sessionUid"), res("rooms", row, "roomUid"), u.uid)
+                                SyncRowCodec.audio(row, optRef("roomSessions", row, "sessionUid"), optRef("rooms", row, "roomUid"), u.uid)
                                     // filePath is device-local: keep ours.
                                     .copy(id = u.localId, filePath = old.filePath),
                             )
@@ -406,7 +436,7 @@ class SyncIngestUseCase @Inject constructor(
                             metricEntryDao.updateRaw(
                                 SyncRowCodec.metricEntry(
                                     row, req(t, row, "metricUid", "metrics"),
-                                    res("roomSessions", row, "sessionUid"), u.uid,
+                                    optRef("roomSessions", row, "sessionUid"), u.uid,
                                 ).copy(id = u.localId),
                             )
                         }

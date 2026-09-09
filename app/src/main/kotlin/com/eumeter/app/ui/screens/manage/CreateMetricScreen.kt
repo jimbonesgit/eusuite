@@ -191,6 +191,7 @@ fun CreateMetricScreen(
                     text = when (lockedType) {
                         Metric.InputType.ROOM   -> "New room"
                         Metric.InputType.NOTE   -> "New standing note"
+                        Metric.InputType.TODO   -> "New to-do list"
                         Metric.InputType.ALARM  -> "New alarm"
                         Metric.InputType.REMINDER -> "New reminder"
                         Metric.InputType.SPACER -> "New spacer"
@@ -242,7 +243,6 @@ fun CreateMetricScreen(
                         Metric.InputType.STRING,
                         Metric.InputType.MULTIPLE_CHOICE,
                         Metric.InputType.SURVEY,
-                        Metric.InputType.TODO,
                     ).forEach { type ->
                         androidx.compose.material3.FilterChip(
                             selected = state.inputType == type,

@@ -107,6 +107,8 @@ fun PanelCard(
      *  in-tab overlay) instead of the panel's own window-modal dialog. */
     onStringEntry: ((metricId: Long, label: String) -> Unit)? = null,
     onOpenNote: (metricId: Long) -> Unit = {},
+    /** A tap on a reminder panel: open its manager (the set behind the door). */
+    onOpenReminders: (metricId: Long) -> Unit = {},
     onToggleTodo: (metricId: Long, lineIndex: Int) -> Unit = { _, _ -> },
     onToggleReminder: (metricId: Long, index: Int) -> Unit = { _, _ -> },
     onTakeSurvey: (surveyId: Long) -> Unit = {},
@@ -212,6 +214,7 @@ fun PanelCard(
             onLogDuration  = onLogDuration,
             onViewData     = { onViewMetric(metrics[0].id) },
             onOpenNote    = onOpenNote,
+            onOpenReminders = onOpenReminders,
             onToggleTodo  = onToggleTodo,
             onToggleReminder = onToggleReminder,
             onTakeSurvey  = onTakeSurvey,
@@ -254,6 +257,7 @@ fun PanelCard(
                 onViewedChildChanged = onViewedChildChanged,
                 onCompoundTap = onCompoundTap,
                 onOpenNote    = onOpenNote,
+                onOpenReminders = onOpenReminders,
                 onToggleTodo  = onToggleTodo,
                 onToggleReminder = onToggleReminder,
                 onTakeSurvey  = onTakeSurvey,
@@ -307,6 +311,7 @@ private fun CompoundSlidingPanel(
     onViewedChildChanged: (label: String?) -> Unit = {},
     onCompoundTap : () -> Unit,
     onOpenNote    : (metricId: Long) -> Unit = {},
+    onOpenReminders: (metricId: Long) -> Unit = {},
     onToggleTodo  : (metricId: Long, lineIndex: Int) -> Unit = { _, _ -> },
     onToggleReminder: (metricId: Long, index: Int) -> Unit = { _, _ -> },
     onTakeSurvey  : (surveyId: Long) -> Unit = {},
@@ -484,6 +489,7 @@ private fun CompoundSlidingPanel(
                             onLogDuration  = onLogDuration,
                             onViewData     = { onViewMetric(item.metric.id) },
                             onOpenNote    = onOpenNote,
+                            onOpenReminders = onOpenReminders,
                             onToggleTodo  = onToggleTodo,
                             onToggleReminder = onToggleReminder,
                             onTakeSurvey  = onTakeSurvey,
@@ -1020,6 +1026,8 @@ internal fun SingleMetricPanel(
      *  configured. Threaded down to each panel content composable for continuous colour lerp. */
     goalSaturation   : Float? = null,
     onOpenNote: (metricId: Long) -> Unit = {},
+    /** A tap on a reminder panel: open its manager (the set behind the door). */
+    onOpenReminders: (metricId: Long) -> Unit = {},
     onToggleTodo: (metricId: Long, lineIndex: Int) -> Unit = { _, _ -> },
     onToggleReminder: (metricId: Long, index: Int) -> Unit = { _, _ -> },
     onTakeSurvey: (surveyId: Long) -> Unit = {},
@@ -1107,6 +1115,7 @@ internal fun SingleMetricPanel(
                 metric         = metric,
                 recentlyLogged = recentlyLogged,
                 onToggleItem   = { index -> onToggleReminder(metric.id, index) },
+                onOpenManager  = { onOpenReminders(metric.id) },
                 onViewData     = onViewData,
                 onLongPress    = onLongPress,
                 modifier       = modifier,

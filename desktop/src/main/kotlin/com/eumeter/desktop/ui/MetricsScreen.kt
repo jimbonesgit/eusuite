@@ -94,6 +94,9 @@ fun MetricsScreen(
     var showArchived by remember { mutableStateOf(false) }
     // The uid whose history is open, if any.
     var dataUid by remember { mutableStateOf<String?>(null) }
+    // The reminder metric whose manager is open, if any (a tap on its panel).
+    var reminderUid by remember { mutableStateOf<String?>(null) }
+    com.eumeter.ui.LocalDismissHandler.current.Register(reminderUid != null) { reminderUid = null }
     // Hold-to-slide and type-a-value open over the whole surface, so their
     // state lives at screen level rather than inside a panel — a panel that
     // owned it would be unmounted by the very recomposition its own capture
@@ -135,14 +138,54 @@ fun MetricsScreen(
         MetricDataScreen(store, uid) { dataUid = null }
         return
     }
+    reminderUid?.let { uid ->
+        val metric = store.row(com.eumeter.desktop.model.T.METRICS, uid)
+        if (metric == null) {
+            reminderUid = null
+        } else {
+            ReminderManagerPane(
+                store = store,
+                metric = metric,
+                onBack = { reminderUid = null },
+                onOpenSettings = {
+                    reminderUid = null
+                    editingUid = uid
+                    editingForm = com.eumeter.ui.model.metricFormOf(
+                        name = metric.optString("name"),
+                        inputType = runCatching {
+                            com.eumeter.ui.model.PanelInputType.valueOf(metric.optString("inputType"))
+                        }.getOrDefault(com.eumeter.ui.model.PanelInputType.REMINDER),
+                        config = metric.strOrNull("config"),
+                        unit = metric.strOrNull("unit"),
+                        icon = metric.strOrNull("icon"),
+                        completeColorHex = metric.strOrNull("completeColorHex"),
+                        incompleteColorHex = metric.strOrNull("incompleteColorHex"),
+                        description = metric.strOrNull("description"),
+                        groupTag = metric.strOrNull("groupTag"),
+                        tags = metric.strOrNull("tags"),
+                        surveyId = metric.lngOrNull("surveyId"),
+                        editLockMode = metric.strOrNull("editLockMode"),
+                        editGraceMinutes = metric.optInt("editGraceMinutes", 5),
+                    )
+                },
+            )
+            return
+        }
+    }
 
     editingForm?.let { form ->
         val existing = editingUid?.let { store.row(com.eumeter.desktop.model.T.METRICS, it) }
+        val editHasEntries = remember(editingUid, revision) {
+            editingUid != null && store.rows(com.eumeter.desktop.model.T.ENTRIES)
+                .any { it.isLive && it.optString("metricUid") == editingUid }
+        }
         MetricEditorScreen(
             store = store,
             form = form,
             onFormChange = { editingForm = it },
             isNew = existing == null,
+            hasEntries = editHasEntries,
+            onViewData = editingUid?.let { uid -> { editingForm = null; editingUid = null; dataUid = uid } },
             onCancel = { editingForm = null; editingUid = null },
             onSave = {
                 val saved = com.eumeter.desktop.store.Ops.saveMetricForm(store, form, existing)
@@ -297,6 +340,9 @@ fun MetricsScreen(
                             onOpenNote = { metricId ->
                                 metricUidById[metricId]?.let(onOpenNote)
                             },
+                            onOpenReminders = { metricId ->
+                                metricUidById[metricId]?.let { reminderUid = it }
+                            },
                             onTakeSurvey = onTakeSurvey,
                             onEnterRoom = { roomId ->
                                 val uid = roomUidById[roomId] ?: return@HomePanel
@@ -373,6 +419,8 @@ fun MetricsScreen(
                                             groupTag = row.strOrNull("groupTag"),
                                             tags = row.strOrNull("tags"),
                                             surveyId = row.lngOrNull("surveyId"),
+                                            editLockMode = row.strOrNull("editLockMode"),
+                                            editGraceMinutes = row.optInt("editGraceMinutes", 5),
                                         )
                                     },
                                 )

@@ -427,7 +427,17 @@ class DesktopStore(
             if (!ownJournal.exists()) {
                 ownJournal.writeText(Journal.headerLine(writerId) + "\n")
             }
-            ownJournal.appendText(lines.toString())
+            // TAIL GUARD: a crash mid-append leaves a partial last line, and
+            // the next append glued onto it — Journal.parse then dropped
+            // both that row and the first one written after the crash.
+            // Start on a fresh line whenever the file does not end on one.
+            val endsOnNewline = runCatching {
+                val len = ownJournal.length()
+                if (len == 0L) true else java.io.RandomAccessFile(ownJournal, "r").use { raf ->
+                    raf.seek(len - 1); raf.read() == '\n'.code
+                }
+            }.getOrDefault(true)
+            ownJournal.appendText((if (endsOnNewline) "" else "\n") + lines.toString())
         }
         dirty.values.forEach { it.clear() }
         lastSavedAt = System.currentTimeMillis()
@@ -506,7 +516,10 @@ class DesktopStore(
                 fresh.put(t, arr)
             }
             if (!roomMode) {
-                for (k in listOf("panels", "panelMetrics", "panelGoalExprHistory")) {
+                // roomLayouts too: the phone writes that array into the
+                // main record, and a rewrite without it deleted it on every
+                // desktop save — perpetual churn (desktop push, phone re-add).
+                for (k in listOf("panels", "panelMetrics", "panelGoalExprHistory", "roomLayouts")) {
                     fresh.put(k, latestSnapshot?.optJSONArray(k) ?: JSONArray())
                 }
             }
@@ -529,7 +542,16 @@ class DesktopStore(
                 )
             }
         })
-        MergeCore.mergeRetainedEntries(fresh, parseDiskCopies().map { it.second })
+        // A data.json that is on disk but does not parse is a write in
+        // progress (eusync rewrites it in place) — merging against nothing
+        // and replacing the path would drop rows only that copy held. Leave
+        // this snapshot for the next save; the journal already has ours.
+        val copies = parseDiskCopies()
+        if (dataJson.isFile && dataJson.length() > 0L && copies.none { it.first.name == "data.json" }) {
+            if (deferSnapshots) scheduleSnapshot()
+            return
+        }
+        MergeCore.mergeRetainedEntries(fresh, copies.map { it.second })
         // FULL PHYSICAL SEPARATION (SYNC_ENGINE_SPEC.md §10): a room's sole
         // machine record is its room folder — room content is stripped from
         // the main record here exactly as the phone does it, using the room
@@ -660,15 +682,22 @@ class DesktopStore(
                 }
                 while (true) {
                     val key = ws.take()
-                    val relevant = key.pollEvents().any { ev ->
-                        val name = ev.context()?.toString() ?: ""
-                        name.startsWith("data") && name.endsWith(".json") || name.endsWith(".jsonl")
-                    }
-                    key.reset()
-                    if (relevant) {
-                        // Debounce bursts (sync clients write in flurries).
-                        Thread.sleep(700)
-                        runCatching { load() }
+                    // Each turn guarded on its own: one exception used to
+                    // end the thread, and the folder went unwatched for
+                    // the rest of the session. An OVERFLOW (context null)
+                    // means events were dropped — treat it as relevant.
+                    runCatching {
+                        val relevant = key.pollEvents().any { ev ->
+                            if (ev.kind() == StandardWatchEventKinds.OVERFLOW) return@any true
+                            val name = ev.context()?.toString() ?: ""
+                            name.startsWith("data") && name.endsWith(".json") || name.endsWith(".jsonl")
+                        }
+                        key.reset()
+                        if (relevant) {
+                            // Debounce bursts (sync clients write in flurries).
+                            Thread.sleep(700)
+                            runCatching { load() }
+                        }
                     }
                 }
             }

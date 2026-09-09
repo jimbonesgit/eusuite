@@ -49,6 +49,16 @@ class RepairCabinetsUseCase @Inject constructor(
             // Any live cabinet of this record will do if the well-known one
             // was renamed away; only mint the well-known row when there is none.
             drawers.firstOrNull { it.isCabinet && it.roomUid == roomUid }?.let { return it }
+            // A TOMBSTONED well-known cabinet (deleted through its door) is
+            // restored, never minted again: a second row under the same uid
+            // left two local rows for one identity, and its fresh stamp
+            // undid the deletion on every device, forever.
+            drawerDao.getByUid(uid)?.let { gone ->
+                drawerDao.update(gone.copy(deletedAt = null))
+                val back = drawerDao.getById(gone.id) ?: gone.copy(deletedAt = null)
+                drawers += back
+                return back
+            }
             val row = DrawerEntity(
                 name = SyncStamp.DEFAULT_CABINET_NAME,
                 parentUid = null,

@@ -37,6 +37,7 @@ import com.eumeter.ui.gesture.PanelGestureEvent
 import com.eumeter.ui.gesture.panelGestures
 import com.eumeter.ui.model.PanelMetric
 import com.eumeter.ui.time.parseReminders
+import com.eumeter.ui.trackPanelOrigin
 import com.eumeter.ui.util.completeColor
 import com.eumeter.ui.util.contrastingContentColor
 import com.eumeter.ui.util.incompleteColor
@@ -47,22 +48,31 @@ import java.util.Locale
 import kotlinx.coroutines.delay
 
 /**
- * Panel for REMINDER metrics — the manager face. One row per reminder:
- * armed dot, its text, and when it next fires. Tapping a ROW is the arm
- * switch (the alarm panel's tap-to-arm, per item); long-press and
- * double-tap keep their universal meanings. Editing the items themselves
- * happens where every metric is edited — this face only shows and arms.
+ * Panel for REMINDER metrics — the DOOR to its manager. One row per
+ * reminder: armed dot, its text, and when it next fires. A TAP on the
+ * panel opens the reminder manager for the whole set (add, edit, remove,
+ * arm — one-offs and cycles alike), the way a to-do panel opens its task
+ * editor; tapping a row's DOT is the quick arm switch, the way a task's
+ * circle ticks it without leaving home. Long-press and double-tap keep
+ * their universal meanings.
  */
 @Composable
 fun ReminderPanelContent(
     metric        : PanelMetric,
     recentlyLogged: Boolean = false,
     onToggleItem  : (index: Int) -> Unit = {},
+    onOpenManager : () -> Unit = {},
     onLongPress   : () -> Unit = {},
     onViewData    : () -> Unit = {},
     modifier      : Modifier = Modifier,
 ) {
+    // The manager GROWS out of this panel — record where it sits on screen.
+    val panelOrigin = remember { com.eumeter.ui.PanelOrigin() }
     val items = remember(metric.config) { parseReminders(metric.config) }
+    // BOTH kinds are valid (Jim): a SINGLE reminder — the panel IS the
+    // reminder, a tap arms it like an alarm — or a MANAGER of a set, where
+    // a tap opens the manager.
+    val single = remember(metric.config) { com.eumeter.ui.time.reminderMode(metric.config) == "single" }
 
     // Minute-grain clock so the "in 3h" lines stay honest while the panel sits.
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -91,8 +101,11 @@ fun ReminderPanelContent(
         color    = bgColor,
         modifier = modifier
             .fillMaxSize()
+            .trackPanelOrigin(panelOrigin)
             .panelGestures(key = metric.id) { event ->
                 when (event) {
+                    is PanelGestureEvent.Tap       ->
+                        if (single) onToggleItem(0) else { panelOrigin.capture(); onOpenManager() }
                     is PanelGestureEvent.EditMode  -> onLongPress()
                     is PanelGestureEvent.DoubleTap -> onViewData()
                     else                           -> Unit
@@ -119,39 +132,74 @@ fun ReminderPanelContent(
             Spacer(Modifier.padding(top = 4.dp))
             if (items.isEmpty()) {
                 Text(
-                    text  = "no reminders yet — long-press to edit",
+                    text  = if (single) "not set up yet — long-press to edit" else "no reminders yet — tap to add",
                     style = MaterialTheme.typography.labelSmall,
                     color = contentColor.copy(alpha = 0.5f),
                 )
             }
             val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.US) }
+            if (single && items.isNotEmpty()) {
+                // ONE reminder, the alarm panel's shape: its text large, when
+                // it next fires beneath, dimmed when off. Tap = arm/disarm.
+                val item = items[0]
+                val nextAt = item.nextAt(now)
+                Column(
+                    modifier            = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text      = item.text,
+                        style     = MaterialTheme.typography.titleMedium,
+                        color     = contentColor.copy(alpha = if (item.armed) 0.95f else 0.55f),
+                        maxLines  = 2,
+                        overflow  = TextOverflow.Ellipsis,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    )
+                    Text(
+                        text  = when {
+                            !item.armed    -> "off · tap to arm"
+                            nextAt != null -> "in ${formatWaitShort(nextAt - now)} · " + timeFmt.format(Date(nextAt))
+                            else           -> "nothing scheduled"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = contentColor.copy(alpha = 0.6f),
+                    )
+                }
+                return@Column
+            }
             // Rows scroll when the list outgrows the panel — buttons and
             // rows must never sit trapped below the panel edge.
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                 items.forEachIndexed { index, item ->
                     val nextAt = item.nextAt(now)
-                    Surface(
-                        color    = androidx.compose.ui.graphics.Color.Transparent,
-                        onClick  = { onToggleItem(index) },
-                        modifier = Modifier.fillMaxWidth(),
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier          = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 30.dp)
+                            .padding(vertical = 2.dp),
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier          = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 30.dp)
-                                .padding(vertical = 2.dp),
+                        // The arm switch: a generous hit box around a small dot.
+                        Surface(
+                            color    = androidx.compose.ui.graphics.Color.Transparent,
+                            shape    = CircleShape,
+                            onClick  = { onToggleItem(index) },
+                            modifier = Modifier.size(28.dp),
                         ) {
-                            Box(
-                                Modifier
-                                    .size(8.dp)
-                                    .background(
-                                        color = if (item.armed) accent
-                                                else contentColor.copy(alpha = 0.25f),
-                                        shape = CircleShape,
-                                    ),
-                            )
-                            Spacer(Modifier.width(8.dp))
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Box(
+                                    Modifier
+                                        .size(8.dp)
+                                        .background(
+                                            color = if (item.armed) accent
+                                                    else contentColor.copy(alpha = 0.25f),
+                                            shape = CircleShape,
+                                        ),
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(4.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(
                                     text     = item.text,
@@ -164,7 +212,7 @@ fun ReminderPanelContent(
                                 )
                                 Text(
                                     text  = when {
-                                        !item.armed     -> "off · tap to arm"
+                                        !item.armed     -> "off · tap the dot to arm"
                                         nextAt != null  ->
                                             "in ${formatWaitShort(nextAt - now)} · " +
                                                 timeFmt.format(Date(nextAt))
@@ -174,7 +222,6 @@ fun ReminderPanelContent(
                                     color = contentColor.copy(alpha = 0.5f),
                                 )
                             }
-                        }
                     }
                 }
             }

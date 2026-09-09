@@ -165,13 +165,17 @@ object EusyncCall {
                 runCatching { Thread.sleep(wait.coerceAtMost(1_000L)) }
             }
             // requestSync starts eusync hidden when it is not running —
-            // the desktop twin of FLAG_INCLUDE_STOPPED_PACKAGES.
-            runCatching { requestSync(thorough = false) }
+            // the desktop twin of FLAG_INCLUDE_STOPPED_PACKAGES — but ONLY
+            // when the companion launch is on: local-only use is
+            // first-class, and someone who keeps eusync closed must not
+            // find it spawned by every capture. A press still launches.
+            runCatching { requestSync(thorough = false, launch = Prefs.launchEusync()) }
         }, "eusync-poke").apply { isDaemon = true; start() }
     }
 
-    fun requestSync(thorough: Boolean): Boolean {
+    fun requestSync(thorough: Boolean, launch: Boolean = true): Boolean {
         if (send(thorough)) return true
+        if (!launch) return false
         // NOBODY LISTENING — so start the carrier and ask again.
         //
         // The desktop's version of the phone's stopped-package problem: with

@@ -570,7 +570,23 @@ private fun NumericOrIntegerContent(
                     }
                     is PanelGestureEvent.DoubleTap -> onViewData()
                     is PanelGestureEvent.EditMode -> {
-                        // Do nothing: long-press should not close the popup when opened from compound panel
+                        // A HOLD that has already opened the slider overlay
+                        // stays with the overlay: the machine emits EditMode
+                        // a beat after OverlayOpen, and honouring it there
+                        // would yank the panel into edit mode (or, inside a
+                        // compound's quick-access popup, close the popup)
+                        // under a finger that was reaching for the slider.
+                        // That is the phone's feel and it is unchanged.
+                        //
+                        // A DIRECT ask — the desktop's right-click, which
+                        // arrives with no overlay open — is the one route a
+                        // number panel had to edit mode, and it was
+                        // swallowed here along with the hold: right-clicking
+                        // a numeric panel did nothing at all (Jim: "how to
+                        // access edit mode on desktop?"), while every other
+                        // panel type answered. Honour it when nothing is
+                        // open.
+                        if (!showIcons && !sliderActive && !showTapPopup) onLongPress()
                     }
                     is PanelGestureEvent.Cancel,
                     is PanelGestureEvent.DragOutStart -> {

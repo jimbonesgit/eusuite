@@ -63,7 +63,35 @@ class QuickPullTest {
 
         remote.lists = 0
         MirrorSync(tree(), remote).pullRecentChanges(mutableMapOf(), "me")
-        assertTrue("root + journal only, got ${remote.lists}", remote.lists <= 2)
+        // Root, journal/, rooms/ and each room's top level — every room
+        // folder is a sync surface, so its journal must be looked for —
+        // but never quick-notes/, audio/ or a room's sessions/: bounded
+        // listings, not a walk.
+        assertTrue("root + journal + rooms + room only, got ${remote.lists}", remote.lists <= 4)
+    }
+
+    @Test
+    fun `a room's journal arrives on the quick pull`() {
+        remote.inner.files["rooms/Gym/journal/other.jsonl"] = "in-room changes".toByteArray()
+        val state = mutableMapOf<String, FileState>()
+
+        val r = MirrorSync(tree(), remote).pullRecentChanges(state, "me")!!
+        assertEquals(1, r.pulled)
+        assertEquals("in-room changes", File(dir, "rooms/Gym/journal/other.jsonl").readText())
+    }
+
+    @Test
+    fun `a moved local journal is never overwritten by the pull`() {
+        File(dir, "journal").mkdirs()
+        File(dir, "journal/other.jsonl").writeText("agreed\nmy local append\n")
+        remote.inner.files["journal/other.jsonl"] = "agreed\ntheir append\n".toByteArray()
+        val state = mutableMapOf(
+            "journal/other.jsonl" to FileState("journal/other.jsonl", "old-sig", Digest.md5("agreed\n".toByteArray()), ""),
+        )
+
+        val r = MirrorSync(tree(), remote).pullRecentChanges(state, "me")!!
+        assertEquals(0, r.pulled)
+        assertEquals("agreed\nmy local append\n", File(dir, "journal/other.jsonl").readText())
     }
 
     @Test

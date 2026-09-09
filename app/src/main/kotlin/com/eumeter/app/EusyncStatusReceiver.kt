@@ -44,16 +44,27 @@ class EusyncStatusReceiver : BroadcastReceiver() {
             // A "started" report carries no outcome — leave the last real one
             // alone rather than overwriting it with a default. Only a finished
             // run states ok/failed.
-            if (!running) editor.putBoolean("ok", intent.getBooleanExtra("ok", true))
+            if (!running) {
+                val ok = intent.getBooleanExtra("ok", true)
+                editor.putBoolean("ok", ok)
+                // The last SUCCESSFUL carry, separately: revival keys off
+                // "how long since something was carried", and a run that
+                // failed every 15 minutes kept that stamp fresh — so the
+                // one cure for a consent bounce (launching eusync) never
+                // fired.
+                if (ok) editor.putLong("okAt", intent.getLongExtra("at", System.currentTimeMillis()))
+            }
             editor.apply()
         }
         // New lines landed in the folder — merge them into the record NOW.
-        // Debounced: a burst of finished runs (main + rooms) is one ingest,
-        // and the runner queues a follow-up if one is already going.
+        // NOT time-debounced: eusync reports main and each room one after
+        // another, seconds apart, and a 10s "return early" here DROPPED
+        // every report but the first — the run it started may already
+        // have swept that room before its lines landed, and the runner's
+        // queued follow-up (which the old comment promised) was never
+        // asked for. The runner collapses a burst to ONE follow-up run
+        // itself (queueIfBusy + pending), which is the debounce this needs.
         if (!running && intent.getIntExtra("pulled", 0) > 0) {
-            val now = System.currentTimeMillis()
-            if (now - lastIngestAt < 10_000L) return
-            lastIngestAt = now
             runCatching {
                 EntryPointAccessors.fromApplication(
                     context.applicationContext,
@@ -63,8 +74,4 @@ class EusyncStatusReceiver : BroadcastReceiver() {
         }
     }
 
-    private companion object {
-        @Volatile
-        private var lastIngestAt = 0L
-    }
 }

@@ -142,6 +142,12 @@ class EusyncWorker(
         // a permanent `success()` also means nothing can ever observe a
         // FAILED state.
         var anyFailed = false
+        // A failure only a PERSON can clear (signed out, consent bounce)
+        // or one that is by design not retried (a hand-pressed quick that
+        // declined) must not become Result.retry(): that spawned a backoff
+        // ladder of retries beside the next tick, each re-sounding the
+        // "needs attention" notification.
+        var permanentFailed = false
         for (room in store.rooms()) {
             if (!room.mirrored) continue
             // Already stood down for this record: don't touch the network
@@ -182,7 +188,7 @@ class EusyncWorker(
                 // will never clear on its own, so say so once rather than
                 // retry in silence forever.
                 notifyNeedsAttention(applicationContext)
-                anyFailed = true
+                permanentFailed = true
                 continue
             }
             val endpoint: Endpoint = when (room.recipe) {
@@ -236,7 +242,9 @@ class EusyncWorker(
                     // nothing ever said so. This is the reason eusync holds
                     // POST_NOTIFICATIONS: to be able to say "I need you" the
                     // one time it is true.
-                    if (rootIsConsent(e)) notifyNeedsAttention(applicationContext)
+                    val consent = rootIsConsent(e)
+                    if (consent) notifyNeedsAttention(applicationContext)
+                    val declinedQuick = e.message?.contains("couldn't exchange quickly") == true
                     // TELL EUMETER. RoomSync reports failures that escape its
                     // own try, but only for the main record — so a shared
                     // room could be broken for months with the user's only
@@ -247,7 +255,7 @@ class EusyncWorker(
                             applicationContext, false, "${room.name}: $why",
                         )
                     }
-                    anyFailed = true
+                    if (consent || declinedQuick) permanentFailed = true else anyFailed = true
                 }
                 if (isNetworkTrouble(e)) networkFailed = true
             }
@@ -267,6 +275,7 @@ class EusyncWorker(
         // still the exception: there the NETWORK CONSTRAINT does the waiting
         // for free, and a retry timer would only wake the phone to
         // rediscover there is no network (see the note at the top).
+        if (permanentFailed && !anyFailed && !networkFailed) return Result.success()
         return if (networkFailed || anyFailed) Result.retry() else Result.success()
     }
 
@@ -360,6 +369,8 @@ class EusyncWorker(
             .setContentTitle(title)
             .setContentText(body)
             .setSmallIcon(R.drawable.ic_plane)
+            // Re-posting the same id must not re-sound it.
+            .setOnlyAlertOnce(true)
             .setAutoCancel(true)
             .also { b -> pi?.let { b.setContentIntent(it) } }
             .build()
@@ -475,11 +486,18 @@ class EusyncWorker(
             }
         }.getOrDefault(false)
 
+        // UPDATE, not KEEP. KEEP never touches a request already enqueued,
+        // so a phone whose schedule predates KEY_PERIODIC (v1.3) — and was
+        // never force-stopped — ran its timers WITHOUT the flag for good:
+        // no flush ask to eumeter (the "quiet phone carried stale" case),
+        // no staleness check, timers queueing behind walks, and a declined
+        // quick exchange thrown as a failure every tick. UPDATE rewrites
+        // the request in place and keeps its period.
         fun schedule(context: Context) {
             val wm = WorkManager.getInstance(context)
             wm.enqueueUniquePeriodicWork(
                 "eusync-periodic",
-                ExistingPeriodicWorkPolicy.KEEP,
+                ExistingPeriodicWorkPolicy.UPDATE,
                 PeriodicWorkRequestBuilder<EusyncWorker>(6, TimeUnit.HOURS)
                     .setConstraints(NET_IDLE).gentleRetry()
                     .setInputData(
@@ -497,7 +515,7 @@ class EusyncWorker(
             // OS batches these with other wakeups anyway.
             wm.enqueueUniquePeriodicWork(
                 "eusync-quick-periodic",
-                ExistingPeriodicWorkPolicy.KEEP,
+                ExistingPeriodicWorkPolicy.UPDATE,
                 PeriodicWorkRequestBuilder<EusyncWorker>(15, TimeUnit.MINUTES)
                     .setConstraints(NET_IDLE)
                     .gentleRetry()
@@ -595,10 +613,13 @@ class EusyncWorker(
          * reconciliation queued behind it would defeat that. Cheap enough
          * to be worth offering as its own button.
          */
-        fun quickSyncNow(context: Context, changedPath: String? = null) {
+        fun quickSyncNow(context: Context, changedPath: String? = null, append: Boolean = false) {
             WorkManager.getInstance(context).enqueueUniqueWork(
                 QUICK_WORK,
-                ExistingWorkPolicy.REPLACE,
+                // A late flush (eumeter wrote after the carrier had read)
+                // QUEUES behind whatever quick run is going, rather than
+                // cancelling a press the user is waiting on.
+                if (append) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE,
                 OneTimeWorkRequestBuilder<EusyncWorker>()
                     .setConstraints(NET)
                     .gentleRetry()

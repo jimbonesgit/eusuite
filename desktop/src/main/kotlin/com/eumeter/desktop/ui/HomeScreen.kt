@@ -2,10 +2,13 @@
 
 package com.eumeter.desktop.ui
 
+import com.eumeter.desktop.model.renderId
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
@@ -59,6 +62,7 @@ import com.eumeter.desktop.model.intOrNull
 import com.eumeter.desktop.model.timestampMs
 import com.eumeter.desktop.model.isLive
 import com.eumeter.desktop.model.lngOrNull
+import com.eumeter.desktop.model.strOrNull
 import com.eumeter.desktop.store.DesktopStore
 import com.eumeter.desktop.store.Ops
 import com.eumeter.desktop.store.PanelOps
@@ -201,6 +205,51 @@ fun LayoutGridScreen(
     com.eumeter.ui.LocalDismissHandler.current.Register(editMode || roomDrop != null) {
         if (roomDrop != null) roomDrop = null else editMode = false
     }
+    /** The gear on a tile in edit mode: which panel's settings are open. */
+    var settingsPanelId by remember { mutableStateOf<Long?>(null) }
+    /** "New room" from the add chooser: the room settings dialog, creating. */
+    var creatingRoom by remember { mutableStateOf(false) }
+    com.eumeter.ui.LocalDismissHandler.current.Register(creatingRoom) { creatingRoom = false }
+    /** The reminder manager (metric uid) a tap on a reminder panel opened. */
+    var reminderManagerUid by remember { mutableStateOf<String?>(null) }
+    /** The metric editor over this surface: the live form, the uid being
+     *  edited (null = creating), and the type the add menu locked. */
+    var editorForm by remember { mutableStateOf<com.eumeter.ui.model.MetricForm?>(null) }
+    var editorUid by remember { mutableStateOf<String?>(null) }
+    var editorLocked by remember { mutableStateOf<com.eumeter.ui.model.PanelInputType?>(null) }
+    com.eumeter.ui.LocalDismissHandler.current.Register(settingsPanelId != null) { settingsPanelId = null }
+    com.eumeter.ui.LocalDismissHandler.current.Register(reminderManagerUid != null) { reminderManagerUid = null }
+    com.eumeter.ui.LocalDismissHandler.current.Register(editorForm != null) {
+        editorForm = null; editorUid = null; editorLocked = null
+    }
+    fun openEditor(uid: String) {
+        val row = (roomStore ?: store).row(com.eumeter.desktop.model.T.METRICS, uid) ?: return
+        val type = runCatching { com.eumeter.ui.model.PanelInputType.valueOf(row.optString("inputType")) }
+            .getOrDefault(com.eumeter.ui.model.PanelInputType.BOOLEAN)
+        editorUid = uid
+        editorLocked = null
+        editorForm = com.eumeter.ui.model.metricFormOf(
+            name = row.optString("name"),
+            inputType = type,
+            config = row.strOrNull("config"),
+            unit = row.strOrNull("unit"),
+            icon = row.strOrNull("icon"),
+            completeColorHex = row.strOrNull("completeColorHex"),
+            incompleteColorHex = row.strOrNull("incompleteColorHex"),
+            description = row.strOrNull("description"),
+            groupTag = row.strOrNull("groupTag"),
+            tags = row.strOrNull("tags"),
+            surveyId = row.lngOrNull("surveyId"),
+            editLockMode = row.strOrNull("editLockMode"),
+            editGraceMinutes = row.optInt("editGraceMinutes", 5),
+        )
+    }
+    fun openCreate(locked: com.eumeter.ui.model.PanelInputType?) {
+        editorUid = null
+        editorLocked = locked
+        editorForm = (locked?.let { com.eumeter.ui.model.MetricForm(inputType = it).withTypeDefaults() }
+            ?: com.eumeter.ui.model.MetricForm())
+    }
     val own = if (inRoom) roomStore!!.ownRoomLayout() else store.ownLayout()
     val others = if (inRoom) roomStore!!.otherRoomLayouts() else store.otherLayouts()
     // Only auto-adopt when every offer is one of YOUR OWN devices.
@@ -308,11 +357,18 @@ fun LayoutGridScreen(
     var preferredPage by remember(own.optLong("updatedAt")) { mutableStateOf(0) }
     val page = resolvePage(pages, preferredPage)
     var layoutMenu by remember { mutableStateOf(false) }
-    var creating by remember { mutableStateOf(false) }
+    // The add chooser (the phone's Add dialog): every kind gets its own door.
+    var addChooser by remember { mutableStateOf(false) }
+    var addPickMetric by remember { mutableStateOf(false) }
+    var addSuperRoom by remember { mutableStateOf(false) }
     var newDrawer by remember { mutableStateOf(false) }
-    var listView by remember { mutableStateOf(false) }
-    var importNote by remember { mutableStateOf<String?>(null) }
-    val menuScope = rememberCoroutineScope()
+    // The classic view and its sort are device preferences (Prefs): the
+    // last view chosen is the one every drawer opens in until it is switched.
+    var listView by remember { mutableStateOf(com.eumeter.desktop.store.Prefs.cabinetListView()) }
+    var cabinetSort by remember { mutableStateOf(com.eumeter.desktop.store.Prefs.cabinetSort()) }
+    var openedTick by remember { mutableStateOf(0) }
+    val cabinetOpened = remember(openedTick, drawerUid, revision) { com.eumeter.desktop.store.Prefs.cabinetOpened() }
+    fun markOpened(key: String) { com.eumeter.desktop.store.Prefs.markCabinetOpened(key); openedTick++ }
     val drawerFiles = remember(revision, drawerUid) {
         drawerUid?.let { com.eumeter.desktop.store.CabinetFiles.filesIn(contentStore, it) } ?: emptyList()
     }
@@ -320,7 +376,7 @@ fun LayoutGridScreen(
 
     // The strip's + and gear act on THIS screen. Raised there, handled here.
     androidx.compose.runtime.LaunchedEffect(openNewMetric) {
-        if (openNewMetric) { creating = true; onNewMetricHandled() }
+        if (openNewMetric) { addPickMetric = false; addSuperRoom = false; addChooser = true; onNewMetricHandled() }
     }
     androidx.compose.runtime.LaunchedEffect(openLayoutMenu) {
         if (openLayoutMenu) { layoutMenu = true; onLayoutMenuHandled() }
@@ -329,7 +385,66 @@ fun LayoutGridScreen(
     /** Metric row for an id — the capture is stamped against its uid. */
     fun metricRow(metricId: Long): JSONObject? =
         contentStore.rows(com.eumeter.desktop.model.T.METRICS)
-            .firstOrNull { it.optLong("id") == metricId }
+            .firstOrNull { it.renderId == metricId }
+
+    // THE METRIC EDITOR over this surface — create (from the add chooser)
+    // and edit (the gear on a tile, the reminder manager's gear). The
+    // phone navigates to a screen and comes back home; this stands in.
+    editorForm?.let { form ->
+        val existing = editorUid?.let { contentStore.row(com.eumeter.desktop.model.T.METRICS, it) }
+        val hasEntries = remember(editorUid, revision) {
+            editorUid != null && contentStore.rows(com.eumeter.desktop.model.T.ENTRIES)
+                .any { it.isLive && it.optString("metricUid") == editorUid }
+        }
+        MetricEditorScreen(
+            store = contentStore,
+            form = form,
+            onFormChange = { editorForm = it },
+            isNew = existing == null,
+            lockedType = editorLocked,
+            hasEntries = hasEntries,
+            onViewData = editorUid?.let { uid -> { onViewMetric(uid) } },
+            onCancel = { editorForm = null; editorUid = null; editorLocked = null },
+            onSave = {
+                val saved = com.eumeter.desktop.store.Ops.saveMetricForm(contentStore, form, existing)
+                if (existing == null) {
+                    // Inside a drawer a note is FILED there and its panel is
+                    // the filing panel; elsewhere the filing repair supplies
+                    // one in the default cabinet and this panel is a window.
+                    val noteLike = form.inputType == com.eumeter.ui.model.PanelInputType.NOTE ||
+                        form.inputType == com.eumeter.ui.model.PanelInputType.TODO
+                    if (drawerUid != null && noteLike) {
+                        contentStore.editRow(com.eumeter.desktop.model.T.METRICS, saved.optString("uid")) {
+                            val cfg = runCatching { org.json.JSONObject(optString("config", "{}")) }
+                                .getOrDefault(org.json.JSONObject())
+                            put("config", cfg.put("drawerUid", drawerUid).toString())
+                        }
+                    }
+                    com.eumeter.desktop.store.PanelOps.addPanelForMetric(
+                        contentStore, saved.optString("uid"), saved.lngOrNull("id"),
+                        page = page, drawerUid = drawerUid,
+                    )
+                }
+                editorForm = null; editorUid = null; editorLocked = null
+            },
+        )
+        return
+    }
+    // THE REMINDER MANAGER — a tap on a reminder panel opens the whole set.
+    reminderManagerUid?.let { uid ->
+        val metric = contentStore.row(com.eumeter.desktop.model.T.METRICS, uid)
+        if (metric == null) {
+            reminderManagerUid = null
+        } else {
+            ReminderManagerPane(
+                store = contentStore,
+                metric = metric,
+                onBack = { reminderManagerUid = null },
+                onOpenSettings = { reminderManagerUid = null; openEditor(uid) },
+            )
+            return
+        }
+    }
 
     // The Box is the overlay plane: everything TabOverlay draws (compound
     // quick access, value/text entry) stacks over the grid INSIDE this
@@ -361,7 +476,10 @@ fun LayoutGridScreen(
                         maxLines = 1,
                         modifier = Modifier.weight(1f),
                     )
-                    androidx.compose.material3.TextButton(onClick = { listView = !listView }) {
+                    androidx.compose.material3.TextButton(onClick = {
+                        listView = !listView
+                        com.eumeter.desktop.store.Prefs.setCabinetListView(listView)
+                    }) {
                         Text(if (listView) "grid" else "list")
                     }
                 }
@@ -381,14 +499,6 @@ fun LayoutGridScreen(
                 }
             }
         }
-        importNote?.let { note ->
-            Text(
-                note,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(bottom = 6.dp).clickable { importNote = null },
-            )
-        }
         // JUST THE PAGE DOTS. The +, sync and gear used to sit at the end of
         // this line, which meant the sync circle appeared TWICE on screen —
         // once here and once in the greeting strip above — and gave the home
@@ -398,7 +508,9 @@ fun LayoutGridScreen(
         // With nothing but dots left, this row only needs their height, and
         // on a single-page grid it collapses away entirely rather than
         // holding a band of empty space above every panel.
-        if (pages.size > 1) {
+        // Page dots belong to the SPATIAL view only — a list has no pages,
+        // and the strip above it read as a reorder handle.
+        if (pages.size > 1 && !(listView && drawerUid != null)) {
             // MOUSE NAVIGATION on the dots (Jim): the wheel flips pages
             // while the cursor is over this row, and hovering reveals
             // \u2039 \u203a at its ends for clicking.
@@ -512,29 +624,18 @@ fun LayoutGridScreen(
                         }
                     }
                     androidx.compose.material3.HorizontalDivider()
+                    // ARRANGE, findable. Hold or right-click a panel gets
+                    // there, and so does a right-click on dead space — but
+                    // a gesture nobody told you about is not a door. The
+                    // gear is where a person looks for "how do I change
+                    // this", so edit mode is named here too.
                     DropdownMenuItem(
-                        text = { Text(if (drawerUid != null) "New drawer…" else "New cabinet…") },
-                        onClick = { layoutMenu = false; newDrawer = true },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Import a folder of notes…") },
+                        text = { Text("Arrange panels") },
                         onClick = {
                             layoutMenu = false
-                            menuScope.launch {
-                                val path = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { pickFolderNative() }
-                                    ?: return@launch
-                                importNote = "Importing…"
-                                val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                    runCatching {
-                                        com.eumeter.desktop.store.CabinetFiles.importFolder(contentStore, java.io.File(path), drawerUid)
-                                    }
-                                }
-                                importNote = r.fold(
-                                    { "Imported ${it.notes} notes, ${it.drawers} drawers, ${it.files} other files" +
-                                        (if (it.skippedNotes > 0) " · ${it.skippedNotes} already here" else "") },
-                                    { "Import failed: ${it.message}" },
-                                )
-                            }
+                            slider = null
+                            manualEntry = null
+                            editMode = true
                         },
                     )
                     androidx.compose.material3.HorizontalDivider()
@@ -548,30 +649,272 @@ fun LayoutGridScreen(
                 }
             }
         }
-        if (creating) {
-            NewMetricDialog(
-                onDismiss = { creating = false },
-                onCreate = { name, type, unit ->
-                    val row = Ops.createMetric(contentStore, name, type, unit)
-                    // Inside a drawer a note is FILED there and its panel is
-                    // the filing panel; elsewhere the filing repair supplies
-                    // one in the default cabinet.
-                    if (drawerUid != null && type in setOf("NOTE", "TODO")) {
-                        contentStore.editRow(com.eumeter.desktop.model.T.METRICS, row.optString("uid")) {
-                            val cfg = runCatching { org.json.JSONObject(optString("config", "{}")) }
-                                .getOrDefault(org.json.JSONObject())
-                            put("config", cfg.put("drawerUid", drawerUid).toString())
+        // ── Add chooser dialog — the phone's, ported ─────────────────────
+        if (addChooser) {
+            AlertDialog(
+                onDismissRequest = { addChooser = false },
+                title            = { Text(if (addPickMetric) "New panel — pick its metric or note" else "Add") },
+                text             = {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .heightIn(max = 480.dp)
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        if (!addPickMetric) {
+                            // Each kind gets its OWN DOOR: the create form then
+                            // opens already being that thing, and the "New
+                            // metric" form only ever shows measurement types.
+                            @Composable
+                            fun addOption(label: String, hint: String, onPick: () -> Unit) {
+                                TextButton(
+                                    onClick  = { addChooser = false; onPick() },
+                                    modifier = Modifier.fillMaxWidth().handCursor(),
+                                ) {
+                                    Column(Modifier.fillMaxWidth()) {
+                                        Text(label, style = MaterialTheme.typography.bodyLarge)
+                                        Text(
+                                            text  = hint,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                            addOption(
+                                "New metric",
+                                "Define something new to measure" +
+                                    (if (inRoom) " — it belongs to this room" else ""),
+                            ) { openCreate(null) }
+                            addOption(
+                                "New standing note",
+                                "A living document you keep editing, full history kept" +
+                                    (if (drawerUid != null) " — filed in this drawer" else ""),
+                            ) { openCreate(com.eumeter.ui.model.PanelInputType.NOTE) }
+                            addOption(
+                                "New to-do list",
+                                "A standing note of tasks — tick them off, finished ones sweep out" +
+                                    (if (drawerUid != null) " — filed in this drawer" else ""),
+                            ) { openCreate(com.eumeter.ui.model.PanelInputType.TODO) }
+                            addOption(
+                                "New reminder",
+                                "A nudge as a plain notification — one-off or on a cycle — or a manager for a whole set",
+                            ) { openCreate(com.eumeter.ui.model.PanelInputType.REMINDER) }
+                            if (drawerUid != null) {
+                                addOption(
+                                    "New drawer",
+                                    "A folder inside this one — notes and drawers all the way down",
+                                ) { newDrawer = true }
+                            } else {
+                                addOption(
+                                    "New cabinet",
+                                    "A filing cabinet for notes — a fresh one, or where an imported vault lands",
+                                ) { newDrawer = true }
+                            }
+                            addOption(
+                                "New room",
+                                "A separate homescreen you enter — each visit a timed session",
+                            ) { creatingRoom = true }
+                            addOption(
+                                "New alarm",
+                                "Rings on your schedule and records what happened",
+                            ) { openCreate(com.eumeter.ui.model.PanelInputType.ALARM) }
+                            addOption(
+                                "New spacer",
+                                "A blank panel for visual spacing — holds no data",
+                            ) { openCreate(com.eumeter.ui.model.PanelInputType.SPACER) }
+                            TextButton(
+                                onClick  = { addPickMetric = true },
+                                modifier = Modifier.fillMaxWidth().handCursor(),
+                            ) {
+                                Column(Modifier.fillMaxWidth()) {
+                                    Text("New panel or window for something you already have", style = MaterialTheme.typography.bodyLarge)
+                                    Text(
+                                        text  = "Another door to a metric, or a window onto a note filed in a cabinet — same data, one more place to use it.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        } else {
+                            if (inRoom) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    FilterChip(
+                                        selected = !addSuperRoom,
+                                        onClick  = { addSuperRoom = false },
+                                        label    = { Text("In this room") },
+                                    )
+                                    FilterChip(
+                                        selected = addSuperRoom,
+                                        onClick  = { addSuperRoom = true },
+                                        label    = { Text("Super-room") },
+                                    )
+                                }
+                                Text(
+                                    text  = if (addSuperRoom)
+                                        "SUPER-ROOM — NOT room data. The metric stays in your general space; " +
+                                            "this panel is only a window to it from inside the room. Everything " +
+                                            "recorded through it goes to your general log and backup, never into " +
+                                            "this room's record. Sessions ignore it: no gate, no clean-slate " +
+                                            "reset, no session link. It looks visibly different so it never " +
+                                            "passes for room data."
+                                    else
+                                        "In this room: the metric becomes part of this room — its data belongs " +
+                                            "to the room's record, in the app and in the backup.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (addSuperRoom) MaterialTheme.colorScheme.error
+                                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            val source = if (inRoom && addSuperRoom) store else contentStore
+                            val candidates = source.rows(com.eumeter.desktop.model.T.METRICS)
+                                .filter {
+                                    it.isLive && !it.optBoolean("isArchived") &&
+                                        it.optString("inputType") != "SPACER" &&
+                                        it.optString("inputType") != "ROOM"
+                                }
+                            val srcDrawers = com.eumeter.desktop.store.CabinetOps.drawersLive(source)
+                            // Metrics, then notes — a WINDOW onto a note filed in a
+                            // cabinet is the same act as a panel for a metric.
+                            val (notes, plain) = candidates.partition { com.eumeter.desktop.store.CabinetOps.isNote(it) }
+                            Column {
+                                (plain.map { it to "" } + notes.map { m ->
+                                    m to (com.eumeter.desktop.store.CabinetOps.drawerUidOf(m)
+                                        ?.let { du -> com.eumeter.desktop.store.CabinetOps.chain(du, srcDrawers).joinToString(" › ") { it.optString("name") } }
+                                        ?.let { "in $it" } ?: "")
+                                }).forEachIndexed { i, (m, where) ->
+                                    if (i == plain.size && notes.isNotEmpty()) {
+                                        Text(
+                                            "Notes — a window onto a note",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
+                                        )
+                                    }
+                                        TextButton(
+                                            onClick  = {
+                                                com.eumeter.desktop.store.PanelOps.addPanelForMetric(
+                                                    contentStore, m.optString("uid"), m.lngOrNull("id"),
+                                                    page = page, drawerUid = drawerUid,
+                                                    displayConfig = if (inRoom && addSuperRoom) "{\"superRoom\":true}" else "{}",
+                                                )
+                                                addChooser = false
+                                            },
+                                            modifier = Modifier.fillMaxWidth().handCursor(),
+                                        ) {
+                                            val type = runCatching {
+                                                com.eumeter.ui.model.PanelInputType.valueOf(m.optString("inputType"))
+                                            }.getOrNull()
+                                            Text(
+                                                text     = com.eumeter.desktop.store.TapLog.labelOf(m) + "   ·   " +
+                                                    (type?.let { typeLabel(it) } ?: m.optString("inputType")) +
+                                                    (if (where.isNotBlank()) "   ·   $where" else ""),
+                                                modifier = Modifier.fillMaxWidth(),
+                                            )
+                                        }
+                                    }
+                            }
                         }
                     }
-                    if (drawerUid != null) {
-                        com.eumeter.desktop.store.PanelOps.addPanelForMetric(
-                            contentStore, row.optString("uid"), row.optLong("id"),
-                            page = page, drawerUid = drawerUid,
-                        )
-                    }
-                    creating = false
+                },
+                confirmButton = {},
+                dismissButton = {
+                    TextButton(onClick = { addChooser = false }) { Text("Cancel") }
                 },
             )
+        }
+        if (creatingRoom) {
+            RoomSettingsDialog(
+                store = contentStore,
+                room = null,
+                onSaved = { creatingRoom = false },
+                onCreated = { dir, name ->
+                    creatingRoom = false
+                    // Like the phone: a door for it on this surface, then enter.
+                    val uid = com.eumeter.desktop.store.RoomOps.roomRecordUidOf(dir)
+                    if (uid != null) {
+                        com.eumeter.desktop.store.PanelOps.addDoorPanel(
+                            contentStore,
+                            org.json.JSONObject().put("doorRoomUid", uid).put("panelName", name).toString(),
+                            drawerUid,
+                        )
+                        onEnterRoom(uid, name)
+                    }
+                },
+                onDismiss = { creatingRoom = false },
+            )
+        }
+        // ── The gear's settings, routed as on the phone ─────────────────────
+        settingsPanelId?.let { settingsId ->
+            fun find(id: Long, list: List<PanelWithContent>): PanelWithContent? {
+                for (pwm in list) {
+                    if (pwm.panel.id == id) return pwm
+                    val found = find(id, pwm.childPanels)
+                    if (found != null) return found
+                }
+                return null
+            }
+            val targetPwm = find(settingsId, allPanels)
+            val doorRoomId = targetPwm?.takeIf { it.metrics.isEmpty() }?.let {
+                runCatching {
+                    org.json.JSONObject(it.panel.displayConfig).optLong("roomDoorFor", -1L).takeIf { id -> id > 0 }
+                }.getOrNull()
+            }
+            val doorDrawerUid = targetPwm?.takeIf { it.metrics.isEmpty() }?.let {
+                runCatching {
+                    org.json.JSONObject(it.panel.displayConfig).optString("drawerDoorFor", "")
+                }.getOrDefault("").takeIf { u -> u.isNotBlank() }
+            }
+            val live = targetPwm?.liveMetrics().orEmpty()
+            when {
+                targetPwm == null -> settingsPanelId = null
+                doorDrawerUid != null -> DrawerSettingsDialog(
+                    drawer = drawerRows.firstOrNull { it.optString("uid") == doorDrawerUid },
+                    onRename = { com.eumeter.desktop.store.CabinetOps.renameDrawer(contentStore, doorDrawerUid, it); settingsPanelId = null },
+                    onDelete = { com.eumeter.desktop.store.CabinetOps.deleteDrawer(contentStore, doorDrawerUid); settingsPanelId = null },
+                    onRemoveDoor = { com.eumeter.desktop.store.PanelOps.removePanel(contentStore, settingsId); settingsPanelId = null },
+                    onDismiss = { settingsPanelId = null },
+                )
+                doorRoomId != null -> {
+                    // The room behind the door: the phone's RoomSettingsDialog,
+                    // on this record's room row and the room's own folder.
+                    val roomUid = roomUidById[doorRoomId]
+                    val roomRow = roomUid?.let { contentStore.row(com.eumeter.desktop.model.T.ROOMS, it) }
+                    if (roomRow == null) {
+                        settingsPanelId = null
+                    } else {
+                        val roomName = roomRow.optString("name").ifBlank { "room" }
+                        val rs = remember(roomUid) { onResolveRoomStore(roomUid, roomName) }
+                        val shared = remember(roomUid) { com.eumeter.desktop.store.RoomOps.looksShared(contentStore, roomUid) }
+                        RoomSettingsDialog(
+                            store = contentStore,
+                            room = roomRow,
+                            roomStore = rs,
+                            isShared = shared,
+                            onSaved = { settingsPanelId = null },
+                            onDismiss = { settingsPanelId = null },
+                            onArchive = { com.eumeter.desktop.store.RoomOps.archiveRoom(contentStore, roomUid) },
+                            onDelete = { com.eumeter.desktop.store.RoomOps.deleteRoom(contentStore, roomUid) },
+                        )
+                    }
+                }
+                live.size == 1 && targetPwm.childPanels.isEmpty() -> {
+                    // Single-metric panel — editing IS metric editing.
+                    val uid = metricUidById[live[0].id]
+                    settingsPanelId = null
+                    if (uid != null) openEditor(uid)
+                }
+                else -> PanelSettingsDialog(
+                    panelWithMetrics = targetPwm,
+                    allMetrics = allPanels.flatMap { it.liveMetrics() }.distinctBy { it.id },
+                    onDismiss = { settingsPanelId = null },
+                    onDisplayConfigChange = { cfg ->
+                        com.eumeter.desktop.store.PanelOps.setDisplayConfig(contentStore, targetPwm.panel.id, cfg)
+                    },
+                    onDelete = { com.eumeter.desktop.store.PanelOps.removePanel(contentStore, targetPwm.panel.id) },
+                    onDuplicate = { com.eumeter.desktop.store.PanelOps.duplicatePanel(contentStore, targetPwm.panel.id) },
+                )
+            }
         }
         if (newDrawer) {
             var name by remember { mutableStateOf("") }
@@ -620,7 +963,27 @@ fun LayoutGridScreen(
         val gridFocus = remember { androidx.compose.ui.focus.FocusRequester() }
         val gridScope = rememberCoroutineScope()
         LaunchedEffect(Unit) { runCatching { gridFocus.requestFocus() } }
-        Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier.fillMaxSize()
+                // RIGHT-CLICK ANYWHERE ON THE HOME = ARRANGE. A right-click
+                // on a panel already opened edit mode (the pointer
+                // dialect's rule), but a right-click on the space between
+                // panels did nothing — and that is where a mouse goes to
+                // ask "what can I do here?". One home, one answer (Jim:
+                // "right click is wasted here, could be used to jump to
+                // edit mode"). Seen on the Main pass, after the panels:
+                // a panel's own right-click has entered edit by then and
+                // this is a no-op; dead space enters it here.
+                .onPointerEvent(PointerEventType.Press) { e ->
+                    if (e.buttons.isSecondaryPressed && !editMode &&
+                        accessStack.isEmpty() && roomDrop == null
+                    ) {
+                        slider = null
+                        manualEntry = null
+                        editMode = true
+                    }
+                },
+        ) {
             Box(
                 Modifier
                     .fillMaxSize()
@@ -778,6 +1141,7 @@ fun LayoutGridScreen(
                                 com.eumeter.desktop.store.PanelOps.splitMetricOut(contentStore, pid, uid)
                             }
                         },
+                        onOpenSettings = { pid -> settingsPanelId = pid },
                         onExit = { editMode = false },
                     )
                 } else if (listView && drawerUid != null) {
@@ -794,35 +1158,61 @@ fun LayoutGridScreen(
                                     dUid != null && pwm.metrics.isEmpty() -> {
                                         val info = drawerInfo[dUid]
                                         add(com.eumeter.ui.cabinet.DrawerListItem(
-                                            "drawer:$dUid",
-                                            if (info?.isCabinet == true) com.eumeter.ui.cabinet.DrawerListItem.Kind.CABINET
+                                            key = "drawer:$dUid",
+                                            kind = if (info?.isCabinet == true) com.eumeter.ui.cabinet.DrawerListItem.Kind.CABINET
                                             else com.eumeter.ui.cabinet.DrawerListItem.Kind.DRAWER,
-                                            info?.name ?: cfg.optString("panelName", "Drawer"),
-                                            info?.count?.let { c -> when (c) { 0 -> "empty"; 1 -> "1 item"; else -> "$c items" } } ?: "",
+                                            name = info?.name ?: cfg.optString("panelName", "Drawer"),
+                                            detail = if (info?.isCabinet == true) "cabinet" else "drawer",
+                                            modifiedAt = drawerRows.firstOrNull { it.optString("uid") == dUid }
+                                                ?.optLong("updatedAt")?.takeIf { it > 0L },
+                                            openedAt = cabinetOpened["drawer:$dUid"],
+                                            count = info?.count,
                                         ))
                                     }
                                     rId != null && pwm.metrics.isEmpty() -> add(com.eumeter.ui.cabinet.DrawerListItem(
-                                        "room:$rId", com.eumeter.ui.cabinet.DrawerListItem.Kind.PANEL,
-                                        doorInfo[rId]?.name ?: "Room", "room",
+                                        key = "room:$rId", kind = com.eumeter.ui.cabinet.DrawerListItem.Kind.PANEL,
+                                        name = doorInfo[rId]?.name ?: "Room", detail = "room",
+                                        openedAt = roomUidById[rId]?.let { cabinetOpened["room:$it"] },
                                     ))
-                                    single != null && single.inputType.isNoteLike -> add(com.eumeter.ui.cabinet.DrawerListItem(
-                                        "note:${single.id}", com.eumeter.ui.cabinet.DrawerListItem.Kind.NOTE,
-                                        single.label(), if (single.inputType == com.eumeter.ui.model.PanelInputType.TODO) "to-do" else "note",
-                                    ))
+                                    single != null && single.inputType.isNoteLike -> {
+                                        // A note's "modified" is its latest version; its size,
+                                        // that version's text (a reset is an empty page).
+                                        val latest = pwm.latestEntries[single.id]?.takeIf { !it.isReset }
+                                        val uid = metricUidById[single.id]
+                                        add(com.eumeter.ui.cabinet.DrawerListItem(
+                                            key = "note:${single.id}", kind = com.eumeter.ui.cabinet.DrawerListItem.Kind.NOTE,
+                                            name = single.label(),
+                                            detail = if (single.inputType == com.eumeter.ui.model.PanelInputType.TODO) "to-do" else "note",
+                                            modifiedAt = latest?.timestamp,
+                                            openedAt = uid?.let { cabinetOpened["note:$it"] },
+                                            sizeBytes = latest?.valueText?.toByteArray(Charsets.UTF_8)?.size?.toLong() ?: 0L,
+                                        ))
+                                    }
                                     cfg.optBoolean("spacer", false) -> Unit
                                     else -> add(com.eumeter.ui.cabinet.DrawerListItem(
-                                        "panel:${pwm.panel.id}", com.eumeter.ui.cabinet.DrawerListItem.Kind.PANEL,
-                                        pwm.liveMetrics().firstOrNull()?.label() ?: cfg.optString("panelName", "Panel"),
-                                        if (pwm.liveMetrics().size > 1) "${pwm.liveMetrics().size} metrics" else "",
+                                        key = "panel:${pwm.panel.id}", kind = com.eumeter.ui.cabinet.DrawerListItem.Kind.PANEL,
+                                        name = pwm.liveMetrics().firstOrNull()?.label() ?: cfg.optString("panelName", "Panel"),
+                                        detail = if (pwm.liveMetrics().size > 1) "${pwm.liveMetrics().size} metrics" else "metric",
+                                        modifiedAt = pwm.liveMetrics().mapNotNull { pwm.latestEntries[it.id]?.timestamp }.maxOrNull(),
                                     ))
                                 }
                             }
                             drawerFiles.forEach { f ->
                                 add(com.eumeter.ui.cabinet.DrawerListItem(
-                                    "file:${f.name}", com.eumeter.ui.cabinet.DrawerListItem.Kind.FILE, f.name,
-                                    if (f.size < 1024) "${f.size} B" else "${f.size / 1024} KB",
+                                    key = "file:${f.name}", kind = com.eumeter.ui.cabinet.DrawerListItem.Kind.FILE,
+                                    name = f.name,
+                                    detail = f.name.substringAfterLast('.', "").lowercase().ifBlank { "file" },
+                                    modifiedAt = f.file.lastModified().takeIf { it > 0L },
+                                    openedAt = cabinetOpened["file:${f.file.absolutePath}"],
+                                    sizeBytes = f.size,
                                 ))
                             }
+                        },
+                        sort = cabinetSort.first,
+                        ascending = cabinetSort.second,
+                        onSortChange = { col, asc ->
+                            cabinetSort = col to asc
+                            com.eumeter.desktop.store.Prefs.setCabinetSort(col, asc)
                         },
                         onOpen = { item ->
                             when (item.kind) {
@@ -835,8 +1225,10 @@ fun LayoutGridScreen(
                                         roomUidById[rid]?.let { onEnterRoom(it, doorInfo[rid]?.name ?: "room") }
                                     }
                                 com.eumeter.ui.cabinet.DrawerListItem.Kind.FILE ->
-                                    drawerFiles.firstOrNull { "file:" + it.name == item.key }
-                                        ?.let { com.eumeter.desktop.store.CabinetFiles.openExternally(it.file) }
+                                    drawerFiles.firstOrNull { "file:" + it.name == item.key }?.let {
+                                        markOpened("file:${it.file.absolutePath}")
+                                        com.eumeter.desktop.store.CabinetFiles.openExternally(it.file)
+                                    }
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
@@ -881,6 +1273,9 @@ fun LayoutGridScreen(
                                     },
                                     onOpenNote = { metricId ->
                                         metricUidById[metricId]?.let(onOpenNote)
+                                    },
+                                    onOpenReminders = { metricId ->
+                                        metricUidById[metricId]?.let { reminderManagerUid = it }
                                     },
                                     onViewRoomData = { roomId ->
                                         roomUidById[roomId]?.let(onViewRoomData)
@@ -986,6 +1381,10 @@ fun LayoutGridScreen(
                                             onOpenNote = { metricId ->
                                                 metricUidById[metricId]?.let(onOpenNote)
                                             },
+                                            onOpenReminders = { metricId ->
+                                                accessStack = emptyList()
+                                                metricUidById[metricId]?.let { reminderManagerUid = it }
+                                            },
                                             onSliderActivate = { metricId, value, min, max, isInteger, unit ->
                                                 slider = SliderState(metricId, value, min, max, isInteger, unit)
                                             },
@@ -1025,6 +1424,10 @@ fun LayoutGridScreen(
                                             },
                                             onOpenNote = { metricId ->
                                                 metricUidById[metricId]?.let(onOpenNote)
+                                            },
+                                            onOpenReminders = { metricId ->
+                                                accessStack = emptyList()
+                                                metricUidById[metricId]?.let { reminderManagerUid = it }
                                             },
                                             onSliderActivate = { metricId, value, min, max, isInteger, unit ->
                                                 slider = SliderState(metricId, value, min, max, isInteger, unit)
@@ -1355,6 +1758,8 @@ internal fun HomePanel(
     doorInfo: Map<Long, com.eumeter.ui.model.RoomDoorInfo>,
     onEnterRoom: (roomId: Long) -> Unit = {},
     onOpenNote: (metricId: Long) -> Unit = {},
+    /** A tap on a reminder panel: its manager, the set behind the door. */
+    onOpenReminders: (metricId: Long) -> Unit = {},
     onViewRoomData: (roomId: Long) -> Unit = {},
     onSliderActivate: (metricId: Long, value: Float, min: Float, max: Float, isInteger: Boolean, unit: String) -> Unit =
         { _, _, _, _, _, _ -> },
@@ -1393,7 +1798,7 @@ internal fun HomePanel(
     /** Row for a metric id, so a capture can be stamped against its uid. */
     fun rowOf(metricId: Long): JSONObject? =
         store.rows(com.eumeter.desktop.model.T.METRICS)
-            .firstOrNull { it.optLong("id") == metricId }
+            .firstOrNull { it.renderId == metricId }
 
     PanelCard(
         panelWithMetrics = visible,
@@ -1566,6 +1971,8 @@ internal fun HomePanel(
         onTakeSurvey = onTakeSurvey,
         // Standing notes and to-do lists open their editor, as on the phone.
         onOpenNote = onOpenNote,
+        // A reminder panel opens its manager, as on the phone.
+        onOpenReminders = onOpenReminders,
         // Ticking a task from the panel is a real edit, not a shortcut to the
         // editor: flip the line in place and append the result as a new
         // version. Ancestry matters — without a parent this version would be a
@@ -1657,89 +2064,6 @@ internal fun timeAwareGreeting(dayChangeTime: String = "04:00"): String {
 internal fun todayDateString(): String =
     java.text.SimpleDateFormat("EEEE d MMMM", java.util.Locale.getDefault())
         .format(java.util.Date())
-
-/**
- * Make a metric: a name and how it is captured.
- *
- * Only the two things a metric cannot exist without. Everything else —
- * goals, colours, periods, panels — is configured where it is explained,
- * rather than turned into a wizard here that would be a second, diverging
- * way to define the same thing.
- */
-@Composable
-private fun NewMetricDialog(
-    onDismiss: () -> Unit,
-    onCreate: (name: String, inputType: String, unit: String?) -> Unit,
-) {
-    var name by remember { mutableStateOf("") }
-    var unit by remember { mutableStateOf("") }
-    var type by remember { mutableStateOf("NUMERIC") }
-    val types = listOf(
-        "NUMERIC" to "Number",
-        "INTEGER" to "Whole number",
-        "BOOLEAN" to "Yes / No",
-        "STRING" to "Text",
-        "MULTIPLE_CHOICE" to "Multiple choice",
-        "NOTE" to "Standing note",
-        "TODO" to "To-do list",
-        "DURATION" to "Duration",
-    )
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("New metric") },
-        text = {
-            Column(
-                Modifier
-                    .heightIn(max = 420.dp)
-                    .verticalScroll(rememberScrollState()),
-            ) {
-                androidx.compose.material3.OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("name") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    "how it is captured",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(4.dp))
-                androidx.compose.foundation.lazy.LazyRow(
-                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
-                ) {
-                    items(types, key = { it.first }) { (value, label) ->
-                        FilterChip(
-                            selected = type == value,
-                            onClick = { type = value },
-                            label = { Text(label) },
-                        )
-                    }
-                }
-                if (type == "NUMERIC" || type == "INTEGER" || type == "DURATION") {
-                    Spacer(Modifier.height(10.dp))
-                    androidx.compose.material3.OutlinedTextField(
-                        value = unit,
-                        onValueChange = { unit = it },
-                        label = { Text("unit (optional)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = name.isNotBlank(),
-                onClick = { onCreate(name.trim(), type, unit.ifBlank { null }) },
-            ) { Text("Create") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
-}
-
 
 /**
  * The last few things recorded, newest first, each still undoable.

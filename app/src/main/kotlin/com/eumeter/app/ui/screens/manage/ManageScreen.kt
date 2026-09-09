@@ -598,92 +598,23 @@ fun MetricDetailScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+// SegmentedSelector / TimePickerField / AlarmScheduleFields live in
+// :ui-core (ui/time/ScheduleFields.kt) so the reminder manager and the
+// desktop editor draw the SAME controls; these names stay for the callers.
 @Composable
 internal fun <T> SegmentedSelector(
     label   : String?,
     options : List<Pair<T, String>>,
     selected: T,
     onSelect: (T) -> Unit,
-) {
-    if (label != null) {
-        Text(label, style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(4.dp))
-    }
-    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-        options.forEachIndexed { i, (value, text) ->
-            SegmentedButton(
-                selected = selected == value,
-                onClick  = { onSelect(value) },
-                shape    = SegmentedButtonDefaults.itemShape(index = i, count = options.size),
-                // Never let a long label bulge the row into multiple lines.
-                label    = { Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            )
-        }
-    }
-    Spacer(Modifier.height(8.dp))
-}
+) = com.eumeter.ui.time.SegmentedSelector(label, options, selected, onSelect)
 
-/**
- * Time-of-day field in the app's gesture language: tap the time to open a
- * DRAG dial (Material's clock face — drag and release), with a toggle to
- * type instead for those who prefer taps.
- */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun TimePickerField(
     label   : String?,
     value   : String,          // "HH:mm"
     onChange: (String) -> Unit,
-) {
-    var open by remember { mutableStateOf(false) }
-    Row(
-        modifier          = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (label != null) {
-            Text(label, style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Spacer(Modifier.weight(1f))
-        TextButton(onClick = { open = true }) {
-            Text(
-                text  = value.ifBlank { "--:--" },
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.primary,
-            )
-        }
-    }
-    if (open) {
-        val parts = value.split(":")
-        val pickerState = androidx.compose.material3.rememberTimePickerState(
-            initialHour   = parts.getOrNull(0)?.toIntOrNull()?.coerceIn(0, 23) ?: 8,
-            initialMinute = parts.getOrNull(1)?.toIntOrNull()?.coerceIn(0, 59) ?: 0,
-            is24Hour      = true,
-        )
-        var typeMode by remember { mutableStateOf(false) }
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { open = false },
-            text             = {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    if (typeMode) androidx.compose.material3.TimeInput(state = pickerState)
-                    else          androidx.compose.material3.TimePicker(state = pickerState)
-                    TextButton(onClick = { typeMode = !typeMode }) {
-                        Text(if (typeMode) "Use dial" else "Type instead")
-                    }
-                }
-            },
-            confirmButton    = {
-                TextButton(onClick = {
-                    onChange("%02d:%02d".format(pickerState.hour, pickerState.minute))
-                    open = false
-                }) { Text("OK") }
-            },
-            dismissButton    = { TextButton(onClick = { open = false }) { Text("Cancel") } },
-        )
-    }
-}
+) = com.eumeter.ui.time.TimePickerField(label, value, onChange)
 
 /**
  * Quiet entry point for goal configuration: goals are always available but
@@ -911,7 +842,24 @@ internal fun ReminderTypeFields(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     Spacer(Modifier.height(8.dp))
-    state.reminderItems.forEachIndexed { index, item ->
+    // BOTH kinds are valid: ONE reminder (the panel is it — a one-off or a
+    // cycle, tap to arm) or a MANAGER (a set behind one door, tap to open).
+    val single = state.reminderMode != "manager"
+    SegmentedSelector(
+        label    = "Kind",
+        options  = listOf("single" to "Single reminder", "manager" to "Reminder manager"),
+        selected = if (single) "single" else "manager",
+        onSelect = { onUpdate { copy(reminderMode = it, reminderItems = reminderItems.ifEmpty { listOf(com.eumeter.ui.util.ReminderEditItem()) }) } },
+    )
+    Text(
+        text  = if (single) "The panel is this one reminder — tap it to arm or disarm; long-press to edit."
+                else "The panel is the door to a set — tap it to open the manager and add, edit or arm each reminder.",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+    )
+    Spacer(Modifier.height(8.dp))
+    val shown = if (single) state.reminderItems.take(1) else state.reminderItems
+    shown.forEachIndexed { index, item ->
         fun updateItem(
             block: com.eumeter.ui.util.ReminderEditItem.() -> com.eumeter.ui.util.ReminderEditItem,
         ) {
@@ -927,7 +875,7 @@ internal fun ReminderTypeFields(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text  = if (state.reminderItems.size > 1) "Reminder ${index + 1}" else "Reminds",
+                text  = if (shown.size > 1) "Reminder ${index + 1}" else "Reminds",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -936,7 +884,7 @@ internal fun ReminderTypeFields(
                 checked         = item.armed,
                 onCheckedChange = { on -> updateItem { copy(armed = on) } },
             )
-            IconButton(onClick = {
+            if (!single) IconButton(onClick = {
                 onUpdate { copy(reminderItems = reminderItems.toMutableList().also { it.removeAt(index) }) }
             }) {
                 Icon(Icons.Outlined.Close, contentDescription = "Remove reminder")
@@ -955,7 +903,7 @@ internal fun ReminderTypeFields(
         }
         Spacer(Modifier.height(12.dp))
     }
-    FilledTonalButton(
+    if (!single) FilledTonalButton(
         onClick = { onUpdate { copy(reminderItems = reminderItems + com.eumeter.ui.util.ReminderEditItem()) } },
     ) {
         Icon(Icons.Outlined.Add, contentDescription = null)
@@ -964,128 +912,12 @@ internal fun ReminderTypeFields(
     }
 }
 
-/**
- * ONE schedule editor for everything that fires at times: alarm rings and
- * reminder nudges share the once/daily/weekly/monthly/interval vocabulary,
- * so they share this. [verb] keeps the captions honest per host ("rings"
- * vs "reminds").
- */
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun AlarmScheduleFields(
     item      : com.eumeter.ui.util.AlarmEditItem,
     verb      : String,
     updateItem: (com.eumeter.ui.util.AlarmEditItem.() -> com.eumeter.ui.util.AlarmEditItem) -> Unit,
-) {
-    SegmentedSelector(
-        label    = null,
-        options  = listOf("once" to "Once", "daily" to "Daily", "weekly" to "Weekly", "monthly" to "Monthly", "interval" to "Interval"),
-        selected = item.type,
-        onSelect = { t -> updateItem { copy(type = t) } },
-    )
-    if (item.type == "once") {
-        Text(
-            text  = "${verb.replaceFirstChar { it.uppercase() }} at the next occurrence, then switches off — tap the panel to arm it again.",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-        )
-    }
-    if (item.type == "interval") {
-        OutlinedTextField(
-            value         = item.everyValue,
-            onValueChange = { v -> updateItem { copy(everyValue = v) } },
-            label         = { Text("Every") },
-            singleLine    = true,
-            modifier      = Modifier.fillMaxWidth(),
-        )
-        Spacer(Modifier.height(6.dp))
-        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-            listOf("minutes" to "Min", "hours" to "Hours", "days" to "Days", "weeks" to "Weeks")
-                .forEachIndexed { i, (v, lbl) ->
-                    SegmentedButton(
-                        selected = item.everyUnit == v,
-                        onClick  = { updateItem { copy(everyUnit = v) } },
-                        shape    = SegmentedButtonDefaults.itemShape(index = i, count = 4),
-                        label    = { Text(lbl) },
-                    )
-                }
-        }
-        if (item.everyUnit == "days" || item.everyUnit == "weeks") {
-            Spacer(Modifier.height(6.dp))
-            TimePickerField(
-                label    = "At time",
-                value    = item.time,
-                onChange = { v -> updateItem { copy(time = v) } },
-            )
-        }
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text  = if (item.everyUnit == "days" || item.everyUnit == "weeks")
-                        "Every 2 days at 08:00, every 3 weeks — $verb at the set time on the repeating day."
-                    else
-                        "Repeats through the day from midnight — every 2 hours $verb at 02:00, 04:00, …",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    } else {
-        TimePickerField(
-            label    = "At time",
-            value    = item.time,
-            onChange = { v -> updateItem { copy(time = v) } },
-        )
-        if (item.type == "weekly") {
-            Spacer(Modifier.height(4.dp))
-            val weekDays = listOf(
-                "MON" to "Mo", "TUE" to "Tu", "WED" to "We", "THU" to "Th",
-                "FRI" to "Fr", "SAT" to "Sa", "SUN" to "Su"
-            )
-            MultiChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                weekDays.forEachIndexed { i, (value, lbl) ->
-                    SegmentedButton(
-                        checked         = value in item.weekdays,
-                        onCheckedChange = {
-                            updateItem {
-                                val newDays = if (value in weekdays)
-                                    (weekdays - value).ifEmpty { listOf(value) }
-                                else weekdays + value
-                                copy(weekdays = newDays)
-                            }
-                        },
-                        shape = SegmentedButtonDefaults.itemShape(index = i, count = weekDays.size),
-                        icon  = {},
-                        label = { Text(lbl) },
-                    )
-                }
-            }
-        }
-        if (item.type == "monthly") {
-            Spacer(Modifier.height(4.dp))
-            Text("Days", style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(4.dp))
-            androidx.compose.foundation.layout.FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalArrangement   = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                (1..31).forEach { day ->
-                    FilterChip(
-                        selected = day in item.daysOfMonth,
-                        onClick  = {
-                            updateItem {
-                                val newDays = if (day in daysOfMonth)
-                                    (daysOfMonth - day).ifEmpty { listOf(day) }
-                                else daysOfMonth + day
-                                copy(daysOfMonth = newDays)
-                            }
-                        },
-                        label    = { Text(day.toString()) },
-                    )
-                }
-            }
-        }
-    }
-}
+) = com.eumeter.ui.time.AlarmScheduleFields(item, verb, updateItem)
 
 /**
  * Type-specific fields for alarm metrics. Deliberately mirrors
@@ -2357,10 +2189,13 @@ internal fun MetricTypeFields(
             if (state.resetMode != "none") {
                 Spacer(Modifier.height(2.dp))
                 Text(
+                    // A reset IS a submit that happens on its own — one act,
+                    // two ways of asking for it — so the caption says so
+                    // rather than describing the same thing in other words.
                     text  = if (state.resetMode == "rolling")
-                        "If the note goes unedited for this long, its content is logged to history and the note clears."
+                        "If the note goes unedited for this long it submits itself: its content is logged to history and the note clears — the same as pressing Submit."
                     else
-                        "At each boundary the note's content is logged to history and the note clears.",
+                        "At each boundary the note submits itself: its content is logged to history and the note clears — the same as pressing Submit.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -2564,7 +2399,7 @@ internal fun MetricTypeFields(
         // Import a shared room DEFINITION from a file — name, colour, prompts;
         // never anyone's data. The file wins over the fields above.
         val importedRoom = state.roomImportCode.takeIf { it.isNotBlank() }
-            ?.let { com.eumeter.app.domain.RoomCodec.decode(it) }
+            ?.let { com.eumeter.ui.room.RoomCodec.decode(it) }
         val roomFileContext = androidx.compose.ui.platform.LocalContext.current
         val roomFilePicker = androidx.activity.compose.rememberLauncherForActivityResult(
             androidx.activity.result.contract.ActivityResultContracts.OpenDocument()

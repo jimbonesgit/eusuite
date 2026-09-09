@@ -64,7 +64,7 @@ import com.eumeter.app.data.local.entity.TagEntity
         SyncHistoryEntity::class,
         DrawerEntity::class,
     ],
-    version = 37,
+    version = 38,
     exportSchema = true,
 )
 abstract class EumeterDatabase : RoomDatabase() {
@@ -609,6 +609,18 @@ val MIGRATION_31_32 = object : Migration(31, 32) {
                 "`writerId` TEXT NOT NULL)",
         )
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_sync_history_uid` ON `sync_history` (`uid`)")
+    }
+}
+
+val MIGRATION_37_38 = object : Migration(37, 38) {
+    // SURVEY QUESTIONS GET A TOMBSTONE. Removing a question from a survey
+    // was a hard DELETE (cascading its answers) — the one synced table
+    // without deletedAt. The merge keeps every row ever backed up, so the
+    // next pull re-inserted the question with its old stamp, and its
+    // answers came back with it; remove, sync, repeat. Nothing moves here;
+    // existing rows stay live (NULL).
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `questions` ADD COLUMN `deletedAt` INTEGER")
     }
 }
 

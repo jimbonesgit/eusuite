@@ -47,10 +47,9 @@ class BackupViewModel @Inject constructor(
      * the default the sync button means.
      */
     fun requestQuickSync() {
-        // force on both halves: a press means now, whatever an automatic
-        // push or pull happened a moment ago.
-        quickPush.request("sync-button", force = true)
-        quickPush.requestPull("sync-button", force = true)
+        // Push, THEN pull, as one ordered exchange — see requestSync for
+        // why the two were not fired side by side any more.
+        quickPush.requestSync("sync-button")
     }
 
     fun acknowledge() = runner.acknowledge()

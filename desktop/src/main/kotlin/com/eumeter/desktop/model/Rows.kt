@@ -25,6 +25,27 @@ val JSONObject.isLive: Boolean get() = isNull("deletedAt") || !has("deletedAt")
 
 val JSONObject.rowUid: String get() = optString("uid")
 
+/**
+ * THE ID A METRIC RENDERS UNDER — derived from its uid, never its row id.
+ *
+ * Numeric ids are per-device: the desktop mints max+1 and so does the
+ * phone's autoincrement, so a metric created on each side between syncs
+ * gets the SAME id under two uids, and :ui-core (which keys everything by
+ * Long id) pooled their entries and opened the wrong note from a panel.
+ * Worse, the phone re-exports a desktop metric under ITS local id, and a
+ * tie on stamps let that copy flip the desktop's own id under its feet.
+ * The uid is the identity; 60 bits of it make a Long that is stable across
+ * revisions and devices. Rows without a uid fall back to their id.
+ */
+val JSONObject.renderId: Long
+    get() {
+        val uid = optString("uid")
+        if (uid.length >= 15) {
+            uid.take(15).toLongOrNull(16)?.let { if (it > 0L) return it }
+        }
+        return optLong("id")
+    }
+
 val JSONObject.timestampMs: Long get() = lngOrNull("timestamp") ?: 0L
 
 /** Local wall time AT THE RECORDED OFFSET when known — same honesty rule as

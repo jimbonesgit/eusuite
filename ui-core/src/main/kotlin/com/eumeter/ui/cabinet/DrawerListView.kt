@@ -1,88 +1,301 @@
 package com.eumeter.ui.cabinet
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 
-/** One row of the classic view (FILING_CABINET_SPEC.md §8). */
+/**
+ * One row of the classic view (FILING_CABINET_SPEC.md §8): "name /
+ * modified / size, sort by any, drawers first". A file-manager row — the
+ * host fills in whatever attributes it knows; nulls render as "—".
+ */
 data class DrawerListItem(
     val key: String,
     val kind: Kind,
     val name: String,
+    /** The kind column's text: "note", "to-do", "room", "2 metrics", "pdf"… */
     val detail: String = "",
+    /** When its content last changed — a note's latest version, a drawer's
+     *  own row, a file's mtime. */
+    val modifiedAt: Long? = null,
+    /** When THIS device last opened it — device-local, never in the record. */
+    val openedAt: Long? = null,
+    /** Notes: the length of their text; files: bytes on disk. */
+    val sizeBytes: Long? = null,
+    /** Drawers and cabinets: what they hold. */
+    val count: Int? = null,
 ) {
     enum class Kind { CABINET, DRAWER, NOTE, PANEL, FILE }
+
+    val isFolder: Boolean get() = kind == Kind.CABINET || kind == Kind.DRAWER
+}
+
+/** The attributes a classic view can be sorted by — one per column. */
+enum class DrawerSort(val label: String) {
+    NAME("Name"), KIND("Kind"), MODIFIED("Modified"), OPENED("Opened"), SIZE("Size");
+
+    companion object {
+        fun fromName(name: String?): DrawerSort = entries.firstOrNull { it.name == name } ?: NAME
+    }
+}
+
+/** Drawers first (the spec), then the chosen attribute, name as the tie-break. */
+fun sortDrawerItems(items: List<DrawerListItem>, sort: DrawerSort, ascending: Boolean): List<DrawerListItem> {
+    val kindOrder = listOf(
+        DrawerListItem.Kind.CABINET, DrawerListItem.Kind.DRAWER, DrawerListItem.Kind.NOTE,
+        DrawerListItem.Kind.PANEL, DrawerListItem.Kind.FILE,
+    )
+    fun sizeKey(it: DrawerListItem): Long = it.sizeBytes ?: it.count?.toLong() ?: -1L
+    val attribute: Comparator<DrawerListItem> = when (sort) {
+        DrawerSort.NAME     -> compareBy { it.name.lowercase() }
+        DrawerSort.KIND     -> compareBy({ kindOrder.indexOf(it.kind) }, { it.detail.lowercase() })
+        DrawerSort.MODIFIED -> compareBy { it.modifiedAt ?: Long.MIN_VALUE }
+        DrawerSort.OPENED   -> compareBy { it.openedAt ?: Long.MIN_VALUE }
+        DrawerSort.SIZE     -> compareBy { sizeKey(it) }
+    }
+    val directed = if (ascending) attribute else attribute.reversed()
+    return items.sortedWith(
+        compareBy<DrawerListItem> { if (it.isFolder) 0 else 1 }
+            .then(directed)
+            .thenBy { it.name.lowercase() },
+    )
 }
 
 /**
  * The CLASSIC view of a drawer surface: the same items as the grid — doors,
- * notes, other panels, then the folder's own files — as a sorted list.
- * Shared by both platforms; the host builds the items and handles taps.
+ * notes, other panels, then the folder's own files — as a sortable list.
+ * Wide enough, it lays out as columns under a clickable header (a file
+ * manager); narrower, the attributes fold under the name and the header
+ * becomes a row of sort chips. Shared by both platforms; the host builds
+ * the items, remembers the sort, and handles taps.
  */
 @Composable
 fun DrawerListView(
     items: List<DrawerListItem>,
     onOpen: (DrawerListItem) -> Unit,
     modifier: Modifier = Modifier,
+    sort: DrawerSort = DrawerSort.NAME,
+    ascending: Boolean = true,
+    onSortChange: (DrawerSort, Boolean) -> Unit = { _, _ -> },
 ) {
-    val order = listOf(
-        DrawerListItem.Kind.CABINET, DrawerListItem.Kind.DRAWER, DrawerListItem.Kind.NOTE,
-        DrawerListItem.Kind.PANEL, DrawerListItem.Kind.FILE,
-    )
-    val sorted = items.sortedWith(compareBy({ order.indexOf(it.kind) }, { it.name.lowercase() }))
-    Column(modifier.fillMaxWidth()) {
-        if (sorted.isEmpty()) {
-            Text(
-                "Nothing here yet.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(12.dp),
-            )
-        }
-        sorted.forEach { item ->
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onOpen(item) }
-                    .padding(horizontal = 8.dp, vertical = 10.dp),
-            ) {
+    val sorted = remember(items, sort, ascending) { sortDrawerItems(items, sort, ascending) }
+    fun pick(column: DrawerSort) {
+        // Clicking the active column flips its direction; a new column
+        // starts the way a file manager does — names A→Z, dates newest first.
+        if (column == sort) onSortChange(column, !ascending)
+        else onSortChange(column, column == DrawerSort.NAME || column == DrawerSort.KIND)
+    }
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val wide = maxWidth >= 560.dp
+        Column(Modifier.fillMaxWidth()) {
+            if (wide) {
+                ColumnHeader(sort, ascending, ::pick)
+            } else {
+                SortChips(sort, ascending, ::pick)
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+            if (sorted.isEmpty()) {
                 Text(
-                    text = when (item.kind) {
-                        DrawerListItem.Kind.CABINET -> "▣"
-                        DrawerListItem.Kind.DRAWER -> "▭"
-                        DrawerListItem.Kind.NOTE -> "≡"
-                        DrawerListItem.Kind.PANEL -> "◫"
-                        DrawerListItem.Kind.FILE -> "◌"
-                    },
-                    style = MaterialTheme.typography.bodyLarge,
+                    "Nothing here yet.",
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(12.dp),
                 )
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(item.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (item.detail.isNotBlank()) {
+            }
+            sorted.forEach { item ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpen(item) }
+                        .padding(horizontal = 8.dp, vertical = 10.dp),
+                ) {
+                    Text(
+                        text = glyphFor(item.kind),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    if (wide) {
                         Text(
-                            item.detail, style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            item.name, style = MaterialTheme.typography.bodyLarge,
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
                         )
+                        Cell(item.detail, KIND_W)
+                        Cell(formatListDate(item.modifiedAt), DATE_W)
+                        Cell(formatListDate(item.openedAt), DATE_W)
+                        Cell(sizeText(item), SIZE_W, alignEnd = true)
+                    } else {
+                        Column(Modifier.weight(1f)) {
+                            Text(item.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                text = listOfNotNull(
+                                    item.detail.takeIf { it.isNotBlank() },
+                                    item.modifiedAt?.let { "edited " + formatListDate(it) },
+                                    item.openedAt?.let { "opened " + formatListDate(it) },
+                                    sizeText(item).takeIf { it != "—" },
+                                ).joinToString(" · "),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
         }
+    }
+}
+
+private val KIND_W = 76.dp
+private val DATE_W = 104.dp
+private val SIZE_W = 72.dp
+
+@Composable
+private fun Cell(text: String, width: androidx.compose.ui.unit.Dp, alignEnd: Boolean = false) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1, overflow = TextOverflow.Ellipsis,
+        textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
+        modifier = Modifier.width(width).padding(start = 8.dp),
+    )
+}
+
+@Composable
+private fun ColumnHeader(sort: DrawerSort, ascending: Boolean, onPick: (DrawerSort) -> Unit) {
+    @Composable
+    fun Head(column: DrawerSort, modifier: Modifier, alignEnd: Boolean = false) {
+        val active = column == sort
+        Text(
+            text = column.label + if (active) (if (ascending) " ▲" else " ▼") else "",
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
+            maxLines = 1,
+            modifier = modifier.clickable { onPick(column) }.padding(vertical = 6.dp),
+        )
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+    ) {
+        // The glyph column's width, so the header lines up with the rows.
+        Spacer(Modifier.width(26.dp))
+        Head(DrawerSort.NAME, Modifier.weight(1f))
+        Head(DrawerSort.KIND, Modifier.width(KIND_W).padding(start = 8.dp))
+        Head(DrawerSort.MODIFIED, Modifier.width(DATE_W).padding(start = 8.dp))
+        Head(DrawerSort.OPENED, Modifier.width(DATE_W).padding(start = 8.dp))
+        Head(DrawerSort.SIZE, Modifier.width(SIZE_W).padding(start = 8.dp), alignEnd = true)
+    }
+}
+
+@Composable
+private fun SortChips(sort: DrawerSort, ascending: Boolean, onPick: (DrawerSort) -> Unit) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp).horizontalScroll(rememberScrollState()),
+    ) {
+        Text(
+            "Sort", style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        DrawerSort.entries.forEach { column ->
+            val active = column == sort
+            FilterChip(
+                selected = active,
+                onClick = { onPick(column) },
+                label = { Text(column.label + if (active) (if (ascending) " ▲" else " ▼") else "") },
+            )
+        }
+    }
+}
+
+private fun glyphFor(kind: DrawerListItem.Kind): String = when (kind) {
+    DrawerListItem.Kind.CABINET -> "▣"
+    DrawerListItem.Kind.DRAWER -> "▭"
+    DrawerListItem.Kind.NOTE -> "≡"
+    DrawerListItem.Kind.PANEL -> "◫"
+    DrawerListItem.Kind.FILE -> "◌"
+}
+
+private fun sizeText(item: DrawerListItem): String = when {
+    item.sizeBytes != null -> humanListSize(item.sizeBytes)
+    item.count != null -> when (item.count) { 0 -> "empty"; 1 -> "1 item"; else -> "${item.count} items" }
+    else -> "—"
+}
+
+/** "512 B" / "12 KB" / "1.3 MB" — the same shape on both platforms. */
+fun humanListSize(bytes: Long): String = when {
+    bytes < 1024 -> "$bytes B"
+    bytes < 1024 * 1024 -> "${bytes / 1024} KB"
+    else -> String.format(Locale.ROOT, "%.1f MB", bytes / (1024.0 * 1024.0))
+}
+
+/** Compact file-manager dates: "14:02" today, "Yesterday", "3 Sep", "3 Sep 2025". */
+fun formatListDate(at: Long?, now: Long = System.currentTimeMillis()): String {
+    if (at == null || at <= 0L) return "—"
+    val cal = Calendar.getInstance().apply { timeInMillis = at }
+    val today = Calendar.getInstance().apply { timeInMillis = now }
+    val sameDay = cal.get(Calendar.YEAR) == today.get(Calendar.YEAR) &&
+        cal.get(Calendar.DAY_OF_YEAR) == today.get(Calendar.DAY_OF_YEAR)
+    if (sameDay) return SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(at))
+    val yesterday = (today.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -1) }
+    if (cal.get(Calendar.YEAR) == yesterday.get(Calendar.YEAR) &&
+        cal.get(Calendar.DAY_OF_YEAR) == yesterday.get(Calendar.DAY_OF_YEAR)
+    ) return "Yesterday"
+    val pattern = if (cal.get(Calendar.YEAR) == today.get(Calendar.YEAR)) "d MMM" else "d MMM yyyy"
+    return SimpleDateFormat(pattern, Locale.getDefault()).format(Date(at))
+}
+
+/**
+ * The device-local "last opened" ledger behind the Opened column: a small
+ * JSON object of item key → epoch ms, kept in each platform's preferences
+ * (never the record — when YOU opened something is not a fact about it).
+ * Capped so it can't grow without bound.
+ */
+object OpenedLedger {
+    private const val CAP = 400
+
+    fun parse(json: String?): Map<String, Long> {
+        if (json.isNullOrBlank()) return emptyMap()
+        val o = runCatching { org.json.JSONObject(json) }.getOrNull() ?: return emptyMap()
+        return o.keys().asSequence().associateWith { o.optLong(it) }.filterValues { it > 0L }
+    }
+
+    fun withOpened(json: String?, key: String, at: Long = System.currentTimeMillis()): String {
+        val next = parse(json).toMutableMap()
+        next[key] = at
+        val trimmed = if (next.size > CAP) next.entries.sortedByDescending { it.value }.take(CAP).associate { it.key to it.value } else next
+        return org.json.JSONObject(trimmed as Map<*, *>).toString()
     }
 }

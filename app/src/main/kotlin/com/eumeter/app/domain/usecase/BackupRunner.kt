@@ -41,6 +41,10 @@ class BackupRunner @Inject constructor(
     @Volatile
     private var pending: String? = null
 
+    // Synchronised: the receiver (main thread) and the worker (IO) both
+    // start runs, and an unlocked check-then-set let two starts launch
+    // two runs — the second's pending request overwriting the first's.
+    @Synchronized
     fun start(trigger: String, queueIfBusy: Boolean = false) {
         if (_state.value is State.Running) {
             if (queueIfBusy) pending = trigger

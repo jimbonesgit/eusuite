@@ -85,6 +85,9 @@ internal fun EditGridPane(
     /** The \u2715 pill. The caller decides whether removal needs a confirm
      *  (a shared room's door does — the phone asks too). */
     onRemove: (panelId: Long) -> Unit,
+    /** The gear pill (top-left, as on the phone): the panel's settings — a
+     *  single metric's editor, a compound's panel settings, a door's own. */
+    onOpenSettings: (panelId: Long) -> Unit = {},
     onExit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -196,11 +199,25 @@ internal fun EditGridPane(
                             val localY = dy - tileY
                             val pillW = minOf(pillPx, tileW / 2f)
                             val pillH = minOf(pillPx, tileH / 2f)
+                            val inSettings = localX < pillW && localY < pillH
                             val inRemove = localX > tileW - pillW && localY < pillH
                             val inResize = localX > tileW - pillW && localY > tileH - pillH
                             down.consume()
 
                             when {
+                                inSettings -> {
+                                    var click = true
+                                    while (true) {
+                                        val ev = awaitPointerEvent()
+                                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                        ch.consume()
+                                        if ((ch.position - down.position).getDistance() > tapSlopPx) click = false
+                                        if (!ch.pressed) {
+                                            if (click) onOpenSettings(p.id)
+                                            break
+                                        }
+                                    }
+                                }
                                 inRemove -> {
                                     var click = true
                                     while (true) {
@@ -399,6 +416,13 @@ internal fun EditGridPane(
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.align(Alignment.Center).padding(4.dp),
+                            )
+                            // ⚙ settings — top-left pill, as on the phone.
+                            Text(
+                                "⚙",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.align(Alignment.TopStart).padding(6.dp),
                             )
                             // ✕ remove — top-right pill, as on the phone.
                             Text(

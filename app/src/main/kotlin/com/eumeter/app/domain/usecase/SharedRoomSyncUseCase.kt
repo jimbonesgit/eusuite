@@ -233,11 +233,13 @@ class SharedRoomSyncUseCase @Inject constructor(
             ?: return RoomIngestResult(0, guarded.rejected, 0, false, "ingest failed")
 
         if (r.newRoomIds.isNotEmpty()) runCatching { repairMissingDoors(r.newRoomIds) }
-        runCatching { repairCabinets(newDrawerIds = r.newDrawerIds) }
 
         // Interior placement (§10.4): metrics that just arrived through THIS
         // room go into this room's grid, before the archive invariant could
-        // home-place them.
+        // home-place them — and BEFORE the cabinet repair, which files any
+        // unfiled note by the panels it owns: run first, it saw a note with
+        // no panel at all and filed it in the HOME cabinet, and the room's
+        // note walked into the personal record.
         var placed = 0
         val roomIdNow = roomDao.getAllRoomsForBackup()
             .firstOrNull { it.uid == roomUid && it.deletedAt == null }?.id
@@ -247,6 +249,7 @@ class SharedRoomSyncUseCase @Inject constructor(
                 .map { it.id }
             placed = placeInRoomInterior(roomIdNow, arrivedIds)
         }
+        runCatching { repairCabinets(newDrawerIds = r.newDrawerIds) }
 
         // Writers registry from the room record — the attribution map for
         // "who recorded this" (userName · device). Own rows are skipped:

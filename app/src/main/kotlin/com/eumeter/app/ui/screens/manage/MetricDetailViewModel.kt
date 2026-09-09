@@ -333,6 +333,7 @@ class MetricDetailViewModel @Inject constructor(
             timerSound            = if (effectiveInputType == Metric.InputType.DURATION) cfg.optString("timerSound", "none") else "none",
             alarmItems            = if (effectiveInputType == Metric.InputType.ALARM) com.eumeter.ui.util.parseAlarmEditItems(config) else emptyList(),
             reminderItems         = if (effectiveInputType == Metric.InputType.REMINDER) com.eumeter.ui.util.parseReminderEditItems(config) else emptyList(),
+            reminderMode          = com.eumeter.ui.time.reminderMode(config),
             alarmsOn              = cfg.optBoolean("alarmsOn", true),
             alarmMessage          = cfg.optString("alarmMessage", ""),
             alarmSound            = cfg.optString("alarmSound", ""),

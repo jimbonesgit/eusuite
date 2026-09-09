@@ -462,6 +462,18 @@ class SettingsDataStore @Inject constructor(
         }
     }
 
+    /** The panel grid as the QUICK PUSH last saw it — a cheap digest, so a
+     *  layout-only change (nothing in the stamped tables moved) still opens
+     *  the gate; the push then mints the layout stamp and journals it. */
+    private val quickLayoutSigKey = stringPreferencesKey("quick_layout_sig")
+
+    val quickLayoutSig: Flow<String?> = context.dataStore.data
+        .map { prefs -> prefs[quickLayoutSigKey] }
+
+    suspend fun setQuickLayoutSig(sig: String) {
+        context.dataStore.edit { it[quickLayoutSigKey] = sig }
+    }
+
     // ── Tutorial seen ─────────────────────────────────────────────────────
     // False until the first-launch tour is finished or skipped; replayable
     // from Settings regardless.
@@ -487,5 +499,41 @@ class SettingsDataStore @Inject constructor(
 
     suspend fun setDayChangeTime(time: String) {
         context.dataStore.edit { it[dayChangeTimeKey] = time }
+    }
+
+    // ── Cabinet classic view ──────────────────────────────────────────────
+    // FILING_CABINET_SPEC.md §8: "two views, one toggle, remembered per
+    // device". The last view you chose is the view every drawer opens in
+    // until you switch again; the sort column and direction travel with it.
+    // The opened ledger is device-local by nature — when YOU last opened a
+    // note is not a fact about the note.
+
+    private val cabinetListViewKey = booleanPreferencesKey("cabinet_list_view")
+    private val cabinetSortKey     = stringPreferencesKey("cabinet_sort")
+    private val cabinetOpenedKey   = stringPreferencesKey("cabinet_opened")
+
+    val cabinetListView: Flow<Boolean> = context.dataStore.data
+        .map { prefs -> prefs[cabinetListViewKey] ?: false }
+
+    suspend fun setCabinetListView(list: Boolean) {
+        context.dataStore.edit { it[cabinetListViewKey] = list }
+    }
+
+    /** "COLUMN:asc" / "COLUMN:desc" — the classic view's sort. */
+    val cabinetSort: Flow<String> = context.dataStore.data
+        .map { prefs -> prefs[cabinetSortKey] ?: "NAME:asc" }
+
+    suspend fun setCabinetSort(sort: String) {
+        context.dataStore.edit { it[cabinetSortKey] = sort }
+    }
+
+    /** JSON of list-item key → epoch ms last opened on this device. */
+    val cabinetOpened: Flow<String?> = context.dataStore.data
+        .map { prefs -> prefs[cabinetOpenedKey] }
+
+    suspend fun markCabinetOpened(key: String) {
+        context.dataStore.edit {
+            it[cabinetOpenedKey] = com.eumeter.ui.cabinet.OpenedLedger.withOpened(it[cabinetOpenedKey], key)
+        }
     }
 }

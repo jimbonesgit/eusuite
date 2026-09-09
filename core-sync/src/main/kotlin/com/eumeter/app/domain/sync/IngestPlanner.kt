@@ -131,16 +131,39 @@ object IngestPlanner {
                     continue
                 }
                 val legacyMatch = byLegacy[MergeCore.identityKey(row, keyFields)]
-                if (legacyMatch != null && legacyMatch.uid != uid &&
-                    legacyMatch.uid !in candidates && legacyMatch.id !in claimedLocalIds
-                ) {
-                    // Same logical row, two backfilled uids: adopt the smaller.
+                if (legacyMatch != null && legacyMatch.uid != uid && legacyMatch.uid.isNotBlank()) {
+                    // Same logical row, two backfilled uids — a TWIN. The
+                    // smaller uid is the survivor everywhere.
+                    //
+                    // The old guard (`legacyMatch.uid !in candidates`) meant
+                    // to say "the other side already knows our row as a
+                    // separate thing", but in the main folder the snapshot
+                    // ALWAYS carries our own rows back to us, so after the
+                    // first backup the guard failed for every twin and the
+                    // losing uid was INSERTED — a duplicate, minted afresh
+                    // on each cycle. A twin is never inserted: the smaller
+                    // uid is adopted onto the local row, the larger is
+                    // dropped here (the snapshot's retention keeps it, but
+                    // no device grows a second row).
+                    if (legacyMatch.id in claimedLocalIds) continue
                     claimedLocalIds += legacyMatch.id
                     val adopted = minOf(uid, legacyMatch.uid)
+                    // Newer content wins under the surviving uid; otherwise
+                    // only the identity moves (when ours is the larger).
                     if (MergeCore.stampOf(row) > legacyMatch.updatedAt) {
                         updates += Update(legacyMatch.id, adopted, row)
                     } else if (adopted != legacyMatch.uid) {
                         adoptions += Adopt(legacyMatch.id, adopted)
+                    }
+                    continue
+                }
+                if (legacyMatch != null && legacyMatch.uid.isBlank() && legacyMatch.id !in claimedLocalIds) {
+                    // A uid-less local row: give it this uid.
+                    claimedLocalIds += legacyMatch.id
+                    if (MergeCore.stampOf(row) > legacyMatch.updatedAt) {
+                        updates += Update(legacyMatch.id, uid, row)
+                    } else {
+                        adoptions += Adopt(legacyMatch.id, uid)
                     }
                     continue
                 }

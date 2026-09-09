@@ -32,7 +32,17 @@ class NoteEditorViewModel @Inject constructor(
     private val settings: com.eumeter.app.data.local.SettingsDataStore,
     private val syncCheck: com.eumeter.app.domain.usecase.SyncCheckUseCase,
     private val quickPush: com.eumeter.app.domain.usecase.QuickPushUseCase,
+    private val addWindowUseCase: com.eumeter.app.domain.usecase.AddWindowUseCase,
 ) : ViewModel() {
+
+    // ── Add a window (from the note itself) ─────────────────────────────
+    private val _windowDestinations = MutableStateFlow<List<com.eumeter.ui.cabinet.WindowDestination>?>(null)
+    val windowDestinations: StateFlow<List<com.eumeter.ui.cabinet.WindowDestination>?> = _windowDestinations.asStateFlow()
+    fun openAddWindow() { viewModelScope.launch { _windowDestinations.value = addWindowUseCase.destinations(metricId) } }
+    fun closeAddWindow() { _windowDestinations.value = null }
+    fun addWindow(key: String, onDone: (Boolean) -> Unit) {
+        viewModelScope.launch { onDone(addWindowUseCase.add(metricId, key)); _windowDestinations.value = null }
+    }
 
     /** A version of this note that arrived from another device and is NOT in
      *  the text on screen — a concurrent-edit fork (VersionGraph). Shown until

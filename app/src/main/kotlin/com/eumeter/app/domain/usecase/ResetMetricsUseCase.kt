@@ -140,6 +140,16 @@ class ResetMetricsUseCase @Inject constructor(
                         .resetUid(it, resetTs, boundaryOffsetMin)
                 }
             if (derivedUid != null && metricEntries.any { it.uid == derivedUid }) continue
+            // A RETIRED reset (resets switched off, then on again) is a
+            // tombstone under this very uid. Minting a second row with the
+            // same uid left two local rows for one identity — foreign
+            // updates then landed on whichever the export listed last.
+            // Bring the tombstone back instead.
+            val gone = derivedUid?.let { metricRepository.getEntryByUidIncludingDeleted(it) }
+            if (gone != null) {
+                metricRepository.restoreEntry(gone.id)
+                continue
+            }
 
             // DERIVED IDENTITY (see SyncStamp.resetUid). Every device works
             // out this same boundary from the same settings and writes its

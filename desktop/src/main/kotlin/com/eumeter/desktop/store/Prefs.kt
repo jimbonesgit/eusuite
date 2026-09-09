@@ -241,4 +241,41 @@ object Prefs {
         store(p)
     }
 
+    // ── Cabinet classic view (FILING_CABINET_SPEC.md §8) ─────────────────
+    // "Two views, one toggle, remembered per device": the last view chosen
+    // is the view every drawer opens in until it is switched again; the
+    // sort column and direction ride with it. The opened ledger is this
+    // machine's alone — when YOU opened a note is not a fact about it.
+
+    fun cabinetListView(): Boolean = load().getProperty("cabinetListView") == "true"
+
+    fun setCabinetListView(on: Boolean) {
+        val p = load()
+        p.setProperty("cabinetListView", on.toString())
+        store(p)
+    }
+
+    /** (column, ascending) — see com.eumeter.ui.cabinet.DrawerSort. */
+    fun cabinetSort(): Pair<com.eumeter.ui.cabinet.DrawerSort, Boolean> {
+        val raw = load().getProperty("cabinetSort") ?: "NAME:asc"
+        val parts = raw.split(":")
+        return com.eumeter.ui.cabinet.DrawerSort.fromName(parts.getOrNull(0)) to (parts.getOrNull(1) != "desc")
+    }
+
+    fun setCabinetSort(sort: com.eumeter.ui.cabinet.DrawerSort, ascending: Boolean) {
+        val p = load()
+        p.setProperty("cabinetSort", sort.name + ":" + (if (ascending) "asc" else "desc"))
+        store(p)
+    }
+
+    /** List-item key → epoch ms this machine last opened it. */
+    fun cabinetOpened(): Map<String, Long> =
+        com.eumeter.ui.cabinet.OpenedLedger.parse(load().getProperty("cabinetOpened"))
+
+    fun markCabinetOpened(key: String) {
+        val p = load()
+        p.setProperty("cabinetOpened", com.eumeter.ui.cabinet.OpenedLedger.withOpened(p.getProperty("cabinetOpened"), key))
+        store(p)
+    }
+
 }

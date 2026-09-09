@@ -391,6 +391,41 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
         store.counts().filterValues { it > 0 }.forEach { (table, n) ->
             Text("$table: $n", style = MaterialTheme.typography.bodySmall)
         }
+        // The one-time switch (FILING_CABINET_SPEC.md §5): a folder of
+        // markdown copied in as a new cabinet. It lives here, with the other
+        // record-level moves, rather than on the add menu — importing a
+        // vault is not adding a panel.
+        var importNote by remember { mutableStateOf<String?>(null) }
+        Spacer(Modifier.height(8.dp))
+        androidx.compose.material3.OutlinedButton(
+            onClick = {
+                scope.launch {
+                    val path = withContext(Dispatchers.IO) { pickFolderNative() } ?: return@launch
+                    importNote = "Importing…"
+                    val r = withContext(Dispatchers.IO) {
+                        runCatching {
+                            com.eumeter.desktop.store.CabinetFiles.importFolder(store, java.io.File(path), null)
+                        }
+                    }
+                    importNote = r.fold(
+                        { "Imported ${it.notes} notes, ${it.drawers} drawers, ${it.files} other files" +
+                            (if (it.skippedNotes > 0) " · ${it.skippedNotes} already here" else "") },
+                        { "Import failed: ${it.message}" },
+                    )
+                }
+            },
+            modifier = Modifier.handCursor(),
+        ) { Text("Import a folder of notes…") }
+        Text(
+            "Copy a vault or folder of markdown in as a new cabinet — every note filed where its folder was. " +
+                "One-time; the source is never touched.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        importNote?.let { note ->
+            Text(note, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         if (store.uidlessRows > 0) {
             Spacer(Modifier.height(8.dp))
             Text(
