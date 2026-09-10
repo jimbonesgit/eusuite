@@ -219,11 +219,11 @@ code is safe to send over anything.
 Both of you will appear under **Access** as `email · role`, and **Evict**
 removes someone without disturbing anyone else.
 
-> **Ignore the similarly-named buttons in eumeter.** Manage › Rooms has
-> **Share via folder…** and **Join a shared room (pick its folder)…** —
-> a separate manual mechanism for Syncthing, USB sticks and hand-managed
-> cloud folders. It has no invite codes and does not use eusync. If you are
-> following this guide, do all sharing and joining in eusync.
+> **eumeter has its own folder-based sharing — you do not need it here.**
+> Manage › Rooms offers **Share to a folder (no eusync)…** and **Join a
+> room from a folder (no eusync)…**, a manual mechanism for Syncthing, USB
+> sticks and hand-managed cloud folders. It has no invite codes. Following
+> this guide, do all sharing and joining in eusync.
 
 ---
 

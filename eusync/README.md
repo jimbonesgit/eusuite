@@ -75,10 +75,10 @@ of the final version:
   sign-in. The invite carries the URL and credentials, so it is a key:
   share it privately; expiry/revocation live at the server. Hosting a
   server room: eusync creates the room folder + a local mirror, then
-  in eumeter use **Manage → Rooms → "Share via folder…"** on your room and
+  in eumeter use **Manage → Rooms → "Share to a folder (no eusync)…"** on your room and
   pick the mirror — eumeter fills it, eusync carries it.
 - **Joiner = mirror** on both recipes: mirrored into your rooms folder,
-  linked in eumeter (Manage → Rooms → Join a shared room).
+  linked in eumeter (Manage → Rooms → "Join a room from a folder (no eusync)…").
 - **Carrying never depends on the screen.** Every sync — the gentle 6-hourly
   pass, eumeter's "just wrote, carry now" ping, and "Sync now" tapped by
   hand — runs as a WorkManager job, which holds a wakelock for the whole

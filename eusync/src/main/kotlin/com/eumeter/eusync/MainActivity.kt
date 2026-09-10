@@ -1268,7 +1268,7 @@ private fun EusyncApp(store: EusyncStore) {
                         ).uri.toString(),
                         hosting = true,
                         lastSyncNote = "now share this room INTO the mirror: eumeter \u2192 " +
-                            "Manage \u2192 Rooms \u2192 Share via folder \u2192 pick the mirror",
+                            "Manage \u2192 Rooms \u2192 Share to a folder \u2192 pick the mirror",
                         displayName = yourName,
                     )
                     store.putRoom(room)

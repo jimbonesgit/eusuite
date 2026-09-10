@@ -568,7 +568,7 @@ class SyncManager {
                     .put("user", user).put("secret", secret),
                 localDir = mirrorDirFor(finalName).absolutePath, hosting = true,
                 lastSyncNote = "now fill the mirror from eumeter: Rooms → link this " +
-                    "mirror folder (own room: Share via folder on the phone, or link here)",
+                    "mirror folder (own room: Share to a folder on the phone, or link here)",
                 displayName = yourName.trim(),
                 displayNameAt = if (yourName.isNotBlank()) System.currentTimeMillis() else 0L,
             ),

@@ -131,7 +131,7 @@ the folder read-only; nothing typed there survives the next backup.
 ## Cabinets, rooms and size
 
 A cabinet is a file system inside a record; a room is a record of its own
-(own folder, timed sessions, the unit you share). Choose **A new room** when
+(own folder, optional sessions, the unit you share). Choose **A new room** when
 the vault is a project or something to share. The dialog shows the text
 size: under about 16 MB is comfortable in one record; above that, a room
 keeps the general record small. Attachments don't count toward that figure.

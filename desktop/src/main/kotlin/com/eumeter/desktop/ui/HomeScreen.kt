@@ -805,7 +805,12 @@ fun LayoutGridScreen(
                             }
                             addOption(
                                 "New room",
-                                "A separate homescreen you enter — each visit a timed session",
+                                // Mobile's wording, verbatim — see HomeScreen.kt
+                                // there: entering never starts a session, and
+                                // sessions are a per-room default you can
+                                // switch off.
+                                "A separate homescreen you enter — with its own panels, " +
+                                    "and optional sessions you start yourself",
                             ) { creatingRoom = true }
                             addOption(
                                 "New alarm",

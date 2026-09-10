@@ -814,7 +814,15 @@ fun HomeScreen(
                         }
                         addOption(
                             "New room",
-                            "A separate homescreen you enter — each visit a timed session",
+                            // NOT "each visit a timed session" — that was wrong
+                            // twice over (Jim). Entering a room never starts
+                            // a session: recording only NUDGES you to start
+                            // one, and only while "Require a session to
+                            // record" is on, which is a default you can turn
+                            // off per room. A subtitle that promises automatic
+                            // timing describes an app this is not.
+                            "A separate homescreen you enter — with its own panels, " +
+                                "and optional sessions you start yourself",
                         ) { onCreatePanel("ROOM") }
                         addOption(
                             "New alarm",

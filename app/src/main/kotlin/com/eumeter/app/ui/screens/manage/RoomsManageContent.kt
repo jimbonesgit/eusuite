@@ -343,9 +343,24 @@ fun RoomsManageContent(
         // A LIVE shared room: someone shared their room's folder with you
         // (cloud share / Syncthing); pick it and the room appears on your
         // home screen, syncing both ways.
+        //
+        // NAMED FOR ITS MECHANISM. This used to read "Join a shared room
+        // (pick its folder)…", which is almost word for word eusync's own
+        // "Join a shared room" — two different mechanisms wearing the same
+        // name, so the getting-started guide had to carry a paragraph
+        // telling people to ignore these buttons (Jim). The guide should
+        // not have to disambiguate what the button could just say. There
+        // are no invite codes down this path and eusync is not involved:
+        // it is a folder somebody put in front of you.
         TextButton(onClick = { linkLauncher.launch(null) }) {
-            Text("Join a shared room (pick its folder)…")
+            Text("Join a room from a folder (no eusync)…")
         }
+        Text(
+            "For Syncthing, a USB stick or a folder you manage yourself. " +
+                "Rooms shared through eusync are joined in eusync, with an invite code.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         linkError?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
@@ -441,10 +456,14 @@ fun RoomsManageContent(
                         }
                         // Share THROUGH any folder a transport carries — a
                         // courier mirror, a Syncthing share, a USB stick.
+                        // Named for the mechanism, not just "via folder":
+                        // eusync has its own "Share a room", and the two
+                        // being near-homonyms is what the guide had to warn
+                        // about. This one has no invite codes.
                         TextButton(onClick = {
                             pendingShareRoom = room
                             shareFolderLauncher.launch(null)
-                        }) { Text("Share via folder…") }
+                        }) { Text("Share to a folder (no eusync)…") }
                     }
                     if (room.isArchived) {
                         TextButton(onClick = { viewModel.unarchiveRoom(room) }) { Text("Unarchive") }
