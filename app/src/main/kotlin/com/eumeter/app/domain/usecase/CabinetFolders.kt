@@ -5,10 +5,20 @@ import com.eumeter.app.domain.sync.CabinetPaths
 
 /** Drawer → on-disk folder segments, over the app's drawer rows (FILING_CABINET_SPEC.md §4). */
 object CabinetFolders {
+    /**
+     * BY UID, NOT ROW ID — both the suffix and the tie-break ordering.
+     *
+     * `it.id < d.id` asked "is there an OLDER sibling", using a per-device
+     * autoincrement: on two devices holding the same two drawers the ids can
+     * order them differently, so each device decided a DIFFERENT one of the
+     * pair needed the suffix and they wrote different folder names for the
+     * same drawer. Ordering by uid instead is arbitrary but IDENTICAL
+     * everywhere, which is the only property this comparison needs.
+     */
     fun segmentFor(d: DrawerEntity, live: Collection<DrawerEntity>): String =
-        CabinetPaths.segmentFor(d.name, d.id) { base ->
+        CabinetPaths.segmentForUid(d.name, d.uid) { base ->
             live.any {
-                it.uid != d.uid && it.id < d.id && it.parentUid == d.parentUid &&
+                it.uid != d.uid && it.uid < d.uid && it.parentUid == d.parentUid &&
                     (it.parentUid != null || it.roomUid == d.roomUid) &&
                     CabinetPaths.segment(it.name).equals(base, ignoreCase = true)
             }

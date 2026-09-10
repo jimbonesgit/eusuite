@@ -2312,25 +2312,25 @@ class BackupUseCase @Inject constructor(
                     metricRoomId to listOf(com.eumeter.app.domain.sync.CabinetPaths.ROOT, defaultCabinetSegment)
                 }
                 val files = cabinetFiles.getOrPut(target) { linkedMapOf() }
-                val name = projectionFilename(metric.name, metric.id, "md", files.keys)
+                val name = projectionFilename(metric.name, metric.uid, "md", files.keys)
                 files[name] = noteDocument(metric, metricEntries, displayDateFmt)
                 continue
             }
             if (!configFlag(metric.config, "exportAsFile")) continue
             when (metric.inputType) {
                 Metric.InputType.STRING.name, Metric.InputType.MULTIPLE_CHOICE.name -> {
-                    val name = projectionFilename(metric.name, metric.id, "md", expTarget.keys)
+                    val name = projectionFilename(metric.name, metric.uid, "md", expTarget.keys)
                     expTarget[name] = textLogDocument(metric, metricEntries)
                 }
                 Metric.InputType.NUMERIC.name,
                 Metric.InputType.INTEGER.name,
                 Metric.InputType.BOOLEAN.name -> {
-                    val name = projectionFilename(metric.name, metric.id, "csv", expTarget.keys)
+                    val name = projectionFilename(metric.name, metric.uid, "csv", expTarget.keys)
                     expTarget[name] = valuesCsv(metric, metricEntries, displayDateFmt)
                 }
                 Metric.InputType.SURVEY.name -> {
                     val surveyId = metric.surveyId ?: continue
-                    val name = projectionFilename(metric.name, metric.id, "csv", expTarget.keys)
+                    val name = projectionFilename(metric.name, metric.uid, "csv", expTarget.keys)
                     expTarget[name] =
                         surveyCsv(surveyId, questions, liveResponses, answers, surveyVersions, displayDateFmt)
                 }
@@ -3770,15 +3770,34 @@ class BackupUseCase @Inject constructor(
      * the later metric gets "-<id>" appended. Comparison is case-insensitive
      * because many providers sit on case-insensitive filesystems.
      */
-    private fun projectionFilename(metricName: String, metricId: Long, ext: String, taken: Set<String>): String {
+    /**
+     * A projection's filename — DEVICE-INDEPENDENT.
+     *
+     * The suffix used to be the metric's local row id, and the blank-name
+     * fallback too. Both are per-device autoincrements, so two devices
+     * holding the same note wrote it under different names the moment two
+     * sanitised names collided: each then saw the other's file as one it had
+     * never agreed about and pushed it — a phone walking an entire imported
+     * cabinet announcing "pushing" for content it only ever received
+     * (Jim). The uid is the identity the rest of the record already uses
+     * and is the same string everywhere.
+     *
+     * [taken] still decides WHETHER a suffix is needed, and that set is
+     * built in the caller's iteration order — but both devices iterate the
+     * same rows, and where they might not, the suffix itself no longer
+     * differs, so at worst one device suffixes a file the other did not
+     * rather than the two disagreeing about what the suffix IS.
+     */
+    private fun projectionFilename(metricName: String, metricUid: String, ext: String, taken: Set<String>): String {
+        val suffix = com.eumeter.app.domain.sync.CabinetPaths.uidSuffix(metricUid)
         val base = metricName
             .replace(Regex("[\\\\/:*?\"<>|]"), " ")
             .replace(Regex("\\s+"), " ")
             .trim()
-            .ifBlank { "metric-$metricId" }
+            .ifBlank { "metric-$suffix" }
         val candidate = "$base.$ext"
         if (taken.none { it.equals(candidate, ignoreCase = true) }) return candidate
-        return "$base-$metricId.$ext"
+        return "$base-$suffix.$ext"
     }
 
     /** NOTE metric → markdown document: frontmatter + the latest entry's text verbatim. */

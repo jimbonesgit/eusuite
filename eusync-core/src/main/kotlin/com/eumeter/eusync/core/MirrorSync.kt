@@ -87,10 +87,36 @@ class MirrorSync(
      * anywhere, ends up conflicting with itself.
      *
      * Called after each transfer. Cheap (a small local write) next to the
-     * network round trip it follows.
+     * network round trip it follows — for a record of ordinary size.
+     *
+     * COALESCED, because "small" stopped being true. The whole state map is
+     * re-serialised and rewritten on every call, so a run carrying N files
+     * does N full rewrites of a file that itself grows with N: quadratic,
+     * and on a phone carrying an imported vault of thousands of notes that
+     * is most of the run's wall clock. Checkpointing is a CRASH GUARD, not
+     * a correctness requirement — the agreement is equally true a second
+     * later — so [checkpoint] passes at most one write per
+     * [CHECKPOINT_MIN_INTERVAL_MS], plus a final one when the walk ends.
      */
     private val onCheckpoint: (Map<String, FileState>) -> Unit = {},
 ) {
+
+    /** Last time a checkpoint actually reached the caller. */
+    private var lastCheckpointAt = 0L
+
+    /**
+     * Save the agreement, at most every [CHECKPOINT_MIN_INTERVAL_MS].
+     *
+     * Dropping one costs only the work between it and the previous save if
+     * the process dies right there — seconds of re-transfer, against a
+     * quadratic write cost on every large run.
+     */
+    private fun checkpoint(state: Map<String, FileState>, force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!force && now - lastCheckpointAt < CHECKPOINT_MIN_INTERVAL_MS) return
+        lastCheckpointAt = now
+        onCheckpoint(state)
+    }
 
     data class Result(
         val pulled: Int,
@@ -350,7 +376,7 @@ class MirrorSync(
             // to run. Same bytes is agreement, not conflict: record it.
             if (existing.sig != null && existing.sig == localMd5) {
                 state[path] = FileState(existing.ref, existing.sig, localMd5, localStat = statBefore)
-                onCheckpoint(state)
+                checkpoint(state)
                 return Result(
                     0, 0, 0, 0, skipped = true,
                     listRequests = requests, listMs = listMs,
@@ -368,7 +394,7 @@ class MirrorSync(
             ref, sig ?: "", localMd5,
             localStat = statBefore,
         )
-        onCheckpoint(state)
+        checkpoint(state)
         return Result(
             pulled = 0, pushed = 1, conflicts = 0, deleted = 0,
             pushedPaths = listOf(path),
@@ -466,7 +492,7 @@ class MirrorSync(
             pulled++
             pulledPaths += path
             onProgress("got recent changes from another device")
-            onCheckpoint(state)
+            checkpoint(state)
         }
 
         fun pullJournalDir(prefix: String, entries: List<Endpoint.Entry>) {
@@ -711,6 +737,32 @@ class MirrorSync(
             // only copy of its own — vanished. Journal deletions are never
             // propagated in either direction; the file simply stays.
             val journalNeverDeleted = isJournalPath(path)
+            /**
+             * A GENERATED PROJECTION IS NEVER PUSHED.
+             *
+             * `cabinets/…/<note>.md` is a rendering of rows that already
+             * live in data.json and the journals (FILING_CABINET_SPEC §4:
+             * "the switch from Obsidian is one-way… nothing is ever read
+             * back from a .md"). Every byte of it therefore crosses the
+             * wire TWICE — once as the row, once as the picture of the row —
+             * and each device renders its own copy, so the two pictures
+             * differ in ways nobody asked about and each device pushes its
+             * spelling over the other's, forever. A phone that had only ever
+             * RECEIVED an imported cabinet spent hours announcing "pushing"
+             * for every file in it (Jim).
+             *
+             * Pull-only, not excluded: a device that has never rendered
+             * these still WANTS them locally — that folder is the readable
+             * copy of the record, and on a phone it may be the only way the
+             * user sees their own prose. It is only the outbound direction
+             * that is pointless, because the source of truth is already on
+             * its way by the shorter road.
+             *
+             * The user's OWN files living in cabinets/ (attachments an
+             * import copied in) are untouched by this: isCabinetNote matches
+             * only the generated .md, never a .png or a .pdf beside it.
+             */
+            val projectionNeverPushed = ConflictSet.isCabinetNote(path)
             val remoteChanged = remote != null && remote.sig != known?.remoteSig
             val localChanged = localMd5 != null && localMd5 != known?.localMd5
 
@@ -723,7 +775,7 @@ class MirrorSync(
                         agree(remote.ref, remote.sig ?: "", Digest.md5(bytes))
                         pulled++
                         pulledPaths += path
-                        onCheckpoint(state)
+                        checkpoint(state)
                     } else if (journalNeverDeleted) {
                         // A journal missing HERE is fetched back, not
                         // deleted THERE — absence proves nothing about a
@@ -734,18 +786,24 @@ class MirrorSync(
                         agree(remote.ref, remote.sig ?: "", Digest.md5(bytes))
                         pulled++
                         pulledPaths += path
-                        onCheckpoint(state)
+                        checkpoint(state)
                     } else {
                         // Locally healed away, remote unchanged — propagate.
                         endpoint.delete(remote.ref)
                         state.remove(path)
                         deleted++
                         deletedPaths += path
-                        onCheckpoint(state)
+                        checkpoint(state)
                     }
                 }
                 remote == null && localUsable -> {
-                    if (known == null || localChanged) {
+                    if (projectionNeverPushed) {
+                        // Ours to render, not to publish. No agreement is
+                        // recorded either: there is nothing on the far side
+                        // for one to be ABOUT, and inventing one would make
+                        // a later real remote copy look like a change.
+                        Unit
+                    } else if (known == null || localChanged) {
                         onProgress("pushing $path")
                         val dirRef = remoteDirFor(path, remoteDirs)
                         val (ref, sig) = timed {
@@ -756,7 +814,7 @@ class MirrorSync(
                         agree(ref, sig ?: "", localMd5!!)
                         pushed++
                         pushedPaths += path
-                        onCheckpoint(state)
+                        checkpoint(state)
                     } else if (journalNeverDeleted) {
                         // A journal missing THERE is put back, not deleted
                         // HERE: a listing that lagged a fresh upload, or a
@@ -771,14 +829,14 @@ class MirrorSync(
                         agree(ref, sig ?: "", localMd5!!)
                         pushed++
                         pushedPaths += path
-                        onCheckpoint(state)
+                        checkpoint(state)
                     } else {
                         // Remotely healed away, local unchanged — follow.
                         local.delete(path)
                         state.remove(path)
                         deleted++
                         deletedPaths += path
-                        onCheckpoint(state)
+                        checkpoint(state)
                     }
                 }
                 remote != null && localUsable -> {
@@ -794,7 +852,18 @@ class MirrorSync(
                     // prior agreement there is no disagreement to report:
                     // compare the actual bytes and take the newer side,
                     // which is the same thing a human would do.
-                    if (known == null) {
+                    if (known == null && projectionNeverPushed) {
+                        // First sight of a rendering that exists on both
+                        // sides. There is nothing to decide and nothing to
+                        // keep: every row it draws is in the record, so the
+                        // two copies are two pictures of the same data.
+                        // Record the remote as agreed and move on — a
+                        // conflict copy here would be litter the user is
+                        // then asked to arbitrate, about a file neither
+                        // device authored by hand.
+                        agree(remote.ref, remote.sig ?: "", localMd5!!)
+                        continue
+                    } else if (known == null) {
                         val bytes = timed { endpoint.download(remote.ref) }
                         if (Digest.md5(bytes) == localMd5) {
                             // Same content on both sides — just record it.
@@ -815,7 +884,7 @@ class MirrorSync(
                                 // ingest nudge keys off pulls.
                                 pulled++
                                 pulledPaths += path
-                                onCheckpoint(state)
+                                checkpoint(state)
                                 continue
                             }
                             // No agreement on record and the bytes differ, so
@@ -835,7 +904,7 @@ class MirrorSync(
                             agree(remote.ref, sig ?: "", localMd5!!)
                             conflicts++
                             conflictPaths += conflictPath
-                            onCheckpoint(state)
+                            checkpoint(state)
                         }
                         continue
                     }
@@ -852,15 +921,25 @@ class MirrorSync(
                             agree(remote.ref, remote.sig ?: "", Digest.md5(bytes))
                             pulled++
                             pulledPaths += path
-                            onCheckpoint(state)
+                            checkpoint(state)
                         }
                         !remoteChanged && localChanged -> {
-                            onProgress("pushing $path")
-                            val sig = timed { endpoint.uploadUpdate(remote.ref, bytesOf()!!) }
-                            agree(remote.ref, sig ?: "", localMd5!!)
-                            pushed++
-                            pushedPaths += path
-                            onCheckpoint(state)
+                            if (projectionNeverPushed) {
+                                // Our own rendering drifted from theirs (a
+                                // different device wrote that copy). Adopt
+                                // the remote as the agreed one and leave the
+                                // local file alone — it will be regenerated
+                                // from the record anyway, and pushing it
+                                // would only start the ping-pong again.
+                                agree(remote.ref, remote.sig ?: "", localMd5!!)
+                            } else {
+                                onProgress("pushing $path")
+                                val sig = timed { endpoint.uploadUpdate(remote.ref, bytesOf()!!) }
+                                agree(remote.ref, sig ?: "", localMd5!!)
+                                pushed++
+                                pushedPaths += path
+                                checkpoint(state)
+                            }
                         }
                         else -> {
                             val bytes = timed { endpoint.download(remote.ref) }
@@ -879,7 +958,7 @@ class MirrorSync(
                                     // pull as much as a push (see above).
                                     pulled++
                                     pulledPaths += path
-                                    onCheckpoint(state)
+                                    checkpoint(state)
                                     continue
                                 }
                                 // True both-sides change: preserve the remote
@@ -896,7 +975,7 @@ class MirrorSync(
                                 agree(remote.ref, sig ?: "", localMd5!!)
                                 conflicts++
                                 conflictPaths += conflictPath
-                                onCheckpoint(state)
+                                checkpoint(state)
                             }
                         }
                     }
@@ -916,6 +995,11 @@ class MirrorSync(
         } else {
             state.remove(ROOT_SIG_KEY)
         }
+        // The walk is done — save unconditionally, whatever the coalescing
+        // interval says. Everything agreed since the last timed save lives
+        // only in memory until this lands, and the caller is about to use
+        // this state as the record of a completed run.
+        checkpoint(state, force = true)
         return Result(
             pulled, pushed, conflicts, deleted, conflictPaths.toList(),
             pulledPaths = pulledPaths.toList(),
@@ -930,6 +1014,15 @@ class MirrorSync(
     }
 
     companion object {
+        /**
+         * The floor between two checkpoint writes.
+         *
+         * Two seconds: short enough that a crash costs at most a couple of
+         * seconds of re-transfer, long enough that a run carrying thousands
+         * of files writes the state map tens of times instead of thousands.
+         */
+        const val CHECKPOINT_MIN_INTERVAL_MS = 2_000L
+
         /** The folder that holds a record's rooms, each one a sync surface. */
         const val ROOMS_DIR = "rooms"
 

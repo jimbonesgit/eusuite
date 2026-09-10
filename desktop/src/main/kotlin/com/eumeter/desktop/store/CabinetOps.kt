@@ -254,10 +254,16 @@ object CabinetFiles {
         return dir
     }
 
+    /** By UID on both sides — see CabinetFolders.segmentFor: a row id is
+     *  per-device, so keying a folder name on one made two devices spell the
+     *  same drawer differently and push each other's spelling forever. */
     fun segmentFor(d: JSONObject, drawers: List<JSONObject>): String =
-        com.eumeter.app.domain.sync.CabinetPaths.segmentFor(d.optString("name"), d.optLong("id")) { base ->
+        com.eumeter.app.domain.sync.CabinetPaths.segmentForUid(
+            d.optString("name"), d.optString("uid"),
+        ) { base ->
             drawers.any {
-                it.optString("uid") != d.optString("uid") && it.optLong("id") < d.optLong("id") &&
+                it.optString("uid") != d.optString("uid") &&
+                    it.optString("uid") < d.optString("uid") &&
                     it.strOrNull("parentUid") == d.strOrNull("parentUid") &&
                     (it.strOrNull("parentUid") != null || it.strOrNull("roomUid") == d.strOrNull("roomUid")) &&
                     com.eumeter.app.domain.sync.CabinetPaths.segment(it.optString("name")).equals(base, ignoreCase = true)
