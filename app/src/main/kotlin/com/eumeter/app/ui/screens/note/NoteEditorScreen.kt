@@ -102,6 +102,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.eumeter.app.domain.formatAtRecordedOffset
 import com.eumeter.app.domain.model.MetricEntry
 import com.eumeter.app.ui.label
+import kotlinx.coroutines.launch
 
 /**
  * Full-screen note: ONE always-editable surface, Obsidian/Keep style. Markdown
@@ -117,6 +118,8 @@ import com.eumeter.app.ui.label
 @Composable
 fun NoteEditorScreen(
     onBack: () -> Unit,
+    /** Follow a [[wiki link]] to another standing note. */
+    onOpenNote: (Long) -> Unit = {},
     viewModel: NoteEditorViewModel = hiltViewModel(),
 ) {
     val metric        by viewModel.metric.collectAsStateWithLifecycle()
@@ -124,6 +127,19 @@ fun NoteEditorScreen(
     val contentLoaded by viewModel.contentLoaded.collectAsStateWithLifecycle()
     val selectedIndex by viewModel.selectedPageIndex.collectAsStateWithLifecycle()
     val ingestBusy    by viewModel.ingestBusy.collectAsStateWithLifecycle()
+
+    // Remembered so the editor leaf keeps skipping: a fresh lambda every
+    // recomposition would defeat it, which is the trap the desktop editor
+    // was full of. The resolve is a suspend DB lookup, so it runs in the
+    // VM's scope and navigates only if the note actually exists.
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val followWikiLink: (String) -> Unit = remember(viewModel, onOpenNote) {
+        { target ->
+            scope.launch {
+                viewModel.resolveWikiLink(target)?.let(onOpenNote)
+            }
+        }
+    }
 
     var showAddPageDialog by remember { mutableStateOf(false) }
     var showSource        by remember { mutableStateOf(false) }
@@ -550,6 +566,7 @@ fun NoteEditorScreen(
                 pageKey         = selectedIndex,
                 showSource      = showSource,
                 onContentChange = viewModel::updateCurrentPage,
+                onFollowWikiLink = followWikiLink,
                 // Don't grab focus until the page content has actually loaded —
                 // focusing against the placeholder page skipped the
                 // scroll-to-end entirely (empty text at effect time).
@@ -745,6 +762,8 @@ private fun NoteLiveEditor(
     onContentChange: (String) -> Unit,
     contentLoaded: Boolean,
     onToggleTags: () -> Unit = {},
+    /** Follow a [[wiki link]] by its target text. */
+    onFollowWikiLink: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var fieldValue by remember(pageKey) { mutableStateOf(TextFieldValue(content)) }
@@ -774,13 +793,14 @@ private fun NoteLiveEditor(
     val linkContext = androidx.compose.ui.platform.LocalContext.current
     /**
      * Follow a tapped link. A URL goes to the browser; a [[wiki link]] is
-     * drawn as a link and reads correctly, but nothing resolves it to
-     * another note yet — an imported vault is full of links to notes that
-     * were never brought across, so an inert one is the honest result
-     * rather than a dead end dressed up as navigation.
+     * resolved against this record by the name it shows and opens that note
+     * as its own destination, so back returns here. A link naming a note
+     * that was never imported resolves to nothing and stays inert — the
+     * honest result, rather than navigation that goes somewhere wrong.
      */
     val onFollowLink: (com.eumeter.ui.note.LinkHit) -> Unit = { link ->
-        if (!link.isWiki) runCatching {
+        if (link.isWiki) onFollowWikiLink(link.target)
+        else runCatching {
             linkContext.startActivity(
                 android.content.Intent(
                     android.content.Intent.ACTION_VIEW,

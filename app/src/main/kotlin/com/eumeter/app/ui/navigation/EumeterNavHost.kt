@@ -222,6 +222,10 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
             backStack.arguments?.getLong("metricId") ?: return@composable
             com.eumeter.app.ui.screens.note.NoteOrTodoEditor(
                 onBack = { navController.popBackStack() },
+                // A wiki link opens that note as its OWN destination, so
+                // back returns to the note you followed it from — the trail
+                // a reader expects when walking a set of linked notes.
+                onOpenNote = { id -> navController.navigate(Screen.NoteEditor.route(id)) },
                 // The gear inside the todo goes to the SAME metric editor as
                 // every other gear in the app — one icon, one destination.
                 onOpenMetricSettings = { id ->

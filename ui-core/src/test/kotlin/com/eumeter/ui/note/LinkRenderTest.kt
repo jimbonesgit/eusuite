@@ -90,6 +90,18 @@ class LinkRenderTest {
         }
     }
 
+    /**
+     * The target text a link hands to a resolver. Both platforms trim an
+     * Obsidian-style path and a ".md" suffix off it before matching a note
+     * by name, so the renderer must hand over the raw target unchanged.
+     */
+    @Test fun `a wiki target keeps its path and suffix for the resolver to trim`() {
+        val r = render("see [[notes/Some Note.md]] here")
+        assertEquals("notes/Some Note.md", r.links.single().target)
+        // What the READER sees is still the whole inner text, as Obsidian shows it.
+        assertEquals("see notes/Some Note.md here", r.text.text)
+    }
+
     @Test fun `the caret's own line still shows link syntax so it can be edited`() {
         val src = "see [[Some Note]] here"
         val r = renderLiveMarkdown(

@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.eumeter.app.domain.model.Metric
+import com.eumeter.app.ui.label
 import com.eumeter.app.domain.repository.MetricRepository
 import com.eumeter.app.domain.usecase.LogMetricEntryUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -47,6 +48,36 @@ class NoteEditorViewModel @Inject constructor(
      * bug — not the slowness.
      */
     val ingestBusy: StateFlow<Boolean> = ingestBusy.busy
+
+    /**
+     * Resolve a `[[wiki link]]` to the note it names, or null.
+     *
+     * Matched against the label the note SHOWS — which is its config
+     * displayName when it has one, not its stored row name — because that is
+     * the name a person reading the document typed into the link. Case is
+     * ignored and an Obsidian-style path or ".md" suffix is trimmed, so
+     * "[[notes/Some Note.md]]" finds "Some Note", exactly as the desktop
+     * resolves it (StandingNotesScreen.openNoteLink).
+     *
+     * Null when nothing matches: an imported vault is full of links to notes
+     * that were never brought across, and an inert link is the honest answer
+     * rather than navigation that goes somewhere wrong.
+     */
+    suspend fun resolveWikiLink(target: String): Long? {
+        val want = target.substringAfterLast('/').removeSuffix(".md").trim()
+        if (want.isBlank()) return null
+        // The exact stored name first — one indexed lookup, and the common
+        // case for links written against eumeter's own notes.
+        metricRepository.getMetricByName(want)
+            ?.takeIf { it.inputType in NOTE_LINK_TYPES }
+            ?.let { return it.id }
+        return metricRepository.observeAll().first()
+            .firstOrNull {
+                it.inputType in NOTE_LINK_TYPES && !it.isArchived &&
+                    it.label().equals(want, ignoreCase = true)
+            }
+            ?.id
+    }
 
     // ── Add a window (from the note itself) ─────────────────────────────
     private val _windowDestinations = MutableStateFlow<List<com.eumeter.ui.cabinet.WindowDestination>?>(null)
@@ -640,3 +671,6 @@ class NoteEditorViewModel @Inject constructor(
 
 // NotePage / parsePages / buildDoc live in :ui-core (com.eumeter.ui.note)
 // — one definition of the page format, shared with the desktop editor.
+
+/** The metric kinds a wiki link can point at — the standing notes. */
+private val NOTE_LINK_TYPES = setOf(Metric.InputType.NOTE, Metric.InputType.TODO)

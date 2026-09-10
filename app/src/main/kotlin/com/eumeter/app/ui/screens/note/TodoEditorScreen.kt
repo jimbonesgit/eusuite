@@ -94,6 +94,8 @@ import javax.inject.Inject
 fun NoteOrTodoEditor(
     onBack: () -> Unit,
     onOpenMetricSettings: (Long) -> Unit = {},
+    /** Follow a [[wiki link]] to another standing note. */
+    onOpenNote: (Long) -> Unit = {},
     routerViewModel: EditorRouterViewModel = hiltViewModel(),
 ) {
     val inputType by routerViewModel.inputType.collectAsStateWithLifecycle()
@@ -106,7 +108,7 @@ fun NoteOrTodoEditor(
                 onEditAsText = { asText = true },
                 onOpenMetricSettings = onOpenMetricSettings,
             )
-        else -> NoteEditorScreen(onBack = onBack)
+        else -> NoteEditorScreen(onBack = onBack, onOpenNote = onOpenNote)
     }
 }
 

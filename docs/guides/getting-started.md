@@ -160,20 +160,23 @@ The host owns the room; the joiner joins it. Do this on the host's phone.
 
 Rooms are created in eumeter, not eusync — and only from the home screen.
 
-1. Tap **+** in the home header → **New room**.
+1. Tap **+** in the home header → **New room** ("A separate homescreen you
+   enter — with its own panels, and optional sessions you start yourself").
 2. Give it a **Name**. That name becomes a real folder, so keep it simple.
 3. Decide how the room behaves, using **Require a session to record** on the
    same form:
-   - **On** (the default) — recording needs a running session, and entries
-     link to it. Good for anything you measure per sitting.
-   - **Off** — "Record freely — entries link to a session only while one
-     runs." Good for a shared room that's just a space you both keep things
-     in.
+   - **On** (the default) — "Recording needs a running session; entries link
+     to it — sessions export as units." Good for anything you measure per
+     sitting.
+   - **Off** — "Record freely — the room is an organisation space; entries
+     link to a session only while one runs." Good for a shared room that is
+     just a space you both keep things in.
 
    Either way, **entering a room never starts a clock.** Walking in is just
    walking in — you can look around, configure and leave without recording
-   anything. Sessions only ever start when someone presses **Start**. You
-   can change this later in the room's settings.
+   anything. With the switch on, recording *nudges* you to start a session;
+   sessions never start by themselves. You can change this later in the
+   room's settings.
 
 Then open **eusync** and press **Quick sync** once. The room has to exist in
 Drive before it can be shared — otherwise the next step says *"isn't on
