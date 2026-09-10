@@ -2,6 +2,7 @@ package com.eumeter.desktop.store
 
 import com.eumeter.app.domain.sync.SyncStamp
 import com.eumeter.desktop.model.T
+import com.eumeter.desktop.model.metricLabel
 import com.eumeter.desktop.model.isLive
 import com.eumeter.desktop.model.strOrNull
 import org.json.JSONObject
@@ -196,16 +197,15 @@ object CabinetOps {
             return cur.optString("drawerUid", "").takeIf { it.isNotBlank() }
         }
         val surfacesOf = links.groupBy({ it.optString("metricUid") }, { topSurfaceOf(it.optLong("panelId")) })
-        store.rows(T.METRICS)
-            .filter { it.isLive && isNote(it) && !it.optBoolean("isArchived") }
-            .forEach { m ->
-                val d = drawerUidOf(m) ?: return@forEach
-                if (d !in drawerUids) return@forEach
-                if (d in surfacesOf[m.optString("uid")].orEmpty()) return@forEach
-                PanelOps.addPanelForMetric(store, m.optString("uid"), m.optLong("id"), drawerUid = d)
-            }
 
-        // Doors, scoped to drawers first seen on this device.
+        // DRAWERS FIRST, THEN NOTES — and each kind in its own band.
+        //
+        // Doors used to be placed after the filing panels, so a drawer
+        // landed in whatever gap the last note left and the two kinds
+        // interleaved. A cabinet reads like a folder: the folders it holds
+        // come first, the loose papers after, and the line between them is
+        // a row (Jim). Doors are placed first here, and the notes then
+        // begin on a fresh row rather than filling in beside them.
         val seen = Prefs.seenDrawerUids()
         val fresh = drawers.filter { it.optString("uid") !in seen }
         if (fresh.isNotEmpty()) {
@@ -213,7 +213,7 @@ object CabinetOps {
                 runCatching { JSONObject(p.optString("displayConfig", "{}")).optString("drawerDoorFor", "") }
                     .getOrDefault("").takeIf { it.isNotBlank() }
             }.toSet()
-            fresh.forEach { d ->
+            fresh.sortedBy { it.optString("name").lowercase() }.forEach { d ->
                 val uid = d.optString("uid")
                 if (uid in doored) return@forEach
                 if (cabinetOf(uid, drawers) == null) return@forEach
@@ -221,6 +221,22 @@ object CabinetOps {
             }
             Prefs.markDrawersSeen(seen + drawers.map { it.optString("uid") })
         }
+
+        // Filing panels for the notes, each surface's first one starting a
+        // new row so the doors above keep a band of their own.
+        val startedRow = mutableSetOf<String>()
+        store.rows(T.METRICS)
+            .filter { it.isLive && isNote(it) && !it.optBoolean("isArchived") }
+            .sortedBy { it.metricLabel().lowercase() }
+            .forEach { m ->
+                val d = drawerUidOf(m) ?: return@forEach
+                if (d !in drawerUids) return@forEach
+                if (d in surfacesOf[m.optString("uid")].orEmpty()) return@forEach
+                PanelOps.addPanelForMetric(
+                    store, m.optString("uid"), m.optLong("id"), drawerUid = d,
+                    startNewRow = startedRow.add(d),
+                )
+            }
     }
 }
 

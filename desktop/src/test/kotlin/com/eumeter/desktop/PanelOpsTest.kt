@@ -102,6 +102,24 @@ class PanelOpsTest {
         assertEquals("no two panels may share a cell", cells.size, cells.toSet().size)
     }
 
+    @Test fun `a new kind of thing starts its own row`() {
+        // Two panels placed normally sit side by side on row 0; one asked to
+        // start a new row goes below them, whatever space is left beside. It
+        // is what keeps a cabinet's drawers and its loose notes in bands
+        // rather than interleaved.
+        place("One"); place("Two")
+        val metric = store.newRow(com.eumeter.desktop.model.T.METRICS) {
+            put("name", "Three")
+            put("inputType", "NOTE")
+        }
+        com.eumeter.desktop.store.PanelOps.addPanelForMetric(
+            store, metric.optString("uid"), metric.optLong("id"), startNewRow = true,
+        )
+        val third = panels().maxByOrNull { it.optLong("id") }!!
+        assertEquals("it begins a fresh row", 2, third.optInt("gridRow"))
+        assertEquals("at the left of it", 0, third.optInt("gridCol"))
+    }
+
     @Test fun `panels fill the row before starting a new one`() {
         // Four 2x2 panels fit across an 8-column grid: they belong on ONE
         // row, the way the phone places them.

@@ -58,6 +58,11 @@ object PanelOps {
         page: Int,
         colSpan: Int = 2,
         rowSpan: Int = 2,
+        /** Start below everything already placed rather than filling gaps
+         *  beside it — how a new KIND of thing begins its own band. Drawers
+         *  and loose notes get a row each this way, instead of the notes
+         *  flowing into whatever space the last door left. */
+        startNewRow: Boolean = false,
     ): Pair<Int, Int> {
         val occupied = mutableSetOf<Pair<Int, Int>>()
         existing.forEach { p ->
@@ -71,7 +76,8 @@ object PanelOps {
             }
         }
         val step = if (colSpan >= 2) 2 else 1
-        for (r in 0..9999) {
+        val firstRow = if (!startNewRow) 0 else occupied.maxOfOrNull { it.second + 1 } ?: 0
+        for (r in firstRow..9999) {
             for (c in 0..(com.eumeter.ui.grid.GRID_COLUMNS - colSpan) step step) {
                 val fits = (0 until rowSpan).all { dr ->
                     (0 until colSpan).all { dc -> ((c + dc) to (r + dr)) !in occupied }
@@ -170,11 +176,13 @@ object PanelOps {
         displayConfig: String = "{}",
         /** The drawer surface to land on (FILING_CABINET_SPEC.md §3); null = this record's home. */
         drawerUid: String? = null,
+        /** Begin a fresh row rather than filling a gap — see [freeSlot]. */
+        startNewRow: Boolean = false,
     ): Boolean = store.editOwnLayout {
         val id = nextPanelId(this)
         val existing = panelsOf(this)
         // The first free slot on this surface, reading order — see [freeSlot].
-        val (col, row) = freeSlot(existing, drawerUid, page, colSpan, rowSpan)
+        val (col, row) = freeSlot(existing, drawerUid, page, colSpan, rowSpan, startNewRow)
         val panel = JSONObject()
             .put("id", id)
             .put("gridCol", col)

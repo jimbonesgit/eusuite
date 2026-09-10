@@ -746,7 +746,14 @@ fun PanelEditSheet(
                 Icon(Icons.Outlined.Delete, contentDescription = null,
                     tint = MaterialTheme.colorScheme.error)
                 Spacer(Modifier.width(4.dp))
-                Text("Remove panel", color = MaterialTheme.colorScheme.error)
+                // SAY WHICH THING IS GOING — the desktop's wording, for the
+                // same reason: in a drawer a panel looks like a file, and
+                // "Remove panel" reads as "delete the note".
+                Text(
+                    if (panel.drawerUid != null) "Take off this shelf — the note stays filed"
+                    else "Remove panel",
+                    color = MaterialTheme.colorScheme.error,
+                )
             }
 
             // Done — primary confirmation action

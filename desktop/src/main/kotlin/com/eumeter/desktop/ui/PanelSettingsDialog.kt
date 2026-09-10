@@ -347,6 +347,14 @@ internal fun PanelSettingsDialog(
                         Text("Duplicate panel — same metric, another spot")
                     }
                 }
+                // SAY WHICH THING IS GOING. In a drawer a panel looks like
+                // a file, and "Remove panel" reads as "delete the note" —
+                // two very different losses, and the one a user is most
+                // likely to be upset to have guessed wrong about (Jim).
+                // On a drawer surface the button says what it actually does
+                // and what it leaves behind; the note itself is only ever
+                // deleted from the metric editor.
+                val inDrawer = panel.drawerUid != null
                 TextButton(
                     onClick  = { onDelete(); onDismiss() },
                     modifier = Modifier.align(Alignment.End),
@@ -354,7 +362,11 @@ internal fun PanelSettingsDialog(
                     Icon(Icons.Outlined.Delete, contentDescription = null,
                         tint = MaterialTheme.colorScheme.error)
                     Spacer(Modifier.width(4.dp))
-                    Text("Remove panel", color = MaterialTheme.colorScheme.error)
+                    Text(
+                        if (inDrawer) "Take off this shelf — the note stays filed"
+                        else "Remove panel",
+                        color = MaterialTheme.colorScheme.error,
+                    )
                 }
             }
         },
