@@ -1349,8 +1349,10 @@ private fun StandingEditor(
                         val end = t.indexOf('\n', sel.max).let { if (it == -1) t.length else it }
                         start..end
                     } else null
+                val caretRange: IntRange? = field.selection.let { it.min..it.max }
                 val transformation = remember(
-                    showSource, revealRange, colors.primary, colors.onSurface, colors.surfaceVariant,
+                    showSource, revealRange, caretRange,
+                    colors.primary, colors.onSurface, colors.surfaceVariant,
                 ) {
                     if (showSource) {
                         renderedRef.value = null
@@ -1360,6 +1362,10 @@ private fun StandingEditor(
                     } else {
                         com.eumeter.ui.note.LiveMarkdownTransformation(
                             colors.primary, colors.onSurface, colors.surfaceVariant, revealRange,
+                            // The caret itself: a line's bullet or checkbox
+                            // reveals only when the caret is IN it, the way
+                            // Obsidian does it.
+                            caretRange = caretRange,
                         ) { renderedRef.value = it }
                     }
                 }

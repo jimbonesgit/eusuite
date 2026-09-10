@@ -786,16 +786,20 @@ private fun NoteLiveEditor(
         val end = text.indexOf('\n', sel.max).let { if (it == -1) text.length else it }
         start..end
     } else null
+    val caretRange: IntRange? = fieldValue.selection.let { it.min..it.max }
 
     val renderedRef = remember { RenderedMarkdownRef() }
-    val transformation = remember(showSource, revealRange, colors.primary, colors.onSurface, colors.surfaceVariant) {
+    val transformation = remember(showSource, revealRange, caretRange, colors.primary, colors.onSurface, colors.surfaceVariant) {
         if (showSource) {
             renderedRef.value = null
             MarkdownTransformation(colors.primary, colors.onSurface, colors.surfaceVariant)
         } else {
-            LiveMarkdownTransformation(colors.primary, colors.onSurface, colors.surfaceVariant, revealRange) {
-                renderedRef.value = it
-            }
+            LiveMarkdownTransformation(
+                colors.primary, colors.onSurface, colors.surfaceVariant, revealRange,
+                // The caret itself: a line's bullet or checkbox reveals only
+                // when the caret is IN it, the way Obsidian does it.
+                caretRange = caretRange,
+            ) { renderedRef.value = it }
         }
     }
 

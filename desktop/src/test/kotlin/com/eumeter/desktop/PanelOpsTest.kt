@@ -84,11 +84,34 @@ class PanelOpsTest {
         assertEquals(metric.optString("uid"), links().single().optString("metricUid"))
     }
 
-    @Test fun `panels stack rather than landing on top of each other`() {
-        place("One")
-        place("Two")
-        val rows = panels().map { it.optInt("gridRow") }
-        assertEquals("the second panel goes below the first", rows.distinct().size, rows.size)
+    @Test fun `panels never land on top of each other`() {
+        // The invariant is NON-OVERLAP, not "each one below the last". This
+        // used to assert distinct rows, which passed only because every
+        // panel went to column 0 — the stacking that made an imported
+        // cabinet one tall left-hand column instead of a grid. Panels fill
+        // the row across now, so the rows repeat by design; what must never
+        // repeat is a CELL.
+        place("One"); place("Two"); place("Three"); place("Four"); place("Five")
+        val cells = panels().flatMap { p ->
+            val c0 = p.optInt("gridCol")
+            val r0 = p.optInt("gridRow")
+            (0 until p.optInt("gridRowSpan", 1)).flatMap { r ->
+                (0 until p.optInt("gridColSpan", 1)).map { c -> (c0 + c) to (r0 + r) }
+            }
+        }
+        assertEquals("no two panels may share a cell", cells.size, cells.toSet().size)
+    }
+
+    @Test fun `panels fill the row before starting a new one`() {
+        // Four 2x2 panels fit across an 8-column grid: they belong on ONE
+        // row, the way the phone places them.
+        place("One"); place("Two"); place("Three"); place("Four")
+        assertEquals("all four sit on the first row", setOf(0), panels().map { it.optInt("gridRow") }.toSet())
+        assertEquals(
+            "and across the columns",
+            setOf(0, 2, 4, 6),
+            panels().map { it.optInt("gridCol") }.toSet(),
+        )
     }
 
     @Test fun `each panel gets its own id`() {

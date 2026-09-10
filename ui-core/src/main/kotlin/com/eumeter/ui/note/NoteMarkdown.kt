@@ -40,6 +40,39 @@ val INLINE_FMT    = Regex("""\*\*(.+?)\*\*|`(.+?)`|\*(.+?)\*""")
 
 fun MatchResult.isTaskChecked() = groupValues[2].equals("x", ignoreCase = true)
 
+/**
+ * How far into [line] its LINE MARKER runs — the "- ", "- [ ] ", "1. ",
+ * "# " or "> " that renders as a glyph — or null when the line has none.
+ *
+ * This is the boundary Obsidian reveals on: a caret at or before it is
+ * editing the marker and should see the characters; a caret past it is
+ * writing prose and should see the glyph. Measured on the RENDERED prefix
+ * (including its trailing space) so clicking just left of the first letter
+ * still counts as being in the text, not in the marker.
+ */
+fun markerEndOf(line: String): Int? {
+    TASK_LINE.matchEntire(line)?.let { m ->
+        val bracketEnd = line.indexOf(']') + 1
+        return bracketEnd + if (line.getOrNull(bracketEnd) == ' ') 1 else 0
+    }
+    BULLET_LINE.matchEntire(line)?.let {
+        val indent = line.indexOfFirst { c -> c != ' ' }.coerceAtLeast(0)
+        return indent + 2
+    }
+    NUMBERED_LINE.matchEntire(line)?.let { m ->
+        return m.groupValues[1].length + m.groupValues[2].length + 2
+    }
+    when {
+        line.startsWith("# ")   -> return 2
+        line.startsWith("## ")  -> return 3
+        line.startsWith("### ") -> return 4
+    }
+    QUOTE_LINE.matchEntire(line)?.let { m ->
+        return line.length - m.groupValues[1].length
+    }
+    return null
+}
+
 /** Flips a task line between checked/unchecked; null if [line] is not a task. */
 fun toggleTaskLine(line: String): String? {
     val m = TASK_LINE.matchEntire(line) ?: return null
@@ -75,10 +108,13 @@ class LiveMarkdownTransformation(
     private val codeBackground: Color,
     /** Original-text range of the cursor's line(s); shown as raw source. Null = render everything. */
     private val revealRange: IntRange?,
+    /** The selection itself — see [renderLiveMarkdown]'s caretRange. */
+    private val caretRange: IntRange? = null,
     private val onRendered: (RenderedMarkdown) -> Unit,
 ) : VisualTransformation {
     override fun filter(text: AnnotatedString): TransformedText {
-        val rendered = renderLiveMarkdown(text.text, accent, onSurface, codeBackground, revealRange)
+        val rendered =
+            renderLiveMarkdown(text.text, accent, onSurface, codeBackground, revealRange, caretRange)
         onRendered(rendered)
         return TransformedText(rendered.text, rendered.mapping)
     }
@@ -160,6 +196,11 @@ fun renderLiveMarkdown(
     onSurface: Color,
     codeBackground: Color,
     revealRange: IntRange?,
+    /** The selection itself, in original offsets — where the caret really
+     *  is, as opposed to [revealRange], which is the whole line it sits on.
+     *  A line's MARKER reveals only when this reaches into it (Obsidian's
+     *  rule); null falls back to revealing the marker on any touched line. */
+    caretRange: IntRange? = null,
 ): RenderedMarkdown {
     val b = LiveRenderBuilder(source)
     val subtle = onSurface.copy(alpha = 0.35f)
@@ -168,7 +209,32 @@ fun renderLiveMarkdown(
     val lines = source.split("\n")
     for ((index, line) in lines.withIndex()) {
         val lineEnd = lineStart + line.length
-        val revealed = revealRange != null && lineStart <= revealRange.last && lineEnd >= revealRange.first
+        val touched = revealRange != null && lineStart <= revealRange.last && lineEnd >= revealRange.first
+        // OBSIDIAN'S RULE, not "the whole line goes raw".
+        //
+        // A line the caret merely sits ON kept its bullet as "- " and its
+        // checkbox as "- [ ]" for as long as you were writing in it, so the
+        // line you were working on was the one line that did not look like
+        // the document — the single most obviously-different thing about
+        // this editor next to Obsidian (Jim). What Obsidian actually
+        // reveals is the MARKER THE CARET IS IN: put the caret inside "- [ ]"
+        // and you get the characters to edit; put it in the text after it and
+        // the checkbox stays a checkbox.
+        //
+        // So a touched line still renders its marker unless the caret is
+        // within the marker itself. Everything else about the line — inline
+        // bold, code, italics — still reveals whenever the line is touched,
+        // which is what makes those editable at all.
+        val revealed = touched && revealRange != null &&
+            markerEndOf(line)?.let { markerEnd ->
+                // The caret (or the selection) must actually REACH INTO the
+                // marker. revealRange spans the caret's whole line, so the
+                // test is an overlap with [lineStart, lineStart+markerEnd) —
+                // not "does the range start at or before the marker's end",
+                // which every caret on the line satisfies.
+                caretRange != null && caretRange.first <= lineStart + markerEnd &&
+                    caretRange.last >= lineStart
+            } ?: true
 
         if (revealed) {
             val base = b.sb.length
@@ -177,7 +243,13 @@ fun renderLiveMarkdown(
                 b.style(s, from, to)
             }
         } else {
-            renderPrettyLine(b, line, lineStart, lineEnd, accent, onSurface, codeBackground, subtle)
+            renderPrettyLine(
+                b, line, lineStart, lineEnd, accent, onSurface, codeBackground, subtle,
+                // Caret on this line but outside its marker: keep the marker
+                // rendered, but leave the inline syntax alone so ** and `
+                // can still be typed and edited where the caret actually is.
+                rawInline = touched,
+            )
         }
 
         if (index < lines.lastIndex) b.emit(lineEnd, lineEnd + 1) // the newline itself
@@ -204,7 +276,23 @@ private fun renderPrettyLine(
     onSurface: Color,
     codeBackground: Color,
     subtle: Color,
+    /** Caret is on this line (outside its marker): show inline syntax raw so
+     *  ** and ` remain typeable, while the line marker still renders. */
+    rawInline: Boolean = false,
 ) {
+    fun inline(from: Int, to: Int) {
+        if (rawInline) {
+            val base = b.sb.length
+            b.emit(from, to)
+            // Same highlighting the fully-revealed line gets, applied to the
+            // inline spans only — delimiters visible, styling still on.
+            highlightInlineSource(b.source.substring(from, to), base, onSurface, codeBackground) { st, f, t ->
+                b.style(st, f, t)
+            }
+        } else {
+            b.emitInline(from, to, codeBackground)
+        }
+    }
     val headingPrefix = when {
         line.startsWith("# ")   -> 2
         line.startsWith("## ")  -> 3
@@ -217,7 +305,7 @@ private fun renderPrettyLine(
         headingPrefix > 0 -> {
             b.replace(lineStart, lineStart + headingPrefix, "")
             val base = b.sb.length
-            b.emitInline(lineStart + headingPrefix, lineEnd, codeBackground)
+            inline(lineStart + headingPrefix, lineEnd)
             val (size, weight) = when (headingPrefix) {
                 2    -> 26.sp to FontWeight.Bold
                 3    -> 21.sp to FontWeight.Bold
@@ -237,7 +325,7 @@ private fun renderPrettyLine(
             b.style(SpanStyle(color = accent, fontSize = 19.sp), glyphStart, glyphStart + 1)
             b.checkboxes += CheckboxHit(glyphStart, b.sb.length, lineStart, line)
             val contentBase = b.sb.length
-            b.emitInline(lineStart + contentStart, lineEnd, codeBackground)
+            inline(lineStart + contentStart, lineEnd)
             if (checked) b.style(
                 SpanStyle(color = onSurface.copy(alpha = 0.45f), textDecoration = TextDecoration.LineThrough),
                 contentBase, b.sb.length,
@@ -256,7 +344,7 @@ private fun renderPrettyLine(
             // a bullet line" bug. The en space keeps the old visual gap.
             b.replace(lineStart + indentLen, lineStart + indentLen + 2, "• ")
             b.style(SpanStyle(color = accent, fontWeight = FontWeight.Bold), bulletStart, bulletStart + 1)
-            b.emitInline(lineStart + indentLen + 2, lineEnd, codeBackground)
+            inline(lineStart + indentLen + 2, lineEnd)
         }
 
         NUMBERED_LINE.matches(line) -> {
@@ -265,7 +353,7 @@ private fun renderPrettyLine(
             val base = b.sb.length
             b.emit(lineStart, numEnd)
             b.style(SpanStyle(color = accent), base, b.sb.length)
-            b.emitInline(numEnd, lineEnd, codeBackground)
+            inline(numEnd, lineEnd)
         }
 
         QUOTE_LINE.matches(line) -> {
@@ -275,7 +363,7 @@ private fun renderPrettyLine(
             b.replace(lineStart, contentStart, "▍ ")
             b.style(SpanStyle(color = accent), barStart, barStart + 1)
             val base = b.sb.length
-            b.emitInline(contentStart, lineEnd, codeBackground)
+            inline(contentStart, lineEnd)
             b.style(SpanStyle(color = onSurface.copy(alpha = 0.65f), fontStyle = FontStyle.Italic), base, b.sb.length)
         }
 
@@ -285,7 +373,7 @@ private fun renderPrettyLine(
             b.style(SpanStyle(color = subtle), base, b.sb.length)
         }
 
-        else -> b.emitInline(lineStart, lineEnd, codeBackground)
+        else -> inline(lineStart, lineEnd)
     }
 }
 
@@ -396,6 +484,23 @@ private fun highlightSourceLine(
         }
         HR_LINE.matches(line) -> add(SpanStyle(color = marker), base, end)
     }
+    highlightInlineSource(line, base, onSurface, codeBackground, add)
+}
+
+/**
+ * Styles the inline spans of a raw line WITHOUT hiding their delimiters —
+ * the ** and ` stay visible and greyed. Shared by source mode and by the
+ * caret's own line in live preview, where the delimiters must remain
+ * typeable even though the line's bullet or checkbox still renders.
+ */
+private fun highlightInlineSource(
+    line: String,
+    base: Int,
+    onSurface: Color,
+    codeBackground: Color,
+    add: (SpanStyle, Int, Int) -> Unit,
+) {
+    val marker = onSurface.copy(alpha = 0.35f)
     for (m in INLINE_FMT.findAll(line)) {
         val s = base + m.range.first
         val e = base + m.range.last + 1

@@ -131,6 +131,24 @@ class DesktopStore(
 
     private val dataJson = File(folder, "data.json")
     private val journalDir = File(folder, Journal.DIR_NAME)
+
+    /**
+     * Where THIS RECORD's rolled journals live.
+     *
+     * Per record, not per machine. The archive has to sit outside the record
+     * folder (anything ending .jsonl under it is treated as a journal and
+     * synced — that was the 204 MB upload), but one shared directory meant
+     * the main record, every room and every test folder all rolled into the
+     * same place and, once the archive is read back on load, all read each
+     * other's rows. A room's content reaching the main record that way is
+     * exactly the leak full physical separation exists to prevent. The
+     * folder's own path is the key.
+     */
+    private val archiveDir: File
+        get() = File(
+            File(configHome(), JOURNAL_ARCHIVE_DIR),
+            Integer.toHexString(folder.absolutePath.hashCode()),
+        )
     private val ownJournal = File(journalDir, Journal.fileNameFor(writerId))
 
     // ── Reading ──────────────────────────────────────────────────────────
@@ -175,7 +193,6 @@ class DesktopStore(
         // wins or ties and nothing moves. This is the belt to the roll's
         // braces: even if a roll ever gets ahead of the snapshot again, the
         // rows come back instead of vanishing.
-        val archiveDir = File(configHome(), JOURNAL_ARCHIVE_DIR)
         val journalRows = ((journalDir.listFiles() ?: emptyArray()) +
             (archiveDir.listFiles() ?: emptyArray()))
             .filter { it.isFile && it.name.endsWith(".jsonl") }
@@ -543,8 +560,7 @@ class DesktopStore(
             // treated as a journal and synced (MirrorSync.isJournalPath), so
             // an archive kept inside would be the 204 MB upload all over
             // again. Rolled journals belong beside the app's own config.
-            val archiveDir = File(configHome(), JOURNAL_ARCHIVE_DIR).apply { mkdirs() }
-            val dest = File(archiveDir, "$writerId-${Journal.maxStamp(text)}.jsonl")
+            val dest = File(archiveDir.apply { mkdirs() }, "$writerId-${Journal.maxStamp(text)}.jsonl")
             dest.writeText(text)
             ownJournal.writeText(Journal.headerLine(writerId) + "\n")
         }
