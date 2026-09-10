@@ -137,9 +137,16 @@ class IncrementalWalkTest {
     }
 
     @Test
-    fun `a file written by the sync is re-read once, then settles`() {
-        // Pulling writes the file, so its stat moves — the agreement cannot
-        // claim the pre-write value. One extra read, then quiet forever.
+    fun `a file written by the sync settles immediately`() {
+        // Pulling writes the file, so its stat moves and the agreement
+        // cannot claim the PRE-write value — it re-stats after writing and
+        // records that, so the very next walk already knows the file is
+        // unchanged and never opens it.
+        //
+        // This used to record no stat at all and take one further run to
+        // settle. For one file that is nothing; for a whole imported cabinet
+        // pulled in one go it meant every later full walk re-read and
+        // re-hashed all of it, because nothing ever filled the blank in.
         val tree = CountingTree(mutableMapOf())
         val remote = endpoint()
         remote.files["pulled.md"] = "from the server".toByteArray()
@@ -150,12 +157,8 @@ class IncrementalWalkTest {
 
         tree.reads.clear()
         MirrorSync(tree, remote).sync(state)
-        // At most one settling read, and none after that.
-        state = roundTrip(state)
-        tree.reads.clear()
-        MirrorSync(tree, remote).sync(state)
         assertEquals(
-            "a pulled file must not be re-read forever: ${tree.reads}",
+            "a pulled file must not be re-read at all: ${tree.reads}",
             emptyList<String>(), tree.reads,
         )
     }

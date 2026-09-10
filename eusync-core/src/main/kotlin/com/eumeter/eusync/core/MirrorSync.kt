@@ -706,15 +706,26 @@ class MirrorSync(
                 // directory on the way down, so asking per file costs more
                 // than the walk this whole mechanism exists to shorten.
                 //
-                // A file this run WROTE has a stale entry there (writing
-                // moved its mtime), so its agreement records no stat and it
-                // is simply re-read next time — one extra read for a file
-                // that genuinely changed, against zero for everything else.
-                // Correct either way; the cheap case is the common one.
-                state[path] = FileState(
-                    ref, remoteSig, md5,
-                    localStat = if (path in writtenThisRun) "" else localStats?.get(path) ?: "",
-                )
+                // A file this run WROTE has a stale entry in that listing
+                // (writing moved its mtime), so its stat is re-read HERE,
+                // once, from the tree.
+                //
+                // It used to record no stat at all and be re-read on the
+                // next run. For one changed file that is nothing; for a
+                // whole imported cabinet pulled in one go it means every
+                // subsequent full walk opens and hashes EVERY file of it
+                // again, forever, because the blank never gets filled in
+                // unless a later run happens to re-agree it. That is the
+                // "even a check shouldn't be so heavy" of a record that has
+                // nothing to say (Jim). One stat per file we actually
+                // wrote is a fair price for never reading them again.
+                //
+                // Still blank if the tree cannot answer: an absent stat
+                // disables the skip, which is the safe direction.
+                val settledStat =
+                    if (path in writtenThisRun) local.stat(path).orEmpty()
+                    else localStats?.get(path) ?: ""
+                state[path] = FileState(ref, remoteSig, md5, localStat = settledStat)
             }
 
             // A file that IS here but could not be read this run (a SAF

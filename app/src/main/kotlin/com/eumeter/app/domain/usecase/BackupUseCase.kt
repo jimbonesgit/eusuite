@@ -2278,6 +2278,13 @@ class BackupUseCase @Inject constructor(
         val entriesByMetric = liveEntries.groupBy { it.metricId }
         // (room id or null, directory segments under that record) → files.
         val cabinetFiles = linkedMapOf<Pair<Long?, List<String>>, LinkedHashMap<String, String>>()
+        /** "<target>|<filename>" → (metric uid, its current text) for notes
+         *  that MIGHT already match their file on disk — see the adoption
+         *  note below. */
+        val adoptable = mutableMapOf<String, Pair<String, String>>()
+        /** Metric uids whose file on disk proved to match: their signature is
+         *  recorded after the walk, so they are pristine from now on. */
+        val adoptedPristine = mutableMapOf<String, String>()
         val exportFiles   = linkedMapOf<String, String>()
         // Room-owned metrics project INTO their room's folder. Their old
         // copies in the general folders stop being expected and are pruned —
@@ -2330,16 +2337,26 @@ class BackupUseCase @Inject constructor(
                 // hashed and carried across devices to say nothing new
                 // (Jim). Reserve the name so the prune below does not
                 // treat the original as stale, and write nothing.
-                val currentText = metricEntries.maxByOrNull { it.timestamp }?.valueText.orEmpty()
-                val importedSig = runCatching {
-                    org.json.JSONObject(metric.config ?: "{}")
-                        .optString(com.eumeter.app.domain.sync.VaultNotes.IMPORTED_SIG_KEY, "")
-                }.getOrDefault("")
-                if (com.eumeter.app.domain.sync.VaultNotes.isPristine(importedSig, currentText)) {
+                val pristine = pristineState(metric, metricEntries)
+                if (pristine == PristineState.KEEP) {
                     // The write loop below reserves the key (so the prune
                     // leaves the original alone) and writes nothing.
                     files[name] = PRISTINE_KEEP
                     continue
+                }
+                // ADOPTION, for notes imported before signatures existed.
+                //
+                // They have no signature, so they would project forever even
+                // though nobody has touched them. Offer them to the write
+                // loop, which is the only place that can see what is
+                // actually on disk: if the file already there IS this note's
+                // text, the note was never edited and the file is already
+                // right — record the signature and leave it alone from now
+                // on. Anything else (no file, or a file that differs)
+                // projects exactly as before, so this can only ever remove
+                // work, never change what a folder ends up holding.
+                if (pristine is PristineState.MaybeAdopt) {
+                    adoptable["$target|$name"] = metric.uid to pristine.text
                 }
                 files[name] = noteDocument(metric, metricEntries, displayDateFmt)
                 continue
@@ -2401,14 +2418,24 @@ class BackupUseCase @Inject constructor(
             val listing = dir.listFiles()
             files.forEach { (name, content) ->
                 expectedCabinetKeys += "$label/$name"
-                // A pristine import is claimed above and written by nobody.
-                if (content === PRISTINE_KEEP) return@forEach
+                // Already right on disk — a pristine import, or one adopted
+                // as pristine just now. Either way: write nothing.
+                if (skipAsPristine(cr, content, listing, name, adoptable["$target|$name"], adoptedPristine)) {
+                    return@forEach
+                }
                 if (writeTextFile(cr, dir, name, content, listing = listing, dirName = label, disposable = true)) {
                     filesWritten++
                     changedPaths += "$label/$name"
                 }
             }
         }
+        // Record the adoptions. Once per note, ever: the signature then
+        // travels with the metric like any other config, so the OTHER device
+        // stops re-rendering it too rather than each having to work it out
+        // from its own disk. A normal update, so it carries a stamp and is
+        // merged like anything else — this is real state about the note, not
+        // a local cache.
+        recordPristineAdoptions(adoptedPristine, liveMetrics)
         // Manifest-driven prune: a projection this app wrote under a cabinet
         // path it no longer writes (the note moved, was renamed, archived or
         // deleted) is removed — and nothing else in those folders is touched.
@@ -3285,6 +3312,109 @@ class BackupUseCase @Inject constructor(
      *     byte-length comparison rather than blindly rewriting — one bad read
      *     pass must not churn every file in the folder.
      */
+    /** What a note's import signature says about projecting it. */
+    private sealed interface PristineState {
+        /** Untouched since import — leave the user's own file alone. */
+        data object KEEP : PristineState
+        /** Project it as usual. */
+        data object PROJECT : PristineState
+        /** No signature (imported before they existed): if the file on disk
+         *  already holds [text], it was never edited — adopt it. */
+        data class MaybeAdopt(val text: String) : PristineState
+    }
+
+    /**
+     * Extracted from performBackup, which is at the JVM method-size limit —
+     * see [recordPristineAdoptions].
+     */
+    private fun pristineState(
+        metric: MetricEntity,
+        entries: List<MetricEntryEntity>,
+    ): PristineState {
+        val currentText = entries.maxByOrNull { it.timestamp }?.valueText.orEmpty()
+        val sig = runCatching {
+            org.json.JSONObject(metric.config ?: "{}")
+                .optString(com.eumeter.app.domain.sync.VaultNotes.IMPORTED_SIG_KEY, "")
+        }.getOrDefault("")
+        return when {
+            com.eumeter.app.domain.sync.VaultNotes.isPristine(sig, currentText) -> PristineState.KEEP
+            sig.isBlank() && currentText.isNotBlank() -> PristineState.MaybeAdopt(currentText)
+            else -> PristineState.PROJECT
+        }
+    }
+
+    /**
+     * Should this projection be left alone?
+     *
+     * True when the file on disk is already the right bytes: either the note
+     * is a known pristine import ([PRISTINE_KEEP]), or it has no signature
+     * yet and the file already holds exactly its text — meaning it was
+     * imported before signatures existed and never edited, so it is adopted
+     * as pristine here and recorded in [adopted].
+     *
+     * Reads at most once per candidate, and only for notes with no
+     * signature, so it costs nothing after the run that adopts them.
+     */
+    private fun skipAsPristine(
+        cr: ContentResolver,
+        content: String,
+        listing: Array<DocumentFile>?,
+        name: String,
+        candidate: Pair<String, String>?,
+        adopted: MutableMap<String, String>,
+    ): Boolean {
+        if (content === PRISTINE_KEEP) return true
+        if (candidate == null) return false
+        if (!fileAlreadyIs(cr, listing, name, candidate.second)) return false
+        adopted[candidate.first] =
+            com.eumeter.app.domain.sync.VaultNotes.importSignature(candidate.second)
+        return true
+    }
+
+    /**
+     * Is the single file named [name] already exactly [text]?
+     *
+     * Extracted for the same reason as [recordPristineAdoptions]:
+     * performBackup is at the JVM method-size limit. Only ever asked about
+     * a note with no signature, so it costs one read per candidate on the
+     * one run that adopts it and nothing afterwards.
+     */
+    private fun fileAlreadyIs(
+        cr: ContentResolver,
+        listing: Array<DocumentFile>?,
+        name: String,
+        text: String,
+    ): Boolean {
+        val file = namesOf(listing ?: return false)[name]?.singleOrNull() ?: return false
+        val onDisk = runCatching {
+            cr.openInputStream(file.uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
+        }.getOrNull() ?: return false
+        return com.eumeter.app.domain.sync.VaultNotes.importSignature(onDisk) ==
+            com.eumeter.app.domain.sync.VaultNotes.importSignature(text)
+    }
+
+    /**
+     * Persist pristine adoptions — see the adoption note in performBackup.
+     *
+     * A METHOD OF ITS OWN because performBackup sits at the JVM's 64KB
+     * method-size limit; adding these few lines inline pushed it over
+     * ("Method too large"). Anything new on that path has to be extracted.
+     */
+    private suspend fun recordPristineAdoptions(
+        adopted: Map<String, String>,
+        liveMetrics: List<MetricEntity>,
+    ) {
+        if (adopted.isEmpty()) return
+        for (m in liveMetrics) {
+            val sig = adopted[m.uid] ?: continue
+            val cfg = runCatching { org.json.JSONObject(m.config ?: "{}") }
+                .getOrDefault(org.json.JSONObject())
+            cfg.put(com.eumeter.app.domain.sync.VaultNotes.IMPORTED_SIG_KEY, sig)
+            runCatching { metricDao.update(m.copy(config = cfg.toString())) }
+        }
+        diag("PRISTINE adopted ${adopted.size} untouched imported note(s) — no longer re-rendered")
+    }
+
     private fun writeTextFile(
         cr: ContentResolver,
         dir: DocumentFile,
