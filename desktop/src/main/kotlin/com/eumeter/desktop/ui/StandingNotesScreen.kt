@@ -105,6 +105,9 @@ private val EDITOR_MEASURE = 720.dp
  *  row is a thought rather than a keystroke. */
 private const val AUTOSAVE_IDLE_MS = 2_000L
 
+/** Hoisted out of the filter predicate, where it was allocated per row. */
+private val NOTE_TYPES = setOf("NOTE", "TODO")
+
 @Composable
 fun StandingNotesScreen(
     store: DesktopStore,
@@ -117,26 +120,55 @@ fun StandingNotesScreen(
      *  than for the screen it happens to be showing. */
     onOpenNoteChanged: (String?) -> Unit = {},
 ) {
-    val standing = store.rows(T.METRICS)
-        .filter { it.isLive && it.optString("inputType") in setOf("NOTE", "TODO") && !it.optBoolean("isArchived") }
-        .sortedBy { it.metricLabel().lowercase() }
+    // MEMOISED, and without the per-row waste. This scanned the whole
+    // METRICS table on every recomposition; the setOf(...) was allocated
+    // once PER ROW inside the predicate, and sortedBy re-ran metricLabel()
+    // — which parses the row's config JSON — on every comparison. Now the
+    // label is computed once per row and the sort works on that.
+    val storeRevision = store.revision.collectAsState().value
+    val standing = remember(storeRevision) {
+        store.rows(T.METRICS)
+            .filter {
+                it.isLive && it.optString("inputType") in NOTE_TYPES && !it.optBoolean("isArchived")
+            }
+            .map { it to it.metricLabel().lowercase() }
+            .sortedBy { it.second }
+            .map { it.first }
+    }
     // WHERE THE LIST IS STANDING. After an import the flat list was every
     // note in every folder at once — hundreds of rows, no structure, and
     // the drawers they live in nowhere in sight (Jim). The list now shows
     // ONE drawer at a time: the drawers inside it, then its own notes, with
     // a way back up. Same cabinet the home grid walks, same drawer rows.
-    val drawers = remember(store.revision.value) {
+    val drawers = remember(storeRevision) {
         com.eumeter.desktop.store.CabinetOps.drawersLive(store)
+    }
+    // Each note's drawer, parsed ONCE. drawerUidOf parses the row's config
+    // JSON, and it was being called per note per drawer row while the list
+    // was on screen — O(drawers x notes) JSON parses just to draw counts.
+    val drawerOfNote = remember(standing) {
+        standing.associate { it.rowUid to com.eumeter.desktop.store.CabinetOps.drawerUidOf(it) }
     }
     // null = the cabinet floor: every cabinet, plus anything unfiled.
     var browseDrawer by androidx.compose.runtime.saveable.rememberSaveable {
         mutableStateOf<String?>(null)
     }
-    val childDrawers = drawers
-        .filter { it.strOrNull("parentUid") == browseDrawer }
-        .sortedBy { it.optString("name").lowercase() }
-    val notesHere = standing.filter {
-        com.eumeter.desktop.store.CabinetOps.drawerUidOf(it) == browseDrawer
+    val childDrawers = remember(drawers, browseDrawer) {
+        drawers
+            .filter { it.strOrNull("parentUid") == browseDrawer }
+            .sortedBy { it.optString("name").lowercase() }
+    }
+    val notesHere = remember(standing, browseDrawer, drawerOfNote) {
+        standing.filter { drawerOfNote[it.rowUid] == browseDrawer }
+    }
+    /** How many drawers and notes a drawer holds — for the list's count. */
+    val childCounts = remember(drawers, standing, drawerOfNote) {
+        val byParent = drawers.groupingBy { it.strOrNull("parentUid").orEmpty() }.eachCount()
+        val byDrawer = drawerOfNote.values.filterNotNull().groupingBy { it }.eachCount()
+        drawers.associate { d ->
+            val uid = d.optString("uid")
+            uid to ((byParent[uid] ?: 0) + (byDrawer[uid] ?: 0))
+        }
     }
     val browseChain = browseDrawer
         ?.let { com.eumeter.desktop.store.CabinetOps.chain(it, drawers) }
@@ -254,10 +286,7 @@ fun StandingNotesScreen(
                 // DRAWERS FIRST, then the notes on this floor — a file
                 // manager's order, and the one the home grid uses too.
                 items(childDrawers, key = { "d:" + it.optString("uid") }) { d ->
-                    val kids = drawers.count { it.strOrNull("parentUid") == d.optString("uid") } +
-                        standing.count {
-                            com.eumeter.desktop.store.CabinetOps.drawerUidOf(it) == d.optString("uid")
-                        }
+                    val kids = childCounts[d.optString("uid")] ?: 0
                     Surface(
                         color = MaterialTheme.colorScheme.surface,
                         shape = RoundedCornerShape(8.dp),
@@ -391,16 +420,32 @@ private fun StandingEditor(
     // here, exactly as on the phone.
     // By UID (see Rows.renderId): numeric metric ids are per-device.
     val metricUid = metric.optString("uid")
-    val allRows: List<JSONObject> = store.rows(T.ENTRIES)
-        .filter { row ->
-            row.isLive && if (metricUid.isNotBlank()) row.optString("metricUid") == metricUid
-            else row.optLong("metricId") == metricId
-        }
-    val boundaries: List<Long> = allRows
+    // MEMOISED ON THE RECORD, NOT RECOMPUTED PER KEYSTROKE.
+    //
+    // These three scan the whole ENTRIES table, filter it, sort it and slice
+    // it into periods. They sat bare in the composable body, so every
+    // recomposition — and typing recomposes on every character — swept every
+    // entry row in the record and re-sorted this note's whole history. On a
+    // record with any real history that is the editor's lag: work whose
+    // answer only ever changes when the RECORD changes, redone per letter.
+    // Keyed on the store revision (which is exactly when rows change) and
+    // the note, they now run once per actual change.
+    val storeRev by store.revision.collectAsState()
+    val allRows: List<JSONObject> = remember(storeRev, metric.rowUid) {
+        store.rows(T.ENTRIES)
+            .filter { row ->
+                row.isLive && if (metricUid.isNotBlank()) row.optString("metricUid") == metricUid
+                else row.optLong("metricId") == metricId
+            }
+    }
+    val boundaries: List<Long> = remember(allRows) {
+        allRows
         .filter { it.optBoolean("isReset") }
         .map { it.timestampMs }
         .sorted()
-    val versions: List<JSONObject> = allRows
+    }
+    val versions: List<JSONObject> = remember(allRows, boundaries) {
+        allRows
         .filter { !it.optBoolean("isReset") && !it.optBoolean("isSummary") }
         .sortedByDescending { row -> row.timestampMs }
         .let { vs ->
@@ -412,6 +457,7 @@ private fun StandingEditor(
             val currentPeriod = periodOf(newest.timestampMs)
             vs.filter { periodOf(it.timestampMs) == currentPeriod }
         }
+    }
 
     // A daily-reset note whose newest version belongs to a PREVIOUS period
     // is not the current draft — it is history. Editing it would silently
@@ -546,7 +592,21 @@ private fun StandingEditor(
     var mergeOffer by remember(metric.rowUid) {
         mutableStateOf<MergeOffer?>(null)
     }
-    val dirty = docNow() != baseText || title.trim() != baseTitle.trim() || tagsDirty
+    // The document, built ONCE per change instead of two full rebuilds per
+    // recomposition. buildDoc concatenates every page, and both `dirty` and
+    // `text` used to call docNow() in the composable body — so each keystroke
+    // rebuilt the whole multi-page document twice and compared it in full.
+    // docNow() stays for the save paths, which must read at CALL time.
+    val text: String by remember {
+        androidx.compose.runtime.derivedStateOf {
+            com.eumeter.ui.note.buildDoc(
+                pages.mapIndexed { i, p ->
+                    if (i == selectedPage) p.copy(content = field.text) else p
+                },
+            )
+        }
+    }
+    val dirty = text != baseText || title.trim() != baseTitle.trim() || tagsDirty
 
     // FOLLOW INCOMING VERSIONS ONLY WHILE CLEAN. Reading a note while the
     // phone edits it should show the phone's newest words; typing into it
@@ -562,7 +622,6 @@ private fun StandingEditor(
     // (Jim). A DIRTY editor is still never touched — its in-flight text
     // belongs to the person typing; a concurrent change becomes the calm
     // merge offer below, exactly as a phone edit arriving mid-type does.
-    val storeRev by store.revision.collectAsState()
     LaunchedEffect(latestUid, headIsCurrent, storeRev) {
         val clean = docNow() == baseText && title.trim() == baseTitle.trim() && !tagsDirty
         // NEVER REGRESS OFF OUR OWN LINE. "Clean" only means the text equals
@@ -621,23 +680,32 @@ private fun StandingEditor(
     // second state. A mirror updated by LaunchedEffect lags composition by a
     // frame, and a save in the same breath as an edit (Ctrl+S, a checklist
     // tick) would then persist the text from before that edit.
-    val text = docNow()
 
     // Concurrent-edit forks (VersionGraph): versions the current text does
     // NOT descend from. Saving lists them as parents = reviewed.
-    val analysis = com.eumeter.app.domain.sync.VersionGraph.analyze(
-        versions.filter { it.strOrNull("uid") != null }.map { v ->
-            com.eumeter.app.domain.sync.VersionGraph.V(
-                uid = v.optString("uid"),
-                parents = com.eumeter.app.domain.sync.VersionGraph.parentsOf(v.strOrNull("basedOnUids")),
-                stamp = v.timestampMs,
-                writerId = v.strOrNull("writerId") ?: "",
-                syncStamp = v.optLong("updatedAt"),
-            )
-        },
-    )
-    val buried: List<JSONObject> = analysis.buriedTipUids
-        .mapNotNull { uid -> versions.firstOrNull { it.strOrNull("uid") == uid } }
+    // Memoised with the versions it reads: analyze() is a BFS over the whole
+    // version DAG, and the DAG only changes when the record does. Unmemoised
+    // it ran per keystroke — and since autosave appends a version every two
+    // seconds, it got steadily slower the longer the sitting went on.
+    val analysis = remember(versions) {
+        com.eumeter.app.domain.sync.VersionGraph.analyze(
+            versions.filter { it.strOrNull("uid") != null }.map { v ->
+                com.eumeter.app.domain.sync.VersionGraph.V(
+                    uid = v.optString("uid"),
+                    parents = com.eumeter.app.domain.sync.VersionGraph.parentsOf(v.strOrNull("basedOnUids")),
+                    stamp = v.timestampMs,
+                    writerId = v.strOrNull("writerId") ?: "",
+                    syncStamp = v.optLong("updatedAt"),
+                )
+            },
+        )
+    }
+    // Memoised, and by MAP rather than a scan per uid — the firstOrNull made
+    // this quadratic in the number of versions, on every keystroke.
+    val buried: List<JSONObject> = remember(analysis, versions, head) {
+        val byUid = versions.associateBy { it.strOrNull("uid") }
+        analysis.buriedTipUids
+        .mapNotNull { uid -> byUid[uid] }
         // A "fork" whose text matches the current head is not a question —
         // it is the same words twice (a double-press of a feedback-less Save
         // manufactured exactly this). Asking the user to choose between two
@@ -646,6 +714,7 @@ private fun StandingEditor(
         // parents, so the twin is settled by the next ordinary save without
         // anyone being interrogated about it.
         .filter { (it.strOrNull("valueText") ?: "") != (head?.strOrNull("valueText") ?: "") }
+    }
 
     // AUTO-MERGE (same engine as the phone): additions and deletions in
     // different places combine themselves; only lines both sides rewrote

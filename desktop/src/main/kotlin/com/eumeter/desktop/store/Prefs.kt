@@ -15,11 +15,25 @@ object Prefs {
     private val dir = File(System.getProperty("user.home"), ".config/eumeter")
     private val file = File(dir, "desktop.properties")
 
-    private fun load(): Properties = Properties().apply {
+    /**
+     * CACHED IN MEMORY. Every getter here called load(), and load() read the
+     * properties file off disk — so a preference read inside a composable (a
+     * list width, a sort, a note's folds) was file I/O on the frame that
+     * wanted to draw, and some of them are read per recomposition. This
+     * process is the only writer of the file, so the cache can simply be
+     * whatever we last read or wrote.
+     */
+    @Volatile private var cached: Properties? = null
+
+    @Synchronized
+    private fun load(): Properties = cached ?: Properties().apply {
         runCatching { file.inputStream().use { load(it) } }
+        cached = this
     }
 
+    @Synchronized
     private fun store(p: Properties) {
+        cached = p
         runCatching {
             dir.mkdirs()
             file.outputStream().use { p.store(it, "eumeter desktop") }

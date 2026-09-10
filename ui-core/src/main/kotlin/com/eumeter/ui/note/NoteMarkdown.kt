@@ -357,8 +357,24 @@ fun renderLiveMarkdown(
     val hidden = HashSet<Int>()
     val foldedAt = HashMap<Int, String>()
     val foldableAt = HashMap<Int, String>()
+    // ONE PASS, AND ONLY WHERE IT CAN PAY.
+    //
+    // foldableRangeOf scans forward from a line and runs several regexes on
+    // it, so calling it for every line of a long document on every keystroke
+    // was O(lines^2) of pure render cost. A line can only be foldable if the
+    // line AFTER it is indented deeper or it is a heading — both cheap tests
+    // — so the expensive call is made only for those candidates.
     if (lines.size > 1) {
-        for (i in lines.indices) {
+        for (i in 0 until lines.size - 1) {
+            val line = lines[i]
+            val couldFold = line.startsWith("#") ||
+                run {
+                    val next = lines[i + 1]
+                    next.isNotBlank() &&
+                        next.indexOfFirst { it != ' ' } > line.indexOfFirst { it != ' ' }
+                            .coerceAtLeast(0)
+                }
+            if (!couldFold) continue
             val range = foldableRangeOf(lines, i) ?: continue
             val key = foldKeyOf(i, lines[i])
             foldableAt[i] = key
