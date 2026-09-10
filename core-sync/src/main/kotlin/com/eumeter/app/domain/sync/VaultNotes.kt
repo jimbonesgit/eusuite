@@ -64,4 +64,51 @@ object VaultNotes {
 
     /** The note's name from its filename. */
     fun noteName(fileName: String): String = fileName.removeSuffix(".md").trim()
+
+    // ── Pristine imports ────────────────────────────────────────────────
+    //
+    // AN IMPORTED NOTE NOBODY HAS EDITED IS ITS OWN PROJECTION.
+    //
+    // The round trip used to be: read the .md, store its text as a standing
+    // version, then RENDER a fresh .md from the database — with frontmatter
+    // the original never had — and back that up. For a vault of thousands of
+    // notes that is thousands of files written, hashed and carried, to end
+    // up with a near-copy of what the user already handed us. "There is
+    // absolutely no need to turn an md into standing note then project md
+    // then back that up, when nothing ever changed" (Jim).
+    //
+    // So an import records the exact text it read. While the note's current
+    // text still matches that, the note is PRISTINE: the file on disk is
+    // already right, and the backup leaves it completely alone — no
+    // rewrite, no frontmatter, no sync traffic. The first real edit makes
+    // the texts differ, the note stops being pristine forever after, and
+    // projection resumes exactly as before.
+    //
+    // A HASH, not the text: storing the whole document twice would double
+    // the record for no gain, and the only question ever asked of it is
+    // "same or not".
+
+    /** Config key holding the hash of the text this note was imported with. */
+    const val IMPORTED_SIG_KEY = "importedSig"
+
+    /**
+     * The comparison hash for a note's text.
+     *
+     * Line endings are normalised because a file that crossed platforms is
+     * the same document whether or not it grew carriage returns, and a
+     * trailing newline is not an edit anybody made.
+     */
+    fun importSignature(text: String): String {
+        val normalised = text.replace("\r\n", "\n").trimEnd('\n')
+        var h = 0x811C9DC5.toInt()
+        for (c in normalised) {
+            h = h xor c.code
+            h *= 0x01000193
+        }
+        return Integer.toHexString(h) + ":" + normalised.length
+    }
+
+    /** Is [currentText] still exactly what was imported? */
+    fun isPristine(importedSig: String?, currentText: String): Boolean =
+        !importedSig.isNullOrBlank() && importedSig == importSignature(currentText)
 }

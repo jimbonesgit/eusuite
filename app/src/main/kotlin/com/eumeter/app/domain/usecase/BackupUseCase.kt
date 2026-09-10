@@ -153,6 +153,15 @@ class BackupUseCase @Inject constructor(
      *  already exists in the cloud (listing lag). Callers treat as "no write". */
     private class ManifestSkip : Exception()
 
+    /**
+     * Stands in a projection map for "this file already exists and is
+     * correct — claim its name, write nothing".
+     *
+     * Compared by IDENTITY (===), so it can never be confused with a real
+     * document that happens to hold the same characters.
+     */
+    private val PRISTINE_KEEP: String = String(charArrayOf('\u0000', 'k', 'e', 'e', 'p'))
+
     private var manifest: Manifest? = null
 
     /** True for the one run after the cross-clobber fix: the manifest fast
@@ -2313,6 +2322,25 @@ class BackupUseCase @Inject constructor(
                 }
                 val files = cabinetFiles.getOrPut(target) { linkedMapOf() }
                 val name = projectionFilename(metric.name, metric.uid, "md", files.keys)
+                // PRISTINE IMPORT: the file the user gave us IS the
+                // projection. Its text has not been touched since it was
+                // read, so rendering a fresh document from the database
+                // would replace their own file with a near-copy carrying
+                // frontmatter they never wrote — thousands of files written,
+                // hashed and carried across devices to say nothing new
+                // (Jim). Reserve the name so the prune below does not
+                // treat the original as stale, and write nothing.
+                val currentText = metricEntries.maxByOrNull { it.timestamp }?.valueText.orEmpty()
+                val importedSig = runCatching {
+                    org.json.JSONObject(metric.config ?: "{}")
+                        .optString(com.eumeter.app.domain.sync.VaultNotes.IMPORTED_SIG_KEY, "")
+                }.getOrDefault("")
+                if (com.eumeter.app.domain.sync.VaultNotes.isPristine(importedSig, currentText)) {
+                    // The write loop below reserves the key (so the prune
+                    // leaves the original alone) and writes nothing.
+                    files[name] = PRISTINE_KEEP
+                    continue
+                }
                 files[name] = noteDocument(metric, metricEntries, displayDateFmt)
                 continue
             }
@@ -2373,6 +2401,8 @@ class BackupUseCase @Inject constructor(
             val listing = dir.listFiles()
             files.forEach { (name, content) ->
                 expectedCabinetKeys += "$label/$name"
+                // A pristine import is claimed above and written by nobody.
+                if (content === PRISTINE_KEEP) return@forEach
                 if (writeTextFile(cr, dir, name, content, listing = listing, dirName = label, disposable = true)) {
                     filesWritten++
                     changedPaths += "$label/$name"

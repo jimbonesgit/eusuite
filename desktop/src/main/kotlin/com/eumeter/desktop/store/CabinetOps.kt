@@ -338,12 +338,37 @@ object CabinetFiles {
                         val type = if (com.eumeter.app.domain.sync.VaultNotes.isTodo(text)) "TODO" else "NOTE"
                         val metric = Ops.createMetric(store, finalName, type)
                         store.editRow(T.METRICS, metric.optString("uid")) {
-                            put("config", JSONObject().put("drawerUid", drawer.optString("uid")).toString())
+                            put(
+                                "config",
+                                JSONObject()
+                                    .put("drawerUid", drawer.optString("uid"))
+                                    // WHAT WE READ, so an untouched note can
+                                    // be recognised later and left alone —
+                                    // the file the user imported IS its
+                                    // projection until they edit it
+                                    // (VaultNotes.isPristine).
+                                    .put(
+                                        com.eumeter.app.domain.sync.VaultNotes.IMPORTED_SIG_KEY,
+                                        com.eumeter.app.domain.sync.VaultNotes.importSignature(text),
+                                    )
+                                    .toString(),
+                            )
                             put("editLockMode", "ALWAYS_EDITABLE")
                             com.eumeter.app.domain.sync.VaultNotes.tagsCsv(text)?.let { put("tags", it) }
                         }
                         val row = store.rows(T.METRICS).first { it.optString("uid") == metric.optString("uid") }
                         Ops.appendStandingVersion(store, row, text)
+                        // THE ORIGINAL FILE IS THE PROJECTION. Copied in
+                        // verbatim — the same bytes the user handed us, no
+                        // frontmatter, no re-rendering — and left untouched
+                        // by every backup for as long as the note stays
+                        // pristine. Without this the cabinet folder would
+                        // hold nothing until some device regenerated it,
+                        // which is the work this whole change removes.
+                        dest?.let { d ->
+                            val target = java.io.File(d, "$finalName.md")
+                            if (!target.exists()) runCatching { target.writeText(text) }
+                        }
                         notes++
                     }
                     else -> {

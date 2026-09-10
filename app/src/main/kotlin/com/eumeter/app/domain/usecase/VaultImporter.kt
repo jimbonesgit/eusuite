@@ -230,7 +230,14 @@ class VaultImporter @Inject constructor(
                         val metricId = metricRepository.insertMetric(
                             Metric(
                                 name = finalName, inputType = type,
-                                config = Filing.file("{}", drawer.uid),
+                                // The text we read, recorded so an untouched
+                                // note is recognised later and its ORIGINAL
+                                // file left exactly as it is — no
+                                // re-rendering, no frontmatter, no traffic
+                                // (VaultNotes.isPristine).
+                                config = org.json.JSONObject(Filing.file("{}", drawer.uid))
+                                    .put(VaultNotes.IMPORTED_SIG_KEY, VaultNotes.importSignature(text))
+                                    .toString(),
                                 tags = VaultNotes.tagsCsv(text),
                                 editLockMode = Metric.EditLockMode.ALWAYS_EDITABLE,
                                 createdAt = System.currentTimeMillis(),
