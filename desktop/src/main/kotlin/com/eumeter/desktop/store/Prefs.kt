@@ -281,6 +281,28 @@ object Prefs {
         store(p)
     }
 
+    /**
+     * WHICH LINES ARE FOLDED, per note.
+     *
+     * Device-local, like every other view preference here. A fold says how
+     * one reader wants to look at a document right now, not anything about
+     * the document — putting it in the record would mean one device's
+     * collapsed outline reaching across and folding someone else's screen
+     * mid-read, and would make a view toggle into a syncable conflict.
+     * Reopening the note on THIS machine restores it, which is what the
+     * ask was for; the note itself stays identical everywhere.
+     */
+    fun noteFolds(noteUid: String): Set<String> =
+        load().getProperty("folds.$noteUid").orEmpty()
+            .split('\u001f').filter { it.isNotBlank() }.toSet()
+
+    fun setNoteFolds(noteUid: String, keys: Set<String>) {
+        val p = load()
+        if (keys.isEmpty()) p.remove("folds.$noteUid")
+        else p.setProperty("folds.$noteUid", keys.joinToString("\u001f"))
+        store(p)
+    }
+
     /** List-item key → epoch ms this machine last opened it. */
     fun cabinetOpened(): Map<String, Long> =
         com.eumeter.ui.cabinet.OpenedLedger.parse(load().getProperty("cabinetOpened"))

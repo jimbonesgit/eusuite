@@ -683,6 +683,45 @@ private fun StandingEditor(
     // keyboard, so the modifier is tracked from the pointer events the field
     // already receives (every mouse event carries the modifier state).
     val hoverCtrl = remember { androidx.compose.runtime.mutableStateOf(false) }
+    // WHICH LINES ARE COLLAPSED. Restored for this note when it opens, saved
+    // whenever it changes — reopening a long outline gives you back the
+    // shape you left it in, not the whole thing unrolled again.
+    var foldedKeys by remember(metric.rowUid) {
+        mutableStateOf(com.eumeter.desktop.store.Prefs.noteFolds(metric.rowUid))
+    }
+    // A FOLD NEVER HIDES WHERE YOU ARE TYPING. Folded lines render as
+    // nothing, so a caret that ends up inside one (select-all, a jump to the
+    // end, an edit above that shifts the offsets) would be putting text
+    // somewhere invisible. Whenever the selection reaches into a folded
+    // range, that fold opens — the same thing every outliner does, and the
+    // only way "collapsed" can never cost a word.
+    androidx.compose.runtime.LaunchedEffect(field.selection, field.text, foldedKeys) {
+        if (foldedKeys.isEmpty()) return@LaunchedEffect
+        val lines = field.text.split("\n")
+        var start = 0
+        val opened = mutableSetOf<String>()
+        for ((i, line) in lines.withIndex()) {
+            val end = start + line.length
+            val key = com.eumeter.ui.note.foldKeyOf(i, line)
+            if (key in foldedKeys) {
+                com.eumeter.ui.note.foldableRangeOf(lines, i)?.let { owned ->
+                    // Original offsets of everything this fold hides.
+                    var s = end + 1
+                    var e = end
+                    for (j in owned) {
+                        e = s + lines.getOrElse(j) { "" }.length
+                        s = e + 1
+                    }
+                    if (field.selection.min <= e && field.selection.max >= end + 1) opened += key
+                }
+            }
+            start = end + 1
+        }
+        if (opened.isNotEmpty()) {
+            foldedKeys = foldedKeys - opened
+            com.eumeter.desktop.store.Prefs.setNoteFolds(metric.rowUid, foldedKeys)
+        }
+    }
     val editorFocusRequester = remember(metric.rowUid) { androidx.compose.ui.focus.FocusRequester() }
     val canSave = dirty || buried.isNotEmpty()
     // When THIS save happened — drives the visible "Saved ✓" moment on
@@ -1375,7 +1414,7 @@ private fun StandingEditor(
                     } else null
                 val caretRange: IntRange? = field.selection.let { it.min..it.max }
                 val transformation = remember(
-                    showSource, revealRange, caretRange,
+                    showSource, revealRange, caretRange, foldedKeys,
                     colors.primary, colors.onSurface, colors.surfaceVariant,
                 ) {
                     if (showSource) {
@@ -1390,6 +1429,7 @@ private fun StandingEditor(
                             // reveals only when the caret is IN it, the way
                             // Obsidian does it.
                             caretRange = caretRange,
+                            foldedKeys = foldedKeys,
                         ) { renderedRef.value = it }
                     }
                 }
@@ -1448,6 +1488,33 @@ private fun StandingEditor(
                                     )
                                     hoverCtrl.value = ev.keyboardModifiers.isCtrlPressed
                                 }
+                            }
+                        }
+                        // FOLD ARROWS. A plain click on the little triangle
+                        // collapses or expands what the line owns. Taken
+                        // before the field sees it, and confined to the
+                        // arrow's own glyph, so clicking the text beside it
+                        // still places the caret.
+                        .pointerInput(Unit) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(
+                                    pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial,
+                                )
+                                val rendered = renderedRef.value ?: return@awaitEachGesture
+                                val layout = layoutResult ?: return@awaitEachGesture
+                                val at = layout.getOffsetForPosition(down.position)
+                                val fold = rendered.folds.firstOrNull {
+                                    at >= it.transStart && at < it.transEnd
+                                } ?: return@awaitEachGesture
+                                down.consume()
+                                val up = waitForUpOrCancellation(
+                                    androidx.compose.ui.input.pointer.PointerEventPass.Initial,
+                                ) ?: return@awaitEachGesture
+                                up.consume()
+                                foldedKeys = if (fold.folded) foldedKeys - fold.key
+                                else foldedKeys + fold.key
+                                com.eumeter.desktop.store.Prefs
+                                    .setNoteFolds(metric.rowUid, foldedKeys)
                             }
                         }
                         .pointerInput(Unit) {

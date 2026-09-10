@@ -56,6 +56,65 @@ val LINK_FMT = Regex(
         """|(https?://[^\s<>()\[\]]+)""",
 )
 
+/**
+ * FOLDING — which lines are collapsed, and what that hides.
+ *
+ * A line can be folded when something is nested UNDER it: deeper-indented
+ * list items below a bullet or task, or the lines below a heading up to the
+ * next heading of the same or higher level. Folding hides those lines from
+ * the rendered text entirely; the document itself never changes, so a fold
+ * is a view state, never an edit.
+ *
+ * Folds are keyed by the line's TEXT plus its index, not by index alone: an
+ * index shifts the moment a line is inserted above, and a note reopened
+ * after an edit would have folded the wrong things.
+ */
+fun foldKeyOf(lineIndex: Int, line: String): String = "$lineIndex:${line.trim()}"
+
+/** The lines [lineIndex] owns — what folding it would hide. Empty = not foldable. */
+fun foldableRangeOf(lines: List<String>, lineIndex: Int): IntRange? {
+    val line = lines.getOrNull(lineIndex) ?: return null
+    val headingLevel = line.takeWhile { it == '#' }.length.takeIf {
+        it in 1..6 && line.getOrNull(it) == ' '
+    }
+    if (headingLevel != null) {
+        // Everything down to the next heading of the same or higher level.
+        var end = lineIndex
+        for (i in lineIndex + 1 until lines.size) {
+            val lvl = lines[i].takeWhile { it == '#' }.length.takeIf {
+                it in 1..6 && lines[i].getOrNull(it) == ' '
+            }
+            if (lvl != null && lvl <= headingLevel) break
+            end = i
+        }
+        return if (end > lineIndex) (lineIndex + 1)..end else null
+    }
+    // A list item owns the deeper-indented lines below it.
+    val isListLine = TASK_LINE.matches(line) || BULLET_LINE.matches(line) ||
+        NUMBERED_LINE.matches(line)
+    if (!isListLine) return null
+    val indent = line.indexOfFirst { it != ' ' }.coerceAtLeast(0)
+    var end = lineIndex
+    for (i in lineIndex + 1 until lines.size) {
+        val l = lines[i]
+        if (l.isBlank()) { end = i; continue }
+        val ind = l.indexOfFirst { it != ' ' }.coerceAtLeast(0)
+        if (ind <= indent) break
+        end = i
+    }
+    // Trailing blanks belong to whatever comes next, not to this fold.
+    while (end > lineIndex && lines[end].isBlank()) end--
+    return if (end > lineIndex) (lineIndex + 1)..end else null
+}
+
+/** A foldable line in the rendered text: where its arrow is, and its key. */
+class FoldHit(
+    val transStart: Int,
+    val transEnd: Int,
+    val key: String,
+    val folded: Boolean,
+)
+
 /** A tappable link in the rendered text, in transformed offsets. */
 class LinkHit(
     val transStart: Int,
@@ -117,6 +176,8 @@ class RenderedMarkdown(
     val checkboxes: List<CheckboxHit>,
     /** Tappable links, in transformed offsets. */
     val links: List<LinkHit> = emptyList(),
+    /** Fold arrows, in transformed offsets. */
+    val folds: List<FoldHit> = emptyList(),
 )
 
 class CheckboxHit(
@@ -139,11 +200,14 @@ class LiveMarkdownTransformation(
     private val revealRange: IntRange?,
     /** The selection itself — see [renderLiveMarkdown]'s caretRange. */
     private val caretRange: IntRange? = null,
+    /** Collapsed lines — see [renderLiveMarkdown]'s foldedKeys. */
+    private val foldedKeys: Set<String> = emptySet(),
     private val onRendered: (RenderedMarkdown) -> Unit,
 ) : VisualTransformation {
     override fun filter(text: AnnotatedString): TransformedText {
-        val rendered =
-            renderLiveMarkdown(text.text, accent, onSurface, codeBackground, revealRange, caretRange)
+        val rendered = renderLiveMarkdown(
+            text.text, accent, onSurface, codeBackground, revealRange, caretRange, foldedKeys,
+        )
         onRendered(rendered)
         return TransformedText(rendered.text, rendered.mapping)
     }
@@ -170,6 +234,7 @@ private class LiveRenderBuilder(val source: String) {
     val styles = mutableListOf<Style>()
     val checkboxes = mutableListOf<CheckboxHit>()
     val links = mutableListOf<LinkHit>()
+    val folds = mutableListOf<FoldHit>()
 
     fun emit(from: Int, to: Int) {
         sb.append(source, from, to)
@@ -277,14 +342,46 @@ fun renderLiveMarkdown(
      *  A line's MARKER reveals only when this reaches into it (Obsidian's
      *  rule); null falls back to revealing the marker on any touched line. */
     caretRange: IntRange? = null,
+    /** Keys of the lines the reader has collapsed (see [foldKeyOf]). The
+     *  lines they own are hidden; the document itself is untouched. */
+    foldedKeys: Set<String> = emptySet(),
 ): RenderedMarkdown {
     val b = LiveRenderBuilder(source)
     val subtle = onSurface.copy(alpha = 0.35f)
 
     var lineStart = 0
     val lines = source.split("\n")
+    // Which lines are hidden by a fold, and which lines carry an arrow.
+    // Computed up front so a fold's own line still renders (with its arrow)
+    // while everything it owns disappears. Nested folds simply union.
+    val hidden = HashSet<Int>()
+    val foldedAt = HashMap<Int, String>()
+    val foldableAt = HashMap<Int, String>()
+    if (lines.size > 1) {
+        for (i in lines.indices) {
+            val range = foldableRangeOf(lines, i) ?: continue
+            val key = foldKeyOf(i, lines[i])
+            foldableAt[i] = key
+            if (key in foldedKeys) {
+                foldedAt[i] = key
+                for (j in range) hidden += j
+            }
+        }
+    }
     for ((index, line) in lines.withIndex()) {
         val lineEnd = lineStart + line.length
+        if (index in hidden) {
+            // FOLDED AWAY. The characters must still exist in the document —
+            // this is a view, not an edit — so they are replaced with
+            // nothing, and the offset mapping carries the caret across them
+            // exactly as it does for any other hidden run.
+            b.replace(lineStart, lineEnd, "")
+            // Its newline goes too, or a fold would leave a blank line
+            // behind for every line it hid.
+            if (index < lines.lastIndex) b.replace(lineEnd, lineEnd + 1, "")
+            lineStart = lineEnd + 1
+            continue
+        }
         val touched = revealRange != null && lineStart <= revealRange.last && lineEnd >= revealRange.first
         // OBSIDIAN'S RULE, not "the whole line goes raw".
         //
@@ -312,6 +409,17 @@ fun renderLiveMarkdown(
                     caretRange.last >= lineStart
             } ?: true
 
+        // THE ARROW. Inserted text, owned by no source character, so it sits
+        // at the very start of the line and the mapping treats it as part of
+        // the line's own opening run. Only foldable lines get one; a fold
+        // that hides nothing would be a control that does nothing.
+        foldableAt[index]?.let { key ->
+            val folded = index in foldedAt
+            val at = b.sb.length
+            b.replace(lineStart, lineStart, if (folded) "\u25B8 " else "\u25BE ")
+            b.style(SpanStyle(color = subtle), at, b.sb.length)
+            b.folds += FoldHit(at, b.sb.length, key, folded)
+        }
         if (revealed) {
             val base = b.sb.length
             b.emit(lineStart, lineEnd)
@@ -341,6 +449,7 @@ fun renderLiveMarkdown(
         mapping    = OpsOffsetMapping(b.ops, source.length, b.sb.length),
         checkboxes = b.checkboxes,
         links      = b.links,
+        folds      = b.folds,
     )
 }
 
