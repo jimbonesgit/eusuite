@@ -676,6 +676,42 @@ private fun PulseEditDetail(pulse: LogPulse, viewModel: LogViewModel) {
             modifier      = Modifier.fillMaxWidth().padding(top = 8.dp),
             singleLine    = true,
         )
+        // THE TIME, correctable here too. The capture patch could re-date a
+        // pulse; the Log could not, so the moment the patch's few seconds
+        // were up the correction was gone with it (Jim). Same treatment it
+        // gets there: one quiet line, wheels only if you ask for them — and
+        // the pulse's word, hue and audio move with it, because they are one
+        // moment joined by sharing a timestamp.
+        var editingTime by remember(pulse.id) { mutableStateOf(false) }
+        if (editingTime) {
+            com.eumeter.ui.time.EntryTimeField(
+                timestamp   = pulse.timestamp,
+                tzOffsetMin = pulse.tzOffsetMin,
+                resetKey    = pulse.timestamp,
+                onApply     = { newTs -> viewModel.retimePulse(pulse.id, newTs) },
+            )
+        } else {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { editingTime = true }
+                    .padding(vertical = 6.dp),
+            ) {
+                Text(
+                    text  = SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
+                        .format(Date(pulse.timestamp)),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text  = "edit time",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
         Row(
             modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,

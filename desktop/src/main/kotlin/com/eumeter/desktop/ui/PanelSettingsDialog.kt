@@ -103,6 +103,15 @@ internal fun PanelSettingsDialog(
     }
     var frontNumericMode by remember { mutableStateOf(cfg.optString("frontNumericMode", "none")) }
     var partialIllumination by remember { mutableStateOf(cfg.optBoolean("partialIllumination", true)) }
+    // TEXT STYLING — the power-user knobs, folded away. Off by default and
+    // absent from the stored config until something is actually changed, so
+    // an untouched panel is byte-identical to what it was before this
+    // existed (and a panel from a device that has never heard of text
+    // styling reads as the default, not as an override to zero).
+    var textStyle by remember {
+        mutableStateOf(com.eumeter.ui.panel.PanelTextStyle.of(panelWithMetrics.panel.displayConfig))
+    }
+    var textStyleOpen by remember { mutableStateOf(false) }
     val hasNumericOrInteger = panelWithMetrics.metrics.any {
         it.inputType == PanelInputType.NUMERIC || it.inputType == PanelInputType.INTEGER
     }
@@ -122,8 +131,10 @@ internal fun PanelSettingsDialog(
         val ours = listOf(
             "colorHex", "satisfactionMode", "panelName", "satisfactionRule",
             "showFrontPage", "frontNumericMode", "partialIllumination",
+            "textStyle",
         )
         ours.forEach { out.remove(it) }
+        if (!textStyle.isDefault) out.put("textStyle", textStyle.toJson())
         colorHex?.let { out.put("colorHex", it) }
         if (satisfactionMode != "all") out.put("satisfactionMode", satisfactionMode)
         if (isCompound) {
@@ -354,6 +365,112 @@ internal fun PanelSettingsDialog(
                     }
                 }
                 HorizontalDivider()
+                }
+
+                // ── Text (advanced) ───────────────────────────────────────
+                // BURIED, ON PURPOSE. A panel's type decides its layout and
+                // every default about it; this is the small set of overrides
+                // for someone who wants one panel to read differently —
+                // bigger, quieter, centred, in their own colour. Folded away
+                // so it costs nothing to everyone who never opens it (Jim:
+                // "just for power users buried somewhere").
+                TextButton(
+                    onClick = { textStyleOpen = !textStyleOpen },
+                    modifier = Modifier.handCursor(),
+                ) {
+                    Text(
+                        (if (textStyleOpen) "▾ " else "▸ ") + "Text" +
+                            if (!textStyle.isDefault) " · customised" else "",
+                    )
+                }
+                if (textStyleOpen) {
+                    fun set(next: com.eumeter.ui.panel.PanelTextStyle) {
+                        textStyle = next
+                        pushDisplayConfig()
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Size", style = MaterialTheme.typography.labelMedium,
+                                modifier = Modifier.width(64.dp))
+                            TextButton(
+                                onClick = { set(textStyle.copy(sizeDelta = (textStyle.sizeDelta - 1).coerceAtLeast(-8))) },
+                                modifier = Modifier.handCursor(),
+                            ) { Text("–") }
+                            Text(
+                                if (textStyle.sizeDelta == 0) "default"
+                                else (if (textStyle.sizeDelta > 0) "+" else "") + textStyle.sizeDelta,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            TextButton(
+                                onClick = { set(textStyle.copy(sizeDelta = (textStyle.sizeDelta + 1).coerceAtMost(16))) },
+                                modifier = Modifier.handCursor(),
+                            ) { Text("+") }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Weight", style = MaterialTheme.typography.labelMedium,
+                                modifier = Modifier.width(64.dp))
+                            listOf<Pair<String, Boolean?>>(
+                                "default" to null, "normal" to false, "bold" to true,
+                            ).forEach { (label, value) ->
+                                TextButton(
+                                    onClick = { set(textStyle.copy(bold = value)) },
+                                    modifier = Modifier.handCursor(),
+                                ) {
+                                    Text(
+                                        label,
+                                        color = if (textStyle.bold == value) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Align", style = MaterialTheme.typography.labelMedium,
+                                modifier = Modifier.width(64.dp))
+                            listOf<Pair<String, androidx.compose.ui.text.style.TextAlign?>>(
+                                "default" to null,
+                                "left" to androidx.compose.ui.text.style.TextAlign.Start,
+                                "centre" to androidx.compose.ui.text.style.TextAlign.Center,
+                                "right" to androidx.compose.ui.text.style.TextAlign.End,
+                            ).forEach { (label, value) ->
+                                TextButton(
+                                    onClick = { set(textStyle.copy(align = value)) },
+                                    modifier = Modifier.handCursor(),
+                                ) {
+                                    Text(
+                                        label,
+                                        color = if (textStyle.align == value) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            androidx.compose.material3.Checkbox(
+                                checked = textStyle.italic,
+                                onCheckedChange = { set(textStyle.copy(italic = it)) },
+                            )
+                            Text("Italic", style = MaterialTheme.typography.bodySmall)
+                            Spacer(Modifier.width(12.dp))
+                            androidx.compose.material3.Checkbox(
+                                checked = textStyle.monospace,
+                                onCheckedChange = { set(textStyle.copy(monospace = it)) },
+                            )
+                            Text("Monospace", style = MaterialTheme.typography.bodySmall)
+                        }
+                        // Its own colour, or the panel's contrast-computed one.
+                        HexField(
+                            initial = textStyle.colorHex,
+                            onCommit = { hex -> set(textStyle.copy(colorHex = hex)) },
+                        )
+                        if (!textStyle.isDefault) {
+                            TextButton(
+                                onClick = { set(com.eumeter.ui.panel.PanelTextStyle.NONE) },
+                                modifier = Modifier.handCursor(),
+                            ) { Text("Reset text to default") }
+                        }
+                    }
+                    HorizontalDivider()
                 }
 
                 if (onDuplicate != null) {

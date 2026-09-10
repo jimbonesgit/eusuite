@@ -574,6 +574,34 @@ class LogViewModel @Inject constructor(
     }
 
     /**
+     * Re-date a pulse — and everything captured in the same breath.
+     *
+     * The capture patch could correct a recorded time; the Log could not, so
+     * once the patch's few seconds were up the correction was gone with it
+     * (Jim). A pulse, its word, its hue and its audio are one moment joined
+     * only by sharing a timestamp (PulseViewModel's same-timestamp linking),
+     * so moving one and leaving the others would SPLIT that moment into
+     * unrelated rows. They move together here exactly as they do there.
+     *
+     * Grace-gated like every other pulse edit, and re-checked off the stored
+     * row rather than the projection the UI happened to be holding.
+     */
+    fun retimePulse(pulseId: Long, newTimestamp: Long) {
+        viewModelScope.launch {
+            val pulse = pulseRepository.getById(pulseId) ?: return@launch
+            if (pulse.editLockedAt != null) return@launch
+            if (System.currentTimeMillis() - pulse.timestamp > pulseGraceMs.value) return@launch
+            val was = pulse.timestamp
+            if (was == newTimestamp) return@launch
+            pulseRepository.update(pulse.copy(timestamp = newTimestamp))
+            // The companions of that moment, found the way they were linked.
+            noteDao.getAtTimestamp(was).forEach { noteDao.update(it.copy(timestamp = newTimestamp)) }
+            hueDao.getAtTimestamp(was).forEach { hueDao.update(it.copy(timestamp = newTimestamp)) }
+            audioDao.getAtTimestamp(was).forEach { audioDao.update(it.copy(timestamp = newTimestamp)) }
+        }
+    }
+
+    /**
      * Is this hue still within its grace window?
      *
      * The same window a pulse gets, and the same reason: a colour picked in a

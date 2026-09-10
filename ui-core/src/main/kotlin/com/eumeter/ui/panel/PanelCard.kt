@@ -733,11 +733,17 @@ internal fun CompoundFrontFace(
                     JSONObject(panelWithMetrics.panel.displayConfig).optString("panelName", "")
                 } catch (_: Exception) { "" }
                 if (panelName.isNotBlank()) {
+                    // The power-user overrides, when a panel has any — see
+                    // PanelTextStyle. Absent by default, so an untouched
+                    // panel draws exactly as it always did.
+                    val ts = PanelTextStyle.of(panelWithMetrics.panel.displayConfig)
                     Text(
                         text = panelName,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = contentColor,
+                        style = ts.applyTo(
+                            MaterialTheme.typography.labelMedium
+                                .copy(fontWeight = FontWeight.SemiBold),
+                            contentColor,
+                        ),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(bottom = 2.dp)

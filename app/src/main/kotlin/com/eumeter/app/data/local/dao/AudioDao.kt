@@ -48,6 +48,10 @@ interface AudioDao {
     @Query("SELECT * FROM audio_recordings ORDER BY timestamp DESC")
     suspend fun getAllForBackup(): List<AudioEntity>
 
+    /** Everything captured in the SAME BREATH as another row — see HueDao. */
+    @Query("SELECT * FROM audio_recordings WHERE timestamp = :timestamp AND deletedAt IS NULL")
+    suspend fun getAtTimestamp(timestamp: Long): List<AudioEntity>
+
     @Query("SELECT * FROM audio_recordings WHERE id = :id")
     suspend fun getById(id: Long): AudioEntity?
 

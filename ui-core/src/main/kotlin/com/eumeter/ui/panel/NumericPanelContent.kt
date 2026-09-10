@@ -607,10 +607,16 @@ private fun NumericOrIntegerContent(
                 modifier         = Modifier.fillMaxSize().padding(horizontal = 8.dp),
                 contentAlignment = Alignment.BottomStart,
             ) {
+                // The power-user text overrides (PanelTextStyle) — absent by
+                // default, so this draws exactly as it always did unless the
+                // panel was deliberately restyled.
+                val ts = PanelTextStyle.of(displayConfig)
                 Text(
                     text     = metric.label(),
-                    style    = MaterialTheme.typography.bodySmall,
-                    color    = contentColor.copy(alpha = 0.7f),
+                    style    = ts.applyTo(
+                        MaterialTheme.typography.bodySmall,
+                        contentColor.copy(alpha = 0.7f),
+                    ),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(bottom = 12.dp),

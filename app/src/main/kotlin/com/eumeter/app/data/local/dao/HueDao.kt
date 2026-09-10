@@ -36,6 +36,13 @@ interface HueDao {
         updateRaw(hue.copy(uid = old.uid, updatedAt = SyncStamp.now(), writerId = SyncStamp.writerId))
     }
 
+    /** Everything captured in the SAME BREATH as another row — a pulse,
+     *  its word, its hue and its audio share one timestamp (see
+     *  PulseViewModel's same-timestamp linking), so a re-dating has to
+     *  move them together or it splits one moment into unrelated rows. */
+    @Query("SELECT * FROM hues WHERE timestamp = :timestamp AND deletedAt IS NULL")
+    suspend fun getAtTimestamp(timestamp: Long): List<HueEntity>
+
     @Query("SELECT * FROM hues WHERE id = :id")
     suspend fun getById(id: Long): HueEntity?
 
