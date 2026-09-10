@@ -78,7 +78,14 @@ class HomeViewModel @Inject constructor(
     private val settingsDataStore: com.eumeter.app.data.local.SettingsDataStore,
     private val roomLayouts: com.eumeter.app.domain.usecase.RoomLayoutUseCase,
     private val quickPush: com.eumeter.app.domain.usecase.QuickPushUseCase,
+    ingestBusyState: com.eumeter.app.domain.usecase.IngestBusy,
 ) : ViewModel() {
+
+    /** True while a big ingest is rewriting the record. Home says so rather
+     *  than drawing panels whose values are about to be replaced — and the
+     *  capture paths refuse instead of writing into a moving record
+     *  (see IngestBusy, 2026-09-10). */
+    val ingestBusy: StateFlow<Boolean> = ingestBusyState.busy
 
     /** True while the record still writes straight into a cloud folder (the
      *  legacy setup) and the one-shot nudge hasn't been dismissed. The clean
@@ -314,6 +321,15 @@ class HomeViewModel @Inject constructor(
         // Leaving a room commits what was recorded in it, whichever way out.
         quickPush.request("room-back")
         activeRoomStore.back()
+    }
+
+    /** The home button: out of every room and drawer in one step. Deep in a
+     *  cabinet, walking back one door at a time is the only way home
+     *  otherwise — and the eumeter button up top is the pulse, not a way out
+     *  (Jim). Commits like any other way of leaving a room. */
+    fun homeRoomView() {
+        quickPush.request("room-home")
+        activeRoomStore.exitToHome()
     }
 
     fun dismissRoomParams() { _roomParamsRequest.value = null }

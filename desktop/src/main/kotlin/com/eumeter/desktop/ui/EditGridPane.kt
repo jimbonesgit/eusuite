@@ -88,6 +88,11 @@ internal fun EditGridPane(
     /** The gear pill (top-left, as on the phone): the panel's settings — a
      *  single metric's editor, a compound's panel settings, a door's own. */
     onOpenSettings: (panelId: Long) -> Unit = {},
+    /** The folder popup's per-row gear: a metric's editor, a child panel's settings. */
+    onEditMetric: (metricId: Long) -> Unit = {},
+    onEditChildPanel: (childId: Long) -> Unit = {},
+    /** The folder popup's "+ Add metric": a new metric straight into this compound. */
+    onAddMetric: (panelId: Long) -> Unit = {},
     onExit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -533,6 +538,11 @@ internal fun EditGridPane(
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
                                 )
+                                // Gear — the phone's row gear: this metric's editor.
+                                TextButton(
+                                    onClick = { folderId = null; onEditMetric(m.id) },
+                                    modifier = Modifier.handCursor(),
+                                ) { Text("\u2699") }
                                 // The phone refuses to empty a panel: the
                                 // last metric stays unless children remain.
                                 if (fpwm.metrics.size > 1) {
@@ -567,6 +577,11 @@ internal fun EditGridPane(
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
                                 )
+                                // Gear — the phone's row gear: this child's panel settings.
+                                TextButton(
+                                    onClick = { folderId = null; onEditChildPanel(c.panel.id) },
+                                    modifier = Modifier.handCursor(),
+                                ) { Text("\u2699") }
                                 TextButton(
                                     onClick = { onDetachChild(c.panel.id) },
                                     modifier = Modifier.handCursor(),
@@ -579,7 +594,14 @@ internal fun EditGridPane(
                     TextButton(
                         onClick = { folderId = null },
                         modifier = Modifier.handCursor(),
-                    ) { Text("Done") }
+                    ) { Text("Close") }
+                },
+                dismissButton = {
+                    // The phone's footer: a new metric made straight into this compound.
+                    TextButton(
+                        onClick = { val pid = fpwm.panel.id; folderId = null; onAddMetric(pid) },
+                        modifier = Modifier.handCursor(),
+                    ) { Text("+ Add metric") }
                 },
             )
         }

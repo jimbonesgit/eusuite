@@ -1,0 +1,251 @@
+# Getting started — install eumeter and share a room
+
+Two apps, one afternoon's worth of setup done in about fifteen minutes.
+This guide takes a brand-new user from an empty phone to a working record
+that backs up to Google Drive, and joins them to a room shared by someone
+who already uses eumeter.
+
+Written for two people:
+
+- **the host** — already uses eumeter, already backs up to Drive
+- **the joiner** — brand new, will back up to their own Drive, and will
+  share a room with the host
+
+Anything only one of you does is marked **[host]** or **[joiner]**.
+
+## The two apps, and why there are two
+
+| App | What it does |
+|---|---|
+| **eumeter** | Records everything. Has no internet permission at all — it physically cannot send anything anywhere. |
+| **eusync** | The carrier. The only app with network access, and it can only ever touch the folders you point it at. |
+
+You need both. eumeter writes your record to a folder on the phone; eusync
+carries that folder to Drive and brings other devices' changes back. Shared
+rooms travel the same way.
+
+---
+
+## Part 1 — Get the two APK files
+
+There is no Play Store listing yet, so the apps install from files.
+
+**Where they are.** Built from this repo, the release APKs land at:
+
+```
+app/build/outputs/apk/release/app-release.apk        ← eumeter
+eusync/build/outputs/apk/release/eusync-release.apk  ← eusync
+```
+
+If they are not there, or are older than the current code, build them from
+the repo root:
+
+```bash
+java -cp gradle/wrapper/gradle-wrapper.jar org.gradle.wrapper.GradleWrapperMain \
+  -Dorg.gradle.java.home=<android-studio>/jbr --no-configuration-cache \
+  :app:assembleRelease :eusync:assembleRelease
+```
+
+**Getting them to the new user.** Any file transfer works — email the two
+files, drop them in a Drive folder and share the link, or use USB. They are
+about 4 MB and 9 MB.
+
+> **Both files must come from the same build.** The two apps talk to each
+> other through a permission that only works when they are signed with the
+> same key. Mixing a release APK with a debug one, or files from two
+> different machines, makes them stop talking silently. Send the pair.
+
+### Pre-flight, once, before you send anything **[host]**
+
+Drive sign-in only works if Google recognises the signing key of the exact
+APKs you are handing out. The release APKs here are signed with the
+certificate ending `…64ba2fd1`; check the Android OAuth client in the Google
+Cloud console lists that SHA-1 fingerprint. If it only lists a debug
+fingerprint, the new user's sign-in fails with a developer error that looks
+like a bug in the app. Print the fingerprint with:
+
+```bash
+~/Android/Sdk/build-tools/*/apksigner verify --print-certs \
+  app/build/outputs/apk/release/app-release.apk
+```
+
+Also confirm the OAuth consent screen is **In production**, not Testing.
+In Testing, Google silently expires everyone's sign-in after 7 days.
+
+---
+
+## Part 2 — Install on the phone **[joiner]**
+
+1. **Open the eumeter file** (`app-release.apk`) from Files, Downloads, or
+   the message it arrived in.
+2. Android will say it can't install apps from this source. Tap
+   **Settings** on that prompt, turn on **Allow from this source**, then
+   back out and tap the file again.
+3. Tap **Install**. If Play Protect warns about an unrecognised app, choose
+   **Install anyway** — that warning is what an app outside the Play Store
+   looks like, not a verdict about this one.
+4. **Repeat for `eusync-release.apk`.** The permission toggle is per-source,
+   so you may have to allow it once more.
+
+You now have two icons: **eumeter** and **eusync**.
+
+---
+
+## Part 3 — Set up eumeter **[joiner]**
+
+Open **eumeter** first. eusync has nothing to carry until eumeter exists.
+
+1. Walk through the intro when it appears.
+2. Go to **Settings** and scroll to **Storage folder**.
+3. Tap the row (it reads **Not set**). The picker opens inside Documents —
+   make or choose a folder called `eumeter` and tap **Use this folder**.
+
+> **It must be a folder on the phone.** If you pick Google Drive, eumeter
+> refuses it and explains why: *"Pick a folder on this phone — that folder
+> lives in a cloud service. eumeter records on this phone and never touches
+> the internet — carrying your record to Drive or a server is eusync's
+> job."* That's the design, not a fault. Drive gets connected in Part 4.
+
+4. **Record something** — anything, a quick check-in. An empty record gives
+   eusync nothing to carry and makes the next part harder to confirm.
+
+While you're here: **Include in Android backup** is a separate switch, off
+by default. It's about Android's own device backup, not eusync. Leave it
+alone.
+
+---
+
+## Part 4 — Connect eusync to Drive **[joiner]**
+
+Open **eusync**. The welcome screen offers three doors; take the first:
+
+> **I already use eumeter on this phone**
+
+1. **One-time step — your eumeter folder.** Tap **Continue**, then pick the
+   *same* folder eumeter uses and tap **Use this folder**. Android asks this
+   once, ever.
+2. At **Where does your record sync?**, tap **Google Drive**.
+3. Sign in with the Google account you want to back up to. Expect an
+   "unverified app" screen — continue past it. eusync asks only for access
+   to files it creates itself; it can never see the rest of your Drive.
+
+   There is no folder to choose here. eusync creates one folder named
+   **eumeter** at your Drive root and uses it — that's the whole setup.
+4. Allow notifications when asked. That's how sync tells you what happened.
+5. Back on the home screen, press **Full check**.
+
+It should report files going up. In Drive you'll now see one **eumeter**
+folder at the root — created and owned by eusync, and the only thing it can
+touch.
+
+From here on, backup is automatic: eumeter hands off to eusync whenever it
+writes, plus a periodic background pass. **Quick sync** (just what changed)
+and **Full check** (compares every file) are there when you want to force
+it. There is no schedule or wifi-only setting to configure — deliberately.
+
+You can watch the same thing from eumeter's side under
+**Settings › eusync — backup & sync**, which has a **Back up now** row and
+reports when eusync last carried.
+
+Set your name once, under **Names & identity** — it's what the host sees
+in the shared room.
+
+---
+
+## Part 5 — Create and share the room **[host]**
+
+The host owns the room; the joiner joins it. Do this on the host's phone.
+
+### 1. Make the room in eumeter
+
+Rooms are created in eumeter, not eusync. On the **home screen**, add a
+panel and choose **Room**. Give it a name — that name becomes a real folder,
+so keep it simple.
+
+You can check it in **Manage › Rooms**.
+
+### 2. Share it from eusync
+
+Open **eusync** → **Share a room**. Your unshared rooms are listed; pick the
+one you just made.
+
+> **Read the warning on this screen before confirming.** If the room
+> currently keeps content in your personal record, sharing **takes it out**:
+> from then on that content lives only in the room, visible to everyone in
+> it. Nothing is deleted, but it stops being part of your private record and
+> undoing it later does not put it back. A room made fresh for sharing has
+> nothing to lose — which is exactly why making a new room is the clean
+> move.
+
+Set **Your name in this room** — each room keeps its own name for you, so a
+pseudonym here and your real name elsewhere is fine.
+
+Confirm. Because your record already lives in Drive, the room folder is
+already there — eusync shares it **in place**, flips the permissions, and
+moves no data at all.
+
+### 3. Let the new user in
+
+Open the room in eusync → **Access** → **Show members & invite window**.
+
+The cleanest way, since you know exactly who is joining:
+
+- Type their Google address into **Invite by email** and tap **Invite**.
+
+That grants that one account standing access you can withdraw later. Leave
+the **Invite window** closed — you don't need it.
+
+Then tap **Show invite (code + QR)** and **Copy invite code**, and send that
+code to the joiner. On Drive the code does not carry access; it only names
+the room. The email grant is what actually opens the door, which is why the
+code is safe to send over anything.
+
+Both of you will appear under **Access**, and **Evict** removes someone
+without disturbing anyone else.
+
+---
+
+## Part 6 — Join the room **[joiner]**
+
+You need the invite code from the host, and you must be signed into eusync
+with **the same Google account the host invited**.
+
+1. Open **eusync** → **Join a room**.
+2. Paste the invite code. (**Scan the host's QR** works too if you're
+   together.)
+3. Set **Your name in this room**.
+4. Tap **Join**.
+
+eusync pulls the room down. Open **eumeter** and the room appears as its own
+door on the home screen — tap it to go in. If you'd rather it wasn't on the
+home screen, the room's page in eusync has **Show door on home**.
+
+Anything either of you records inside the room now flows both ways. Anything
+outside the room stays private: the host's personal record and their other
+rooms were never part of what was shared.
+
+---
+
+## Checking it worked
+
+Have the joiner record something inside the room, press **Quick sync**, then
+have the host press **Quick sync** and open the room. The entry should be
+there, under the joiner's room name.
+
+**Sync history** in eusync names what actually moved, which is the fastest
+way to tell "nothing changed" from "nothing happened."
+
+## When something goes wrong
+
+| What you see | What it is |
+|---|---|
+| Sign-in fails with a developer error | The APK's signing key isn't registered in the Google Cloud console. See the pre-flight in Part 1. |
+| Signed out of Drive after about a week | The OAuth consent screen is still in Testing. It has to be published to production. |
+| "Unable to resolve host" | Not DNS — the network path is blocked. Try another network; **Connection check** in eusync's menu says what it found. |
+| Nothing syncs, no error | Being offline ends a run quietly on purpose. It resumes by itself when a usable network appears. |
+| eusync shows the welcome screen again | It lost its folder. Point it at eumeter's folder again — sync state survives. |
+| The room's door vanished from home | Room page in eusync → **Show door on home**. |
+
+Neither app ever needs an account of ours, and nothing is stored on any
+server we run. The host's Drive holds the room; each of you holds your own
+record.

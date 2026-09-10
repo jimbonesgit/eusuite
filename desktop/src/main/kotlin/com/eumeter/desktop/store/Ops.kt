@@ -259,6 +259,34 @@ object Ops {
         }
     }
 
+    /**
+     * Permanent delete — the phone's MetricRepository.deleteMetric: the
+     * metric and ALL its entries go (tombstoned, so the deletion travels),
+     * and every panel that showed it leaves the grid.
+     */
+    fun deleteMetricPermanently(store: DesktopStore, metric: JSONObject) {
+        val uid = metric.optString("uid")
+        val id = metric.optLong("id")
+        store.rows(T.ENTRIES)
+            .filter { it.isLive && (it.optString("metricUid") == uid || (uid.isBlank() && it.optLong("metricId") == id)) }
+            .forEach { store.tombstone(T.ENTRIES, it.optString("uid")) }
+        val linkArr = store.ownLayoutOrRoom()?.optJSONArray("panelMetrics")
+        val links: List<JSONObject> = linkArr?.let { arr ->
+            (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+        }.orEmpty()
+        links.filter { it.optString("metricUid") == uid }.map { it.optLong("panelId") }.distinct()
+            .forEach { pid ->
+                // A compound keeps its other metrics; a lone panel goes.
+                val others = links.filter { it.optLong("panelId") == pid && it.optString("metricUid") != uid }
+                if (others.isEmpty()) PanelOps.removePanel(store, pid)
+                else PanelOps.setMetrics(
+                    store, pid, others.map { it.optString("metricUid") },
+                    others.associate { it.optString("metricUid") to it.optLong("metricId") },
+                )
+            }
+        store.tombstone(T.METRICS, uid)
+    }
+
     /** Archive / unarchive, logged in the metric's own lifecycle. */
     fun setMetricArchived(store: DesktopStore, metric: JSONObject, archived: Boolean) {
         val now = System.currentTimeMillis()

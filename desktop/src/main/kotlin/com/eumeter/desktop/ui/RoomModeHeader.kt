@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -50,7 +51,13 @@ import org.json.JSONObject
  * session is running.
  */
 @Composable
-fun RoomModeHeader(store: DesktopStore, roomName: String, onExit: () -> Unit) {
+fun RoomModeHeader(
+    store: DesktopStore,
+    roomName: String,
+    onExit: () -> Unit,
+    /** The ROOM's settings — the phone's gear in this banner. */
+    onGear: () -> Unit = {},
+) {
     val revision by store.revision.collectAsState()
     val room = remember(revision) {
         store.rows(T.ROOMS).firstOrNull { it.optString("uid") == store.roomUid }
@@ -112,6 +119,14 @@ fun RoomModeHeader(store: DesktopStore, roomName: String, onExit: () -> Unit) {
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            // The ROOM's settings — the phone's gear in this banner.
+            IconButton(onClick = onGear, modifier = Modifier.size(36.dp).handCursor()) {
+                Icon(
+                    Icons.Outlined.Settings,
+                    contentDescription = "Room settings",
+                    tint = MaterialTheme.colorScheme.onSurface,
                 )
             }
         }

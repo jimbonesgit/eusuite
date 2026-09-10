@@ -133,9 +133,17 @@ object CabinetOps {
                     links.count { it.optLong("panelId") == p.optLong("id") } == 1
             }
             if (filing != null) {
-                val nextRow = panels.filter { it.optString("drawerUid", "") == drawerUid && it.optInt("gridPage") == 0 }
-                    .maxOfOrNull { it.optInt("gridRow") + it.optInt("gridRowSpan", 1) } ?: 0
-                filing.put("drawerUid", drawerUid).put("gridPage", 0).put("gridCol", 0).put("gridRow", nextRow)
+                // The first free slot on the destination surface, not the
+                // bottom of a column-0 stack — the same placement every other
+                // panel gets (PanelOps.freeSlot). The moving panel itself is
+                // still on its OLD surface in [panels], so it never blocks
+                // its own landing slot.
+                val (col, row) = PanelOps.freeSlot(
+                    panels.filter { it.optLong("id") != filing.optLong("id") },
+                    drawerUid, page = 0,
+                    filing.optInt("gridColSpan", 2), filing.optInt("gridRowSpan", 2),
+                )
+                filing.put("drawerUid", drawerUid).put("gridPage", 0).put("gridCol", col).put("gridRow", row)
                 put("panels", panels.toArray())
             }
         }
@@ -266,7 +274,12 @@ object CabinetFiles {
      * beside it, dot-folders skipped, the source untouched. [parentUid] null
      * makes a new cabinet named after the folder in this record.
      */
-    fun importFolder(store: DesktopStore, src: java.io.File, parentUid: String?): ImportResult {
+    fun importFolder(store: DesktopStore, src: java.io.File, parentUid: String?): ImportResult =
+        // ONE journal append for the whole vault. Row-at-a-time writes made
+        // the import quadratic in journal bytes (see DesktopStore.bulk).
+        store.bulk { importFolderInner(store, src, parentUid) }
+
+    private fun importFolderInner(store: DesktopStore, src: java.io.File, parentUid: String?): ImportResult {
         var notes = 0; var drawers = 0; var files = 0; var skipped = 0
         val root = if (parentUid != null) {
             CabinetOps.drawersLive(store).firstOrNull { it.optString("uid") == parentUid } ?: return ImportResult(0, 0, 0, 0)

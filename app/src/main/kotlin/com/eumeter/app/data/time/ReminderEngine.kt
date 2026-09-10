@@ -57,19 +57,25 @@ class ReminderEngine @Inject constructor(
      *  them. Runs from the same observers that re-arm alarms. */
     suspend fun rescheduleAll() = mutex.withLock { rescheduleAllLocked() }
 
+    /** (Re)arms one metric's next firing from [config] — the per-metric
+     *  half of [rescheduleAllLocked], for edits that touch one row. */
+    private fun rescheduleOneLocked(metricId: Long, config: String?) {
+        val next = nextReminderAt(parseReminders(config))
+        if (next != null) {
+            scheduler.scheduleReminder(metricId, next.first)
+            sched.edit().putLong("at-$metricId", next.first).apply()
+        } else {
+            scheduler.cancelReminder(metricId)
+            sched.edit().remove("at-$metricId").apply()
+        }
+    }
+
     private suspend fun rescheduleAllLocked() {
         val metrics = metricRepository.observeActive().first()
         val reminderIds = mutableSetOf<Long>()
         metrics.filter { it.inputType == Metric.InputType.REMINDER }.forEach { metric ->
             reminderIds += metric.id
-            val next = nextReminderAt(parseReminders(metric.config))
-            if (next != null) {
-                scheduler.scheduleReminder(metric.id, next.first)
-                sched.edit().putLong("at-${metric.id}", next.first).apply()
-            } else {
-                scheduler.cancelReminder(metric.id)
-                sched.edit().remove("at-${metric.id}").apply()
-            }
+            rescheduleOneLocked(metric.id, metric.config)
         }
         sched.all.keys.filter { it.startsWith("at-") }.forEach { key ->
             val id = key.removePrefix("at-").toLongOrNull() ?: return@forEach
@@ -190,7 +196,7 @@ class ReminderEngine @Inject constructor(
         val next = com.eumeter.ui.time.configWithReminderArmed(metric.config, index, armed)
             ?: return@withLock
         metricRepository.updateMetric(metric.copy(config = next))
-        rescheduleAllLocked()
+        rescheduleOneLocked(metricId, next)
     }
 
     /**
@@ -204,13 +210,12 @@ class ReminderEngine @Inject constructor(
         items: List<com.eumeter.ui.util.ReminderEditItem>,
     ) = mutex.withLock {
         val metric = metricRepository.getMetricById(metricId) ?: return@withLock
-        val cfg = runCatching { org.json.JSONObject(metric.config ?: "{}") }
-            .getOrElse { org.json.JSONObject() }
-        cfg.put("reminders", com.eumeter.ui.util.remindersToJson(items))
-        val next = cfg.toString()
+        val next = com.eumeter.ui.time.configWithReminders(metric.config, items)
         if (next == metric.config) return@withLock
         metricRepository.updateMetric(metric.copy(config = next))
-        rescheduleAllLocked()
+        // Just this metric: the manager writes on every valid edit, and the
+        // debounced metric observer sweeps everything shortly after anyway.
+        rescheduleOneLocked(metricId, next)
     }
 
     /**

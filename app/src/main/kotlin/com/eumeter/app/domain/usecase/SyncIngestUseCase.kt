@@ -53,6 +53,8 @@ class SyncIngestUseCase @Inject constructor(
     private val goalExprHistoryDao: GoalExprHistoryDao,
     private val tagDao: TagDao,
     private val syncDao: SyncDao,
+    /** Announces a heavy ingest so the UI can stand down (see invoke). */
+    private val heavyIngest: IngestBusy,
     private val drawerDao: com.eumeter.app.data.local.dao.DrawerDao,
 ) {
 
@@ -81,9 +83,21 @@ class SyncIngestUseCase @Inject constructor(
         if (foreign.values.all { it.isEmpty() }) {
             return Result(0, 0, 0, emptyList(), emptyList(), 0L)
         }
-        val result = db.withTransaction { applyAll(foreign) }
-        if (result.maxForeignStamp > 0) SyncStamp.observe(result.maxForeignStamp)
-        return result
+        // A BIG ingest makes the app unusable while it runs (a 525-note
+        // vault import took minutes, 2026-09-10), so it is announced —
+        // screens that would write into the record wait rather than
+        // pretending to work. An ordinary run moves a handful of rows and
+        // must stay completely invisible.
+        val incoming = foreign.values.sumOf { it.size }
+        val heavy = incoming >= HEAVY_INGEST_ROWS
+        if (heavy) heavyIngest.setHeavyIngest(true)
+        try {
+            val result = db.withTransaction { applyAll(foreign) }
+            if (result.maxForeignStamp > 0) SyncStamp.observe(result.maxForeignStamp)
+            return result
+        } finally {
+            if (heavy) heavyIngest.setHeavyIngest(false)
+        }
     }
 
     private suspend fun applyAll(foreign: Map<String, List<JSONObject>>): Result {
@@ -549,5 +563,9 @@ class SyncIngestUseCase @Inject constructor(
             "SURVEY_RESPONSE" to "surveyResponses",
             "ROOM_SESSION" to "roomSessions",
         )
+
+        /** Rows in one ingest past which the app is not usable until it
+         *  finishes — see [IngestBusy]. An ordinary sync is far below it. */
+        const val HEAVY_INGEST_ROWS = 400
     }
 }

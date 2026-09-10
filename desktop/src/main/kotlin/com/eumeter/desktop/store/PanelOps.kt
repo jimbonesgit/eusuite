@@ -32,6 +32,56 @@ object PanelOps {
     private fun nextPanelId(layout: JSONObject): Long =
         (panelsOf(layout).maxOfOrNull { it.optLong("id") } ?: 0L) + 1L
 
+    /**
+     * The first free colSpan×rowSpan slot on one surface — reading order,
+     * left to right then down. This is the phone's [SurfacePlacement.claim2x2]
+     * verbatim, and it is why an imported cabinet now looks like a grid.
+     *
+     * It used to be "gridCol = 0, gridRow = max(row + rowSpan)": every panel
+     * went to column 0 and columns 2..7 were never used at all, so an import
+     * arrived as one tall left-hand column while the phone — packing the same
+     * rows properly — showed a filled grid from the same data (Jim). Panel
+     * geometry is stored, not computed at render, so the stack was written
+     * into the record at import time.
+     *
+     * Two scoping rules matter as much as the search:
+     *  - CHILD PANELS ARE NOT ON THE SURFACE. A child's gridRow is its slot
+     *    inside its parent compound; counting it inflated the occupancy and
+     *    left the blank bands that made the column look scattered.
+     *  - A room's panels live in the room's OWN layout row (editOwnLayout),
+     *    so the surface here is (drawerUid, gridPage) — the room dimension is
+     *    already decided by which layout is being edited.
+     */
+    internal fun freeSlot(
+        existing: List<JSONObject>,
+        drawerUid: String?,
+        page: Int,
+        colSpan: Int = 2,
+        rowSpan: Int = 2,
+    ): Pair<Int, Int> {
+        val occupied = mutableSetOf<Pair<Int, Int>>()
+        existing.forEach { p ->
+            if (p.opt("parentPanelId") is Number) return@forEach
+            if (p.optInt("gridPage") != page) return@forEach
+            if (p.optString("drawerUid", "") != (drawerUid ?: "")) return@forEach
+            val c0 = p.optInt("gridCol")
+            val r0 = p.optInt("gridRow")
+            for (r in 0 until p.optInt("gridRowSpan", 1)) {
+                for (c in 0 until p.optInt("gridColSpan", 1)) occupied += (c0 + c) to (r0 + r)
+            }
+        }
+        val step = if (colSpan >= 2) 2 else 1
+        for (r in 0..9999) {
+            for (c in 0..(com.eumeter.ui.grid.GRID_COLUMNS - colSpan) step step) {
+                val fits = (0 until rowSpan).all { dr ->
+                    (0 until colSpan).all { dc -> ((c + dc) to (r + dr)) !in occupied }
+                }
+                if (fits) return c to r
+            }
+        }
+        return 0 to 0
+    }
+
     // ── Geometry ────────────────────────────────────────────────────────────
 
     fun resize(store: DesktopStore, panelId: Long, colSpan: Int, rowSpan: Int): Boolean =
@@ -123,16 +173,12 @@ object PanelOps {
     ): Boolean = store.editOwnLayout {
         val id = nextPanelId(this)
         val existing = panelsOf(this)
-        // Drop it below everything already on that page OF THIS SURFACE
-        // rather than guessing at a gap: a panel that lands on top of
-        // another is worse than one that lands at the end.
-        val nextRow = existing.filter {
-            it.optInt("gridPage") == page && it.optString("drawerUid", "") == (drawerUid ?: "")
-        }.maxOfOrNull { it.optInt("gridRow") + it.optInt("gridRowSpan", 1) } ?: 0
+        // The first free slot on this surface, reading order — see [freeSlot].
+        val (col, row) = freeSlot(existing, drawerUid, page, colSpan, rowSpan)
         val panel = JSONObject()
             .put("id", id)
-            .put("gridCol", 0)
-            .put("gridRow", nextRow)
+            .put("gridCol", col)
+            .put("gridRow", row)
             .put("gridColSpan", colSpan)
             .put("gridRowSpan", rowSpan)
             .put("gridPage", page)
@@ -226,23 +272,43 @@ object PanelOps {
     }
 
     /** A metric-less DOOR panel for a drawer or cabinet, on [surfaceDrawerUid]'s surface. */
-    fun addDoorPanel(store: DesktopStore, displayConfig: String, surfaceDrawerUid: String?): Boolean =
+    /**
+     * A door to a room just made — the one place the door's shape lives.
+     * `doorRoomUid` is a PANEL-LEVEL field (the portable form the export
+     * writes and HomeAdapter.remapDoor reads back into roomDoorFor); the
+     * display config carries only the name.
+     */
+    fun addDoorForRoom(store: DesktopStore, roomUid: String, name: String, surfaceDrawerUid: String?): Boolean =
+        addDoorPanel(
+            store,
+            JSONObject().put("panelName", name).toString(),
+            surfaceDrawerUid,
+            doorRoomUid = roomUid,
+        )
+
+    fun addDoorPanel(
+        store: DesktopStore,
+        displayConfig: String,
+        surfaceDrawerUid: String?,
+        doorRoomUid: String? = null,
+    ): Boolean =
         store.editOwnLayout {
             val id = nextPanelId(this)
             val existing = panelsOf(this)
-            val nextRow = existing.filter {
-                it.optInt("gridPage") == 0 && it.optString("drawerUid", "") == (surfaceDrawerUid ?: "")
-            }.maxOfOrNull { it.optInt("gridRow") + it.optInt("gridRowSpan", 1) } ?: 0
+            val (col, row) = freeSlot(existing, surfaceDrawerUid, page = 0)
             val panel = JSONObject()
                 .put("id", id)
-                .put("gridCol", 0)
-                .put("gridRow", nextRow)
+                .put("gridCol", col)
+                .put("gridRow", row)
                 .put("gridColSpan", 2)
                 .put("gridRowSpan", 2)
                 .put("gridPage", 0)
                 .put("displayConfig", displayConfig)
                 .put("sortOrder", existing.size)
-                .apply { surfaceDrawerUid?.let { put("drawerUid", it) } }
+                .apply {
+                    surfaceDrawerUid?.let { put("drawerUid", it) }
+                    doorRoomUid?.let { put("doorRoomUid", it) }
+                }
             put("panels", (existing + panel).toArray())
         }
 
@@ -407,14 +473,14 @@ object PanelOps {
         val id = nextPanelId(this)
         val page = src.optInt("gridPage", 0)
         val drawerUid = src.optString("drawerUid", "")
-        val nextRow = all.filter {
-            it.optInt("gridPage") == page && it.optString("drawerUid", "") == drawerUid &&
-                it.opt("parentPanelId") !is Number
-        }.maxOfOrNull { it.optInt("gridRow") + it.optInt("gridRowSpan", 1) } ?: 0
+        val (col, row) = freeSlot(
+            all, drawerUid.takeIf { it.isNotEmpty() }, page,
+            src.optInt("gridColSpan", 2), src.optInt("gridRowSpan", 2),
+        )
         val copy = JSONObject(src.toString()).apply {
             put("id", id)
-            put("gridCol", 0)
-            put("gridRow", nextRow)
+            put("gridCol", col)
+            put("gridRow", row)
             put("sortOrder", all.size)
             remove("parentPanelId")
             remove("positionInParent")

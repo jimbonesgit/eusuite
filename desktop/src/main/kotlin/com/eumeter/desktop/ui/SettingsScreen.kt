@@ -334,6 +334,24 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
                 }
             },
         )
+        Spacer(Modifier.height(8.dp))
+        // The phone's "Day change time": when the logical day rolls over.
+        var dayChangeDraft by remember { mutableStateOf(Prefs.dayChangeTime()) }
+        OutlinedTextField(
+            value = dayChangeDraft,
+            onValueChange = { dayChangeDraft = it },
+            label = { Text("Day change time (HH:mm)") },
+            singleLine = true,
+            supportingText = {
+                Text("When your day rolls over — 04:00 means 4am starts the morning, not ends the night.")
+            },
+            trailingIcon = {
+                val valid = Regex("\\d{1,2}:\\d{2}").matches(dayChangeDraft.trim())
+                if (valid && dayChangeDraft.trim() != Prefs.dayChangeTime()) {
+                    TextButton(onClick = { Prefs.setDayChangeTime(dayChangeDraft.trim()) }) { Text("Save") }
+                }
+            },
+        )
         Spacer(Modifier.height(16.dp))
         Text("Startup", style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.primary)

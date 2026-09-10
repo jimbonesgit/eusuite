@@ -71,6 +71,8 @@ fun MetricsScreen(
     onTakeSurvey: (surveyId: Long) -> Unit = {},
     onEnterRoom: (roomUid: String, name: String) -> Unit = { _, _ -> },
     onViewRoomData: (roomUid: String) -> Unit = {},
+    /** The survey builder, for a SURVEY metric's "+ Create new survey". */
+    onCreateSurvey: () -> Unit = {},
     /** A panel elsewhere asked for this metric's history. */
     initialDataUid: String? = null,
     onConsumedInitial: () -> Unit = {},
@@ -91,7 +93,10 @@ fun MetricsScreen(
     // Null uid with a non-null form is a metric being created.
     var editingUid by remember { mutableStateOf<String?>(null) }
     var editingForm by remember { mutableStateOf<com.eumeter.ui.model.MetricForm?>(null) }
-    var showArchived by remember { mutableStateOf(false) }
+    // All / Active / Archived — the phone's tabs.
+    var selectedTab by remember { mutableStateOf(0) }
+    /** A metric awaiting the phone's permanent-delete confirmation. */
+    var pendingDelete by remember { mutableStateOf<JSONObject?>(null) }
     // The uid whose history is open, if any.
     var dataUid by remember { mutableStateOf<String?>(null) }
     // The reminder metric whose manager is open, if any (a tap on its panel).
@@ -186,6 +191,7 @@ fun MetricsScreen(
             isNew = existing == null,
             hasEntries = editHasEntries,
             onViewData = editingUid?.let { uid -> { editingForm = null; editingUid = null; dataUid = uid } },
+            onCreateSurvey = onCreateSurvey,
             onCancel = { editingForm = null; editingUid = null },
             onSave = {
                 val saved = com.eumeter.desktop.store.Ops.saveMetricForm(store, form, existing)
@@ -224,13 +230,16 @@ fun MetricsScreen(
             .filter { it.isLive && it.optBoolean("isArchived") }
             .map { it.optLong("id") }.toSet()
     }
-    val shown = remember(panels, query, showArchived, archivedUids) {
+    val shown = remember(panels, query, selectedTab, archivedUids) {
         val q = query.trim()
-        // Archived metrics are off the grid AND out of this list unless asked
-        // for — the archive invariant, same as the home surface.
+        // All / Active / Archived, the phone's three tabs.
         val visible = panels.filter { pwm ->
             val id = pwm.metrics.firstOrNull()?.id
-            showArchived || id == null || id !in archivedUids
+            when (selectedTab) {
+                1 -> id == null || id !in archivedUids
+                2 -> id != null && id in archivedUids
+                else -> true
+            }
         }
         if (q.isEmpty()) visible
         else visible.filter { pwm ->
@@ -252,12 +261,36 @@ fun MetricsScreen(
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             NewMetricButton { editingUid = null; editingForm = com.eumeter.ui.model.MetricForm() }
-            Spacer(Modifier.width(8.dp))
-            androidx.compose.material3.FilterChip(
-                selected = showArchived,
-                onClick = { showArchived = !showArchived },
-                label = { Text("Show archived") },
-                modifier = Modifier.handCursor(),
+        }
+        Spacer(Modifier.height(4.dp))
+        val tabLabels = listOf("All", "Active", "Archived")
+        androidx.compose.material3.TabRow(selectedTabIndex = selectedTab) {
+            tabLabels.forEachIndexed { index, label ->
+                androidx.compose.material3.Tab(
+                    selected = selectedTab == index,
+                    onClick  = { selectedTab = index },
+                    text     = { Text(label) },
+                    modifier = Modifier.handCursor(),
+                )
+            }
+        }
+        // ── Permanent delete confirmation — the phone's, word for word ──
+        pendingDelete?.let { row ->
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { pendingDelete = null },
+                title   = { Text("Delete \"${com.eumeter.desktop.store.TapLog.labelOf(row)}\"?") },
+                text    = { Text("This will permanently delete the metric and all its entries. This cannot be undone.") },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(
+                        onClick = {
+                            com.eumeter.desktop.store.Ops.deleteMetricPermanently(store, row)
+                            pendingDelete = null
+                        },
+                    ) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                },
+                dismissButton = {
+                    androidx.compose.material3.TextButton(onClick = { pendingDelete = null }) { Text("Cancel") }
+                },
             )
         }
         Spacer(Modifier.height(8.dp))
@@ -434,6 +467,13 @@ fun MetricsScreen(
                                         }
                                     },
                                 )
+                                // Permanent delete — archived rows only, as on the phone.
+                                if (archived) {
+                                    androidx.compose.material3.DropdownMenuItem(
+                                        text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+                                        onClick = { menu = false; pendingDelete = row },
+                                    )
+                                }
                             }
                         }
                     }

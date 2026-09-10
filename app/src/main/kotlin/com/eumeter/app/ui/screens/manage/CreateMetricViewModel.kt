@@ -428,7 +428,11 @@ class CreateMetricViewModel @Inject constructor(
 
                 val (col, row) = nextFreeCell()
                 if (state.inputType == Metric.InputType.REMINDER) {
-                    com.eumeter.ui.util.reminderItemsProblem(state.reminderItems)?.let { why ->
+                    // A single reminder is validated as the one item it shows;
+                    // rows hidden by the kind switch must not block the save.
+                    com.eumeter.ui.util.reminderItemsProblem(
+                        if (state.reminderMode == "manager") state.reminderItems else state.reminderItems.take(1),
+                    )?.let { why ->
                         _uiState.value = _uiState.value.copy(isSaving = false, error = why)
                         return@launch
                     }

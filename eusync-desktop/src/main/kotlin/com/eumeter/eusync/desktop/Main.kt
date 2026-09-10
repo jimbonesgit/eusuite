@@ -318,7 +318,23 @@ class SyncManager {
             metricNames = JournalDigest.metricNames(mirrorRoot),
             offsets = preSizes,
         )
-        DeskPrefs.putRoom(room.copy(lastSyncNote = result.note()))
+        // SAY WHEN A RUN IS HUGE. On 2026-09-10 a vault import grew the
+        // desktop journal to 65 MB with a 204 MB archive; eusync carried it
+        // for hours reporting nothing but "syncing", and the phone — which
+        // re-ingests every journal byte — became unusable with no warning
+        // on either device. A transfer this size is not a normal run and
+        // the person must be told while it is happening, not after.
+        val movedBytes = runCatching {
+            (result.pulledPaths + result.pushedPaths).sumOf { p ->
+                File(mirrorRoot, p).takeIf { it.isFile }?.length() ?: 0L
+            }
+        }.getOrDefault(0L)
+        val heavy = movedBytes >= HEAVY_SYNC_BYTES
+        val note = if (heavy) {
+            result.note() + " · ${movedBytes / 1_048_576} MB — large transfer, " +
+                "other devices will be slow until it finishes"
+        } else result.note()
+        DeskPrefs.putRoom(room.copy(lastSyncNote = note))
         // Every run recorded, not just the latest — a success must never
         // erase the failure before it.
         // EVERY run, fast path included. Hiding the quiet ones made the
@@ -326,7 +342,7 @@ class SyncManager {
         // saw nothing and read that as eusync being stopped. Consecutive
         // quiet runs fold into one counted row, so this stays readable.
         DeskPrefs.addSyncEvent(
-            room.name, ok = true, note = result.note(),
+            room.name, ok = true, note = note,
             pulled = result.pulledPaths,
             pushed = result.pushedPaths,
             deleted = result.deletedPaths,
@@ -336,7 +352,7 @@ class SyncManager {
             digest = digest,
         )
         refresh()
-        return result.note()
+        return note
         } finally {
             carryDepth.decrementAndGet()
         }
@@ -614,6 +630,10 @@ private val syncRequests = MutableStateFlow(0L to true)
  * moment as the startup pass) compute the same counter, and StateFlow
  * dedupes an equal pair: one request simply vanished.
  */
+/** A single run moving this much is abnormal — say so in the UI rather
+ *  than reporting a silent "syncing" for hours (2026-09-10). */
+private const val HEAVY_SYNC_BYTES = 25L * 1_048_576
+
 private fun askSync(quick: Boolean) {
     syncRequests.update { (n, _) -> n + 1 to quick }
 }
@@ -684,12 +704,22 @@ fun main(args: Array<String>) {
         return
     }
     runCatching {
+        // THE LISTENER MUST NEVER STOP ACCEPTING. On 2026-09-09 a running
+        // instance sat with its accept backlog full (9 queued on a backlog
+        // of 8, every connect timing out): eumeter's ping said "not
+        // running", its Open button launched a second copy that tapped the
+        // dead socket and exited on the lock, and the companion launch at
+        // startup did the same — one wedged handler read as "eusync is
+        // broken". So: the accept loop only ever accepts; every connection
+        // is handled on its own short-lived thread with a hard deadline;
+        // an accept failure is retried, never fatal; and the backlog is
+        // wide enough to ride out a burst of pings while a handler is slow.
         val server = java.net.ServerSocket(
-            0, 8, java.net.InetAddress.getLoopbackAddress(),
+            0, 50, java.net.InetAddress.getLoopbackAddress(),
         )
         portFile.writeText(server.localPort.toString())
         Thread {
-            while (true) {
+            while (!server.isClosed) {
                 // The socket carries a COMMAND now, not just a knock.
                 // eumeter's sync button is the caller that needed it: it has
                 // to be able to say "carry my record, quickly" without
@@ -698,29 +728,43 @@ fun main(args: Array<String>) {
                 // A bare connect (no line, or an unknown one) still means
                 // "show me the window", which is what a second launch does
                 // and what every older caller sends.
-                val sock = runCatching { server.accept() }.getOrNull() ?: return@Thread
-                runCatching {
-                    sock.soTimeout = 500
-                    val line = sock.getInputStream().bufferedReader().readLine()
-                    when (parseInstanceCommand(line)) {
-                        InstanceCommand.SYNC_QUICK ->
-                            askSync(quick = true)
-                        InstanceCommand.SYNC_FULL ->
-                            askSync(quick = false)
-                        InstanceCommand.SHOW_WINDOW -> showWindowRequests.value += 1
-                        InstanceCommand.PING -> Unit
-                        InstanceCommand.STATUS -> runCatching {
-                            sock.getOutputStream().apply {
-                                write(
-                                    (if (carryingNow) "running" else "idle")
-                                        .plus("\n").toByteArray(),
-                                )
-                                flush()
+                val sock = runCatching { server.accept() }.getOrNull()
+                if (sock == null) {
+                    runCatching { Thread.sleep(200) }
+                    continue
+                }
+                Thread({
+                    // Bounded: the socket is closed by a deadline no matter
+                    // what the handler is doing, so a slow client or a slow
+                    // command can hold this one connection, never the loop.
+                    val reaper = Thread({
+                        runCatching { Thread.sleep(3_000) }
+                        runCatching { sock.close() }
+                    }, "eusync-command-reaper").apply { isDaemon = true; start() }
+                    runCatching {
+                        sock.soTimeout = 500
+                        val line = sock.getInputStream().bufferedReader().readLine()
+                        when (parseInstanceCommand(line)) {
+                            InstanceCommand.SYNC_QUICK ->
+                                askSync(quick = true)
+                            InstanceCommand.SYNC_FULL ->
+                                askSync(quick = false)
+                            InstanceCommand.SHOW_WINDOW -> showWindowRequests.value += 1
+                            InstanceCommand.PING -> Unit
+                            InstanceCommand.STATUS -> runCatching {
+                                sock.getOutputStream().apply {
+                                    write(
+                                        (if (carryingNow) "running" else "idle")
+                                            .plus("\n").toByteArray(),
+                                    )
+                                    flush()
+                                }
                             }
                         }
-                    }
-                }.onFailure { showWindowRequests.value += 1 }
-                runCatching { sock.close() }
+                    }.onFailure { showWindowRequests.value += 1 }
+                    runCatching { sock.close() }
+                    reaper.interrupt()
+                }, "eusync-command").apply { isDaemon = true; start() }
             }
         }.apply { isDaemon = true; name = "eusync-commands"; start() }
     }

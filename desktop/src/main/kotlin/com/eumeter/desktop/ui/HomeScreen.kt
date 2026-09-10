@@ -166,6 +166,8 @@ fun LayoutGridScreen(
     drawerUid: String? = null,
     onEnterDrawer: (drawerUid: String) -> Unit = {},
     onLeaveDrawer: () -> Unit = {},
+    /** The survey builder, for "+ Create new survey" / "+ New survey". */
+    onCreateSurvey: () -> Unit = {},
 ) {
     val inRoom = roomStore != null
     // Hold-to-slide and type-a-value both open over the whole surface, so
@@ -209,6 +211,8 @@ fun LayoutGridScreen(
     var settingsPanelId by remember { mutableStateOf<Long?>(null) }
     /** "New room" from the add chooser: the room settings dialog, creating. */
     var creatingRoom by remember { mutableStateOf(false) }
+    /** "+ Add metric" in a compound's folder: the new metric joins THIS panel. */
+    var editorTargetPanel by remember { mutableStateOf<Long?>(null) }
     com.eumeter.ui.LocalDismissHandler.current.Register(creatingRoom) { creatingRoom = false }
     /** The reminder manager (metric uid) a tap on a reminder panel opened. */
     var reminderManagerUid by remember { mutableStateOf<String?>(null) }
@@ -246,6 +250,7 @@ fun LayoutGridScreen(
     }
     fun openCreate(locked: com.eumeter.ui.model.PanelInputType?) {
         editorUid = null
+        editorTargetPanel = null
         editorLocked = locked
         editorForm = (locked?.let { com.eumeter.ui.model.MetricForm(inputType = it).withTypeDefaults() }
             ?: com.eumeter.ui.model.MetricForm())
@@ -286,7 +291,7 @@ fun LayoutGridScreen(
         return
     }
 
-    val adapter = remember(store, roomStore) { HomeAdapter(roomStore ?: store) }
+    val adapter = remember(store, roomStore) { HomeAdapter(roomStore ?: store, roomsStore = store) }
     // Observe the store's revision HERE, where the panels are actually built.
     // A parent that merely reads the revision does not make this recompute —
     // Compose re-runs the function that read the state, and that has to be
@@ -362,6 +367,10 @@ fun LayoutGridScreen(
     var addPickMetric by remember { mutableStateOf(false) }
     var addSuperRoom by remember { mutableStateOf(false) }
     var newDrawer by remember { mutableStateOf(false) }
+    // "Import a folder of notes here" — the in-cabinet import; its result
+    // shows as one line under the breadcrumb until clicked away.
+    var importNote by remember { mutableStateOf<String?>(null) }
+    val importScope = rememberCoroutineScope()
     // The classic view and its sort are device preferences (Prefs): the
     // last view chosen is the one every drawer opens in until it is switched.
     var listView by remember { mutableStateOf(com.eumeter.desktop.store.Prefs.cabinetListView()) }
@@ -402,12 +411,26 @@ fun LayoutGridScreen(
             onFormChange = { editorForm = it },
             isNew = existing == null,
             lockedType = editorLocked,
+            intoCompound = editorTargetPanel != null,
             hasEntries = hasEntries,
             onViewData = editorUid?.let { uid -> { onViewMetric(uid) } },
-            onCancel = { editorForm = null; editorUid = null; editorLocked = null },
+            onCreateSurvey = onCreateSurvey,
+            onCancel = { editorForm = null; editorUid = null; editorLocked = null; editorTargetPanel = null },
             onSave = {
                 val saved = com.eumeter.desktop.store.Ops.saveMetricForm(contentStore, form, existing)
-                if (existing == null) {
+                val target = editorTargetPanel
+                if (existing == null && target != null) {
+                    // The phone's targetPanelId: the new metric joins the compound.
+                    val current = allPanels.firstOrNull { it.panel.id == target }?.liveMetrics()
+                        ?.mapNotNull { metricUidById[it.id] }.orEmpty()
+                    com.eumeter.desktop.store.PanelOps.setMetrics(
+                        contentStore, target, current + saved.optString("uid"),
+                        (current + saved.optString("uid")).associateWith { u ->
+                            if (u == saved.optString("uid")) saved.optLong("id")
+                            else metricUidById.entries.firstOrNull { it.value == u }?.key ?: 0L
+                        },
+                    )
+                } else if (existing == null) {
                     // Inside a drawer a note is FILED there and its panel is
                     // the filing panel; elsewhere the filing repair supplies
                     // one in the default cabinet and this panel is a window.
@@ -425,7 +448,7 @@ fun LayoutGridScreen(
                         page = page, drawerUid = drawerUid,
                     )
                 }
-                editorForm = null; editorUid = null; editorLocked = null
+                editorForm = null; editorUid = null; editorLocked = null; editorTargetPanel = null
             },
         )
         return
@@ -508,6 +531,14 @@ fun LayoutGridScreen(
         // With nothing but dots left, this row only needs their height, and
         // on a single-page grid it collapses away entirely rather than
         // holding a band of empty space above every panel.
+        importNote?.let { note ->
+            Text(
+                note,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 6.dp).clickable { importNote = null },
+            )
+        }
         // Page dots belong to the SPATIAL view only — a list has no pages,
         // and the strip above it read as a reorder handle.
         if (pages.size > 1 && !(listView && drawerUid != null)) {
@@ -705,6 +736,44 @@ fun LayoutGridScreen(
                                     "New drawer",
                                     "A folder inside this one — notes and drawers all the way down",
                                 ) { newDrawer = true }
+                                addOption(
+                                    "Import a folder of notes here",
+                                    "Copy a vault or folder of markdown into this " +
+                                        (if (drawerRows.firstOrNull { it.optString("uid") == drawerUid }?.strOrNull("parentUid") == null) "cabinet" else "drawer") +
+                                        " — every note filed where its folder was. One-time; the source is never touched.",
+                                ) {
+                                    importScope.launch {
+                                        val path = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { pickFolderNative() }
+                                            ?: return@launch
+                                        // SAY HOW BIG IT IS, FIRST. A vault import
+                                        // writes a note metric and a panel per file
+                                        // and every one of them has to reach the
+                                        // other devices; a big one makes the phone
+                                        // slow for a while, and being told after
+                                        // the fact is no use (2026-09-10).
+                                        val counted = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                            runCatching {
+                                                java.io.File(path).walkTopDown()
+                                                    .count { it.isFile && it.name.endsWith(".md", true) }
+                                            }.getOrDefault(0)
+                                        }
+                                        importNote = "Importing $counted notes… " +
+                                            (if (counted >= 100)
+                                                "a large vault — this syncs to your other devices, " +
+                                                    "which will be slow until it lands."
+                                            else "")
+                                        val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                            runCatching {
+                                                com.eumeter.desktop.store.CabinetFiles.importFolder(contentStore, java.io.File(path), drawerUid)
+                                            }
+                                        }
+                                        importNote = r.fold(
+                                            { "Imported ${it.notes} notes, ${it.drawers} drawers, ${it.files} other files" +
+                                                (if (it.skippedNotes > 0) " · ${it.skippedNotes} already here" else "") },
+                                            { "Import failed: ${it.message}" },
+                                        )
+                                    }
+                                }
                             } else {
                                 addOption(
                                     "New cabinet",
@@ -824,22 +893,20 @@ fun LayoutGridScreen(
             )
         }
         if (creatingRoom) {
+            // CONTAINMENT, as on the phone: a room made inside a room lives
+            // INSIDE it — its row in the main record carries parentRoomUid,
+            // its folder nests in the parent's, and its door sits on the
+            // surface it was made from. Then we enter it.
             RoomSettingsDialog(
-                store = contentStore,
+                store = store,
                 room = null,
+                parent = roomStore?.let { rs -> rs.roomUid to rs.folder },
+                onCreateSurvey = onCreateSurvey,
                 onSaved = { creatingRoom = false },
-                onCreated = { dir, name ->
+                onCreated = { uid, _, name ->
                     creatingRoom = false
-                    // Like the phone: a door for it on this surface, then enter.
-                    val uid = com.eumeter.desktop.store.RoomOps.roomRecordUidOf(dir)
-                    if (uid != null) {
-                        com.eumeter.desktop.store.PanelOps.addDoorPanel(
-                            contentStore,
-                            org.json.JSONObject().put("doorRoomUid", uid).put("panelName", name).toString(),
-                            drawerUid,
-                        )
-                        onEnterRoom(uid, name)
-                    }
+                    com.eumeter.desktop.store.PanelOps.addDoorForRoom(contentStore, uid, name, drawerUid)
+                    onEnterRoom(uid, name)
                 },
                 onDismiss = { creatingRoom = false },
             )
@@ -879,7 +946,8 @@ fun LayoutGridScreen(
                     // The room behind the door: the phone's RoomSettingsDialog,
                     // on this record's room row and the room's own folder.
                     val roomUid = roomUidById[doorRoomId]
-                    val roomRow = roomUid?.let { contentStore.row(com.eumeter.desktop.model.T.ROOMS, it) }
+                    // Room rows live in the MAIN record (nested ones included).
+                    val roomRow = roomUid?.let { store.row(com.eumeter.desktop.model.T.ROOMS, it) }
                     if (roomRow == null) {
                         settingsPanelId = null
                     } else {
@@ -887,14 +955,15 @@ fun LayoutGridScreen(
                         val rs = remember(roomUid) { onResolveRoomStore(roomUid, roomName) }
                         val shared = remember(roomUid) { com.eumeter.desktop.store.RoomOps.looksShared(contentStore, roomUid) }
                         RoomSettingsDialog(
-                            store = contentStore,
+                            store = store,
                             room = roomRow,
                             roomStore = rs,
                             isShared = shared,
+                            onCreateSurvey = onCreateSurvey,
                             onSaved = { settingsPanelId = null },
                             onDismiss = { settingsPanelId = null },
-                            onArchive = { com.eumeter.desktop.store.RoomOps.archiveRoom(contentStore, roomUid) },
-                            onDelete = { com.eumeter.desktop.store.RoomOps.deleteRoom(contentStore, roomUid) },
+                            onArchive = { com.eumeter.desktop.store.RoomOps.archiveRoom(store, roomUid, contentStore) },
+                            onDelete = { com.eumeter.desktop.store.RoomOps.deleteRoom(store, roomUid, contentStore) },
                         )
                     }
                 }
@@ -1142,6 +1211,11 @@ fun LayoutGridScreen(
                             }
                         },
                         onOpenSettings = { pid -> settingsPanelId = pid },
+                        // The folder popup's per-row gear and "+ Add metric" —
+                        // the phone's rows, on the desktop's dialog.
+                        onEditMetric = { metricId -> metricUidById[metricId]?.let { openEditor(it) } },
+                        onEditChildPanel = { childId -> settingsPanelId = childId },
+                        onAddMetric = { pid -> openCreate(null); editorTargetPanel = pid },
                         onExit = { editMode = false },
                     )
                 } else if (listView && drawerUid != null) {

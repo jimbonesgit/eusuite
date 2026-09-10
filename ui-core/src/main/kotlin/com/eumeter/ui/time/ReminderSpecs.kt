@@ -134,6 +134,24 @@ fun reminderMode(config: String?): String {
     return if (n > 1) "manager" else "single"
 }
 
+/**
+ * The MANAGER's write: the whole set through the form's item serialiser
+ * (remindersToJson — the same rows the editor's Save writes). A config
+ * saved before `reminderMode` existed has no key and is read by shape, so
+ * shrinking it to one item would demote it to a single reminder and lose
+ * its door: stamp "manager" THEN — and only then. An explicit key is the
+ * editor's decision and stands, so a set switched to "single" in the
+ * metric editor while the manager sits on the back stack is not undone
+ * by the manager's next write. One helper, so the phone engine and the
+ * desktop pane write the same document.
+ */
+fun configWithReminders(config: String?, items: List<com.eumeter.ui.util.ReminderEditItem>): String {
+    val cfg = runCatching { JSONObject(config ?: "{}") }.getOrElse { JSONObject() }
+    cfg.put("reminders", com.eumeter.ui.util.remindersToJson(items))
+    if (!cfg.has("reminderMode")) cfg.put("reminderMode", "manager")
+    return cfg.toString()
+}
+
 /** The earliest upcoming firing across [items]: (whenMs, index, item). */
 fun nextReminderAt(
     items: List<ReminderItem>,

@@ -241,6 +241,19 @@ object Prefs {
         store(p)
     }
 
+    // ── Day change time ───────────────────────────────────────────────────
+    // "HH:mm" at which the logical day rolls over — the phone's setting,
+    // read by the greeting and shown under fixed reset periods.
+
+    fun dayChangeTime(): String =
+        load().getProperty("dayChangeTime")?.takeIf { Regex("\\d{1,2}:\\d{2}").matches(it) } ?: "04:00"
+
+    fun setDayChangeTime(time: String) {
+        val p = load()
+        p.setProperty("dayChangeTime", time)
+        store(p)
+    }
+
     // ── Cabinet classic view (FILING_CABINET_SPEC.md §8) ─────────────────
     // "Two views, one toggle, remembered per device": the last view chosen
     // is the view every drawer opens in until it is switched again; the

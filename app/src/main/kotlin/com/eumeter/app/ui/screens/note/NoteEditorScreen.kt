@@ -123,11 +123,50 @@ fun NoteEditorScreen(
     val pages         by viewModel.pages.collectAsStateWithLifecycle()
     val contentLoaded by viewModel.contentLoaded.collectAsStateWithLifecycle()
     val selectedIndex by viewModel.selectedPageIndex.collectAsStateWithLifecycle()
+    val ingestBusy    by viewModel.ingestBusy.collectAsStateWithLifecycle()
 
     var showAddPageDialog by remember { mutableStateOf(false) }
     var showSource        by remember { mutableStateOf(false) }
     var showHistory       by remember { mutableStateOf(false) }
     var showSubmitDialog  by remember { mutableStateOf(false) }
+
+    // ── STAND DOWN WHILE THE RECORD IS BEING REWRITTEN ──────────────────
+    // A big ingest replaces rows wholesale; text typed into an editor over
+    // it can be overwritten by the version that lands. Rather than take an
+    // edit we might lose (2026-09-10), say plainly what is happening and
+    // come back by ourselves when it is done — no action needed, and no
+    // pretending the app is ready when it is not.
+    if (ingestBusy) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(24.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            androidx.compose.material3.CircularProgressIndicator()
+            Spacer(Modifier.height(16.dp))
+            Text(
+                "Catching up on a big change from another device",
+                style = MaterialTheme.typography.titleMedium,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Your notes open again the moment it lands. Nothing is lost — " +
+                    "this waits so an edit made now can't be overwritten by what " +
+                    "is arriving.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+            Spacer(Modifier.height(20.dp))
+            TextButton(onClick = onBack) { Text("Back") }
+        }
+        return
+    }
 
     // Autosave on app-switch and on leaving the screen by any route.
     val lifecycleOwner = LocalLifecycleOwner.current

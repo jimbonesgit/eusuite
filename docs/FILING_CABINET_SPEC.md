@@ -587,9 +587,11 @@ text above:
   Cross-record moves via drag are refused on the desktop and, on the phone,
   remove the source record's windows as §11 says. A "Move to room…" menu
   action was not built — the drop does it.
-- **Import.** Both platforms: Settings → "Import a folder of notes…"
-  (2026-09-09: moved off the home add menu — importing a vault is a
-  record-level move, not adding a panel). Phone: one-shot folder pick →
+- **Import.** Both platforms, two doors: inside a cabinet or drawer the
+  add chooser offers "Import a folder of notes here" (make the cabinet,
+  enter it, import into it — the smooth path, 2026-09-10); Settings keeps
+  "Import a folder of notes…" for a fresh cabinet or room (2026-09-09:
+  moved off the home add menu — a vault import is not adding a panel). Phone: one-shot folder pick →
   confirm with counts and destination (new cabinet / new room) → progress
   dialog; runs in `VaultImporter`'s own scope so leaving the screen never
   abandons it. Desktop: same, into a new cabinet of the record you are on

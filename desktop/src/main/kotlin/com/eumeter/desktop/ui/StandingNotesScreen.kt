@@ -94,6 +94,11 @@ import org.json.JSONObject
  *  compared it against; the type itself was already right. */
 private val EDITOR_MEASURE = 720.dp
 
+/** How long typing must pause before an autosave lands. Short enough that
+ *  losing the tail is losing a sentence at worst, long enough that a version
+ *  row is a thought rather than a keystroke. */
+private const val AUTOSAVE_IDLE_MS = 2_000L
+
 @Composable
 fun StandingNotesScreen(
     store: DesktopStore,
@@ -428,7 +433,25 @@ private fun StandingEditor(
     val storeRev by store.revision.collectAsState()
     LaunchedEffect(latestUid, headIsCurrent, storeRev) {
         val clean = docNow() == baseText && title.trim() == baseTitle.trim() && !tagsDirty
-        if (clean && (docNow() != current || title != headTitle || periodTags != headTags)) {
+        // NEVER REGRESS OFF OUR OWN LINE. "Clean" only means the text equals
+        // what THIS editor last saved — it says nothing about whether the
+        // record's head is newer than that save. The head is picked by wall
+        // clock (versions is sortedByDescending { timestampMs }), so a peer
+        // whose clock runs a few seconds fast outranks a save made here
+        // afterwards; the clean branch then adopted the older text and the
+        // words typed moments earlier were gone from the screen, on the very
+        // device that wrote them (Jim). The version rows all survive, but
+        // "it is in the history if you go and dig" is not local-first.
+        //
+        // Our own last save must still be IN the period's versions for the
+        // head to be trustworthy: if it is not there yet (its row is still
+        // only in the journal, or a reset moved the period), the head cannot
+        // be newer than it and adopting would be a regression, not a follow.
+        val ourSaveVisible = chainHeadUid == null ||
+            versions.any { it.optString("uid") == chainHeadUid }
+        if (clean && ourSaveVisible &&
+            (docNow() != current || title != headTitle || periodTags != headTags)
+        ) {
             setDoc(current)
             title = headTitle
             periodTags = headTags
@@ -578,6 +601,28 @@ private fun StandingEditor(
         leaveGuard.saveIfDirty = {
             if (docNow() != baseText || title.trim() != baseTitle.trim() || tagsDirty) doSave()
         }
+    }
+    // AUTOSAVE — typing is the save. Until now the desktop wrote a version
+    // only at discrete moments (the button, Ctrl+S, a page switch, leaving),
+    // so between them the words existed in RAM and nowhere else: a crash, a
+    // kill, a logout or anything that ended the process without a clean
+    // window-close took them with it. "It should have saved immediately on
+    // editing and that not be at risk of loss" (Jim) — that is the whole
+    // point of local-first, and this closes it.
+    //
+    // Debounced rather than per-keystroke: every save appends a version row,
+    // and one row per character would make history unreadable and the
+    // journal enormous. Two seconds after typing STOPS is imperceptible to
+    // the writer and bounds the loss window to those two seconds. Keyed on
+    // the text, so the timer restarts while typing continues and fires once
+    // when it pauses; saveWith's identical-save no-op means a pause that
+    // changed nothing costs nothing.
+    LaunchedEffect(metric.rowUid, text, title, tagsDirty) {
+        if (!dirty) return@LaunchedEffect
+        kotlinx.coroutines.delay(AUTOSAVE_IDLE_MS)
+        // Re-checked after the wait: a manual save (or a leave-save) during
+        // the pause already wrote this text.
+        if (docNow() != baseText || title.trim() != baseTitle.trim() || tagsDirty) doSave()
     }
     // Opening a note is THE freshness moment (phone: syncCheck "note-open",
     // priority) — ask eusync for a quick exchange, if it is listening.

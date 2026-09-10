@@ -33,7 +33,20 @@ class NoteEditorViewModel @Inject constructor(
     private val syncCheck: com.eumeter.app.domain.usecase.SyncCheckUseCase,
     private val quickPush: com.eumeter.app.domain.usecase.QuickPushUseCase,
     private val addWindowUseCase: com.eumeter.app.domain.usecase.AddWindowUseCase,
+    ingestBusy: com.eumeter.app.domain.usecase.IngestBusy,
 ) : ViewModel() {
+
+    /**
+     * True while a big ingest is rewriting the record.
+     *
+     * The editor STANDS DOWN rather than taking text it might lose: on
+     * 2026-09-10 a vault import from the desktop landed as a 65 MB journal,
+     * the phone spent minutes ingesting it with every screen still looking
+     * ready, and a note edited during that window was gone afterwards.
+     * Showing a working editor over a record that is being replaced is the
+     * bug — not the slowness.
+     */
+    val ingestBusy: StateFlow<Boolean> = ingestBusy.busy
 
     // ── Add a window (from the note itself) ─────────────────────────────
     private val _windowDestinations = MutableStateFlow<List<com.eumeter.ui.cabinet.WindowDestination>?>(null)

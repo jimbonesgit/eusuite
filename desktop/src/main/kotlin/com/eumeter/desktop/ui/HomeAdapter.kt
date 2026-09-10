@@ -33,7 +33,13 @@ import org.json.JSONObject
  * onto their row ids — the mapping is local to rendering and never written
  * back, so nothing here can disturb sync identity.
  */
-class HomeAdapter(private val store: DesktopStore) {
+class HomeAdapter(
+    private val store: DesktopStore,
+    /** Where ROOM rows come from. A room's own record holds only its own
+     *  row (RoomScope), so inside a room the doors to NESTED rooms resolve
+     *  against the main record, which holds every room. */
+    private val roomsStore: DesktopStore = store,
+) {
 
     private fun inputTypeOf(raw: String?): PanelInputType =
         runCatching { PanelInputType.valueOf((raw ?: "").uppercase()) }
@@ -194,7 +200,7 @@ class HomeAdapter(private val store: DesktopStore) {
 
     /** roomUid -> the id that room renders under. */
     private fun roomIds(): Map<String, Long> =
-        store.rows(T.ROOMS).filter { it.isLive }
+        roomsStore.rows(T.ROOMS).filter { it.isLive }
             .mapIndexedNotNull { index, row ->
                 val uid = row.optString("uid").ifBlank { return@mapIndexedNotNull null }
                 uid to (row.lngOrNull("id") ?: (index + 1).toLong())
@@ -278,7 +284,7 @@ class HomeAdapter(private val store: DesktopStore) {
     fun roomDoorInfo(): Map<Long, RoomDoorInfo> {
         val sessions = store.rows(T.SESSIONS).filter { it.isLive && it.isNull("endedAt") }
             .mapNotNull { it.strOrNull("roomUid") }.toSet()
-        return store.rows(T.ROOMS)
+        return roomsStore.rows(T.ROOMS)
             .filter { it.isLive && !it.optBoolean("isArchived") }
             .mapIndexedNotNull { index, row ->
                 val id = row.lngOrNull("id") ?: (index + 1).toLong()

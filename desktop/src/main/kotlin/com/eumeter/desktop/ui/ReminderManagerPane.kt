@@ -10,7 +10,6 @@ import com.eumeter.desktop.store.DesktopStore
 import com.eumeter.ui.reminder.ReminderManagerContent
 import com.eumeter.ui.time.configWithReminderArmed
 import com.eumeter.ui.util.parseReminderEditItems
-import com.eumeter.ui.util.remindersToJson
 import org.json.JSONObject
 
 /**
@@ -37,9 +36,7 @@ internal fun ReminderManagerPane(
             title = metric.optString("name").ifBlank { "Reminders" },
             items = items,
             onItemsChange = { next ->
-                val cfg = runCatching { JSONObject(config ?: "{}") }.getOrDefault(JSONObject())
-                cfg.put("reminders", remindersToJson(next))
-                val out = cfg.toString()
+                val out = com.eumeter.ui.time.configWithReminders(config, next)
                 if (out != config) store.editRow(T.METRICS, uid) { put("config", out) }
             },
             onToggleArmed = { index, armed ->

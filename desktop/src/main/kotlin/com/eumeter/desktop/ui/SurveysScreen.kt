@@ -70,6 +70,9 @@ fun SurveysScreen(
     store: DesktopStore,
     initialSurveyId: Long? = null,
     onConsumedInitial: () -> Unit = {},
+    /** "+ New survey" from a room's settings or a survey metric's form. */
+    openBuilder: Boolean = false,
+    onConsumedBuilder: () -> Unit = {},
     /**
      * How to leave the sub-screen this is showing (builder, a survey being
      * taken, a response list), or null on the hub. The app's back button
@@ -84,6 +87,9 @@ fun SurveysScreen(
     // A survey panel on the home grid asks for one specific survey.
     androidx.compose.runtime.LaunchedEffect(initialSurveyId) {
         initialSurveyId?.let { route = SurveyRoute.Take(it); onConsumedInitial() }
+    }
+    androidx.compose.runtime.LaunchedEffect(openBuilder) {
+        if (openBuilder) { route = SurveyRoute.Build(null); onConsumedBuilder() }
     }
 
     val surveys = remember(revision) { adapter.surveys() }

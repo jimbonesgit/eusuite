@@ -133,7 +133,12 @@ class TodoEditorViewModel @Inject constructor(
     private val logMetricEntry: LogMetricEntryUseCase,
     private val quickPush: com.eumeter.app.domain.usecase.QuickPushUseCase,
     private val addWindowUseCase: com.eumeter.app.domain.usecase.AddWindowUseCase,
+    ingestBusy: com.eumeter.app.domain.usecase.IngestBusy,
 ) : ViewModel() {
+
+    /** True while a big ingest rewrites the record — the list stands down
+     *  rather than taking ticks it might lose (see IngestBusy). */
+    val ingestBusy: StateFlow<Boolean> = ingestBusy.busy
 
     // ── Add a window (from the list itself) ─────────────────────────────
     private val _windowDestinations = MutableStateFlow<List<com.eumeter.ui.cabinet.WindowDestination>?>(null)
@@ -356,7 +361,40 @@ fun TodoEditorScreen(
     val lines by viewModel.lines.collectAsStateWithLifecycle()
     val loaded by viewModel.loaded.collectAsStateWithLifecycle()
     val canUndo by viewModel.canUndo.collectAsStateWithLifecycle()
+    val ingestBusy by viewModel.ingestBusy.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
+
+    // Stand down while the record is being rewritten — a tick taken now can
+    // be overwritten by the version landing (see IngestBusy, 2026-09-10).
+    if (ingestBusy) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(24.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            androidx.compose.material3.CircularProgressIndicator()
+            Spacer(Modifier.height(16.dp))
+            Text(
+                "Catching up on a big change from another device",
+                style = MaterialTheme.typography.titleMedium,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Your list opens again the moment it lands. Nothing is lost.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+            Spacer(Modifier.height(20.dp))
+            TextButton(onClick = onBack) { Text("Back") }
+        }
+        return
+    }
 
     val rows = parseTodoRows(lines)
 

@@ -121,6 +121,12 @@ class DesktopStore(
     var lastLoadedAt: Long = 0L
         private set
     var lastSavedAt: Long = 0L
+
+    /** When our journal last grew, and when a snapshot last reached disk.
+     *  [rollJournalIfLarge] truncates only when the second is the later of
+     *  the two — i.e. only when data.json already holds what it would drop. */
+    @Volatile private var lastJournalAppendAt: Long = 0L
+    @Volatile private var lastSnapshotAt: Long = 0L
         private set
 
     private val dataJson = File(folder, "data.json")
@@ -161,7 +167,17 @@ class DesktopStore(
             }
         }
 
-        val journalRows = (journalDir.listFiles() ?: emptyArray())
+        // THE ARCHIVE IS READ BACK. Rolled journals stay out of the sync
+        // surface (they are history, not transport) but they are still OUR
+        // history: a load that skipped them treated everything rolled away
+        // as though it had never been written. Merging is by uid+updatedAt,
+        // so re-reading them is idempotent — a row already in data.json
+        // wins or ties and nothing moves. This is the belt to the roll's
+        // braces: even if a roll ever gets ahead of the snapshot again, the
+        // rows come back instead of vanishing.
+        val archiveDir = File(configHome(), JOURNAL_ARCHIVE_DIR)
+        val journalRows = ((journalDir.listFiles() ?: emptyArray()) +
+            (archiveDir.listFiles() ?: emptyArray()))
             .filter { it.isFile && it.name.endsWith(".jsonl") }
             .flatMap { f -> runCatching { Journal.parse(f.readText()) }.getOrDefault(emptyList()) }
 
@@ -412,8 +428,37 @@ class DesktopStore(
 
     // ── Writing ──────────────────────────────────────────────────────────
 
+    /**
+     * BULK WRITES — one journal append for the whole operation.
+     *
+     * [save] appends the CURRENT STATE OF EVERY DIRTY ROW, and the layout
+     * row is one JSON blob holding every panel. So a loop that adds N
+     * panels one at a time writes the whole layout N times: importing a
+     * 525-note vault appended ~95 KB × 615 = 59 MB to the journal in about
+     * a minute (2026-09-10). The journal is the sync transport, so that
+     * became a 200 MB upload and a phone that spent minutes ingesting it —
+     * with nothing anywhere saying so.
+     *
+     * Inside [bulk] the per-write saves are suppressed; the dirty set
+     * accumulates and ONE save runs at the end. Re-entrant: nested bulk
+     * blocks join the outermost one.
+     */
+    private var bulkDepth = 0
+
+    fun <T> bulk(block: () -> T): T {
+        synchronized(this) { bulkDepth++ }
+        return try {
+            block()
+        } finally {
+            val flush = synchronized(this) { --bulkDepth == 0 }
+            if (flush) save()
+        }
+    }
+
     @Synchronized
     fun save() {
+        // Inside a bulk block the caller owns the flush — keep collecting.
+        if (bulkDepth > 0) return
         // 1. Own journal: append the full current state of every dirty row.
         //    Single writer per file — append is race-free by construction.
         val lines = StringBuilder()
@@ -438,6 +483,8 @@ class DesktopStore(
                 }
             }.getOrDefault(true)
             ownJournal.appendText((if (endsOnNewline) "" else "\n") + lines.toString())
+            lastJournalAppendAt = System.currentTimeMillis()
+            rollJournalIfLarge()
         }
         dirty.values.forEach { it.clear() }
         lastSavedAt = System.currentTimeMillis()
@@ -453,6 +500,54 @@ class DesktopStore(
         // the change in the folder ON THIS MACHINE; something still has to
         // carry it — the same lesson as the phone's push-on-capture.
         if (lines.isNotEmpty()) runCatching { EusyncCall.pokeSoon() }
+    }
+
+    /**
+     * ROLL THE JOURNAL when it gets big — the phone has done this since
+     * the beginning (BackupUseCase, 128 KB); the desktop never did, and on
+     * 2026-09-10 its journal reached 65 MB with a 204 MB archive beside
+     * it. The journal is the sync transport and it only ever grows, so an
+     * unrolled desktop journal is re-uploaded whole on every change and
+     * re-ingested whole by the phone — minutes of freeze per pass, with
+     * no symptom anywhere until a device became unusable.
+     *
+     * Rolling is safe because the rows are already in data.json and the
+     * merge is by uid + updatedAt: a peer that has ingested them skips
+     * them by watermark, and one that has not reads them from the archive.
+     * The archive stays OUT of the sync surface — it is history, not
+     * transport, and syncing it is what made the upload 200 MB.
+     */
+    private fun rollJournalIfLarge() {
+        runCatching {
+            if (ownJournal.length() < JOURNAL_ROLL_BYTES) return
+            // ONLY ONCE THE SNAPSHOT HOLDS THEM. The comment above says
+            // rolling is safe "because the rows are already in data.json" —
+            // under deferSnapshots that was simply not true: the roll ran
+            // from save() BEFORE scheduleSnapshot(), so the rows lived in
+            // the journal alone, and truncating it put them nowhere this
+            // device reads (load() never looks at the archive). With eusync
+            // then replacing data.json wholesale from a peer, a standing
+            // note saved seconds earlier was gone on the SAME machine after
+            // a restart — the loss Jim hit. A roll deferred by one save is
+            // free; a roll that races the snapshot costs the write.
+            //
+            // The test is a WATERMARK, not the pending flag: the flag is
+            // cleared before writeSnapshot() runs (and that write can itself
+            // bail out — see the "write in progress" early return), so a
+            // clear flag never meant the rows were on disk. This asks the
+            // only question that matters: has a snapshot actually LANDED
+            // since the lines we are about to truncate were appended?
+            if (lastSnapshotAt < lastJournalAppendAt) return
+            val text = ownJournal.readText()
+            // OUTSIDE the record folder: anything ending .jsonl under it is
+            // treated as a journal and synced (MirrorSync.isJournalPath), so
+            // an archive kept inside would be the 204 MB upload all over
+            // again. Rolled journals belong beside the app's own config.
+            val archiveDir = File(configHome(), JOURNAL_ARCHIVE_DIR).apply { mkdirs() }
+            val dest = File(archiveDir, "$writerId-${Journal.maxStamp(text)}.jsonl")
+            dest.writeText(text)
+            ownJournal.writeText(Journal.headerLine(writerId) + "\n")
+        }
     }
 
     /** Background snapshot machinery — see [deferSnapshots]. One daemon
@@ -627,6 +722,10 @@ class DesktopStore(
                 StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
         }.recoverCatching {
             Files.move(tmp.toPath(), dataJson.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        }.onSuccess {
+            // data.json now holds everything memory held — the journal may
+            // be rolled from here on (see rollJournalIfLarge).
+            lastSnapshotAt = System.currentTimeMillis()
         }
 
         // The merge may have preferred a newer disk version of some row —
@@ -835,5 +934,19 @@ class DesktopStore(
 
         /** How long a deferred snapshot waits for the tap burst to end. */
         const val SNAPSHOT_DEBOUNCE_MS = 350L
+
+        /** Roll the journal past this size (the phone's own threshold). */
+        const val JOURNAL_ROLL_BYTES = 128_000L
+
+        /** Rolled journals live OUTSIDE the record folder: they are history,
+         *  not transport, and syncing them cost a 204 MB upload. */
+        const val JOURNAL_ARCHIVE_DIR = "journal-archive"
+
+        /** ~/.config/eumeter — this machine's own store, never synced. */
+        fun configHome(): File = File(
+            System.getenv("XDG_CONFIG_HOME")?.takeIf { it.isNotBlank() }
+                ?: (System.getProperty("user.home") + "/.config"),
+            "eumeter",
+        )
     }
 }

@@ -203,9 +203,14 @@ fun MetricEditorScreen(
             form.multipleChoiceOptions.count { it.isNotBlank() } < 2 ->
             "A multiple-choice metric needs at least two options."
         form.inputType == PanelInputType.REMINDER ->
-            com.eumeter.ui.util.reminderItemsProblem(form.reminderItems)
+            com.eumeter.ui.util.reminderItemsProblem(
+                if (form.reminderMode == "manager") form.reminderItems else form.reminderItems.take(1),
+            )
         else -> null
     }
+    // The phone shows its error after a save is attempted (state.error), not
+    // while the form is still being filled — same here.
+    var attempted by remember { mutableStateOf(false) }
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
@@ -241,7 +246,7 @@ fun MetricEditorScreen(
                     label         = { Text("Name") },
                     singleLine    = true,
                     modifier      = Modifier.fillMaxWidth(),
-                    isError       = problem != null && form.name.isBlank(),
+                    isError       = attempted && form.name.isBlank(),
                 )
                 Spacer(Modifier.height(12.dp))
             }
@@ -387,7 +392,7 @@ fun MetricEditorScreen(
                 onCreateSurvey = if (isNew) onCreateSurvey else null,
             )
 
-            problem?.let { err ->
+            if (attempted || error != null) problem?.let { err ->
                 Spacer(Modifier.height(8.dp))
                 Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
@@ -418,8 +423,7 @@ fun MetricEditorScreen(
             Spacer(Modifier.height(16.dp))
 
             FilledTonalButton(
-                onClick  = onSave,
-                enabled  = problem == null,
+                onClick  = { if (problem == null) onSave() else attempted = true },
                 modifier = Modifier.fillMaxWidth().handCursor(),
             ) {
                 Text(
@@ -1759,6 +1763,11 @@ private fun PeriodResetSubFields(form: MetricForm, on: (MetricForm) -> Unit) {
             "New period starts at this time — e.g. 04:00 means 4am (start of morning, not end of night)",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            "Day change time (global): ${com.eumeter.desktop.store.Prefs.dayChangeTime()} — change in Settings",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
         )
         if (form.fixedPeriodType == "weekly") {
             Spacer(Modifier.height(4.dp))

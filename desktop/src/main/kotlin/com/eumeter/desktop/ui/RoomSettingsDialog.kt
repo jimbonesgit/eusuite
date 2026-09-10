@@ -103,11 +103,16 @@ internal fun RoomSettingsDialog(
     /** The room's own store when the host can open it (layouts, repaint, surveys). */
     roomStore       : DesktopStore? = null,
     onSaved         : () -> Unit,
-    onCreated       : (dir: java.io.File, name: String) -> Unit = { _, _ -> },
+    /** Created: the room's uid, its folder, and its (real, unsanitised) name. */
+    onCreated       : (uid: String, dir: java.io.File, name: String) -> Unit = { _, _, _ -> },
     onDismiss       : () -> Unit,
     onArchive       : (() -> Unit)? = null,
     onDelete        : (() -> Unit)? = null,
     isShared        : Boolean = false,
+    /** Creating INSIDE a room: (parent uid, parent folder) — containment. */
+    parent          : Pair<String, java.io.File>? = null,
+    /** The survey builder: the draft is saved FIRST, as on the phone. */
+    onCreateSurvey  : (() -> Unit)? = null,
 ) {
     val uid = room?.optString("uid").orEmpty()
     val config = room?.optString("config").orEmpty().ifBlank { "{}" }
@@ -170,8 +175,8 @@ internal fun RoomSettingsDialog(
         if (room == null) {
             val n = name.trim()
             if (n.isBlank()) return
-            val (_, dir) = RoomOps.createRoom(store, n, builtConfig())
-            onCreated(dir, dir.name)
+            val (row, dir) = RoomOps.createRoom(store, n, builtConfig(), parent)
+            onCreated(row.optString("uid"), dir, n)
         } else {
             RoomOps.saveRoom(store, uid, name.trim().ifBlank { room.optString("name") }, builtConfig())
             onSaved()
@@ -288,6 +293,15 @@ internal fun RoomSettingsDialog(
                             selected = startSurveyId == id,
                             onClick  = { startSurveyId = id },
                             label    = { Text(title) },
+                        )
+                    }
+                    if (onCreateSurvey != null && room != null) {
+                        FilterChip(
+                            selected = false,
+                            // Save the draft FIRST — building a survey must
+                            // never discard the room being configured.
+                            onClick  = { save(); onCreateSurvey() },
+                            label    = { Text("+ New survey") },
                         )
                     }
                 }

@@ -278,9 +278,12 @@ fun FolderPicker(onPicked: (String) -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.padding(8.dp))
-                if (java.io.File("/opt/eusync/bin/eusync").exists()) {
+                if (com.eumeter.desktop.store.EusyncCall.installed()) {
+                    val openScope = rememberCoroutineScope()
                     Button(onClick = {
-                        runCatching { ProcessBuilder("/opt/eusync/bin/eusync").start() }
+                        openScope.launch(Dispatchers.IO) {
+                            runCatching { com.eumeter.desktop.store.EusyncCall.open() }
+                        }
                     }) { Text("Open eusync") }
                     Spacer(Modifier.padding(8.dp))
                 }
@@ -343,6 +346,10 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
     var openStandingUid by remember { mutableStateOf<String?>(null) }
     // A survey panel on the home grid opens that survey to be TAKEN.
     var openSurveyId by remember { mutableStateOf<Long?>(null) }
+    /** "+ New survey" from Home or Metrics: the Surveys tab opens its builder. */
+    var openSurveyBuilder by remember { mutableStateOf(false) }
+    /** The open room's settings (the banner's gear). */
+    var roomSettingsOpen by remember { mutableStateOf(false) }
     // A panel double-tapped on the home grid asks for that metric's history.
     var openDataUid by remember { mutableStateOf<String?>(null) }
     var railExpanded by remember { mutableStateOf(Prefs.railExpanded()) }
@@ -790,7 +797,7 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                     // to point out. The phone's version is the design.
                     Column(Modifier.weight(1f)) {
                         Text(
-                            timeAwareGreeting(),
+                            timeAwareGreeting(com.eumeter.desktop.store.Prefs.dayChangeTime()),
                             style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.onBackground,
                         )
@@ -1016,20 +1023,32 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 1.dp),
                         ) {
+                            // The sentence takes what is left and wraps; the
+                            // link is one unbreakable phrase — it was being
+                            // squeezed into "Open / eusync" on narrow windows.
                             Text(
                                 "eusync isn't running — what you record stays " +
-                                    "on this machine until it carries it.  ",
+                                    "on this machine until it carries it.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f, fill = false),
                             )
+                            Spacer(Modifier.width(10.dp))
+                            val openScope = rememberCoroutineScope()
                             Text(
                                 "Open eusync",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                softWrap = false,
                                 modifier = Modifier
                                     .handCursor()
                                     .clickable {
-                                        runCatching { com.eumeter.desktop.store.EusyncCall.open() }
+                                        // Off the UI thread: open() may stop a
+                                        // wedged instance and wait for a fresh one.
+                                        openScope.launch(Dispatchers.IO) {
+                                            runCatching { com.eumeter.desktop.store.EusyncCall.open() }
+                                        }
                                     },
                             )
                         }
@@ -1062,7 +1081,40 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                         store = room!!.store,
                         roomName = room.name,
                         onExit = { leaveRoom() },
+                        onGear = { roomSettingsOpen = true },
                     )
+                    if (roomSettingsOpen) {
+                        // The room's settings from inside it — the phone's
+                        // banner gear. Rows live in the MAIN record; the door
+                        // hangs on the main home or a parent room's grid.
+                        val roomUid = room.store.roomUid
+                        val roomRow = store.row(com.eumeter.desktop.model.T.ROOMS, roomUid)
+                        if (roomRow == null) {
+                            roomSettingsOpen = false
+                        } else {
+                            val parentUid = roomRow.optString("parentRoomUid").ifBlank { null }
+                            val doorStore = parentUid
+                                ?.let { roomFolderFor(store, it) }
+                                ?.let { acquireRoomStore(it, "") } ?: store
+                            RoomSettingsDialog(
+                                store = store,
+                                room = roomRow,
+                                roomStore = room.store,
+                                isShared = com.eumeter.desktop.store.RoomOps.looksShared(store, roomUid),
+                                onCreateSurvey = { roomSettingsOpen = false; openSurveyBuilder = true; goTo(Tab.SURVEYS) },
+                                onSaved = { roomSettingsOpen = false },
+                                onDismiss = { roomSettingsOpen = false },
+                                onArchive = {
+                                    com.eumeter.desktop.store.RoomOps.archiveRoom(store, roomUid, doorStore)
+                                    leaveRoom()
+                                },
+                                onDelete = {
+                                    com.eumeter.desktop.store.RoomOps.deleteRoom(store, roomUid, doorStore)
+                                    leaveRoom()
+                                },
+                            )
+                        }
+                    }
                 }
                 // weight(1f): the tab content takes the space that is left
                 // AFTER the capture strip, rather than filling the window and
@@ -1085,6 +1137,7 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                                 com.eumeter.desktop.store.Prefs.markCabinetOpened("drawer:$uid")
                                 goTo(Tab.HOME, openRoom, uid)
                             },
+                            onCreateSurvey = { openSurveyBuilder = true; goTo(Tab.SURVEYS) },
                             onLeaveDrawer = { trail.pop()?.let { land(it) } ?: goTo(Tab.HOME, openRoom, null) },
                             onEnterRoom = { roomUid, name ->
                                 com.eumeter.desktop.store.Prefs.markCabinetOpened("room:$roomUid")
@@ -1174,6 +1227,7 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                         Tab.METRICS -> MetricsScreen(
                             contentStore,
                             recent = recent,
+                            onCreateSurvey = { openSurveyBuilder = true; goTo(Tab.SURVEYS) },
                             // The panels in this list are the real thing, so
                             // they go the same places the grid's panels go.
                             onOpenNote = { metricUid ->
@@ -1234,6 +1288,8 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                             contentStore,
                             initialSurveyId = openSurveyId,
                             onConsumedInitial = { openSurveyId = null },
+                            openBuilder = openSurveyBuilder,
+                            onConsumedBuilder = { openSurveyBuilder = false },
                             onInnerBackChange = { cb ->
                                 // Only ever overwrite our OWN entry: a
                                 // departing screen clearing the slot must

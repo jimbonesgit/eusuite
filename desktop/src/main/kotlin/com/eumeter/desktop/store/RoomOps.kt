@@ -54,14 +54,23 @@ object RoomOps {
      * with the SAME row, so the folder is self-contained from its first
      * second. Returns the row and its folder.
      */
-    fun createRoom(store: DesktopStore, name: String, config: String = "{}"): Pair<JSONObject, File> {
+    fun createRoom(
+        store: DesktopStore,
+        name: String,
+        config: String = "{}",
+        /** CONTAINMENT (the phone's parentRoomUid): the room this one lives
+         *  INSIDE — its uid and its folder. The child's folder nests in the
+         *  parent's (`rooms/A/rooms/B`), so whoever can reach A reaches B. */
+        parent: Pair<String, File>? = null,
+    ): Pair<JSONObject, File> {
         val row = store.newRow(T.ROOMS) {
             put("name", name)
             put("config", config)
             put("createdAt", System.currentTimeMillis())
             put("isArchived", false)
+            parent?.let { put("parentRoomUid", it.first) }
         }
-        val roomsRoot = File(store.folder, "rooms").apply { mkdirs() }
+        val roomsRoot = File(parent?.second ?: store.folder, "rooms").apply { mkdirs() }
         val base = name.replace(Regex("[\\/:*?\"<>|]"), " ")
             .replace(Regex("\\s+"), " ").trim().ifBlank { "room" }
         var dir = File(roomsRoot, base)
@@ -123,25 +132,28 @@ object RoomOps {
         }
     }
 
-    /** This layout's door panels to [uid]. */
-    private fun doorPanelIds(store: DesktopStore, uid: String): List<Long> =
-        PanelOps.panelsOf(store.ownLayout())
+    /** A layout's door panels to [uid] — the device row on the main store,
+     *  the room's own arrangement on a room store (a nested room's door). */
+    private fun doorPanelIds(layoutStore: DesktopStore, uid: String): List<Long> =
+        PanelOps.panelsOf(layoutStore.ownLayoutOrRoom())
             .filter { it.optString("doorRoomUid") == uid }
             .map { it.optLong("id") }
 
     /** Archive: the room leaves home (its doors go — the archive ⇔ not-on-home
-     *  invariant) but its definition, panels and sessions all survive. */
-    fun archiveRoom(store: DesktopStore, uid: String) {
+     *  invariant) but its definition, panels and sessions all survive.
+     *  [doorStore] is where its door hangs: the main store, or the parent
+     *  room's store for a nested room. */
+    fun archiveRoom(store: DesktopStore, uid: String, doorStore: DesktopStore = store) {
         store.editRow(T.ROOMS, uid) { put("isArchived", true) }
-        doorPanelIds(store, uid).forEach { PanelOps.removePanel(store, it) }
+        doorPanelIds(doorStore, uid).forEach { PanelOps.removePanel(doorStore, it) }
     }
 
     /** Delete: tombstone the definition and remove the doors. Sessions are
      *  DATA and survive in the room folder; the link to a shared room is
      *  severed, so the tombstone stays private and the room lives on for
      *  everyone else. */
-    fun deleteRoom(store: DesktopStore, uid: String) {
-        doorPanelIds(store, uid).forEach { PanelOps.removePanel(store, it) }
+    fun deleteRoom(store: DesktopStore, uid: String, doorStore: DesktopStore = store) {
+        doorPanelIds(doorStore, uid).forEach { PanelOps.removePanel(doorStore, it) }
         store.tombstone(T.ROOMS, uid)
         folderFor(store, uid)?.let { dir ->
             if (dir.absolutePath in Prefs.linkedRoomDirs()) Prefs.removeLinkedRoomDir(dir.absolutePath)
@@ -156,18 +168,11 @@ object RoomOps {
         }
     }
 
-    /** Whether [dir] holds other people's writes — shared, so the personal-record opt-in is never offered. */
+    /** Whether the room is shared — the add-to-room flow's own test (a linked
+     *  dir, or another person's writer row), erring to TRUE when unreadable. */
     fun looksShared(store: DesktopStore, uid: String): Boolean {
         val dir = folderFor(store, uid) ?: return true
-        return runCatching {
-            JSONObject(File(dir, "data.json").readText()).optJSONArray("writers")?.let { arr ->
-                (0 until arr.length()).any { i ->
-                    val w = arr.optJSONObject(i) ?: return@any false
-                    val u = w.optString("userUid")
-                    u.isNotBlank() && u != store.userUid
-                }
-            } ?: false
-        }.getOrDefault(true)
+        return com.eumeter.desktop.ui.roomLooksShared(dir, store.userUid)
     }
 
     fun roomCaptureScope(config: String?, kind: String): String = runCatching {
@@ -176,6 +181,4 @@ object RoomOps {
             ?.takeIf { it in setOf("general", "room", "both") }
             ?: if (cfg.optBoolean("roomCaptures", false)) "room" else "general"
     }.getOrDefault("general")
-
-    fun JSONObject.strOrNullCompat(key: String): String? = strOrNull(key)
 }

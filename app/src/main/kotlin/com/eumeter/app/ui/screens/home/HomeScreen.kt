@@ -149,6 +149,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.material.icons.outlined.DragHandle
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForwardIos
@@ -233,9 +234,17 @@ fun HomeScreen(
     // The one-time vault import lives in Settings now (it is a record-level
     // move, not a panel); a finished import still refreshes this drawer's files.
     val importProgress by viewModel.importer.progress.collectAsStateWithLifecycle()
+    // "Import a folder of notes here" — offered INSIDE a cabinet or drawer,
+    // where the smoothest path is: make the cabinet, enter it, import into
+    // it. Settings keeps the record-level entry for a fresh cabinet or room.
+    var importUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    val importLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree(),
+    ) { uri -> if (uri != null) importUri = uri }
     // The classic view and its sort are device preferences: the last view
     // you chose is the one every drawer opens in until you switch again.
     val listView by viewModel.cabinetListView.collectAsStateWithLifecycle()
+    val ingestBusy by viewModel.ingestBusy.collectAsStateWithLifecycle()
     val cabinetSort by viewModel.cabinetSort.collectAsStateWithLifecycle()
     val cabinetOpened by viewModel.cabinetOpened.collectAsStateWithLifecycle()
     var drawerFiles by remember { mutableStateOf<List<HomeViewModel.CabinetFile>>(emptyList()) }
@@ -431,6 +440,35 @@ fun HomeScreen(
             },
         )
         EusyncClosedNudge()
+        // A BIG CHANGE IS LANDING — say so on the surface people look at.
+        // The panels below are about to be replaced wholesale; drawing them
+        // as if they were current, and taking taps into them, is what made
+        // the app feel bricked with no explanation (2026-09-10).
+        if (ingestBusy) {
+            Surface(
+                shape = MaterialTheme.shapes.small,
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    androidx.compose.material3.CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        "Catching up on a big change from another device — " +
+                            "recording is paused until it lands.",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                }
+            }
+        }
         } // end !inRoom header gate
         Spacer(Modifier.height(8.dp))
 
@@ -438,6 +476,7 @@ fun HomeScreen(
             DrawerBreadcrumb(
                 chain        = drawerChain(drawers, cur),
                 onBack       = { viewModel.backRoomView() },
+                onHome       = { viewModel.homeRoomView() },
                 listView     = listView,
                 onToggleView = { viewModel.setCabinetListView(!listView) },
             )
@@ -762,6 +801,11 @@ fun HomeScreen(
                                 "New drawer",
                                 "A folder inside this one — notes and drawers all the way down",
                             ) { newDrawerDialog = true }
+                            addOption(
+                                "Import a folder of notes here",
+                                "Copy a vault or folder of markdown into this ${if (drawers[activeDrawerUid]?.parentUid == null) "cabinet" else "drawer"} — " +
+                                    "every note filed where its folder was. One-time; the source is never touched.",
+                            ) { importLauncher.launch(null) }
                         } else {
                             addOption(
                                 "New cabinet",
@@ -1058,6 +1102,22 @@ fun HomeScreen(
         // Panel edit sheet — rendered at screen-root level so its fillMaxSize
         // actually fills the screen. settingsPanelId is set by the gear tap in
         // EditPanelGrid (via HomePanelGrid.onOpenSettings).
+        importUri?.let { uri ->
+            com.eumeter.app.ui.screens.settings.VaultImportDialog(
+                uri           = uri,
+                plan          = { viewModel.importer.plan(uri) },
+                inDrawer      = activeDrawerUid,
+                inRoom        = activeRoomId,
+                roomParentUid = activeRoomId?.let { rooms[it]?.uid },
+                onStart       = { dest -> viewModel.importer.start(uri, dest); importUri = null },
+                onDismiss     = { importUri = null },
+            )
+        }
+        importProgress?.let { prog ->
+            com.eumeter.app.ui.screens.settings.VaultImportProgressDialog(
+                prog = prog, onClear = { viewModel.importer.clear() },
+            )
+        }
         if (newDrawerDialog) {
             DrawerNameDialog(
                 title     = if (activeDrawerUid != null) "New drawer" else "New cabinet",
@@ -3675,6 +3735,7 @@ private fun DrawerFilesStrip(
 private fun DrawerBreadcrumb(
     chain : List<com.eumeter.app.data.local.entity.DrawerEntity>,
     onBack: () -> Unit,
+    onHome: () -> Unit = {},
     listView: Boolean = false,
     onToggleView: () -> Unit = {},
 ) {
@@ -3689,6 +3750,13 @@ private fun DrawerBreadcrumb(
         ) {
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
+            }
+            // HOME, next to back. Back walks out one door at a time, and the
+            // eumeter button at the top of the screen is the pulse — so from
+            // inside a drawer there was no way to reach the main home at all
+            // (Jim). The desktop's breadcrumb carries the same pair.
+            IconButton(onClick = onHome) {
+                Icon(Icons.Outlined.Home, contentDescription = "Home")
             }
             Text(
                 text = chain.joinToString("  ›  ") { it.name },

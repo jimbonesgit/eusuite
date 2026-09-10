@@ -62,8 +62,7 @@ class ReminderTicker(private val store: DesktopStore) {
                         val fireUid = SyncStamp.reminderFireUid(
                             metric.optString("uid"), occurrence, item.text,
                         )
-                        val existing = store.rows(T.ENTRIES)
-                            .firstOrNull { it.optString("uid") == fireUid }
+                        val existing = store.row(T.ENTRIES, fireUid)
                         if (existing == null) {
                             store.newRow(T.ENTRIES) {
                                 put("uid", fireUid)

@@ -2,8 +2,8 @@
 
 Two debs, both already built and patched (GNOME dock icons included):
 
-- `desktop/build/compose/binaries/main/deb/eumeter_1.5.0-1_amd64.deb`
-- `eusync-desktop/build/compose/binaries/main/deb/eusync_1.16.0-1_amd64.deb`
+- `desktop/build/compose/binaries/main/deb/eumeter_1.5.30-1_amd64.deb`
+- `eusync-desktop/build/compose/binaries/main/deb/eusync_1.16.12-1_amd64.deb`
 
 (Rebuild anytime: `:desktop:packageDeb` / `:eusync-desktop:packageDeb` with
 the usual GradleWrapperMain command.)
@@ -22,10 +22,10 @@ any app that was already running. The manual way, if you prefer:
 apt can't read debs from home directories (its sandbox user), so copy first:
 
 ```bash
-cp desktop/build/compose/binaries/main/deb/eumeter_1.5.0-1_amd64.deb /tmp/
-cp eusync-desktop/build/compose/binaries/main/deb/eusync_1.16.0-1_amd64.deb /tmp/
-sudo apt install /tmp/eumeter_1.5.0-1_amd64.deb
-sudo apt install /tmp/eusync_1.16.0-1_amd64.deb
+cp desktop/build/compose/binaries/main/deb/eumeter_1.5.30-1_amd64.deb /tmp/
+cp eusync-desktop/build/compose/binaries/main/deb/eusync_1.16.12-1_amd64.deb /tmp/
+sudo apt install /tmp/eumeter_1.5.30-1_amd64.deb
+sudo apt install /tmp/eusync_1.16.12-1_amd64.deb
 ```
 
 Both appear in the app drawer with their proper icons. (apt silently skips

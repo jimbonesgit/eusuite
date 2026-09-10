@@ -34,6 +34,28 @@ class BackupRunner @Inject constructor(
     private val _state = MutableStateFlow<State>(State.Idle)
     val state: StateFlow<State> = _state.asStateFlow()
 
+    /**
+     * A BIG INGEST IS LANDING — the record is being rewritten wholesale and
+     * the app is not usable yet.
+     *
+     * 2026-09-10: a 525-note vault imported on the desktop reached the
+     * phone as a 65 MB journal. Ingesting it took minutes, during which
+     * every screen still LOOKED ready: panels drawn, the editor open and
+     * accepting text, the sync arrow finishing and reporting success. A
+     * standing note edited in that window was lost.
+     *
+     * The rule this encodes: never present a working app while it is not
+     * one. Anything that would write into the record asks this first and
+     * says "still landing" instead of taking an edit it may drop. Small
+     * ingests never set it — the ordinary run must stay invisible.
+     */
+    private val _heavyIngest = MutableStateFlow(false)
+    val heavyIngest: StateFlow<Boolean> = _heavyIngest.asStateFlow()
+
+    /** How many foreign rows make a run "heavy" — an ordinary sync moves a
+     *  handful, a vault import moves thousands. */
+    fun setHeavyIngest(active: Boolean) { _heavyIngest.value = active }
+
     /** One pending follow-up run, at most. A check the user is waiting on
      *  must not be swallowed because a scheduled sweep happened to be in
      *  flight — it waits its turn instead of vanishing. More than one
@@ -63,6 +85,8 @@ class BackupRunner @Inject constructor(
                 pending = null
                 start(next)
             }
+            // Whatever happened, the record is settled again.
+            _heavyIngest.value = false
         }
     }
 

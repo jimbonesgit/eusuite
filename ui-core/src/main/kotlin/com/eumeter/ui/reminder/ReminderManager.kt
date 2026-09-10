@@ -27,7 +27,9 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -94,6 +96,20 @@ fun ReminderManagerContent(
         // Only a saveable set reaches the record; a blank row waits.
         if (reminderItemsProblem(next) == null) onItemsChange(next)
     }
+    // TEXT commits are debounced: every keystroke would otherwise be a
+    // record write (a journal append and, on the desktop, a snapshot).
+    // Structural edits — schedule, add, remove, arm — still commit at once.
+    var pendingText by remember { mutableStateOf<List<ReminderEditItem>?>(null) }
+    val latestPending by rememberUpdatedState(pendingText)
+    fun flushText() { pendingText?.let { pendingText = null; commit(it) } }
+    LaunchedEffect(pendingText) {
+        if (pendingText == null) return@LaunchedEffect
+        delay(500L)
+        flushText()
+    }
+    DisposableEffect(Unit) {
+        onDispose { latestPending?.let { if (reminderItemsProblem(it) == null) onItemsChange(it) } }
+    }
 
     Column(modifier.fillMaxSize()) {
         Row(
@@ -144,7 +160,14 @@ fun ReminderManagerContent(
                     // getOrNull: an in-flight IME commit can land after an
                     // earlier row was removed — indexing then threw.
                     if (draft.getOrNull(index) == null) return
+                    flushText()
                     commit(draft.toMutableList().also { it[index] = it[index].block() })
+                }
+                fun updateText(v: String) {
+                    if (draft.getOrNull(index) == null) return
+                    val next = draft.toMutableList().also { it[index] = it[index].copy(text = v) }
+                    draft = next
+                    pendingText = next
                 }
                 Surface(
                     shape = MaterialTheme.shapes.medium,
@@ -157,12 +180,13 @@ fun ReminderManagerContent(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { editing = if (open) null else index }
+                                .clickable { flushText(); editing = if (open) null else index }
                                 .padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                         ) {
                             Switch(
                                 checked         = item.armed,
                                 onCheckedChange = { on ->
+                                    flushText()
                                     draft = draft.toMutableList().also { it[index] = it[index].copy(armed = on) }
                                     onToggleArmed(index, on)
                                 },
@@ -192,6 +216,7 @@ fun ReminderManagerContent(
                                 )
                             }
                             IconButton(onClick = {
+                                pendingText = null
                                 editing = null
                                 commit(draft.toMutableList().also { it.removeAt(index) })
                             }) {
@@ -202,7 +227,7 @@ fun ReminderManagerContent(
                             Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
                                 OutlinedTextField(
                                     value         = item.text,
-                                    onValueChange = { v -> updateItem { copy(text = v) } },
+                                    onValueChange = { v -> updateText(v) },
                                     label         = { Text("Reminds you to…") },
                                     singleLine    = true,
                                     modifier      = Modifier.fillMaxWidth(),
@@ -221,7 +246,7 @@ fun ReminderManagerContent(
                                 }
                                 Row(Modifier.fillMaxWidth()) {
                                     Spacer(Modifier.weight(1f))
-                                    TextButton(onClick = { editing = null }) { Text("Done") }
+                                    TextButton(onClick = { flushText(); editing = null }) { Text("Done") }
                                 }
                             }
                         }
@@ -232,6 +257,7 @@ fun ReminderManagerContent(
             Spacer(Modifier.height(12.dp))
             FilledTonalButton(
                 onClick = {
+                    flushText()
                     draft = draft + ReminderEditItem()
                     editing = draft.lastIndex
                 },

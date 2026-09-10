@@ -14,6 +14,22 @@ package com.eumeter.desktop.ui
 object EditorFlush {
     private val pending = LinkedHashMap<String, () -> Unit>()
 
+    init {
+        // A SHUTDOWN HOOK TOO, not just the window's close button. Main.kt's
+        // onCloseRequest covers the ordinary way out, but a logout, a
+        // session end, a SIGTERM or a kill never reaches it — and whatever
+        // was typed since the last save went with the process. The store
+        // already registers a hook for its own snapshot; editors need the
+        // same promise. Best-effort by nature (a hook has no guarantees
+        // under SIGKILL), which is why the editor also autosaves on a pause
+        // in typing — this is the backstop, not the plan.
+        runCatching {
+            Runtime.getRuntime().addShutdownHook(
+                Thread({ runCatching { all() } }, "eumeter-editor-flush"),
+            )
+        }
+    }
+
     @Synchronized
     fun register(key: String, saveIfDirty: () -> Unit) { pending[key] = saveIfDirty }
 

@@ -89,16 +89,84 @@ object EusyncCall {
     fun ensureRunningHidden(): Boolean {
         if (ping()) return true
         if (!installed()) return false
-        return runCatching {
-            ProcessBuilder(binary.absolutePath, "--hidden").start()
-            true
-        }.getOrDefault(false)
+        recoverWedged()
+        return launch(hidden = true)
     }
 
     /** Where the packaged eusync lives, when it is installed. */
     private val binary = File("/opt/eusync/bin/eusync")
 
     fun installed(): Boolean = binary.exists()
+
+    private fun lockFile(): File = File(portFile().parentFile, "app.lock")
+
+    /**
+     * Start the process — with its stdio DISCARDED. A child launched with
+     * pipes to a parent that never reads them blocks the moment it has
+     * written 64 KB: eusync logs every carry, so a day of syncing under a
+     * long-running eumeter that never drained the pipe would freeze every
+     * eusync thread that printed. The tray must never depend on us reading.
+     */
+    private fun launch(hidden: Boolean): Boolean = runCatching {
+        val cmd = if (hidden) listOf(binary.absolutePath, "--hidden") else listOf(binary.absolutePath)
+        ProcessBuilder(cmd)
+            .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+            .redirectError(ProcessBuilder.Redirect.DISCARD)
+            .redirectInput(ProcessBuilder.Redirect.from(File("/dev/null")))
+            .start()
+        true
+    }.getOrDefault(false)
+
+    /**
+     * A WEDGED instance: something holds eusync's single-instance lock but
+     * nothing answers its socket. Launching again is pointless — the copy
+     * taps the dead socket and exits on the lock, which is what "Open
+     * eusync does nothing" was. The only way through is to stop the
+     * holder. The holder is found by the lock it holds (its open fds under
+     * /proc), never by grepping command lines; a live one that simply is
+     * not listening yet (still starting) is left alone.
+     *
+     * Returns true when a wedged instance was stopped.
+     */
+    fun recoverWedged(): Boolean {
+        if (ping()) return false
+        val pids = lockHolderPids()
+        if (pids.isEmpty()) return false
+        // Give a starting instance a moment to bring its socket up before
+        // deciding it is dead: a launch takes a second or two.
+        repeat(10) {
+            Thread.sleep(300)
+            if (ping()) return false
+        }
+        pids.forEach { pid ->
+            runCatching { ProcessBuilder("kill", "-TERM", pid.toString()).start().waitFor() }
+        }
+        repeat(10) {
+            Thread.sleep(300)
+            if (lockHolderPids().isEmpty()) return true
+        }
+        lockHolderPids().forEach { pid ->
+            runCatching { ProcessBuilder("kill", "-KILL", pid.toString()).start().waitFor() }
+        }
+        Thread.sleep(500)
+        return true
+    }
+
+    /** Processes with eusync's app.lock open — the instance (or a zombie of it). */
+    private fun lockHolderPids(): List<Int> {
+        val lock = lockFile().absolutePath
+        val proc = File("/proc").listFiles() ?: return emptyList()
+        return proc.mapNotNull { dir ->
+            val pid = dir.name.toIntOrNull() ?: return@mapNotNull null
+            if (pid == ProcessHandle.current().pid().toInt()) return@mapNotNull null
+            val fds = File(dir, "fd").listFiles() ?: return@mapNotNull null
+            val holds = fds.any { fd ->
+                runCatching { java.nio.file.Files.readSymbolicLink(fd.toPath()).toString() }
+                    .getOrNull() == lock
+            }
+            if (holds) pid else null
+        }
+    }
 
     /**
      * OPEN EUSYNC — bring its window up, wherever it currently is.
@@ -129,8 +197,11 @@ object EusyncCall {
             // would see.
         }
         if (!installed()) return false
-        return runCatching { ProcessBuilder(binary.absolutePath).start(); true }
-            .getOrDefault(false)
+        // Lock held but nobody home: stop the wedged instance first, or
+        // this launch taps the dead socket and exits (the "does nothing"
+        // button). Then start a fresh one, window up.
+        recoverWedged()
+        return launch(hidden = false)
     }
 
     /**
@@ -189,8 +260,8 @@ object EusyncCall {
         // but starting them at all is waste we can simply not do.
         if (!launching.compareAndSet(false, true)) return false
         try {
-            runCatching { ProcessBuilder(binary.absolutePath, "--hidden").start() }
-                .getOrElse { return false }
+            recoverWedged()
+            if (!launch(hidden = true)) return false
             // Give it a moment to claim its port, then ask. Polled rather
             // than slept flat out, so a fast start is not punished with a
             // fixed wait.
