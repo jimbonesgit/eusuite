@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -47,6 +48,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.material.icons.outlined.ChevronLeft
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -107,10 +109,34 @@ fun StandingNotesScreen(
     onConsumedInitial: () -> Unit = {},
     /** "Add a window" into a room: that room's own store, opened without navigating. */
     onResolveRoomStore: (roomUid: String, roomName: String) -> DesktopStore? = { _, _ -> null },
+    /** The note now open, so the workspace tab can be NAMED for it rather
+     *  than for the screen it happens to be showing. */
+    onOpenNoteChanged: (String?) -> Unit = {},
 ) {
     val standing = store.rows(T.METRICS)
         .filter { it.isLive && it.optString("inputType") in setOf("NOTE", "TODO") && !it.optBoolean("isArchived") }
         .sortedBy { it.metricLabel().lowercase() }
+    // WHERE THE LIST IS STANDING. After an import the flat list was every
+    // note in every folder at once — hundreds of rows, no structure, and
+    // the drawers they live in nowhere in sight (Jim). The list now shows
+    // ONE drawer at a time: the drawers inside it, then its own notes, with
+    // a way back up. Same cabinet the home grid walks, same drawer rows.
+    val drawers = remember(store.revision.value) {
+        com.eumeter.desktop.store.CabinetOps.drawersLive(store)
+    }
+    // null = the cabinet floor: every cabinet, plus anything unfiled.
+    var browseDrawer by androidx.compose.runtime.saveable.rememberSaveable {
+        mutableStateOf<String?>(null)
+    }
+    val childDrawers = drawers
+        .filter { it.strOrNull("parentUid") == browseDrawer }
+        .sortedBy { it.optString("name").lowercase() }
+    val notesHere = standing.filter {
+        com.eumeter.desktop.store.CabinetOps.drawerUidOf(it) == browseDrawer
+    }
+    val browseChain = browseDrawer
+        ?.let { com.eumeter.desktop.store.CabinetOps.chain(it, drawers) }
+        .orEmpty()
     var selectedUid by androidx.compose.runtime.saveable.rememberSaveable {
         mutableStateOf<String?>(null)
     }
@@ -118,7 +144,15 @@ fun StandingNotesScreen(
     // The list can be COLLAPSED for a focused view of one note, and its
     // width DRAGGED — this window is often narrow, and a fixed 260dp strip
     // takes room the writing needs. Both are remembered for the session.
-    var listCollapsed by remember { mutableStateOf(false) }
+    //
+    // rememberSaveable, NOT remember: the tab host keeps each tab's state in
+    // a SaveableStateHolder, which restores saveable state only. With plain
+    // remember, switching to another tab and back rebuilt this as false —
+    // so the sidebar you had just closed was open again every single time
+    // (Jim). Saveable, it comes back exactly as you left it.
+    var listCollapsed by androidx.compose.runtime.saveable.rememberSaveable {
+        mutableStateOf(false)
+    }
     // Freely draggable AND remembered: how wide you like the list — full
     // titles, or a sliver and more page — is a lasting preference, not a
     // per-visit fidget.
@@ -129,6 +163,13 @@ fun StandingNotesScreen(
     androidx.compose.runtime.LaunchedEffect(initialUid) {
         if (initialUid != null) {
             selectedUid = initialUid
+            // Show the list where that note actually LIVES, so bringing the
+            // strip back lands on its drawer rather than wherever it was
+            // last left — a list that does not contain the open note is
+            // worse than no list.
+            standing.firstOrNull { it.rowUid == initialUid }?.let { m ->
+                browseDrawer = com.eumeter.desktop.store.CabinetOps.drawerUidOf(m)
+            }
             // Opened FROM a home panel: that panel already said which note,
             // so the list of every other note is just a strip of things the
             // user did not ask for, taking room the writing wants. Browsing
@@ -138,6 +179,11 @@ fun StandingNotesScreen(
         }
     }
     val selected = standing.firstOrNull { it.rowUid == selectedUid } ?: standing.firstOrNull()
+    // A tab that says "Standing notes" tells you nothing when three of them
+    // are open; the note's own name is the only useful thing it could say.
+    val openLabel = selected?.metricLabel()
+    androidx.compose.runtime.LaunchedEffect(openLabel) { onOpenNoteChanged(openLabel) }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { onOpenNoteChanged(null) } }
 
     Row(Modifier.fillMaxSize()) {
         if (listCollapsed) {
@@ -173,9 +219,75 @@ fun StandingNotesScreen(
                 }
             }
             Spacer(Modifier.height(8.dp))
+            // WHERE YOU ARE, and the way up. Only inside a drawer — on the
+            // cabinet floor there is nothing to climb out of.
+            if (browseDrawer != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)
+                        .handCursor()
+                        .clickable {
+                            browseDrawer = browseChain.getOrNull(browseChain.size - 2)
+                                ?.optString("uid")
+                        },
+                ) {
+                    Icon(
+                        Icons.Outlined.ChevronLeft,
+                        contentDescription = "Up one drawer",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        browseChain.joinToString("  ›  ") { it.optString("name") },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
             if (standing.isEmpty()) EmptyHint("No standing notes yet — create a NOTE metric on the phone.")
             ScrollableList(Modifier.weight(1f)) {
-                items(standing, key = { it.rowUid }) { m ->
+                // DRAWERS FIRST, then the notes on this floor — a file
+                // manager's order, and the one the home grid uses too.
+                items(childDrawers, key = { "d:" + it.optString("uid") }) { d ->
+                    val kids = drawers.count { it.strOrNull("parentUid") == d.optString("uid") } +
+                        standing.count {
+                            com.eumeter.desktop.store.CabinetOps.drawerUidOf(it) == d.optString("uid")
+                        }
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)
+                            .handCursor()
+                            .clickable { browseDrawer = d.optString("uid") },
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(10.dp),
+                        ) {
+                            Icon(
+                                Icons.Outlined.Folder,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                d.optString("name"),
+                                style = MaterialTheme.typography.bodyLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (kids > 0) Text(
+                                "$kids",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                items(notesHere, key = { it.rowUid }) { m ->
                     Surface(
                         color = if (m.rowUid == selected?.rowUid) SurfaceOverlay
                         else MaterialTheme.colorScheme.surface,

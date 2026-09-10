@@ -36,6 +36,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.FilterChip
@@ -166,6 +167,8 @@ fun LayoutGridScreen(
     drawerUid: String? = null,
     onEnterDrawer: (drawerUid: String) -> Unit = {},
     onLeaveDrawer: () -> Unit = {},
+    /** Out of every drawer at once, back to the record's own grid. */
+    onGoHome: () -> Unit = {},
     /** The survey builder, for "+ Create new survey" / "+ New survey". */
     onCreateSurvey: () -> Unit = {},
 ) {
@@ -492,6 +495,19 @@ fun LayoutGridScreen(
                             contentDescription = "Back",
                         )
                     }
+                    // HOME, beside back. The window's own home control is
+                    // part of the header that a drawer surface replaces, so
+                    // deep in a cabinet the only way out was back, back,
+                    // back (Jim). Same pair the phone's breadcrumb carries.
+                    androidx.compose.material3.IconButton(
+                        onClick = onGoHome,
+                        modifier = Modifier.handCursor(),
+                    ) {
+                        androidx.compose.material3.Icon(
+                            Icons.Outlined.Home,
+                            contentDescription = "Home",
+                        )
+                    }
                     Text(
                         text = chain.joinToString("  ›  ") { it.optString("name") }.ifBlank { "drawer" },
                         style = MaterialTheme.typography.labelLarge,
@@ -552,6 +568,13 @@ fun LayoutGridScreen(
             }
             Box(
                 Modifier.fillMaxWidth().height(22.dp)
+                    // SIDESCROLL WORKS HERE TOO. pageSwipe wraps the grid
+                    // below, so a two-finger push over this band — the one
+                    // strip of the screen that is ABOUT paging — was the one
+                    // place the gesture did nothing (Jim). It costs one
+                    // modifier to make the dots answer the same gesture as
+                    // the grid, and there was never a reason for them not to.
+                    .pageSwipe(enabled = true, onFlip = ::flipPage)
                     .onPointerEvent(PointerEventType.Enter) { dotsHovered = true }
                     .onPointerEvent(PointerEventType.Exit) { dotsHovered = false }
                     .onPointerEvent(PointerEventType.Scroll) { ev ->

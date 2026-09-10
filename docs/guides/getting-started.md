@@ -1,6 +1,6 @@
 # Getting started — install eumeter and share a room
 
-Two apps, one afternoon's worth of setup done in about fifteen minutes.
+About fifteen minutes, most of it waiting for installs.
 This guide takes a brand-new user from an empty phone to a working record
 that backs up to Google Drive, and joins them to a room shared by someone
 who already uses eumeter.
@@ -158,11 +158,15 @@ The host owns the room; the joiner joins it. Do this on the host's phone.
 
 ### 1. Make the room in eumeter
 
-Rooms are created in eumeter, not eusync. On the **home screen**, add a
-panel and choose **Room**. Give it a name — that name becomes a real folder,
-so keep it simple.
+Rooms are created in eumeter, not eusync — and only from the home screen.
 
-You can check it in **Manage › Rooms**.
+1. Tap **+** in the home header → **New room** ("A separate homescreen you
+   enter — each visit a timed session").
+2. Give it a **Name**. That name becomes a real folder, so keep it simple.
+
+Then open **eusync** and press **Quick sync** once. The room has to exist in
+Drive before it can be shared — otherwise the next step says *"isn't on
+Drive yet — sync your record once, then share."*
 
 ### 2. Share it from eusync
 
@@ -180,9 +184,10 @@ one you just made.
 Set **Your name in this room** — each room keeps its own name for you, so a
 pseudonym here and your real name elsewhere is fine.
 
-Confirm. Because your record already lives in Drive, the room folder is
-already there — eusync shares it **in place**, flips the permissions, and
-moves no data at all.
+Tap **Share this room**. Because your record already lives in Drive, the
+room folder is already there — eusync shares it **in place**, flips the
+permissions, and copies nothing. The room screen opens with the invite
+showing.
 
 ### 3. Let the new user in
 
@@ -200,25 +205,34 @@ code to the joiner. On Drive the code does not carry access; it only names
 the room. The email grant is what actually opens the door, which is why the
 code is safe to send over anything.
 
-Both of you will appear under **Access**, and **Evict** removes someone
-without disturbing anyone else.
+Both of you will appear under **Access** as `email · role`, and **Evict**
+removes someone without disturbing anyone else.
+
+> **Ignore the similarly-named buttons in eumeter.** Manage › Rooms has
+> **Share via folder…** and **Join a shared room (pick its folder)…** —
+> a separate manual mechanism for Syncthing, USB sticks and hand-managed
+> cloud folders. It has no invite codes and does not use eusync. If you are
+> following this guide, do all sharing and joining in eusync.
 
 ---
 
 ## Part 6 — Join the room **[joiner]**
 
-You need the invite code from the host, and you must be signed into eusync
-with **the same Google account the host invited**.
+Finish Parts 3 and 4 first — there is no join-only shortcut, because rooms
+live inside your eumeter. You must be signed into eusync with **the same
+Google account the host invited**.
 
 1. Open **eusync** → **Join a room**.
-2. Paste the invite code. (**Scan the host's QR** works too if you're
-   together.)
+2. Paste the invite code into the **Invite** field. (**Scan the host's QR**
+   works too if you're sitting together — it uses the system scanner, so
+   eusync never asks for camera access.)
 3. Set **Your name in this room**.
 4. Tap **Join**.
 
 eusync pulls the room down. Open **eumeter** and the room appears as its own
-door on the home screen — tap it to go in. If you'd rather it wasn't on the
-home screen, the room's page in eusync has **Show door on home**.
+door on the home screen — tap it to go in. You don't have to import or link
+anything; it arrives by itself after the next sync. If the door is missing,
+the room's page in eusync has **Show door on home**.
 
 Anything either of you records inside the room now flows both ways. Anything
 outside the room stays private: the host's personal record and their other
@@ -243,7 +257,10 @@ way to tell "nothing changed" from "nothing happened."
 | Signed out of Drive after about a week | The OAuth consent screen is still in Testing. It has to be published to production. |
 | "Unable to resolve host" | Not DNS — the network path is blocked. Try another network; **Connection check** in eusync's menu says what it found. |
 | Nothing syncs, no error | Being offline ends a run quietly on purpose. It resumes by itself when a usable network appears. |
+| "Android is restricting eusync" card | Battery optimisation is holding background sync back. Tap **Open settings**, allow background running, then **Re-check**. |
 | eusync shows the welcome screen again | It lost its folder. Point it at eumeter's folder again — sync state survives. |
+| Host: "isn't on Drive yet" when sharing | The room hasn't reached Drive. Run **Quick sync** once, then share. |
+| Joiner: "This room lives on Google Drive — sign in first" | Sign in with the account the host invited, not a different one. |
 | The room's door vanished from home | Room page in eusync → **Show door on home**. |
 
 Neither app ever needs an account of ours, and nothing is stored on any

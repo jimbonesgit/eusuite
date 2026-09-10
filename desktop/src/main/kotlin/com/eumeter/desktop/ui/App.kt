@@ -363,6 +363,11 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
     var activeWs by remember { mutableStateOf(1) }
     val nextWsId = remember { mutableStateOf(2) }
     val wsTabs = remember { mutableMapOf<Int, Tab>() }
+    // What each workspace's tab should CALL itself when the screen it holds
+    // has something more specific to say than its own name — the open
+    // standing note, today. Snapshot-backed so the strip repaints when the
+    // note changes; a plain map would not.
+    val wsTitles = remember { androidx.compose.runtime.mutableStateMapOf<Int, String>() }
     val wsRoomKeys = remember { mutableMapOf<Int, String?>() }
     val wsTrails = remember { mutableMapOf<Int, BackTrail>() }
     val wsDrawers = remember { mutableMapOf<Int, String?>() }
@@ -624,7 +629,7 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
         val idx = workspaces.indexOf(id)
         if (idx < 0) return
         workspaces.remove(id)
-        wsTabs.remove(id); wsRoomKeys.remove(id); wsTrails.remove(id)
+        wsTabs.remove(id); wsRoomKeys.remove(id); wsTrails.remove(id); wsTitles.remove(id)
         if (id == activeWs) restoreWorkspace(workspaces[(idx - 1).coerceAtLeast(0)])
     }
 
@@ -946,7 +951,10 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                         val sel = id == activeWs
                         val wsTab = if (sel) tab else (wsTabs[id] ?: Tab.HOME)
                         val wsRoom = if (sel) roomKeyOf(openRoom) else wsRoomKeys[id]
-                        val label = wsRoom?.let { roomNames[it] } ?: wsTab.label
+                        // The screen's own title wins over the tab's generic
+                        // name: three "Standing notes" tabs are three tabs
+                        // you have to click through to tell apart (Jim).
+                        val label = wsTitles[id] ?: wsRoom?.let { roomNames[it] } ?: wsTab.label
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
@@ -1139,6 +1147,9 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                             },
                             onCreateSurvey = { openSurveyBuilder = true; goTo(Tab.SURVEYS) },
                             onLeaveDrawer = { trail.pop()?.let { land(it) } ?: goTo(Tab.HOME, openRoom, null) },
+                            // Home skips the whole trail: straight to this
+                            // record's own grid, however deep the cabinet.
+                            onGoHome = { goTo(Tab.HOME, openRoom, null) },
                             onEnterRoom = { roomUid, name ->
                                 com.eumeter.desktop.store.Prefs.markCabinetOpened("room:$roomUid")
                                 roomFolderFor(contentStore, roomUid)
@@ -1222,6 +1233,10 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                             onResolveRoomStore = { roomUid, roomName ->
                                 roomFolderFor(contentStore, roomUid)
                                     ?.let { acquireRoomStore(it, roomName) }
+                            },
+                            onOpenNoteChanged = { name ->
+                                if (name == null) wsTitles.remove(activeWs)
+                                else wsTitles[activeWs] = name
                             },
                         )
                         Tab.METRICS -> MetricsScreen(
