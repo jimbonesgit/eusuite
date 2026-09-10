@@ -1981,6 +1981,54 @@ private fun GoalPeriodExpander(form: MetricForm, on: (MetricForm) -> Unit, isEve
     }
 }
 
+/**
+ * A hex colour field — `RGB`, `RRGGBB`, with or without the `#`.
+ *
+ * The phone's parseHexInput rule verbatim (FavouriteColoursRow), so a value
+ * typed on either device is accepted on both. Commits only a valid colour;
+ * anything else keeps the field open with the reason.
+ */
+@Composable
+internal fun HexField(initial: String?, onCommit: (String) -> Unit) {
+    var text by remember { mutableStateOf(initial?.removePrefix("#").orEmpty()) }
+    var error by remember { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.material3.OutlinedTextField(
+            value = text,
+            onValueChange = { text = it.trim().take(7); error = false },
+            singleLine = true,
+            isError = error,
+            label = { Text("Hex") },
+            placeholder = { Text("3FA9F5") },
+            modifier = Modifier.width(160.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        TextButton(
+            onClick = {
+                val parsed = parseHexField(text)
+                if (parsed == null) error = true else onCommit(parsed)
+            },
+            modifier = Modifier.handCursor(),
+        ) { Text("Use") }
+    }
+    if (error) Text(
+        "Use 3 or 6 hex digits (0-9, A-F)",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.error,
+    )
+}
+
+/** `RGB` / `RRGGBB` (any case, optional `#`) to canonical `#RRGGBB`, or null. */
+internal fun parseHexField(raw: String): String? {
+    val s = raw.trim().removePrefix("#").uppercase()
+    if (s.isEmpty() || !s.all { it in '0'..'9' || it in 'A'..'F' }) return null
+    return when (s.length) {
+        3 -> "#${s[0]}${s[0]}${s[1]}${s[1]}${s[2]}${s[2]}"
+        6 -> "#$s"
+        else -> null
+    }
+}
+
 // ── Colour picker ────────────────────────────────────────────────────────────
 // Preset list lives in ui/util/ColorUtils.kt (shared). The phone's custom
 // zone is the hue ARC drag picker plus favourites; here the shared HueWheel
@@ -2073,6 +2121,19 @@ internal fun ColourPickerRow(
                                 )
                                 wheelOpen = false
                             },
+                        )
+                        // TYPE IT, TOO. A wheel is for finding a colour; a
+                        // hex field is for naming one you already know — a
+                        // brand colour, one matched from elsewhere, or the
+                        // same value used on another device. Wherever the
+                        // wheel or the arcs appear, both ways in should be
+                        // there (Jim); this dialog is the desktop's
+                        // shared custom-colour surface, so panels, rooms and
+                        // metrics all gain it at once.
+                        Spacer(Modifier.height(12.dp))
+                        HexField(
+                            initial = selectedHex.takeIf { isCustom },
+                            onCommit = { hex -> onSelectHex(hex); wheelOpen = false },
                         )
                     }
                 },

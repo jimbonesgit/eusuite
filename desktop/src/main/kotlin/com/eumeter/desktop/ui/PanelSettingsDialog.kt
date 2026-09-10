@@ -330,6 +330,20 @@ internal fun PanelSettingsDialog(
                                             wheelOpen = false
                                         },
                                     )
+                                    // Wherever the wheel is, the field is —
+                                    // see HexField. This dialog carries its
+                                    // own copy of the custom-colour popup
+                                    // rather than sharing ColourPickerRow's,
+                                    // so it needs the field explicitly.
+                                    Spacer(Modifier.height(12.dp))
+                                    HexField(
+                                        initial = colorHex.takeIf { isCustomPanel },
+                                        onCommit = { hex ->
+                                            colorHex = hex
+                                            pushDisplayConfig()
+                                            wheelOpen = false
+                                        },
+                                    )
                                 }
                             },
                             confirmButton = {
