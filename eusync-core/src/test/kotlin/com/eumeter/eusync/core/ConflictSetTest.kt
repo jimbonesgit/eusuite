@@ -26,6 +26,47 @@ class ConflictSetTest {
             files[relpath]?.let { "${it.length}:${1_700_000_000_000L + it.length}" }
     }
 
+    /**
+     * THE COUNT A UI MAY SHOW is the number of things a person can act on —
+     * never scan().size.
+     *
+     * eusync-desktop's room card counted the raw scan while every other
+     * surface counted `needsChoice || soleSurvivor`, so a journal copy and a
+     * data.json copy — neither of which is ever listed, because neither needs
+     * a decision — showed as "2 conflicts" pointing at a screen that said
+     * there was nothing to sort out. This pins the two numbers apart so the
+     * mistake cannot be made silently again.
+     */
+    @Test fun `resolvable count ignores the copies that need nobody`() {
+        val tree = MemTree(mutableMapOf(
+            // Self-resolving: a journal, fused by line-union.
+            "journal/w1.jsonl" to "{\"a\":1}\n",
+            "journal/w1.conflict-1.jsonl" to "{\"a\":1}\n{\"b\":2}\n",
+            // Merge-engine healed: the record snapshot.
+            "data.json" to "{\"x\":1}",
+            "data.conflict-1.json" to "{\"x\":2}",
+            // Settled: a byte-identical duplicate.
+            "notes/a.md" to "same",
+            "notes/a.conflict-1.md" to "same",
+        ))
+        val items = ConflictSet.scan(tree, "k", "R")
+        assertEquals("all three copies are still SEEN", 3, items.size)
+        assertEquals(
+            "but none of them is a question for the user",
+            0,
+            items.count { it.needsChoice || it.soleSurvivor },
+        )
+    }
+
+    @Test fun `a real disagreement still counts`() {
+        val tree = MemTree(mutableMapOf(
+            "notes/a.md" to "mine",
+            "notes/a.conflict-1.md" to "theirs",
+        ))
+        val items = ConflictSet.scan(tree, "k", "R")
+        assertEquals(1, items.count { it.needsChoice || it.soleSurvivor })
+    }
+
     // ── naming ──────────────────────────────────────────────────────────
 
     @Test fun `recognises eusync conflict copies`() {

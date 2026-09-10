@@ -432,10 +432,14 @@ class RoomSync(
         // here means the folder is simply correct when the run ends, and
         // only genuine decisions are ever left over.
         //
-        // Skipped runs walked nothing, so there is nothing new to judge.
-        if (!result.skipped) {
-            runCatching { tidyResolvedConflicts(room, SafTree(context, root), onProgress) }
-        }
+        // EVERY RUN, skipped included. This was gated on !result.skipped —
+        // "skipped runs walked nothing, so there is nothing new to judge" —
+        // which is true of NEW conflicts and wrong about old ones: a copy
+        // left behind by an earlier run is precisely the case where nothing
+        // moves, so the one run that would clear it never happened, and the
+        // copy outlived its usefulness indefinitely (Jim: a count stuck for
+        // ages). The scan is cheap and returns immediately on an empty set.
+        runCatching { tidyResolvedConflicts(room, SafTree(context, root), onProgress) }
         return result
     }
 

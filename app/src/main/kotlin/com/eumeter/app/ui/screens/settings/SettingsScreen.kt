@@ -98,6 +98,7 @@ fun SettingsScreen(
     // PHONE. A cloud-provider folder (Drive, Dropbox…) would be eumeter doing
     // its own backup — the exact split we removed. Local-only, validated here.
     var cloudPickRejected by remember { mutableStateOf(false) }
+    val folderScope = rememberCoroutineScope()
     val folderPickerLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
     ) { uri: Uri? ->
@@ -109,7 +110,33 @@ fun SettingsScreen(
                     uri,
                     Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
                 )
-                viewModel.setStorageFolderUri(uri.toString())
+                // HOUSE THE RECORD. Most people tap "Use this folder" on
+                // Documents itself, and the record root is not a tidy place:
+                // it holds data.json, the writer id, rooms/, cabinets/ and
+                // the healing machinery that conflict-renames and deletes
+                // files it manages. Poured into Documents that sits on top of
+                // the user's own files, and eusync's folder step then asks
+                // for a folder "usually called eumeter" that never got made.
+                // So make (or reuse) it here, exactly as the record-move flow
+                // already does — picking an "eumeter" folder directly still
+                // uses it as-is.
+                folderScope.launch {
+                    val target = withContext(Dispatchers.IO) {
+                        runCatching {
+                            val picked = DocumentFile.fromTreeUri(context, uri)!!
+                            if (picked.name.equals("eumeter", ignoreCase = true)) {
+                                picked.uri
+                            } else {
+                                (picked.findFile("eumeter")?.takeIf { it.isDirectory }
+                                    ?: picked.createDirectory("eumeter"))?.uri
+                            }
+                        }.getOrNull()
+                    }
+                    // Creating it can fail (odd provider, read-only tree) —
+                    // the picked folder still works as a record root, so fall
+                    // back to it rather than leaving the user with nothing.
+                    viewModel.setStorageFolderUri((target ?: uri).toString())
+                }
             }
         }
     }

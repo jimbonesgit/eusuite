@@ -226,6 +226,41 @@ class SyncManager {
             .getProperty("writerId")?.takeIf { it.isNotBlank() }
     }.getOrNull()
 
+    /**
+     * Delete the conflict copies that never needed a person.
+     *
+     * A journal conflict copy is fused by line-union and written back (one
+     * writer, append-only — the project rule that journals self-resolve); an
+     * identical duplicate is simply removed. Anything that IS a real question
+     * — differing content, or a copy whose original went missing — is left
+     * exactly where it is for the Conflicts screen to settle.
+     */
+    private fun tidyResolvedConflicts(room: DeskPrefs.Room) {
+        if (room.localDir.isBlank()) return
+        val tree = FileTree(File(room.localDir))
+        val items = ConflictSet.scan(tree, room.key, room.name)
+        if (items.isEmpty()) return
+        var cleared = 0
+        for (item in items) {
+            when {
+                item.selfResolving -> {
+                    val merged = item.resolvedText() ?: continue
+                    tree.write(item.originalPath, merged.toByteArray())
+                    tree.delete(item.conflictPath)
+                    cleared++
+                }
+                item.safeToSweep -> {
+                    tree.delete(item.conflictPath)
+                    cleared++
+                }
+                else -> Unit // a real decision, or a sole survivor: leave it
+            }
+        }
+        // The folder changed under the mirror, so the recorded signature no
+        // longer describes it.
+        if (cleared > 0) DeskPrefs.setSyncSignature(room.key, null)
+    }
+
     fun syncRoom(room: DeskPrefs.Room, thorough: Boolean = false, quick: Boolean = false): String = synchronized(syncLock) {
         // Shared-in-place rooms have no local mirror — eumeter's own backup
         // keeps them fresh; a mirror run against "" would write into the
@@ -303,6 +338,17 @@ class SyncManager {
         }
         DeskPrefs.saveSyncState(room.key, state)
         result.signature?.let { DeskPrefs.setSyncSignature(room.key, it) }
+        // SWEEP WHAT RESOLVED ITSELF. The phone has done this since the
+        // beginning (RoomSync.tidyResolvedConflicts); the desktop never did,
+        // so a journal conflict copy or a byte-identical duplicate sat in the
+        // mirror for good — invisible on the Conflicts screen, which knows
+        // they need no decision, and counted forever by the room card, which
+        // did not. Running it EVERY sync, not only when something moved: a
+        // leftover copy from an old run is exactly the case where nothing
+        // moves, and gating the sweep on movement is why the phone's own
+        // copies can outlive their usefulness too.
+        runCatching { tidyResolvedConflicts(room) }
+            .onFailure { DeskPrefs.addSyncEvent(room.name, ok = true, note = "conflict sweep: ${it.message}") }
         // A quick exchange is NOT a full walk — it must never satisfy the
         // daily reconciliation backstop.
         if (quickResult == null && !result.skipped) {
@@ -909,6 +955,17 @@ private fun runApp(args: Array<String>) = application {
                 delay(350)
                 syncFrame = syncFrame % 4 + 1
             }
+        } else {
+            // BACK TO THE START WHEN THE CARRY ENDS. syncFrame used to keep
+            // whatever value the cancellation happened to catch — three times
+            // in four a trail frame with no plane in it — and the icon lane
+            // is keyed on (kind, syncFrame), so that stale frame could still
+            // win the race into the lane AFTER the state had gone idle. The
+            // icon then sat on dots while the tooltip said "record carried"
+            // (Jim, repeatedly). Resetting means the only thing a stale
+            // tick can re-send is frame 1 of an animation that is not
+            // running, and the guard below repairs even that.
+            syncFrame = 1
         }
     }
 
@@ -1130,7 +1187,16 @@ private fun runApp(args: Array<String>) = application {
         // desktop's indicator is made to redraw. A couple of alternating
         // beats, then silence.
         val iconLane = remember { kotlinx.coroutines.channels.Channel<String>(kotlinx.coroutines.channels.Channel.UNLIMITED) }
+        // Sent as (kind, frame) so the CONSUMER can tell a stale animation
+        // tick from a real state change: keying the effect on both means a
+        // trailing frame tick can be observed after the kind has already
+        // gone idle, and the lane would then re-send an animation frame over
+        // the resting icon. The consumer drops any sync frame that arrives
+        // while the state is no longer SYNCING.
         LaunchedEffect(kind, syncFrame) { iconLane.trySend(trayIconName()) }
+        // The consumer loop outlives any one composition, so it reads the
+        // CURRENT kind through the manager rather than a captured snapshot.
+        val kindNow = { manager.kind.value }
         LaunchedEffect(Unit) {
             withContext(Dispatchers.IO) {
                 fun apply(name: String) {
@@ -1152,13 +1218,41 @@ private fun runApp(args: Array<String>) = application {
                         while (true) {
                             latest = iconLane.tryReceive().getOrNull() ?: break
                         }
+                        // A sync frame is only ever right while a carry is
+                        // actually running. One arriving after the state has
+                        // settled is the stale tick described above — show
+                        // where we really are instead of what it asked for.
+                        if (latest.startsWith("tray-sync-") && kindNow() != TrayKind.SYNCING) {
+                            latest = trayIconName().takeUnless { it.startsWith("tray-sync-") }
+                                ?: "tray-idle.png"
+                        }
                         apply(latest)
                         shown = latest
                         restingBeats = 0
                         continue
                     }
                     val at = shown ?: continue
-                    if (at.startsWith("tray-sync-") || restingBeats >= 2) continue
+                    // STRANDED ON AN ANIMATION FRAME? That is the one state
+                    // that MUST be repaired, not skipped.
+                    //
+                    // This used to read `if (at.startsWith("tray-sync-")) …
+                    // continue`, on the reasoning that a running animation
+                    // does not need the twin-name nudge — true while it runs,
+                    // and exactly backwards once it has stopped. Nothing else
+                    // re-asserts the icon, so a sync frame left behind by the
+                    // end of a carry stayed on screen for good: the partial
+                    // artwork under a "record carried" label. If we are at
+                    // rest (the lane has been quiet for 1.2s) and the icon is
+                    // still an animation frame, put the real resting icon up.
+                    if (at.startsWith("tray-sync-")) {
+                        val settled = trayIconName().takeUnless { it.startsWith("tray-sync-") }
+                            ?: "tray-idle.png"
+                        apply(settled)
+                        shown = settled
+                        restingBeats = 0
+                        continue
+                    }
+                    if (restingBeats >= 2) continue
                     val alias = twin(at)
                     apply(alias)
                     shown = alias
@@ -2349,12 +2443,26 @@ private fun RoomCard(
             // in the meantime the user had been told it was handled. Naming
             // the count and sending them to Conflicts is honest, and that
             // screen resolves the file for real.
+            // THE SAME PREDICATE THE CONFLICTS SCREEN USES.
+            //
+            // This counted scan().size — every conflict copy on disk, with no
+            // predicate at all — while the Conflicts badge, the phone's
+            // banner, the section header and the screen itself all count only
+            // `needsChoice || soleSurvivor`. Journals self-resolve, a
+            // data.json copy is healed by the merge engine, and a byte-
+            // identical duplicate is nothing at all: none of them are ever
+            // listed, and none of them can be "settled" by going there. So a
+            // pair of them meant this card said "2" and the screen it points
+            // at said "Nothing to sort out" — permanently, because on desktop
+            // nothing sweeps a settled copy either (Jim: "been this way
+            // ages"). A number that sends you somewhere with nothing to do is
+            // worse than no number.
             val conflictCount = remember(room.key, room.lastSyncNote) {
                 if (room.localDir.isBlank()) 0
                 else runCatching {
                     ConflictSet.scan(
                         FileTree(File(room.localDir)), room.key, room.name,
-                    ).size
+                    ).count { it.needsChoice || it.soleSurvivor }
                 }.getOrDefault(0)
             }
             if (conflictCount > 0) {

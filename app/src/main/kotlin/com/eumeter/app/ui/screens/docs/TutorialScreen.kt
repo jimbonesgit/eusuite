@@ -24,6 +24,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.withContext
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,6 +45,13 @@ class TutorialViewModel @Inject constructor(
 ) : ViewModel() {
     fun markSeen() {
         viewModelScope.launch { settings.setTutorialSeen(true) }
+    }
+
+    /** Null until a record folder is chosen — drives the last page's state. */
+    val storageFolderUri = settings.storageFolderUri
+
+    fun setStorageFolder(uri: String) {
+        viewModelScope.launch { settings.setStorageFolderUri(uri) }
     }
 }
 
@@ -101,6 +111,14 @@ private val PAGES = listOf(
         ),
     ),
     TutorialPage(
+        "Where your record lives",
+        listOf(
+            "Pick a folder now and everything you record is written there as plain files you can open, copy and keep — and it is what eusync carries to your other devices.",
+            "Without one, eumeter still records perfectly well, but only inside the app: nothing to back up by hand, and nothing for eusync to carry until you choose one in Settings.",
+            "Somewhere ordinary is right — Documents is the usual answer. eumeter makes its own folder inside whatever you pick.",
+        ),
+    ),
+    TutorialPage(
         "That's the tour",
         listOf(
             "Start small — one or two metrics you actually care about. The rest will suggest itself as you go.",
@@ -108,6 +126,9 @@ private val PAGES = listOf(
         ),
     ),
 )
+
+/** Index of the page that offers the folder picker — see [TutorialScreen]. */
+private val FOLDER_PAGE = PAGES.indexOfFirst { it.title == "Where your record lives" }
 
 @Composable
 fun TutorialScreen(
@@ -119,6 +140,46 @@ fun TutorialScreen(
     val finish = {
         viewModel.markSeen()
         onDone()
+    }
+    // THE FOLDER, ASKED FOR AT THE START RATHER THAN DISCOVERED LATER.
+    //
+    // It used to be a sentence on a slide ("point Settings at a backup
+    // folder"), so it was possible — and common — to record for weeks before
+    // ever choosing one, and then find there was no file record to back up or
+    // carry (Jim). It is the one decision that changes where everything
+    // afterwards goes, so it belongs at the beginning.
+    //
+    // OFFERED, NOT FORCED: local-only use is first-class, so this page can be
+    // walked straight past. What it must not be is invisible.
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val folderUri by viewModel.storageFolderUri.collectAsState(initial = null)
+    val folderPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
+            }
+            scope.launch {
+                // House the record in its own "eumeter" folder inside whatever
+                // was picked — the same rule Settings uses, so the two entry
+                // points cannot disagree about where a record lives.
+                val target = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching {
+                        val picked = androidx.documentfile.provider.DocumentFile
+                            .fromTreeUri(context, uri)!!
+                        if (picked.name.equals("eumeter", ignoreCase = true)) picked.uri
+                        else (picked.findFile("eumeter")?.takeIf { it.isDirectory }
+                            ?: picked.createDirectory("eumeter"))?.uri
+                    }.getOrNull()
+                }
+                viewModel.setStorageFolder((target ?: uri).toString())
+            }
+        }
     }
 
     Column(
@@ -153,6 +214,21 @@ fun TutorialScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(10.dp))
+                }
+                if (pageIdx == FOLDER_PAGE) {
+                    Spacer(Modifier.height(6.dp))
+                    Button(onClick = { folderPicker.launch(null) }) {
+                        Text(if (folderUri == null) "Choose a folder" else "Choose a different folder")
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text  = if (folderUri == null)
+                            "You can also do this later in Settings."
+                        else "Set — your record writes here from now on.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (folderUri == null) MaterialTheme.colorScheme.onSurfaceVariant
+                        else MaterialTheme.colorScheme.primary,
+                    )
                 }
             }
         }

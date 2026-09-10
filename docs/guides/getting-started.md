@@ -58,11 +58,21 @@ about 4 MB and 9 MB.
 ### Pre-flight, once, before you send anything **[host]**
 
 Drive sign-in only works if Google recognises the signing key of the exact
-APKs you are handing out. The release APKs here are signed with the
-certificate ending `…64ba2fd1`; check the Android OAuth client in the Google
-Cloud console lists that SHA-1 fingerprint. If it only lists a debug
-fingerprint, the new user's sign-in fails with a developer error that looks
-like a bug in the app. Print the fingerprint with:
+APKs you are handing out — **and debug and release builds use different
+keys.** Your own phone running a debug build proves nothing about the
+release APKs you send someone else.
+
+Register BOTH fingerprints as Android OAuth clients for
+`com.eumeter.eusync` in the Google Cloud console:
+
+| Build | SHA-1 |
+|---|---|
+| debug (your dev phone) | `B5:16:F2:50:DE:CA:6E:D0:A4:8F:FA:94:CF:B6:0C:8C:24:5A:23:5D` |
+| release (what you hand out) | `3F:46:2E:32:F6:2C:C0:06:8C:46:66:74:8D:42:1C:3E:64:BA:2F:D1` |
+
+Miss the release one and the new user gets *"Google sign-in isn't switched
+on in this build of eusync"* — which reads like a broken build but is purely
+this registration. Print the fingerprint of any APK with:
 
 ```bash
 ~/Android/Sdk/build-tools/*/apksigner verify --print-certs \
@@ -98,7 +108,10 @@ Open **eumeter** first. eusync has nothing to carry until eumeter exists.
 1. Walk through the intro when it appears.
 2. Go to **Settings** and scroll to **Storage folder**.
 3. Tap the row (it reads **Not set**). The picker opens inside Documents —
-   make or choose a folder called `eumeter` and tap **Use this folder**.
+   just tap **Use this folder**. eumeter makes an `eumeter` folder inside
+   whatever you pick and keeps the record in there, so your files stay
+   separate from it. (Picking an existing `eumeter` folder works too — it's
+   used as-is rather than nested again.)
 
 > **It must be a folder on the phone.** If you pick Google Drive, eumeter
 > refuses it and explains why: *"Pick a folder on this phone — that folder
@@ -122,8 +135,10 @@ Open **eusync**. The welcome screen offers three doors; take the first:
 > **I already use eumeter on this phone**
 
 1. **One-time step — your eumeter folder.** Tap **Continue**, then pick the
-   *same* folder eumeter uses and tap **Use this folder**. Android asks this
-   once, ever.
+   *same* folder eumeter uses — the `eumeter` folder itself, not the
+   Documents folder containing it — and tap **Use this folder**. Android asks
+   this once, ever. eumeter shows the exact folder under
+   **Settings › Storage folder** if you need to check.
 2. At **Where does your record sync?**, tap **Google Drive**.
 3. Sign in with the Google account you want to back up to. Expect an
    "unverified app" screen — continue past it. eusync asks only for access
@@ -267,7 +282,7 @@ way to tell "nothing changed" from "nothing happened."
 
 | What you see | What it is |
 |---|---|
-| Sign-in fails with a developer error | The APK's signing key isn't registered in the Google Cloud console. See the pre-flight in Part 1. |
+| "Google sign-in isn't switched on in this build of eusync" | The APK's signing key isn't registered in the Google Cloud console — not a fault on the user's phone, and not a different build. See the pre-flight in Part 1: the release APKs use a different key from debug builds, and **both** fingerprints have to be registered. |
 | Signed out of Drive after about a week | The OAuth consent screen is still in Testing. It has to be published to production. |
 | "Unable to resolve host" | Not DNS — the network path is blocked. Try another network; **Connection check** in eusync's menu says what it found. |
 | Nothing syncs, no error | Being offline ends a run quietly on purpose. It resumes by itself when a usable network appears. |
