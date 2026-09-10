@@ -347,9 +347,15 @@ fun SessionDetailScreen(
         }
 
         // ── Captures: the button-bar stream kept in this room ────────────
-        if (data.pulses.isNotEmpty() || data.notes.isNotEmpty() ||
-            data.hues.isNotEmpty() || data.audio.isNotEmpty()
-        ) {
+        // THE HEADING STANDS EVEN WHEN NOTHING IS UNDER IT. Hiding the whole
+        // section when a session happened to capture nothing meant the one
+        // place that answers "did I capture anything here?" was missing
+        // exactly when the answer was no — indistinguishable from the
+        // feature not existing (Jim). The metrics section below has always
+        // done this correctly with its own "No metrics" line.
+        run {
+            val noCaptures = data.pulses.isEmpty() && data.notes.isEmpty() &&
+                data.hues.isEmpty() && data.audio.isEmpty()
             Spacer(Modifier.height(14.dp))
             HorizontalDivider()
             Spacer(Modifier.height(8.dp))
@@ -358,6 +364,13 @@ fun SessionDetailScreen(
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.primary,
             )
+            if (noCaptures) {
+                Text(
+                    text  = "No captures in this session — pulses, words, hues and audio land here.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             data.pulses.sortedByDescending { it.timestamp }.forEach { p ->
                 CaptureLine(
                     time = captureTime(p.timestamp, null),

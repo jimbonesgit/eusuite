@@ -97,6 +97,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -1496,6 +1497,38 @@ private fun HueRow(hue: LogHue, timeFormat: SimpleDateFormat, viewModel: LogView
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        // RECOLOUR, inside the grace window. The Log could annotate a hue —
+        // note and tags — but never change the one thing a hue IS, so a
+        // colour picked in a hurry was permanent the moment the capture patch
+        // vanished, even with minutes of grace still on the clock (Jim).
+        // Same window a pulse edit gets, and it simply stops being offered
+        // when the window closes rather than appearing and refusing.
+        var recolouring by remember(hue.id) { mutableStateOf(false) }
+        if (viewModel.isHueEditable(hue)) {
+            TextButton(onClick = { recolouring = true }) {
+                Text("recolour", style = MaterialTheme.typography.labelSmall)
+            }
+        }
+        if (recolouring) {
+            AlertDialog(
+                onDismissRequest = { recolouring = false },
+                title = { Text("Change this hue") },
+                text = {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        com.eumeter.ui.capture.HueWheel(
+                            onPick = { c ->
+                                viewModel.recolourHue(hue.id, c.toArgb())
+                                recolouring = false
+                            },
+                        )
+                    }
+                },
+                confirmButton = {},
+                dismissButton = {
+                    TextButton(onClick = { recolouring = false }) { Text("Cancel") }
+                },
+            )
+        }
         var showAnnotate by remember(hue.id) { mutableStateOf(false) }
         AnnotateIconButton { showAnnotate = true }
         if (showAnnotate) {
@@ -1843,7 +1876,14 @@ private fun BrowseView(
 ) {
     val dateFmt = remember { SimpleDateFormat("MMM d", java.util.Locale.getDefault()) }
     val metricCat = categories.firstOrNull { it.kind == LogEntryKind.METRIC }
-    val streams   = categories.filter { it.kind != LogEntryKind.METRIC && it.count > 0 }
+    // EVERY STREAM, INCLUDING THE EMPTY ONES. This filtered on `count > 0`,
+    // so a capture stream did not exist on this screen until you had already
+    // used it — you could not find out that pulses, words, hues or audio were
+    // a thing by looking at the place they live (Jim). The row renderer has
+    // always had "none yet" ready for exactly this case; the filter is what
+    // made that branch unreachable. The category list is fixed-cardinality,
+    // so showing them all costs one quiet row each.
+    val streams   = categories.filter { it.kind != LogEntryKind.METRIC }
 
     Column(
         modifier = modifier

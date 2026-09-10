@@ -56,6 +56,7 @@ import com.eumeter.ui.log.LogFilter
 import com.eumeter.ui.log.LogGrid
 import com.eumeter.ui.log.LogGridCell
 import com.eumeter.ui.log.LogGridRow
+import com.eumeter.ui.log.LogHue
 import com.eumeter.ui.log.LogPulse
 import com.eumeter.ui.log.LogSource
 import com.eumeter.ui.log.LogState
@@ -569,6 +570,35 @@ class LogViewModel @Inject constructor(
             annotationDao.setFor(AnnotatedKind.METRIC_ENTRY.name, entryId, text, null, System.currentTimeMillis())
             val entry = metricRepository.getEntryById(entryId) ?: return@launch
             if (tags != entry.tags) metricRepository.updateEntry(entry.copy(tags = tags))
+        }
+    }
+
+    /**
+     * Is this hue still within its grace window?
+     *
+     * The same window a pulse gets, and the same reason: a colour picked in a
+     * hurry is exactly the kind of capture you notice was wrong seconds
+     * later. LogHue carries no editLockedAt — a hue has no separate lock row
+     * — so the timestamp and the window decide it alone.
+     */
+    fun isHueEditable(hue: LogHue, graceMs: Long = pulseGraceMs.value): Boolean =
+        System.currentTimeMillis() - hue.timestamp <= graceMs
+
+    /**
+     * Correct a hue's colour inside the grace window.
+     *
+     * The Log could annotate a hue (note and tags) but never change the one
+     * thing a hue actually IS, so a mis-picked colour was permanent the
+     * moment the capture patch vanished — even with minutes of grace left
+     * (Jim). Re-checked here as well as in the UI: the window can lapse
+     * between the picker opening and the choice being made.
+     */
+    fun recolourHue(hueId: Long, colorArgb: Int) {
+        viewModelScope.launch {
+            val hue = hueDao.getById(hueId) ?: return@launch
+            if (System.currentTimeMillis() - hue.timestamp > pulseGraceMs.value) return@launch
+            if (hue.colorArgb == colorArgb) return@launch
+            hueDao.update(hue.copy(colorArgb = colorArgb))
         }
     }
 

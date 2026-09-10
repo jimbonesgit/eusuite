@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -1276,17 +1278,53 @@ fun PulseOverlay(
                         }  // closes slider Box
                     }  // closes Row
                     // Word + hue swatch side by side.
-                    // Recorded time — the retroactive correction, right on the patch.
+                    // Recorded time — the retroactive correction, BEHIND A TAP.
+                    //
+                    // EntryTimeField is six scrolling wheel columns plus a
+                    // header, a zone label and a drift readout, and it sat
+                    // open between the score and the word every single time
+                    // the patch appeared — dominating a sheet whose job is
+                    // "add a word to what you just captured" with a
+                    // correction almost nobody is making (Jim). Worse, it
+                    // applies on every settled scroll, so a stray brush of a
+                    // wheel silently re-dated the whole capture group.
+                    //
+                    // One quiet line now says when the capture happened, and
+                    // opens the wheels only if that is what you came for.
                     annotatingEntry?.let { ae ->
-                        com.eumeter.ui.time.EntryTimeField(
-                            timestamp   = ae.originTimestamp,
-                            tzOffsetMin = null,
-                            resetKey    = ae.originTimestamp,
-                            onApply     = { newTs ->
-                                viewModel.updateEntryTime(ae.originTimestamp, newTs)
-                                annotatingEntry = ae.copy(originTimestamp = newTs)
-                            },
-                        )
+                        var editingTime by remember(ae.originTimestamp) { mutableStateOf(false) }
+                        if (editingTime) {
+                            com.eumeter.ui.time.EntryTimeField(
+                                timestamp   = ae.originTimestamp,
+                                tzOffsetMin = null,
+                                resetKey    = ae.originTimestamp,
+                                onApply     = { newTs ->
+                                    viewModel.updateEntryTime(ae.originTimestamp, newTs)
+                                    annotatingEntry = ae.copy(originTimestamp = newTs)
+                                },
+                            )
+                        } else {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { editingTime = true }
+                                    .padding(vertical = 4.dp),
+                            ) {
+                                Text(
+                                    text  = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
+                                        .format(java.util.Date(ae.originTimestamp)),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text  = "edit time",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
                     }
                     Row(
                         modifier              = Modifier.fillMaxWidth(),

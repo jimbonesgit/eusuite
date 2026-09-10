@@ -257,7 +257,13 @@ fun RoomDetailScreen(
         // ── Room-kept captures outside any session ───────────────────────
         val hasLoose = data.loosePulses.isNotEmpty() || data.looseNotes.isNotEmpty() ||
             data.looseHues.isNotEmpty() || data.looseAudio.isNotEmpty()
-        if (hasLoose) {
+        // Shown when there is something, and when a room has NOTHING at all —
+        // a brand-new room should say where captures will appear rather than
+        // showing a blank page. Suppressed only in the one case where the
+        // heading would mislead: a room with sessions but no loose captures,
+        // where "outside sessions" describes an empty subset of a room that
+        // is not empty.
+        if (hasLoose || data.sessions.isEmpty()) {
             if (data.sessions.isNotEmpty()) {
                 Spacer(Modifier.height(12.dp))
                 HorizontalDivider()
@@ -269,6 +275,13 @@ fun RoomDetailScreen(
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Spacer(Modifier.height(4.dp))
+            if (!hasLoose) {
+                Text(
+                    text  = "No captures in this room yet — pulses, words, hues and audio land here.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             data.loosePulses.sortedByDescending { it.timestamp }.forEach { p ->
                 CaptureLine(
                     time = captureTime(p.timestamp, null),
