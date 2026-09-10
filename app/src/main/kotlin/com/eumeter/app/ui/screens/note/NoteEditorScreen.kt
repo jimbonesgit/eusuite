@@ -771,6 +771,24 @@ private fun NoteLiveEditor(
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val colors = MaterialTheme.colorScheme
+    val linkContext = androidx.compose.ui.platform.LocalContext.current
+    /**
+     * Follow a tapped link. A URL goes to the browser; a [[wiki link]] is
+     * drawn as a link and reads correctly, but nothing resolves it to
+     * another note yet — an imported vault is full of links to notes that
+     * were never brought across, so an inert one is the honest result
+     * rather than a dead end dressed up as navigation.
+     */
+    val onFollowLink: (com.eumeter.ui.note.LinkHit) -> Unit = { link ->
+        if (!link.isWiki) runCatching {
+            linkContext.startActivity(
+                android.content.Intent(
+                    android.content.Intent.ACTION_VIEW,
+                    android.net.Uri.parse(link.target),
+                ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }
+    }
 
 
     // Obsidian-style reveal: the line(s) the cursor touches show raw syntax.
@@ -927,6 +945,19 @@ private fun NoteLiveEditor(
                                 val rendered = renderedRef.value ?: return@awaitEachGesture
                                 val layout = layoutResult ?: return@awaitEachGesture
                                 val tapped = layout.getOffsetForPosition(down.position)
+                                // A LINK UNDER THE FINGER WINS. There is no
+                                // ctrl+click on a phone, so a tap on a link
+                                // follows it; the rest of the line still
+                                // places the caret as usual.
+                                rendered.links.firstOrNull {
+                                    tapped >= it.transStart && tapped <= it.transEnd
+                                }?.let { link ->
+                                    down.consume()
+                                    waitForUpOrCancellation(PointerEventPass.Initial)
+                                        ?.consume() ?: return@awaitEachGesture
+                                    onFollowLink(link)
+                                    return@awaitEachGesture
+                                }
                                 val hit = rendered.checkboxes.firstOrNull {
                                     tapped >= it.transStart && tapped <= it.transEnd
                                 } ?: return@awaitEachGesture

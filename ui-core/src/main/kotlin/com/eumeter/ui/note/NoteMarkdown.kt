@@ -38,6 +38,33 @@ val QUOTE_LINE    = Regex("""^>\s*(.*)$""")
 val HR_LINE       = Regex("""^[-_*]{3,}\s*$""")
 val INLINE_FMT    = Regex("""\*\*(.+?)\*\*|`(.+?)`|\*(.+?)\*""")
 
+/**
+ * LINKS, in the three forms a note actually contains them.
+ *
+ * 1. `[[wiki links]]` — Obsidian's own, the form an imported vault is full
+ *    of. Nothing resolves them to another note yet; they are drawn as links
+ *    so the text reads correctly, and an unresolved one is simply inert.
+ * 2. `[label](target)` — ordinary markdown.
+ * 3. A bare http(s) URL, which is how most links get typed in practice.
+ *
+ * Group 1/2 = wiki target and its optional |alias; 3/4 = markdown label and
+ * target; 5 = a bare URL.
+ */
+val LINK_FMT = Regex(
+    """\[\[([^\[\]|]+)(?:\|([^\[\]]+))?]]""" +
+        """|\[([^\[\]]*)]\(([^()\s]+)\)""" +
+        """|(https?://[^\s<>()\[\]]+)""",
+)
+
+/** A tappable link in the rendered text, in transformed offsets. */
+class LinkHit(
+    val transStart: Int,
+    val transEnd: Int,
+    /** Where it points: a URL, or a note name for a wiki link. */
+    val target: String,
+    val isWiki: Boolean,
+)
+
 fun MatchResult.isTaskChecked() = groupValues[2].equals("x", ignoreCase = true)
 
 /**
@@ -88,6 +115,8 @@ class RenderedMarkdown(
     val mapping: OffsetMapping,
     /** Tappable checkbox glyphs, in transformed offsets, with their source line. */
     val checkboxes: List<CheckboxHit>,
+    /** Tappable links, in transformed offsets. */
+    val links: List<LinkHit> = emptyList(),
 )
 
 class CheckboxHit(
@@ -140,6 +169,7 @@ private class LiveRenderBuilder(val source: String) {
     val ops = mutableListOf<Op>()
     val styles = mutableListOf<Style>()
     val checkboxes = mutableListOf<CheckboxHit>()
+    val links = mutableListOf<LinkHit>()
 
     fun emit(from: Int, to: Int) {
         sb.append(source, from, to)
@@ -152,6 +182,52 @@ private class LiveRenderBuilder(val source: String) {
 
     fun style(s: SpanStyle, from: Int, to: Int) {
         if (to > from) styles += Style(s, from, to)
+    }
+
+    /**
+     * Emits [from]..[to] with LINKS drawn as links — brackets and target
+     * hidden, the label coloured and recorded as a hit — then hands each
+     * stretch between them to the inline-formatting pass.
+     *
+     * Links are matched first because their target can contain characters
+     * the emphasis regex would otherwise claim (an underscore or asterisk
+     * inside a URL), which is how a link ends up half-italic.
+     */
+    fun emitLinked(from: Int, to: Int, codeBackground: Color, accent: Color) {
+        var pos = from
+        for (m in LINK_FMT.findAll(source.subSequence(from, to))) {
+            val s = from + m.range.first
+            val e = from + m.range.last + 1
+            emitInline(pos, s, codeBackground)
+            val wiki = m.groupValues[1].isNotEmpty()
+            val mdLink = m.groupValues[4].isNotEmpty()
+            // What the reader sees, and where it goes.
+            val label = when {
+                wiki -> m.groupValues[2].ifEmpty { m.groupValues[1] }
+                mdLink -> m.groupValues[3].ifEmpty { m.groupValues[4] }
+                else -> m.groupValues[5]
+            }
+            val target = when {
+                wiki -> m.groupValues[1]
+                mdLink -> m.groupValues[4]
+                else -> m.groupValues[5]
+            }
+            val base = sb.length
+            if (label == source.substring(s, e)) {
+                // A bare URL is its own label — emit it, never replace it,
+                // so its offsets stay identity-mapped.
+                emit(s, e)
+            } else {
+                replace(s, e, label)
+            }
+            style(
+                SpanStyle(color = accent, textDecoration = TextDecoration.Underline),
+                base, sb.length,
+            )
+            links += LinkHit(base, sb.length, target, wiki)
+            pos = e
+        }
+        emitInline(pos, to, codeBackground)
     }
 
     /** Emits [from]..[to] of the source, hiding inline delimiters and styling their content. */
@@ -264,6 +340,7 @@ fun renderLiveMarkdown(
         text       = annotated,
         mapping    = OpsOffsetMapping(b.ops, source.length, b.sb.length),
         checkboxes = b.checkboxes,
+        links      = b.links,
     )
 }
 
@@ -290,7 +367,7 @@ private fun renderPrettyLine(
                 b.style(st, f, t)
             }
         } else {
-            b.emitInline(from, to, codeBackground)
+            b.emitLinked(from, to, codeBackground, accent)
         }
     }
     val headingPrefix = when {

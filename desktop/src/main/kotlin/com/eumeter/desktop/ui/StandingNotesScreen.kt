@@ -46,7 +46,11 @@ import com.eumeter.ui.note.NoteFormattingToolbar
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.ChevronRight
@@ -347,7 +351,19 @@ fun StandingNotesScreen(
             if (metric.optString("inputType") == "TODO" && !asText) {
                 TodoEditorPane(store, metric, onEditAsText = { asText = true })
             } else {
-                StandingEditor(store, metric, onResolveRoomStore)
+                StandingEditor(
+                    store, metric, onResolveRoomStore,
+                    standingAll = standing,
+                    // A followed wiki link SELECTS that note, and reveals it
+                    // in the list where it lives — the same landing an
+                    // ordinary click on it would give.
+                    onFollowNote = { uid ->
+                        selectedUid = uid
+                        standing.firstOrNull { it.rowUid == uid }?.let { m ->
+                            browseDrawer = com.eumeter.desktop.store.CabinetOps.drawerUidOf(m)
+                        }
+                    },
+                )
             }
         }
     }
@@ -358,6 +374,10 @@ private fun StandingEditor(
     store: DesktopStore,
     metric: JSONObject,
     onResolveRoomStore: (roomUid: String, roomName: String) -> DesktopStore? = { _, _ -> null },
+    /** Every standing note, so a [[wiki link]] can find the one it names. */
+    standingAll: List<JSONObject> = emptyList(),
+    /** Follow a wiki link that resolved to a note in this record. */
+    onFollowNote: (String) -> Unit = {},
 ) {
     val metricId = metric.optLong("id")
     // SCOPED TO THE CURRENT PERIOD — the phone's periodVersions(), ported.
@@ -659,6 +679,10 @@ private fun StandingEditor(
         if (res.clean && res.merged != current) res.merged to fork else null
     }
 
+    // Whether Ctrl is down right now. A pointer gesture has no view of the
+    // keyboard, so the modifier is tracked from the pointer events the field
+    // already receives (every mouse event carries the modifier state).
+    val hoverCtrl = remember { androidx.compose.runtime.mutableStateOf(false) }
     val editorFocusRequester = remember(metric.rowUid) { androidx.compose.ui.focus.FocusRequester() }
     val canSave = dirty || buried.isNotEmpty()
     // When THIS save happened — drives the visible "Saved ✓" moment on
@@ -1409,6 +1433,43 @@ private fun StandingEditor(
                         .focusRequester(editorFocus)
                         .onFocusChanged { editorFocused = it.isFocused }
                         .onGloballyPositioned { fieldTopInContent = it.positionInParent().y }
+                        // CTRL+CLICK FOLLOWS A LINK. Plain clicking still
+                        // places the caret — this is an editor, and a link
+                        // that swallowed ordinary clicks would make its own
+                        // line the one place you could not put the cursor.
+                        // Ctrl+click is what every editor uses for exactly
+                        // this, Obsidian included. Taken on the Initial pass
+                        // so the field never sees it.
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val ev = awaitPointerEvent(
+                                        androidx.compose.ui.input.pointer.PointerEventPass.Initial,
+                                    )
+                                    hoverCtrl.value = ev.keyboardModifiers.isCtrlPressed
+                                }
+                            }
+                        }
+                        .pointerInput(Unit) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(
+                                    pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial,
+                                )
+                                if (!hoverCtrl.value) return@awaitEachGesture
+                                val rendered = renderedRef.value ?: return@awaitEachGesture
+                                val layout = layoutResult ?: return@awaitEachGesture
+                                val at = layout.getOffsetForPosition(down.position)
+                                val hit = rendered.links.firstOrNull {
+                                    at >= it.transStart && at <= it.transEnd
+                                } ?: return@awaitEachGesture
+                                down.consume()
+                                val up = waitForUpOrCancellation(
+                                    androidx.compose.ui.input.pointer.PointerEventPass.Initial,
+                                ) ?: return@awaitEachGesture
+                                up.consume()
+                                openNoteLink(hit, standingAll) { uid -> onFollowNote(uid) }
+                            }
+                        }
                         // ROOM TO BREATHE AT THE END. Without trailing space the
                         // last line is pinned against the bottom edge, so writing
                         // at the end of a long note happens in the least
@@ -1641,6 +1702,35 @@ private fun StandingEditor(
  * learned. Submitting is an append plus a reset boundary — nothing is
  * lost, it just moves into history.
  */
+/**
+ * Follow a link from a note.
+ *
+ * A wiki link names another NOTE: resolve it against this record by name
+ * (case-insensitively, the way Obsidian does) and open it. Nothing matching
+ * is not an error — an imported vault is full of links to notes that were
+ * never brought across, and an inert link is the honest result. Everything
+ * else is a URL and belongs to the browser.
+ */
+private fun openNoteLink(
+    hit: com.eumeter.ui.note.LinkHit,
+    standingAll: List<JSONObject>,
+    onFollowNote: (String) -> Unit,
+) {
+    if (hit.isWiki) {
+        val want = hit.target.substringAfterLast('/').removeSuffix(".md").trim()
+        val note = standingAll.firstOrNull { it.metricLabel().equals(want, ignoreCase = true) }
+            ?: return
+        onFollowNote(note.rowUid)
+        return
+    }
+    runCatching {
+        val uri = java.net.URI(hit.target)
+        runCatching { java.awt.Desktop.getDesktop().browse(uri) }.onFailure {
+            ProcessBuilder("xdg-open", hit.target).redirectErrorStream(true).start()
+        }
+    }
+}
+
 @Composable
 private fun SubmitDialog(onSubmit: () -> Unit, onDismiss: () -> Unit) {
     ConfirmDialog(
