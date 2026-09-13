@@ -231,6 +231,7 @@ fun HomeScreen(
     var addPickMetric  by remember { mutableStateOf(false) }
     var addSuperRoom   by remember { mutableStateOf(false) }
     var newDrawerDialog by remember { mutableStateOf(false) }
+    var existingDoorDialog by remember { mutableStateOf(false) }
     // The one-time vault import lives in Settings now (it is a record-level
     // move, not a panel); a finished import still refreshes this drawer's files.
     val importProgress by viewModel.importer.progress.collectAsStateWithLifecycle()
@@ -734,6 +735,13 @@ fun HomeScreen(
     }
 
     // ── Add chooser dialog ───────────────────────────────────────────────
+    if (existingDoorDialog) {
+        ExistingDoorDialog(
+            drawers = drawers,
+            onPick = { uid -> viewModel.addDoor(uid); existingDoorDialog = false },
+            onDismiss = { existingDoorDialog = false },
+        )
+    }
     if (addChooserOpen) {
         val inRoom = activeRoomId != null
         AlertDialog(
@@ -812,6 +820,16 @@ fun HomeScreen(
                                 "A filing cabinet for notes — a fresh one, or where an imported vault lands",
                             ) { newDrawerDialog = true }
                         }
+                        // THE WAY BACK IN. A door removed from home, or the
+                        // default cabinet that never had one, could not be
+                        // put on a surface at all (Jim: "need a way to
+                        // add panels back to cabinets/drawers easily").
+                        if (drawers.isNotEmpty()) {
+                            addOption(
+                                "Door to an existing cabinet or drawer",
+                                "Put a door here for a cabinet or drawer that already exists",
+                            ) { existingDoorDialog = true }
+                        }
                         addOption(
                             "New room",
                             // NOT "each visit a timed session" — that was wrong
@@ -856,12 +874,12 @@ fun HomeScreen(
                                 androidx.compose.material3.FilterChip(
                                     selected = addSuperRoom,
                                     onClick  = { addSuperRoom = true },
-                                    label    = { Text("Super-room") },
+                                    label    = { Text("Personal record") },
                                 )
                             }
                             Text(
                                 text  = if (addSuperRoom)
-                                    "SUPER-ROOM — NOT room data. The metric stays in your general space; " +
+                                    "PERSONAL RECORD — not room data. The metric stays in your personal record; " +
                                         "this panel is only a window to it from inside the room. Everything " +
                                         "recorded through it goes to your general log and backup, never into " +
                                         "this room's record. Sessions ignore it: no gate, no clean-slate " +
@@ -1161,6 +1179,18 @@ fun HomeScreen(
             } else if (doorDrawerUid != null) {
                 DrawerSettingsDialog(
                     drawer    = drawers[doorDrawerUid],
+                    isDefault = doorDrawerUid == com.eumeter.app.domain.sync.SyncStamp.HOME_CABINET_UID ||
+                        drawers[doorDrawerUid]?.roomUid?.let { com.eumeter.app.domain.sync.SyncStamp.defaultCabinetUid(it) } == doorDrawerUid,
+                    drawersInside = run {
+                        val byParent = drawers.values.groupBy { it.parentUid }
+                        var n = 0
+                        val queue = ArrayDeque(listOf(doorDrawerUid))
+                        while (queue.isNotEmpty()) {
+                            val u = queue.removeFirst()
+                            byParent[u].orEmpty().forEach { n++; queue.addLast(it.uid) }
+                        }
+                        n
+                    },
                     onRename  = { viewModel.renameDrawer(doorDrawerUid, it); settingsPanelId = null },
                     onDelete  = { viewModel.deleteDrawer(doorDrawerUid); settingsPanelId = null },
                     onRemoveDoor = { viewModel.removePanel(settingsId, skipDoorPrompt = true); settingsPanelId = null },
@@ -3813,6 +3843,12 @@ private fun DrawerSettingsDialog(
     onDelete    : () -> Unit,
     onRemoveDoor: () -> Unit,
     onDismiss   : () -> Unit,
+    /** The record's (or a room's) default cabinet: every note is filed
+     *  somewhere, and this is the somewhere — so it cannot be deleted, only
+     *  its door taken off. */
+    isDefault   : Boolean = false,
+    /** How many drawers sit inside, for the warning to be honest. */
+    drawersInside: Int = 0,
 ) {
     var name by remember(drawer?.uid) { mutableStateOf(drawer?.name ?: "") }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -3830,10 +3866,22 @@ private fun DrawerSettingsDialog(
                         label = { Text("Name") }, singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    if (isDefault) {
+                        Text(
+                            "This is the cabinet every standing note is filed in unless " +
+                                "you file it elsewhere. It can't be deleted — but its door " +
+                                "can come off this screen, and go back on from Add.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     if (confirmDelete) {
                         Text(
-                            "Delete this $kind? Its notes are archived (their history is kept) " +
-                                "and the drawers inside it go with it.",
+                            "DELETE THIS ${kind.uppercase()} — not just its door. " +
+                                (if (drawersInside > 0) "The $drawersInside drawer${if (drawersInside == 1) "" else "s"} inside it go too. " else "") +
+                                "Every note filed in it is archived (its history is kept) " +
+                                "and can be brought back one at a time from Manage. " +
+                                "This reaches your other devices.",
                             color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodySmall,
                         )
@@ -3844,12 +3892,12 @@ private fun DrawerSettingsDialog(
         },
         confirmButton = {
             if (drawer == null) TextButton(onClick = onRemoveDoor) { Text("Remove door") }
-            else if (confirmDelete) TextButton(onClick = onDelete) { Text("Delete $kind") }
+            else if (confirmDelete) TextButton(onClick = onDelete) { Text("Delete $kind and its contents") }
             else TextButton(onClick = { onRename(name) }, enabled = name.isNotBlank()) { Text("Save") }
         },
         dismissButton = {
             Row {
-                if (drawer != null && !confirmDelete) {
+                if (drawer != null && !confirmDelete && !isDefault) {
                     TextButton(onClick = { confirmDelete = true }) {
                         Text("Delete…", color = MaterialTheme.colorScheme.error)
                     }
@@ -3857,6 +3905,52 @@ private fun DrawerSettingsDialog(
                 TextButton(onClick = onDismiss) { Text("Cancel") }
             }
         },
+    )
+}
+
+/** Pick a cabinet or drawer that already exists and put a door to it here. */
+@Composable
+private fun ExistingDoorDialog(
+    drawers  : Map<String, com.eumeter.app.data.local.entity.DrawerEntity>,
+    onPick   : (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val byUid = drawers
+    fun chain(d: com.eumeter.app.data.local.entity.DrawerEntity): String {
+        val parts = mutableListOf(d.name)
+        var cur = d
+        var hops = 0
+        while (cur.parentUid != null && hops++ < 12) {
+            cur = byUid[cur.parentUid] ?: break
+            parts += cur.name
+        }
+        return parts.asReversed().joinToString(" › ")
+    }
+    val sorted = drawers.values.sortedBy { chain(it).lowercase() }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Door to…") },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+            ) {
+                sorted.forEach { d ->
+                    TextButton(onClick = { onPick(d.uid) }, modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.fillMaxWidth()) {
+                            Text(d.name, style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                (if (d.parentUid == null) "cabinet" else "drawer") + " · " + chain(d),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
 
@@ -4585,7 +4679,9 @@ private fun RoomSettingsDialog(
         if (colorHex.isBlank()) cfg.remove("bannerColorHex") else cfg.put("bannerColorHex", colorHex.trim())
         startSurveyId?.let { cfg.put("startSurveyId", it) } ?: cfg.remove("startSurveyId")
         roomTags?.takeIf { it.isNotBlank() }?.let { cfg.put("tags", it) } ?: cfg.remove("tags")
-        if (requireSession) cfg.remove("requireSession") else cfg.put("requireSession", false)
+        // Always explicit: absent still means required (rooms made before
+        // the default flipped), so a saved "on" must be written as such.
+        cfg.put("requireSession", requireSession)
         cfg.remove("roomCaptures")   // legacy single switch — superseded per kind
         if (captureScopes.values.all { it == "general" }) cfg.remove("captureScope")
         else cfg.put("captureScope", org.json.JSONObject().apply {
@@ -4703,6 +4799,14 @@ private fun RoomSettingsDialog(
                 }
                 // ── Start survey: a real survey asked when a session starts —
                 // each question's own type decides forced choice vs free text.
+                // Only meaningful when the room has sessions at all.
+                if (!requireSession) {
+                    Text(
+                        text  = "Start surveys are asked when a session begins — switch on “Require a session to record” below to use one.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    )
+                } else {
                 Text(
                     text  = "Start survey — asked when a session begins",
                     style = MaterialTheme.typography.labelMedium,
@@ -4747,19 +4851,8 @@ private fun RoomSettingsDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                val shareContext = androidx.compose.ui.platform.LocalContext.current
-                var pendingShareText by remember { mutableStateOf<String?>(null) }
-                val shareLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
-                    androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")
-                ) { uri ->
-                    val text = pendingShareText
-                    pendingShareText = null
-                    if (uri != null && text != null) {
-                        runCatching {
-                            shareContext.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(text) }
-                        }
-                    }
                 }
+                val shareContext = androidx.compose.ui.platform.LocalContext.current
                 com.eumeter.app.ui.components.CaptureScopeSelector(
                     scopes   = captureScopes,
                     onChange = { kind, scope -> captureScopes = captureScopes + (kind to scope) },
@@ -4853,13 +4946,43 @@ private fun RoomSettingsDialog(
                     availableTags = availableTags,
                     onTagsChanged = { roomTags = it },
                 )
+                // SHARING GOES THROUGH EUSYNC, and eumeter says what eusync
+                // knows. "Share file" saved a definition file here, which is
+                // not sharing at all (Jim); the file export lives in
+                // Manage → Rooms with the other folder options. What eusync
+                // carries arrives with every status report (EusyncStatusReceiver),
+                // so this line can say shared / not, through what, and when.
+                run {
+                    val carried = remember(room.name) {
+                        com.eumeter.app.ui.EusyncRooms.carryOf(shareContext, room.name)
+                    }
+                    val installed = remember {
+                        runCatching { shareContext.packageManager.getPackageInfo("com.eumeter.eusync", 0) }.isSuccess
+                    }
+                    Text(
+                        text  = when {
+                            carried != null -> com.eumeter.app.ui.EusyncRooms.describe(carried)
+                            !installed -> "Not shared. Sharing a room needs eusync — see Settings."
+                            else -> "Not shared. Share it through eusync to let others in — nothing else of yours goes with it."
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = {
-                        buildShareText { text ->
-                            pendingShareText = text
-                            shareLauncher.launch("${room.name.replace(Regex("[\\\\/:*?\"<>|]"), " ").trim()}.eumeter-room.json")
+                        runCatching {
+                            val i = shareContext.packageManager.getLaunchIntentForPackage("com.eumeter.eusync")
+                                ?: return@runCatching
+                            i.putExtra("eusync_share_room_name", room.name)
+                            shareContext.startActivity(i)
                         }
-                    }) { Text("Share file") }
+                    }) {
+                        Text(
+                            if (com.eumeter.app.ui.EusyncRooms.carryOf(shareContext, room.name) != null) "Open in eusync"
+                            else "Share with eusync…",
+                        )
+                    }
                     Spacer(Modifier.weight(1f))
                     if (onArchive != null) TextButton(onClick = { onArchive(); onDismiss() }) { Text("Archive") }
                     if (onDelete != null) TextButton(onClick = { showDeleteConfirm = true }) {

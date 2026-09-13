@@ -37,6 +37,23 @@ android {
         }
     }
 
+    // THE PICKER KEY — the browser API key Google's folder chooser needs
+    // (Cloud console → Credentials → API key, Picker API enabled, same
+    // project as the OAuth client). Joining a Drive room cannot work
+    // without it: drive.file only lets eusync see folders it created, and
+    // the user picking the room in Google's own chooser is the one thing
+    // that grants access to the host's folder.
+    //
+    // Kept OUT of git like the desktop's client secret, and read at
+    // configuration time into a string resource — absent, the app says so
+    // in plain words instead of opening a blank chooser.
+    val pickerKey: String = rootProject.file("drive-picker.properties")
+        .let { f ->
+            if (!f.exists()) "" else f.readLines()
+                .firstOrNull { it.startsWith("apiKey=") }
+                ?.substringAfter("=")?.trim().orEmpty()
+        }
+
     buildTypes {
         release {
             if (haveKeystore) signingConfig = signingConfigs.getByName("release")
@@ -55,6 +72,28 @@ android {
 
     buildFeatures {
         compose = true
+    }
+
+    // Only defined when there IS a key: DrivePicker treats a missing
+    // resource as "not set up" and explains the gap, which is a better
+    // failure than an empty string reaching Google.
+    if (pickerKey.isNotEmpty()) {
+        defaultConfig {
+            resValue("string", "drive_picker_api_key", pickerKey)
+        }
+    }
+    // The static JOIN PAGE (docs/play-store/join.html), when one is
+    // published: invites then lead with one tappable link. Same file as
+    // the picker key; blank = the message carries the code and the Drive
+    // link only, exactly as before.
+    val joinPage: String = rootProject.file("drive-picker.properties")
+        .let { f ->
+            if (!f.exists()) "" else f.readLines()
+                .firstOrNull { it.startsWith("joinPage=") }
+                ?.substringAfter("=")?.trim().orEmpty()
+        }
+    defaultConfig {
+        resValue("string", "eusync_join_page", joinPage)
     }
 }
 
@@ -76,7 +115,21 @@ dependencies {
 
     // Google sign-in + OAuth token for the Drive REST API (no heavy Drive
     // SDK — raw REST over HttpURLConnection keeps the app auditable).
-    implementation("com.google.android.gms:play-services-auth:21.2.0")
+    //
+    // 21.5.0 IS A FLOOR, NOT A PREFERENCE. Joining a shared room needs
+    // Google's own picker, and the only integration Google supports on
+    // mobile is the one built into this library (AuthorizationRequest's
+    // PICKER_* resource parameters). 21.4.0 can ASK for the picker but has
+    // no AuthorizationResult.getTokenResponseParams(), so the app could
+    // never read back which folder was chosen — the one thing the join
+    // exists to learn. See DrivePicker.
+    //
+    // And a CEILING for now: 22.0.0 deletes GoogleSignIn, which is still
+    // how this app finds its account and its token (MainActivity,
+    // EusyncWorker). Moving to Credential Manager is its own change with
+    // its own testing; it is not a thing to do on the way past while
+    // fixing the join.
+    implementation("com.google.android.gms:play-services-auth:21.6.0")
 
     // QR rendering (zxing) + scanning via Play Services' code scanner —
     // scanning runs in a Google-provided activity, so eusync itself still

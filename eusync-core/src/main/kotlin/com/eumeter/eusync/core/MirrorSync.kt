@@ -246,6 +246,8 @@ class MirrorSync(
                 "${dirs.size} folders, ${files.size} files so far",
         )
         listRequests++
+        // Between listings is a safe place to stop: nothing is half-written.
+        SyncInterrupt.check()
         for (f in endpoint.list(dirRef)) {
             val path = if (prefix.isEmpty()) f.name else "$prefix/${f.name}"
             if (f.isDir) walkRemote(f.ref, path, files, dirs) else files[path] = f
@@ -455,6 +457,7 @@ class MirrorSync(
 
         /** One remote file into [path], when its signature has moved. */
         fun pullIfMoved(f: Endpoint.Entry, path: String) {
+            SyncInterrupt.check()
             val known = state[path]
             // Unchanged since we last agreed — no download.
             if (known != null && f.sig != null && known.remoteSig == f.sig) return
@@ -646,6 +649,9 @@ class MirrorSync(
         for (path in (remoteFiles.keys + localFiles + state.keys)
             .filterNot { it == ROOT_SIG_KEY }
             .toSortedSet()) {
+            // Between files is the other safe place: every agreement so far
+            // is already checkpointed, so stopping here loses nothing.
+            SyncInterrupt.check()
             val remote = remoteFiles[path]
             val hasLocal = path in localFiles
             val known = state[path]

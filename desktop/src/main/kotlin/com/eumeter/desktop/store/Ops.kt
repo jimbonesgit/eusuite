@@ -406,11 +406,9 @@ object Ops {
         // whose two "sides" were the same words. A save that changes
         // nothing — same text, same title, same parents as the newest
         // version — records nothing.
-        val newest = store.rows(T.ENTRIES)
-            .filter {
-                it.isLive && it.optString("metricUid") == metric.optString("uid") &&
-                    !it.optBoolean("isReset") && !it.optBoolean("isSummary")
-            }
+        // Indexed, not scanned: this runs on every autosave.
+        val newest = store.entriesOf(metric.optString("uid"))
+            .filter { !it.optBoolean("isReset") && !it.optBoolean("isSummary") }
             .maxByOrNull { it.timestampMs }
         if (newest != null &&
             (newest.strOrNull("valueText") ?: "") == text &&
@@ -427,6 +425,7 @@ object Ops {
         // submit-reset that just closed a period would file INTO the closed
         // period — the fast-machine race StandingPeriodTest caught.
         val newestExistingTs = store.rows(T.ENTRIES)
+            .asSequence()
             .filter { it.optString("metricUid") == metric.optString("uid") }
             .maxOfOrNull { it.timestampMs } ?: 0L
         return store.newRow(T.ENTRIES) {

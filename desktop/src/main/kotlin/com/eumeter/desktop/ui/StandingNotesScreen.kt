@@ -51,6 +51,11 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.ChevronRight
@@ -119,6 +124,12 @@ fun StandingNotesScreen(
     /** The note now open, so the workspace tab can be NAMED for it rather
      *  than for the screen it happens to be showing. */
     onOpenNoteChanged: (String?) -> Unit = {},
+    /** The open note's uid, so the workspace can be restored onto it after
+     *  a restart. */
+    onOpenNoteUidChanged: (String?) -> Unit = {},
+    /** The Save BUTTON was pressed (not an autosave): the scaffold decides
+     *  whether that also means "go back" (Settings → Notes). */
+    onSavedByHand: () -> Unit = {},
 ) {
     // MEMOISED, and without the per-row waste. This scanned the whole
     // METRICS table on every recomposition; the setOf(...) was allocated
@@ -219,7 +230,10 @@ fun StandingNotesScreen(
     // are open; the note's own name is the only useful thing it could say.
     val openLabel = selected?.metricLabel()
     androidx.compose.runtime.LaunchedEffect(openLabel) { onOpenNoteChanged(openLabel) }
-    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { onOpenNoteChanged(null) } }
+    androidx.compose.runtime.LaunchedEffect(selected?.rowUid) { onOpenNoteUidChanged(selected?.rowUid) }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { onOpenNoteChanged(null); onOpenNoteUidChanged(null) }
+    }
 
     Row(Modifier.fillMaxSize()) {
         if (listCollapsed) {
@@ -383,6 +397,7 @@ fun StandingNotesScreen(
                 StandingEditor(
                     store, metric, onResolveRoomStore,
                     standingAll = standing,
+                    onSavedByHand = onSavedByHand,
                     // A followed wiki link SELECTS that note, and reveals it
                     // in the list where it lives — the same landing an
                     // ordinary click on it would give.
@@ -407,6 +422,8 @@ private fun StandingEditor(
     standingAll: List<JSONObject> = emptyList(),
     /** Follow a wiki link that resolved to a note in this record. */
     onFollowNote: (String) -> Unit = {},
+    /** The Save button was pressed — see StandingNotesScreen. */
+    onSavedByHand: () -> Unit = {},
 ) {
     val metricId = metric.optLong("id")
     // SCOPED TO THE CURRENT PERIOD — the phone's periodVersions(), ported.
@@ -432,11 +449,8 @@ private fun StandingEditor(
     // the note, they now run once per actual change.
     val storeRev by store.revision.collectAsState()
     val allRows: List<JSONObject> = remember(storeRev, metric.rowUid) {
-        store.rows(T.ENTRIES)
-            .filter { row ->
-                row.isLive && if (metricUid.isNotBlank()) row.optString("metricUid") == metricUid
-                else row.optLong("metricId") == metricId
-            }
+        if (metricUid.isNotBlank()) store.entriesOf(metricUid)
+        else store.rows(T.ENTRIES).filter { row -> row.isLive && row.optLong("metricId") == metricId }
     }
     val boundaries: List<Long> = remember(allRows) {
         allRows
@@ -871,8 +885,12 @@ private fun StandingEditor(
     // Opening a note is THE freshness moment (phone: syncCheck "note-open",
     // priority) — ask eusync for a quick exchange, if it is listening.
     LaunchedEffect(metric.rowUid) {
-        if (com.eumeter.desktop.store.EusyncCall.available()) {
-            runCatching { com.eumeter.desktop.store.EusyncCall.requestSync(thorough = false) }
+        // A SOCKET CALL, so never on the composition thread: opening a
+        // note stalled for the connect timeout when eusync was wedged.
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            if (com.eumeter.desktop.store.EusyncCall.available()) {
+                runCatching { com.eumeter.desktop.store.EusyncCall.requestSync(thorough = false) }
+            }
         }
     }
     DisposableEffect(metric.rowUid) {
@@ -886,11 +904,15 @@ private fun StandingEditor(
             // push) so the other device sees the note in seconds rather
             // than at the next timer. Same here — but only if eusync is
             // already listening; leaving a note must never LAUNCH a carrier.
-            if (com.eumeter.desktop.store.EusyncCall.available()) {
-                runCatching {
-                    com.eumeter.desktop.store.EusyncCall.requestSync(thorough = false)
+            // Off the UI thread — a dispose runs mid-frame during a tab
+            // switch, and this is where tab switching felt laggy.
+            Thread({
+                if (com.eumeter.desktop.store.EusyncCall.available()) {
+                    runCatching {
+                        com.eumeter.desktop.store.EusyncCall.requestSync(thorough = false)
+                    }
                 }
-            }
+            }, "eusync-note-close").apply { isDaemon = true }.start()
         }
     }
 
@@ -1169,7 +1191,7 @@ private fun StandingEditor(
                         store.rows(T.ROOMS).filter { it.isLive && !it.optBoolean("isArchived") }.forEach { r ->
                             add(com.eumeter.ui.cabinet.WindowDestination(
                                 "room:" + r.optString("uid"), r.optString("name"),
-                                "room — a super-room window; the note stays general",
+                                "room — a window from the room; the note stays in your personal record",
                             ))
                         }
                     }
@@ -1253,7 +1275,7 @@ private fun StandingEditor(
                     savedFlash = false
                 }
             }
-            TextButton(enabled = canSave || savedFlash, onClick = doSave) {
+            TextButton(enabled = canSave || savedFlash, onClick = { doSave(); onSavedByHand() }) {
                 Text(
                     if (savedFlash) "Saved ✓" else "Save",
                     // NEVER wraps. A narrow window used to squeeze this
@@ -1349,23 +1371,38 @@ private fun StandingEditor(
             var layoutResult by remember {
                 mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null)
             }
-            // OPENING A NOTE STARTS WRITING, exactly as on the phone: the
-            // caret lands at the end of what is already there and the end of
-            // the document is scrolled into view. Without this the desktop
-            // opened every note at the top with no focus at all, so
-            // continuing a long note meant a scroll and a click first.
+            // A SCROLLBAR, draggable — how long the note is, and a way to
+            // get to the top or bottom in one pull (Jim). Above the
+            // column in z so its thumb wins the pointer over the dead-space
+            // click handler below.
+            androidx.compose.foundation.VerticalScrollbar(
+                adapter = androidx.compose.foundation.rememberScrollbarAdapter(editorScroll),
+                modifier = Modifier.align(Alignment.CenterEnd)
+                    .fillMaxHeight().zIndex(1f),
+            )
+            // OPENING A NOTE STARTS WRITING, as on the phone — but WHERE
+            // YOU LEFT OFF. A note opened fresh on this machine lands at
+            // the end (the usual place to continue); one opened here before
+            // lands where the caret last stood, scrolled to where you were
+            // reading. Both are remembered per note, on this device only
+            // (a caret is a view, like a fold — never synced).
             //
-            // Keyed on the note AND the version being edited, so switching
-            // notes re-runs it; `pinned` keeps it to once per note rather
-            // than fighting the user's own scrolling afterwards.
+            // ONCE PER OPEN, and SAVEABLE. `pinned` used to be a plain
+            // remember, so every tab switch threw it away and this effect
+            // re-ran on the way back: the caret you had carefully placed
+            // was yanked to the end and the page scrolled to the bottom on
+            // EVERY switch between tabs or notes (Jim). Saveable state
+            // survives the switch, so the jump happens once — on opening.
             val editorFocus = editorFocusRequester
-            var pinned by remember(metric.rowUid, selectedPage) { mutableStateOf(false) }
+            var pinned by androidx.compose.runtime.saveable.rememberSaveable(metric.rowUid, selectedPage) {
+                mutableStateOf(false)
+            }
             androidx.compose.runtime.LaunchedEffect(metric.rowUid, selectedPage) {
                 if (pinned) return@LaunchedEffect
                 pinned = true
-                field = field.copy(
-                    selection = androidx.compose.ui.text.TextRange(field.text.length),
-                )
+                val remembered = com.eumeter.desktop.store.Prefs.noteCaret(metric.rowUid)
+                val caret = remembered?.first?.coerceIn(0, field.text.length) ?: field.text.length
+                field = field.copy(selection = androidx.compose.ui.text.TextRange(caret))
                 runCatching { editorFocus.requestFocus() }
                 if (field.text.isEmpty()) return@LaunchedEffect
                 // The field lays out AFTER this effect first runs, so its
@@ -1381,8 +1418,19 @@ private fun StandingEditor(
                     } else {
                         stable++
                     }
-                    editorScroll.scrollTo(editorScroll.maxValue)
+                    val target = remembered?.second?.coerceIn(0, editorScroll.maxValue)
+                        ?: editorScroll.maxValue
+                    editorScroll.scrollTo(target)
                 }
+            }
+            // Remember where the caret and the page are, a beat after they
+            // settle — so the next open of this note lands here.
+            androidx.compose.runtime.LaunchedEffect(field.selection, editorScroll.value) {
+                if (!pinned) return@LaunchedEffect
+                kotlinx.coroutines.delay(400)
+                com.eumeter.desktop.store.Prefs.setNoteCaret(
+                    metric.rowUid, field.selection.end, editorScroll.value,
+                )
             }
             // ONE SCROLLING PAGE: the title bar and the writing scroll
             // together, like a document. The title used to sit OUTSIDE the
@@ -1559,6 +1607,27 @@ private fun StandingEditor(
                                 }
                             }
                         }
+                        // Ctrl+. folds or unfolds the line the caret is on
+                        // — the keyboard's route to the same thing as the
+                        // arrow, for the hands that never leave it.
+                        .onPreviewKeyEvent { ev ->
+                            if (ev.type == androidx.compose.ui.input.key.KeyEventType.KeyDown &&
+                                ev.isCtrlPressed && ev.key == androidx.compose.ui.input.key.Key.Period
+                            ) {
+                                val lines = field.text.split("\n")
+                                val lineIdx = field.text.take(field.selection.end.coerceIn(0, field.text.length))
+                                    .count { it == '\n' }
+                                val lineText = lines.getOrNull(lineIdx)
+                                if (lineText != null &&
+                                    com.eumeter.ui.note.foldableRangeOf(lines, lineIdx) != null
+                                ) {
+                                    val key = com.eumeter.ui.note.foldKeyOf(lineIdx, lineText)
+                                    foldedKeys = if (key in foldedKeys) foldedKeys - key else foldedKeys + key
+                                    com.eumeter.desktop.store.Prefs.setNoteFolds(metric.rowUid, foldedKeys)
+                                }
+                                true
+                            } else false
+                        }
                         // FOLD ARROWS. A plain click on the little triangle
                         // collapses or expands what the line owns. Taken
                         // before the field sees it, and confined to the
@@ -1571,9 +1640,24 @@ private fun StandingEditor(
                                 )
                                 val rendered = renderedRef.value ?: return@awaitEachGesture
                                 val layout = layoutResult ?: return@awaitEachGesture
-                                val at = layout.getOffsetForPosition(down.position)
-                                val fold = rendered.folds.firstOrNull {
-                                    at >= it.transStart && at < it.transEnd
+                                // THE WHOLE LEADING EDGE OF THE LINE, not
+                                // the two glyphs of the arrow. The old test
+                                // required the click to land inside "▾ ",
+                                // which getOffsetForPosition only returns
+                                // for a point within about one character
+                                // of the line's start — so the arrow was a
+                                // control that mostly did nothing (Jim:
+                                // "the collapse bullet points thing doesn't
+                                // work"). Now: any click on a foldable
+                                // line's row, left of where its text
+                                // starts, toggles the fold.
+                                val line = layout.getLineForVerticalPosition(down.position.y)
+                                val fold = rendered.folds.firstOrNull { f ->
+                                    f.transStart < layout.layoutInput.text.length &&
+                                        layout.getLineForOffset(f.transStart) == line &&
+                                        down.position.x <= layout.getHorizontalPosition(
+                                            f.transEnd.coerceAtMost(layout.layoutInput.text.length), true,
+                                        ) + 6f
                                 } ?: return@awaitEachGesture
                                 down.consume()
                                 val up = waitForUpOrCancellation(

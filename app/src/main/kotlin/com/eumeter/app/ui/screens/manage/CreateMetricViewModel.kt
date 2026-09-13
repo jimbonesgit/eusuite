@@ -70,7 +70,12 @@ data class CreateMetricUiState(
     val roomImportCode: String = "",
     /** ROOM type only: start prompts, one per line ("label: a|b|c" = forced choice). */
     val roomPrompts: String = "",
-    val roomRequireSession: Boolean = true,    // ROOM: sessions required to record, or free organisation space
+    // ROOM: sessions required to record, or a free organisation space.
+    // OFF by default (Jim: "defaults should not be requiring sessions"):
+    // a new room is a space first; sessions are opted into. Written
+    // explicitly either way — an ABSENT key still reads as required, so
+    // rooms made before this default keep their meaning.
+    val roomRequireSession: Boolean = false,
     /** ROOM: per-kind capture scope ("general"|"room"|"both"); absent = super-room. */
     val roomCaptureScopes: Map<String, String> = emptyMap(),
     /** ROOM: new sessions start as a blank slate (reset rows for every metric). */
@@ -364,7 +369,7 @@ class CreateMetricViewModel @Inject constructor(
                                     }
                                     state.tags.trimOrNull()?.let { put("tags", it) }
                                     if (state.surveyId > 0L) put("startSurveyId", state.surveyId)
-                                    if (!state.roomRequireSession) put("requireSession", false)
+                                    put("requireSession", state.roomRequireSession)
                                     if (!state.roomCleanSlate) put("sessionCleanSlate", false)
                                     if (state.roomStoreInPersonal) put("personalRecord", true)
                                     val scoped = state.roomCaptureScopes.filterValues { it != "general" }

@@ -52,6 +52,13 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { settings.setIsDarkTheme(dark) }
     }
 
+    val followLayouts: StateFlow<Boolean> = settings.followLayouts
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    fun setFollowLayouts(on: Boolean) {
+        viewModelScope.launch { settings.setFollowLayouts(on) }
+    }
+
     fun setStorageFolderUri(uri: String) {
         viewModelScope.launch { settings.setStorageFolderUri(uri) }
     }

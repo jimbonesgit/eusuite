@@ -126,6 +126,20 @@ object DeskPrefs {
     // phone's entry showing up" (Jim). 15 minutes mirrors the phone's own
     // quick periodic (EusyncWorker's eusync-quick-periodic), so the two
     // directions promise the same freshness.
+    /** Nothing runs on its own while true — the watcher and heartbeat
+     *  return at once. Hand-pressed runs still go. */
+    var paused: Boolean
+        get() = get("paused") == "true"
+        set(v) = set("paused", if (v) "true" else null)
+
+    /** The published join page (docs/play-store/join.html), or null —
+     *  invites then lead with one tappable link. Set in eusync's
+     *  properties file by hand; the phone reads the same value from its
+     *  build. */
+    var joinPage: String?
+        get() = get("joinPage")
+        set(v) = set("joinPage", v)
+
     var syncIntervalMin: Int
         // A persisted 360 is the old "full check every six hours" default,
         // not a choice — the tick is quick now and 15 is its floor and
@@ -175,6 +189,9 @@ object DeskPrefs {
         val localDir: String,
         val hosting: Boolean,
         val lastSyncNote: String = "",
+        /** When this surface last carried successfully — 0 = never. eumeter
+         *  reads it from rooms.json to say when a room last moved. */
+        val lastSyncAt: Long = 0L,
         /** "room" (a shared room) or "main" (the whole eumeter record —
          *  eusync carries eumeter, rooms are one part of that). */
         val kind: String = "room",
@@ -214,6 +231,7 @@ object DeskPrefs {
                 localDir = o.optString("localDir"),
                 hosting = o.optBoolean("hosting"),
                 lastSyncNote = o.optString("lastSyncNote"),
+                lastSyncAt = o.optLong("lastSyncAt"),
                 kind = o.optString("kind", "room"),
                 displayName = o.optString("displayName"),
                 displayNameAt = o.optLong("displayNameAt"),
@@ -233,6 +251,7 @@ object DeskPrefs {
                     .put("localDir", r.localDir)
                     .put("hosting", r.hosting)
                     .put("lastSyncNote", r.lastSyncNote)
+                    .put("lastSyncAt", r.lastSyncAt)
                     .put("kind", r.kind)
                     .put("displayName", r.displayName)
                     .put("displayNameAt", r.displayNameAt),

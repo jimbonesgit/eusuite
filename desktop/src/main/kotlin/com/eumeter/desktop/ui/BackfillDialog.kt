@@ -118,8 +118,8 @@ internal fun BackfillDialog(
     val becomesCurrent = remember(m, timestampMs) {
         val uid = m?.optString("uid") ?: return@remember false
         if (timestampMs > System.currentTimeMillis()) return@remember false
-        val latest = store.rows(T.ENTRIES)
-            .filter { it.isLive && it.optString("metricUid") == uid && !it.optBoolean("isReset") }
+        val latest = store.entriesOf(uid)
+            .filter { !it.optBoolean("isReset") }
             .maxByOrNull { it.timestampMs }?.timestampMs
         latest == null || timestampMs > latest
     }

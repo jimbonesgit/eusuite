@@ -41,6 +41,9 @@ class EusyncStatusReceiver : BroadcastReceiver() {
                 .putBoolean("running", running)
                 .putString("note", intent.getStringExtra("note") ?: "")
                 .putLong("at", intent.getLongExtra("at", System.currentTimeMillis()))
+            // Per-room carry state, when the report carries it — room
+            // settings reads this to say "shared through eusync".
+            intent.getStringExtra("rooms")?.let { editor.putString("rooms", it) }
             // A "started" report carries no outcome — leave the last real one
             // alone rather than overwriting it with a default. Only a finished
             // run states ok/failed.

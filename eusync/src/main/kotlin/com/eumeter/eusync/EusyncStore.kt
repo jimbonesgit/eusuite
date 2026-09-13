@@ -136,6 +136,13 @@ class EusyncStore private constructor(private val context: Context) {
         get() = load().optString("account").takeIf { it.isNotBlank() }
         set(v) = edit { it.put("account", v ?: "") }
 
+    /** Nothing runs on its own while true — the timers return at once.
+     *  Hand-pressed runs still go: pausing is "stop working behind my
+     *  back", not "stop working". */
+    var paused: Boolean
+        get() = load().optBoolean("paused", false)
+        set(v) = edit { it.put("paused", v) }
+
     var baseFolderUri: String?
         get() = load().optString("baseFolder").takeIf { it.isNotBlank() }
         set(v) = edit { it.put("baseFolder", v ?: "") }
@@ -146,6 +153,18 @@ class EusyncStore private constructor(private val context: Context) {
     var pendingFolderHint: String?
         get() = load().optString("pendingFolderHint").takeIf { it.isNotBlank() }
         set(v) = edit { it.put("pendingFolderHint", v ?: "") }
+
+    /** A room eumeter asked us to share ("Share with eusync…" on its room
+     *  settings): opened straight onto the share step for that room. */
+    var pendingShareName: String?
+        get() = load().optString("pendingShareName").takeIf { it.isNotBlank() }
+        set(v) = edit { it.put("pendingShareName", v ?: "") }
+
+    /** An invite that arrived as a link (eumeter://join#…): the join step
+     *  opens with it filled in. */
+    var pendingInviteCode: String?
+        get() = load().optString("pendingInviteCode").takeIf { it.isNotBlank() }
+        set(v) = edit { it.put("pendingInviteCode", v ?: "") }
 
     var pendingDriveName: String?
         get() = load().optString("pendingDriveName").takeIf { it.isNotBlank() }

@@ -1,0 +1,24 @@
+# Google Picker API key for eusync's Drive room JOIN step.
+#
+# Why it exists: eusync asks Google only for `drive.file` ("files this app
+# created"), which keeps the consent screen gentle and the scope
+# non-restricted. The cost is that a room folder created by SOMEBODY ELSE'S
+# eusync is invisible to this one — Drive answers 404 — until the user picks
+# it in Google's own chooser. That pick IS the grant, and the chooser needs
+# this key.
+#
+# Get one: Google Cloud console (same project as the OAuth client)
+#   → APIs & Services → Library → enable "Google Picker API"
+#   → Credentials → Create credentials → API key
+#   → restrict it to the Picker API.
+#
+# Copy this file to drive-picker.properties (gitignored) and fill it in.
+# Without it, Drive room joining explains that it isn't set up; rooms on a
+# WebDAV server are unaffected and need no Google setup at all.
+apiKey=
+
+# The join page, once published (docs/play-store/join.html on the same
+# GitHub Pages site as the privacy policy), e.g.
+#   joinPage=https://<account>.github.io/eumeter-site/join.html
+# Blank = invites carry the code and the Drive link only.
+joinPage=

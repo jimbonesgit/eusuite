@@ -62,6 +62,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -371,6 +374,36 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
     val wsRoomKeys = remember { mutableMapOf<Int, String?>() }
     val wsTrails = remember { mutableMapOf<Int, BackTrail>() }
     val wsDrawers = remember { mutableMapOf<Int, String?>() }
+    /** The standing note open in each workspace, so a restart reopens it. */
+    val wsNotes = remember { mutableMapOf<Int, String>() }
+    /** Measured tab widths, for drag-to-reorder. */
+    val tabWidths = remember { mutableMapOf<Int, Float>() }
+
+    /**
+     * REMEMBERED ACROSS RESTARTS (Jim: reopening should bring back the
+     * size, the place, and ideally the open tabs). Every workspace's tab,
+     * room, drawer and open note, in strip order, plus which was active —
+     * written whenever any of it changes, read once at start.
+     */
+    fun persistWorkspaces() {
+        runCatching {
+            val arr = org.json.JSONArray()
+            workspaces.forEach { id ->
+                val active = id == activeWs
+                arr.put(
+                    org.json.JSONObject()
+                        .put("tab", (if (active) tab else wsTabs[id] ?: Tab.HOME).name)
+                        .put("room", (if (active) roomKeyOf(openRoom) else wsRoomKeys[id]) ?: "")
+                        .put("roomName", (if (active) roomKeyOf(openRoom) else wsRoomKeys[id])
+                            ?.let { roomNames[it] } ?: "")
+                        .put("drawer", (if (active) openDrawer else wsDrawers[id]) ?: "")
+                        .put("note", wsNotes[id] ?: "")
+                        .put("active", active),
+                )
+            }
+            Prefs.setWorkspacesJson(arr.toString())
+        }
+    }
 
     /**
      * Go somewhere, remembering where we stood. Navigating to the place you
@@ -532,6 +565,34 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
             lastCheck = now
         }
     }
+    // PERIOD RESETS, generated HERE too. The desktop used to receive its
+    // reset boundaries only from the phone, so a desktop left running past
+    // a boundary showed the old period until the phone happened to sync
+    // ("desktop showing stale stuff even after reset period" — Jim).
+    // Same derived identity as the phone (SyncStamp.resetUid from the local
+    // calendar date), so both devices minting the same boundary converge on
+    // one row. Once a minute, like the phone; rooms included.
+    val resetTicker = remember(store) { com.eumeter.desktop.store.ResetTicker(store) }
+    LaunchedEffect(resetTicker) {
+        while (true) {
+            runCatching { withContext(Dispatchers.IO) { resetTicker.tick() } }
+            roomStores.values.toList().forEach { rs ->
+                runCatching { withContext(Dispatchers.IO) { com.eumeter.desktop.store.ResetTicker(rs).tick() } }
+            }
+            kotlinx.coroutines.delay(60_000L)
+        }
+    }
+    // COMING BACK TO THE WINDOW re-reads the folder if it moved — the
+    // watcher usually catches this, but a machine back from suspend, or a
+    // watch that missed an event, must not sit on stale rows.
+    val windowFocused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(windowFocused) {
+        if (!windowFocused) return@LaunchedEffect
+        withContext(Dispatchers.IO) {
+            runCatching { store.reloadIfChanged() }
+            roomStores.values.toList().forEach { runCatching { it.reloadIfChanged() } }
+        }
+    }
     val timerRuns by timeKeeper.runs.collectAsState()
     // A cosmetic once-a-second tick: the RUN is wall-clock derived, so this
     // only decides how often the number on screen is redrawn. A missed tick
@@ -609,6 +670,11 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
         openDrawer = wsDrawers[id]
         trailDepth = trail.size
         clearDeepOpens()
+        // A workspace restored from disk has never been composed, so its
+        // note is asked for explicitly; one composed before simply keeps
+        // its own saveable selection (this is the same note, so no-op).
+        if (tab == Tab.STANDING) wsNotes[id]?.let { openStandingUid = it }
+        persistWorkspaces()
     }
     fun switchWorkspace(id: Int) {
         if (id == activeWs || id !in workspaces) return
@@ -630,7 +696,48 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
         if (idx < 0) return
         workspaces.remove(id)
         wsTabs.remove(id); wsRoomKeys.remove(id); wsTrails.remove(id); wsTitles.remove(id)
+        wsNotes.remove(id); tabWidths.remove(id)
         if (id == activeWs) restoreWorkspace(workspaces[(idx - 1).coerceAtLeast(0)])
+        else persistWorkspaces()
+    }
+    /** Drag a tab left or right past its neighbour. */
+    fun moveWorkspace(id: Int, by: Int) {
+        val idx = workspaces.indexOf(id)
+        val to = idx + by
+        if (idx < 0 || to < 0 || to > workspaces.lastIndex) return
+        workspaces.add(to, workspaces.removeAt(idx))
+        persistWorkspaces()
+    }
+    // Keep the saved strip current as the active workspace moves about.
+    androidx.compose.runtime.LaunchedEffect(tab, openRoom, openDrawer, activeWs) { persistWorkspaces() }
+    // RESTORE ONCE, at start. Rooms come back through the same store cache
+    // a click would have used; a room whose folder is gone lands on Home.
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        val json = Prefs.workspacesJson() ?: return@LaunchedEffect
+        runCatching {
+            val arr = org.json.JSONArray(json)
+            if (arr.length() == 0) return@LaunchedEffect
+            var activeId = 1
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                val id = if (i == 0) 1 else nextWsId.value++
+                if (i > 0) workspaces.add(id)
+                wsTabs[id] = runCatching { Tab.valueOf(o.optString("tab")) }.getOrDefault(Tab.HOME)
+                val roomPath = o.optString("room").takeIf { it.isNotBlank() }
+                val dir = roomPath?.let { File(it) }?.takeIf { it.isDirectory }
+                wsRoomKeys[id] = dir?.let { d ->
+                    val name = o.optString("roomName").ifBlank { d.name }
+                    roomNames[d.absolutePath] = name
+                    acquireRoomStore(d, name)
+                    d.absolutePath
+                }
+                wsDrawers[id] = o.optString("drawer").takeIf { it.isNotBlank() }
+                wsTrails[id] = BackTrail()
+                o.optString("note").takeIf { it.isNotBlank() }?.let { wsNotes[id] = it }
+                if (o.optBoolean("active")) activeId = id
+            }
+            restoreWorkspace(activeId)
+        }
     }
 
     // ── Keyboard shortcuts ────────────────────────────────────────────────
@@ -966,6 +1073,25 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                                 )
                                 .handCursor()
                                 .clickable { switchWorkspace(id) }
+                                // DRAG TO REARRANGE (Jim). Past sixty
+                                // percent of the tab's own width and it
+                                // swaps with its neighbour; a click that
+                                // never moves is still a click.
+                                .onGloballyPositioned { tabWidths[id] = it.size.width.toFloat() }
+                                .pointerInput(id) {
+                                    var acc = 0f
+                                    detectDragGestures(
+                                        onDragStart = { _ -> acc = 0f },
+                                        onDragEnd = { acc = 0f },
+                                        onDragCancel = { acc = 0f },
+                                    ) { change, drag ->
+                                        change.consume()
+                                        acc += drag.x
+                                        val w = (tabWidths[id] ?: 80f).coerceAtLeast(30f)
+                                        if (acc > w * 0.6f) { moveWorkspace(id, +1); acc = 0f }
+                                        else if (acc < -w * 0.6f) { moveWorkspace(id, -1); acc = 0f }
+                                    }
+                                }
                                 .padding(start = 10.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
                         ) {
                             Text(
@@ -1238,6 +1364,14 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                                 if (name == null) wsTitles.remove(activeWs)
                                 else wsTitles[activeWs] = name
                             },
+                            onOpenNoteUidChanged = { uid ->
+                                if (uid == null) wsNotes.remove(activeWs) else wsNotes[activeWs] = uid
+                                persistWorkspaces()
+                            },
+                            // Settings → Notes: Save can also mean "back
+                            // to where I was", as it always does on the
+                            // phone. Off by default here.
+                            onSavedByHand = { if (Prefs.saveReturnsBack()) goBack() },
                         )
                         Tab.METRICS -> MetricsScreen(
                             contentStore,

@@ -19,6 +19,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.eumeter.eusync.core.DriveEndpoint
 import com.eumeter.eusync.core.Endpoint
+import com.eumeter.eusync.core.WalkSchedule
 import com.eumeter.eusync.core.WebDavClient
 import com.google.android.gms.auth.api.signin.GoogleSignIn
 import java.util.concurrent.TimeUnit
@@ -58,6 +59,10 @@ class EusyncWorker(
             .setContentTitle("eusync")
             .setContentText(RoomSync.currentOp.ifBlank { "carrying your record" })
             .setSmallIcon(R.drawable.ic_plane)
+            // Since when this run has been going — a carrying line with
+            // no time on it cannot be told from one that is stuck.
+            .setWhen(RoomSync.runningSince.takeIf { it > 0L } ?: System.currentTimeMillis())
+            .setShowWhen(true)
             .setOngoing(true)
             .build()
         return if (Build.VERSION.SDK_INT >= 29) {
@@ -79,7 +84,22 @@ class EusyncWorker(
         // they KNOW they changed something. Walking is the whole point.
         val thorough = inputData.getBoolean(KEY_THOROUGH, false)
         val changedPath = inputData.getString(KEY_CHANGED_PATH)?.takeIf { it.isNotBlank() }
-        val quick = inputData.getBoolean(KEY_QUICK, false)
+        // PAUSED = the timers return at once. Only the unattended runs:
+        // a hand-pressed button is the person asking, and they can see
+        // the switch on the same screen.
+        if (isPeriodic() && store.paused) return Result.success()
+        // THE SIX-HOURLY PASS IS QUICK TOO, unless a proper walk is due.
+        // It used to be the one unattended run that was NOT quick, so it
+        // walked the whole record whenever the fingerprint had been
+        // dropped — and every quick pass that moved a byte drops it. That
+        // is a full listing walk four times a day, in the middle of
+        // whatever the person was doing, on a phone that had just synced
+        // fine ("still seems to be doing full syncs every time" — Jim).
+        // The desktop's heartbeat already works this way: quick, and a
+        // walk only when WalkSchedule says the nightly one is owed.
+        val walkDue = isPeriodic() && !inputData.getBoolean(KEY_QUICK, false) &&
+            store.rooms().any { it.mirrored && WalkSchedule.due(store.lastFullWalkAt(it.key)) }
+        val quick = inputData.getBoolean(KEY_QUICK, false) || (isPeriodic() && !walkDue)
         // The CONNECTED constraint is satisfied by networks that still can't
         // carry this app's traffic — unvalidated Wi-Fi, Data Saver blocking
         // background data, a background-restricted app. Running anyway just
@@ -148,7 +168,15 @@ class EusyncWorker(
         // ladder of retries beside the next tick, each re-sounding the
         // "needs attention" notification.
         var permanentFailed = false
-        for (room in store.rooms()) {
+        // ROOMS FIRST, NEWEST FIRST, THE RECORD LAST. A shared room is the
+        // thing another person is waiting on, and a room joined a minute
+        // ago is the one they are waiting on most; the record is only ever
+        // for this person's other devices. Stored order was insertion
+        // order, which put the record first because it was set up first.
+        val all = store.rooms()
+        val ordered = all.filter { it.kind != "main" }.asReversed() + all.filter { it.kind == "main" }
+        var anySucceeded = false
+        for (room in ordered) {
             if (!room.mirrored) continue
             // Already stood down for this record: don't touch the network
             // at all, and don't log a "failure" every cycle.
@@ -187,7 +215,7 @@ class EusyncWorker(
                 // Same class of problem as a consent bounce, same answer: it
                 // will never clear on its own, so say so once rather than
                 // retry in silence forever.
-                notifyNeedsAttention(applicationContext)
+                notifyNeedsAttention(applicationContext, since = room.lastSyncAt)
                 permanentFailed = true
                 continue
             }
@@ -203,6 +231,18 @@ class EusyncWorker(
                 )
             }
             runCatching {
+                // A FULL CHECK EXCHANGES JOURNALS FIRST. The walk over a big
+                // record (thousands of cabinet files) can take minutes, and
+                // the note someone just wrote must not wait behind it: the
+                // quick pass is seconds, so it goes first, and the walk
+                // then reconciles at its own pace. Best effort — a declined
+                // quick exchange is exactly what the walk settles.
+                if (thorough && !quick && changedPath == null) {
+                    runCatching {
+                        RoomSync(applicationContext, endpoint, store, background = true)
+                            .sync(room, quick = true, waitIfBusy = !isPeriodic(), escalate = false)
+                    }
+                }
                 val result = RoomSync(applicationContext, endpoint, store, background = true)
                     .sync(
                         room, thorough = thorough, changedPath = changedPath, quick = quick,
@@ -220,6 +260,7 @@ class EusyncWorker(
                         lastSyncNote = result.note(),
                     ),
                 )
+                anySucceeded = true
             }.onFailure { e ->
                 // Colliding with a running sync is normal — skip quietly.
                 // A REAL failure must not leave the previous "up to date"
@@ -230,7 +271,11 @@ class EusyncWorker(
                 // mirror folder and every write error, so those left the
                 // previous note standing and reported nothing — a record
                 // could stop syncing for good and still read "up to date".
-                if (e !is SyncBusyException) {
+                if (e is com.eumeter.eusync.core.SyncInterruptedException) {
+                    // Stopped by the person, at a safe point. Not a failure
+                    // and not a retry: they asked for quiet.
+                    store.putRoom(room.copy(lastSyncNote = "stopped by you — the next run carries on"))
+                } else if (e !is SyncBusyException) {
                     val why = Net.describeFailure(applicationContext, e, true)
                     store.putRoom(room.copy(lastSyncNote = "failed: $why"))
                     // NEEDS A PERSON — the one failure class that will never
@@ -243,7 +288,7 @@ class EusyncWorker(
                     // POST_NOTIFICATIONS: to be able to say "I need you" the
                     // one time it is true.
                     val consent = rootIsConsent(e)
-                    if (consent) notifyNeedsAttention(applicationContext)
+                    if (consent) notifyNeedsAttention(applicationContext, since = room.lastSyncAt)
                     val declinedQuick = e.message?.contains("couldn't exchange quickly") == true
                     // TELL EUMETER. RoomSync reports failures that escape its
                     // own try, but only for the main record — so a shared
@@ -270,6 +315,11 @@ class EusyncWorker(
         // Checked only on the timers, and only for the main record, which is
         // the one whose staleness actually costs the user something.
         if (isPeriodic()) checkStaleness(store)
+        // A carry that worked answers the standing "needs attention"
+        // notification, whatever put it up: the sign-in happened, the
+        // consent was given, the battery setting was changed. It used to
+        // stay until swiped, long after the problem was gone.
+        if (anySucceeded) clearAttention(applicationContext)
 
         // Retry on any real failure, not only a network one. Offline is
         // still the exception: there the NETWORK CONSTRAINT does the waiting
@@ -316,6 +366,7 @@ class EusyncWorker(
             applicationContext,
             title = "eusync hasn't synced in $days days",
             body = "Tap to check — it may have been stopped by battery settings.",
+            since = main.lastSyncAt,
         )
     }
 
@@ -345,6 +396,10 @@ class EusyncWorker(
         context: Context,
         title: String = "eusync has stopped syncing",
         body: String = "Google needs you to sign in again — tap to reconnect.",
+        /** When the record was last carried, so the notification can say
+         *  since when — "stopped" with no date left people guessing
+         *  whether it meant an hour or a month. 0 = never carried. */
+        since: Long = 0L,
     ) = runCatching {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return@runCatching
         if (Build.VERSION.SDK_INT >= 26) {
@@ -365,10 +420,19 @@ class EusyncWorker(
                     android.app.PendingIntent.FLAG_IMMUTABLE,
             )
         }
+        val sinceText = if (since > 0L) {
+            " Last carried " + java.text.SimpleDateFormat(
+                "EEE d MMM, HH:mm", java.util.Locale.getDefault(),
+            ).format(java.util.Date(since)) + "."
+        } else ""
         val note = Notification.Builder(context, ATTENTION_CHANNEL)
             .setContentTitle(title)
-            .setContentText(body)
+            .setContentText(body + sinceText)
+            .setStyle(Notification.BigTextStyle().bigText(body + sinceText))
             .setSmallIcon(R.drawable.ic_plane)
+            // The time it was posted, shown — so the shade says from when.
+            .setWhen(System.currentTimeMillis())
+            .setShowWhen(true)
             // Re-posting the same id must not re-sound it.
             .setOnlyAlertOnce(true)
             .setAutoCancel(true)
@@ -479,6 +543,12 @@ class EusyncWorker(
          * asserted, and any check that trusts its own note about the past
          * will happily report health while nothing is enqueued.
          */
+        /** Take down the "needs attention" notification — the thing it
+         *  asked for has happened. */
+        fun clearAttention(context: Context) = runCatching {
+            context.getSystemService(NotificationManager::class.java)?.cancel(ATTENTION_ID)
+        }
+
         fun scheduled(context: Context): Boolean = runCatching {
             val wm = WorkManager.getInstance(context)
             listOf("eusync-periodic", "eusync-quick-periodic").all { name ->
@@ -529,24 +599,12 @@ class EusyncWorker(
             )
         }
 
-        /**
-         * The one-shot full pass that belongs to OPENING the app.
-         *
-         * Split out of [schedule] on purpose. The periodic work above is
-         * idempotent under KEEP and is worth re-asserting from anywhere,
-         * including the broadcast receiver; this is not the same kind of
-         * thing. Enqueuing a THOROUGH pass every time eumeter poked us would
-         * turn each cheap quick exchange into a walk of the whole record —
-         * the exact cost quick sync exists to avoid.
-         */
-        fun scheduleOnOpen(context: Context) {
-            WorkManager.getInstance(context).enqueueUniqueWork(
-                "eusync-on-open",
-                ExistingWorkPolicy.KEEP,
-                OneTimeWorkRequestBuilder<EusyncWorker>()
-                    .setConstraints(NET).gentleRetry().build(),
-            )
-        }
+        // THERE IS NO "ON OPEN" PASS, deliberately. Opening the app used to
+        // enqueue a full walk, which meant the screen could not be read
+        // without one running and every button queued behind it. The timers
+        // above carry changes, and the buttons carry them NOW; opening is
+        // just looking. Anything re-adding this should read MainActivity's
+        // onCreate first.
 
         /** eumeter just finished writing — carry as soon as network allows.
          *

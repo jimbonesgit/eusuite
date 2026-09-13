@@ -250,6 +250,74 @@ class MergeCoreTest {
         assertTrue(MergeCore.snapshotChanged(a, b))
     }
 
+    /**
+     * The streaming comparison must agree with the old materialising one in
+     * every case — it replaced `a.replace(R,"") != b.replace(R,"")`, which
+     * allocated ~24MB per side on a real record and was crashing the app
+     * with OutOfMemoryError on every backup run. Same answers, no copies.
+     */
+    private fun byCopying(a: String, b: String): Boolean =
+        a.replace(MergeCore.EXPORTED_AT_LINE, "") != b.replace(MergeCore.EXPORTED_AT_LINE, "")
+
+    @Test
+    fun `streaming comparison matches the materialising one`() {
+        val cases = listOf(
+            // identical, volatile line absent entirely
+            """{"a":1}""" to """{"a":1}""",
+            // volatile line differs in DIGIT COUNT — the lengths of the two
+            // sides then disagree, which a naive index walk gets wrong.
+            """{"exportedAt": 1,"a":1}""" to """{"exportedAt": 123456789,"a":1}""",
+            // volatile line present on one side only
+            """{"exportedAt": 5,"a":1}""" to """{"a":1}""",
+            // trailing comma variant the regex optionally eats
+            """{"exportedAt":5,"a":1}""" to """{"exportedAt":77,"a":1}""",
+            // several occurrences, differing counts
+            """{"exportedAt":1,"x":{"exportedAt":2,"y":3}}""" to
+                """{"exportedAt":9,"x":{"exportedAt":8,"y":3}}""",
+            // real difference hiding after the volatile line
+            """{"exportedAt":1,"a":1}""" to """{"exportedAt":1,"a":2}""",
+            // one side a strict prefix of the other
+            """{"a":1}""" to """{"a":1,"b":2}""",
+            // empty
+            "" to "",
+            "" to """{"a":1}""",
+            // volatile line is the ENTIRE content
+            """"exportedAt": 42,""" to """"exportedAt": 7,""",
+        )
+        cases.forEach { (a, b) ->
+            assertEquals(
+                "streaming disagreed with copying for:\n  a=$a\n  b=$b",
+                byCopying(a, b),
+                MergeCore.snapshotChanged(a, b),
+            )
+            // Symmetry: the comparison must not depend on argument order.
+            assertEquals(
+                "asymmetric for:\n  a=$a\n  b=$b",
+                byCopying(b, a),
+                MergeCore.snapshotChanged(b, a),
+            )
+        }
+    }
+
+    @Test
+    fun `a large unchanged record is still recognised as unchanged`() {
+        // Shaped like the real thing: big body, volatile line at the front.
+        val body = buildString {
+            append("""{"exportedAt": 1000,"rows":[""")
+            repeat(20_000) { append("""{"id":$it,"v":"row $it"},""") }
+            append("""{"id":-1}]}""")
+        }
+        val other = body.replaceFirst(""""exportedAt": 1000""", """"exportedAt": 987654321""")
+        assertFalse(
+            "only the volatile line differs, so this must not re-upload",
+            MergeCore.snapshotChanged(body, other),
+        )
+        assertTrue(
+            "a genuine edit in a large record must still be caught",
+            MergeCore.snapshotChanged(body, other.replace(""""v":"row 19999"""", """"v":"edited"""")),
+        )
+    }
+
     // ── volatile-line normalization ──────────────────────────────────────
 
     @Test

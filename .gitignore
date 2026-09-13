@@ -44,3 +44,6 @@ eusync-desktop/src/main/resources/drive-client.properties
 
 # Kotlin compiler session files
 .kotlin/
+
+# Google Picker API key (Drive room joining) — never commit
+drive-picker.properties

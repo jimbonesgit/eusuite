@@ -162,9 +162,50 @@ object MergeCore {
      * True when the merged snapshot's content actually differs from the
      * existing file — ignoring the exportedAt line, so an unchanged database
      * never re-uploads the (large) data.json.
+     *
+     * STREAMED, NEVER MATERIALISED. The obvious version of this —
+     * `existing.replace(R, "") != merged.replace(R, "")` — built a stripped
+     * COPY of each side before comparing. data.json is the whole record, and
+     * a real one reaches tens of megabytes; a Java string is UTF-16, so an
+     * 11.8MB file needs a ~24MB allocation PER SIDE, both alive at once,
+     * every single backup run. That is exactly what was killing the app:
+     * `OutOfMemoryError: Failed to allocate a 24105464 byte allocation`,
+     * repeatedly, on the backup's dispatcher thread.
+     *
+     * Nothing here needs the stripped text — only whether the two differ. So
+     * this walks both sides at once, skipping each exportedAt match in
+     * place, and allocates nothing but the match bounds. Same answer, flat
+     * memory, and it exits early on the first difference.
      */
-    fun snapshotChanged(existing: String, merged: String): Boolean =
-        existing.replace(EXPORTED_AT_LINE, "") != merged.replace(EXPORTED_AT_LINE, "")
+    fun snapshotChanged(existing: String, merged: String): Boolean {
+        // Where the volatile line sits on each side, in order. Matching is
+        // the one unavoidable scan; it yields ranges, not copies.
+        val aSkips = EXPORTED_AT_LINE.findAll(existing).map { it.range }.iterator()
+        val bSkips = EXPORTED_AT_LINE.findAll(merged).map { it.range }.iterator()
+        var aSkip = if (aSkips.hasNext()) aSkips.next() else null
+        var bSkip = if (bSkips.hasNext()) bSkips.next() else null
+        var i = 0
+        var j = 0
+        while (true) {
+            // Step over a volatile match on either side without copying it.
+            if (aSkip != null && i == aSkip.first) {
+                i = aSkip.last + 1
+                aSkip = if (aSkips.hasNext()) aSkips.next() else null
+                continue
+            }
+            if (bSkip != null && j == bSkip.first) {
+                j = bSkip.last + 1
+                bSkip = if (bSkips.hasNext()) bSkips.next() else null
+                continue
+            }
+            val aEnd = i >= existing.length
+            val bEnd = j >= merged.length
+            if (aEnd || bEnd) return aEnd != bEnd
+            if (existing[i] != merged[j]) return true
+            i++
+            j++
+        }
+    }
 
     /**
      * Normalization for the duplicate-merger comparison: volatile header lines

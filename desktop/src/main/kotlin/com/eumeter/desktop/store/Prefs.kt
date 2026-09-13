@@ -31,9 +31,38 @@ object Prefs {
         cached = this
     }
 
+    /**
+     * WRITTEN OFF THE UI THREAD, COALESCED. Every setter rewrote the whole
+     * properties file synchronously on whichever thread called it — a fold
+     * click, a rail toggle, a drawer open, and now the caret position as it
+     * moves — each one file I/O on the frame that wanted to draw. The cache
+     * is updated at once (this process is the only writer, so readers are
+     * never stale); the file follows a quarter of a second later, once per
+     * burst, on its own thread. [flush] writes immediately for the moments
+     * that must not lose anything: window close and JVM exit.
+     */
+    private val writer = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r ->
+        Thread(r, "eumeter-prefs").apply { isDaemon = true }
+    }
+    @Volatile private var pendingWrite: java.util.concurrent.ScheduledFuture<*>? = null
+
+    init {
+        Runtime.getRuntime().addShutdownHook(Thread({ flush() }, "eumeter-prefs-exit"))
+    }
+
     @Synchronized
     private fun store(p: Properties) {
         cached = p
+        pendingWrite?.cancel(false)
+        pendingWrite = writer.schedule({ flush() }, 250, java.util.concurrent.TimeUnit.MILLISECONDS)
+    }
+
+    /** Write the cache to disk now. Safe to call from anywhere. */
+    @Synchronized
+    fun flush() {
+        val p = cached ?: return
+        pendingWrite?.cancel(false)
+        pendingWrite = null
         runCatching {
             dir.mkdirs()
             file.outputStream().use { p.store(it, "eumeter desktop") }
@@ -151,6 +180,25 @@ object Prefs {
     // between the followed device's changes; the next change overwrites it,
     // which is exactly what following means.
 
+    /** Follow the NEWEST arrangement from any of your own devices, home
+     *  and rooms alike — the phone's "Keep panel layout and colours in
+     *  step" switch. The per-writer follow below is the older, narrower
+     *  form and still works. */
+    fun followLayouts(): Boolean = load().getProperty("followLayouts") == "true"
+    fun setFollowLayouts(on: Boolean) {
+        val p = load()
+        p.setProperty("followLayouts", on.toString())
+        store(p)
+    }
+
+    /** surface ("home" or room uid) → fingerprint last adopted. */
+    fun followedLayoutSig(surface: String): String? = load().getProperty("followedSig.$surface")
+    fun setFollowedLayoutSig(surface: String, sig: String) {
+        val p = load()
+        p.setProperty("followedSig.$surface", sig)
+        store(p)
+    }
+
     /** writerId of the device whose layout this desktop follows, or null. */
     fun followLayoutWriter(): String? =
         load().getProperty("followLayoutWriter")?.takeIf { it.isNotBlank() }
@@ -202,6 +250,57 @@ object Prefs {
 
     fun windowWidth(): Int = load().getProperty("windowWidth")?.toIntOrNull() ?: 900
     fun windowHeight(): Int = load().getProperty("windowHeight")?.toIntOrNull() ?: 760
+
+    /** Where the window sat, or null when never recorded. */
+    fun windowPosition(): Pair<Int, Int>? {
+        val x = load().getProperty("windowX")?.toIntOrNull() ?: return null
+        val y = load().getProperty("windowY")?.toIntOrNull() ?: return null
+        return x to y
+    }
+
+    fun setWindowPosition(x: Int, y: Int) {
+        // A minimised window reports an off-screen position; keep the last
+        // real one rather than reopening somewhere nobody can see.
+        if (x < -2000 || y < -2000) return
+        val p = load()
+        p.setProperty("windowX", x.toString())
+        p.setProperty("windowY", y.toString())
+        store(p)
+    }
+
+    /** The open workspace tabs as they stood at close — see App.kt. */
+    fun workspacesJson(): String? = load().getProperty("workspaces")?.takeIf { it.isNotBlank() }
+    fun setWorkspacesJson(json: String) {
+        val p = load()
+        p.setProperty("workspaces", json)
+        store(p)
+    }
+
+    /** Does the Save button also go back to where you were? Off by
+     *  default — the phone always does; some desktop users want it, not
+     *  all (Jim), so it is a switch in Settings. */
+    fun saveReturnsBack(): Boolean = load().getProperty("saveReturnsBack") == "true"
+    fun setSaveReturnsBack(on: Boolean) {
+        val p = load()
+        p.setProperty("saveReturnsBack", on.toString())
+        store(p)
+    }
+
+    /** Where the caret (and the scroll) last stood in a note, on THIS
+     *  machine. Null = never opened here, so the editor opens at the end.
+     *  Device-local like the folds: where you were reading is a view. */
+    fun noteCaret(noteUid: String): Pair<Int, Int>? {
+        val raw = load().getProperty("caret.$noteUid") ?: return null
+        val parts = raw.split(':')
+        val caret = parts.getOrNull(0)?.toIntOrNull() ?: return null
+        val scroll = parts.getOrNull(1)?.toIntOrNull() ?: 0
+        return caret to scroll
+    }
+    fun setNoteCaret(noteUid: String, caret: Int, scroll: Int) {
+        val p = load()
+        p.setProperty("caret.$noteUid", "$caret:$scroll")
+        store(p)
+    }
 
     fun setWindowSize(width: Int, height: Int) {
         // Ignore degenerate sizes from a minimise or an in-flight resize —

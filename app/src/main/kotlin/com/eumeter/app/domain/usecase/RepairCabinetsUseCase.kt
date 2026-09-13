@@ -134,6 +134,15 @@ class RepairCabinetsUseCase @Inject constructor(
             }.toSet()
             for (dr in drawers) {
                 if (dr.id !in wanted || dr.uid in doored) continue
+                // THE DEFAULT CABINET GETS NO DOOR UNASKED. It exists as the
+                // filing invariant needs it to (every note has a drawer),
+                // but a panel for it on the home screen is the user's
+                // choice — "Door to an existing cabinet" in the add chooser
+                // puts one there (Jim: "shouldn't force standing note
+                // cabinet until users request it").
+                val isDefault = dr.uid == SyncStamp.HOME_CABINET_UID ||
+                    (dr.roomUid != null && dr.uid == SyncStamp.defaultCabinetUid(dr.roomUid))
+                if (isDefault) continue
                 val cabinet = RoomSyncSupport.cabinetOf(dr.uid, drawers) ?: continue
                 val roomId = cabinet.roomUid?.let { roomIdByUid[it] }
                 val surface = Surface(roomId, dr.parentUid)

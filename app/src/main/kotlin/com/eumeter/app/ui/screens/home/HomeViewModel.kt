@@ -372,6 +372,31 @@ class HomeViewModel @Inject constructor(
 
     /** "New drawer" inside a drawer, "New cabinet" on a home surface: the
      *  row, then its door on the surface you are looking at. */
+    /** A door on the current surface for a cabinet or drawer that already
+     *  exists — the way back in once its door was removed, and the way to
+     *  put the default cabinet on home at all. One per surface. */
+    fun addDoor(drawerUid: String) {
+        viewModelScope.launch {
+            val row = drawerDao.getByUid(drawerUid) ?: return@launch
+            val page = currentPage.value
+            val surface = activeSurface()
+            val already = panelRepository.observePanelsWithMetrics().first().any { top ->
+                top.panel.roomId == surface.roomId && top.panel.drawerUid == surface.drawerUid &&
+                    runCatching { JSONObject(top.panel.displayConfig).optString("drawerDoorFor", "") }
+                        .getOrDefault("") == drawerUid
+            }
+            if (already) return@launch
+            panelRepository.insertPanel(
+                Panel(
+                    gridCol = 0, gridRow = bottomRowOn(surface, page), gridColSpan = 2, gridRowSpan = 2,
+                    gridPage = page, roomId = surface.roomId, drawerUid = surface.drawerUid,
+                    displayConfig = com.eumeter.app.domain.usecase.RepairCabinetsUseCase.doorConfig(row.uid, row.name),
+                ),
+                emptyList(),
+            )
+        }
+    }
+
     fun createDrawer(name: String) {
         val trimmed = name.trim()
         if (trimmed.isBlank()) return

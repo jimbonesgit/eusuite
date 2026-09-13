@@ -102,11 +102,23 @@ class RoomSync(
         }
         try {
             runningSince = System.currentTimeMillis()
+            // START THIS RUN WITH NO SNAPSHOT, so syncLocked takes a fresh
+            // one — and, because it only fills a BLANK, takes it exactly
+            // once even when the run re-enters syncLocked (the quick pass
+            // escalating to a full one). See lastPreSizes.
+            lastPreSizes = null
             // A room's name is a NOUN PHRASE ("your eumeter record"), so
             // any "verb + name" template reads as nonsense — "starting your
             // eumeter record". Say what is happening, and name the room only
             // where it fits.
-            currentOp = if (room.kind == "main") "checking your record" else "checking ${room.name}"
+            com.eumeter.eusync.core.SyncInterrupt.reset()
+            // EVERY LINE NAMES ITS SUBJECT. The op used to be "checking
+            // your record" at the start and then whatever the engine said
+            // ("listing rooms/x — 3 folders…") with no subject, so a run
+            // over three rooms read as one run that kept restarting. Now
+            // each step says which surface it is on.
+            val subject = if (room.kind == "main") "Your record" else "Room \u201C${room.name}\u201D"
+            currentOp = "$subject \u2014 starting"
             // Deliberately NOT reporting "started" here: most runs now end
             // instantly on the fast path, and announcing a carry that never
             // happens makes eumeter flash "carrying…" on every trigger. The
@@ -117,7 +129,7 @@ class RoomSync(
             // announces a carry it did not do.
             var lastPing = System.currentTimeMillis()
             val result = syncLocked(room, thorough, changedPath, quick, escalate) { op ->
-                currentOp = op
+                currentOp = "$subject \u2014 $op"
                 onProgress(op)
                 // Keep eumeter's line current during a long carry, without
                 // a broadcast per file.
@@ -146,7 +158,7 @@ class RoomSync(
                 com.eumeter.eusync.core.JournalDigest.ofBytes(
                     paths = result.pulledPaths + result.pushedPaths,
                     read = { rel -> tree.read(rel) },
-                    offsets = lastPreSizes,
+                    offsets = lastPreSizes.orEmpty(),
                     metricNames = tree.read("data.json")
                         ?.let {
                             com.eumeter.eusync.core.JournalDigest
@@ -177,6 +189,16 @@ class RoomSync(
                     pulled = result.pulled, ingestOnly = true)
             }
             return result
+        } catch (e: com.eumeter.eusync.core.SyncInterruptedException) {
+            // Stopped at a safe point by the person. Every agreement made
+            // so far is checkpointed, so nothing is lost; the history says
+            // exactly that instead of recording a failure.
+            store.addSyncEvent(
+                room.name, ok = true,
+                note = "stopped by you \u2014 nothing lost; the next run carries on",
+                tookMs = System.currentTimeMillis() - runningSince,
+            )
+            throw e
         } catch (e: Exception) {
             android.util.Log.e("eusync", "sync failed: ${room.name}", e)
             val why = Net.describeFailure(context, e, background)
@@ -196,8 +218,27 @@ class RoomSync(
     private fun reportToEumeter(ok: Boolean, note: String, pulled: Int = 0) =
         reportToEumeter(context, ok, note, pulled)
 
-    /** Per-journal byte offsets captured at state load — see the digest. */
-    @Volatile private var lastPreSizes: Map<String, Long> = emptyMap()
+    /**
+     * Per-journal byte offsets captured at state load — where THIS RUN's
+     * news begins in each journal. See the digest.
+     *
+     * NULL means "not yet taken this run", and that distinction is the
+     * whole point. syncLocked is re-entered when a quick pass escalates to
+     * a full one, and the old code re-snapshotted on the way through —
+     * against a state the quick pass had ALREADY advanced. The offsets then
+     * pointed at the end of what had just been carried, so the second
+     * reading either counted nothing or, once an agreement had been
+     * dropped, left the path with NO mark at all — which the digest then
+     * read as "count the whole file": a metric tapped three times reported
+     * as 172 (Jim). First write wins; every later attempt in the same run
+     * leaves the original marks alone.
+     *
+     * A path ABSENT from this map is deliberate and meaningful: it is a
+     * journal with no agreement on record, which is the same condition that
+     * makes the full walk re-upload it whole. JournalDigest names that as a
+     * re-send rather than inventing a count for it.
+     */
+    @Volatile private var lastPreSizes: Map<String, Long>? = null
 
     private fun syncLocked(
         room: EusyncStore.Room,
@@ -226,8 +267,13 @@ class RoomSync(
         // marks — what is being synced that is NEW, never the journal's
         // whole history re-counted (Jim). Snapshotted before the engine
         // mutates the state under us.
-        lastPreSizes = state.mapValues { (_, f) ->
-            f.localStat.substringBefore(':').toLongOrNull() ?: 0L
+        // ONLY IF NOT ALREADY TAKEN — see lastPreSizes. A re-entry (quick
+        // escalating to full) must keep the marks from before the quick
+        // pass moved anything, or the digest describes the wrong window.
+        if (lastPreSizes == null) {
+            lastPreSizes = state.mapValues { (_, f) ->
+                f.localStat.substringBefore(':').toLongOrNull() ?: 0L
+            }
         }
 
         // ── The quick path: one named file, no walk ─────────────────────
@@ -313,6 +359,7 @@ class RoomSync(
             if (me != null) {
                 val ownPath = "${com.eumeter.app.domain.sync.Journal.DIR_NAME}/$me.jsonl"
                 if (pushed == null) {
+                    onProgress("sending your recent changes")
                     pushed = mirror.syncOnePath(state, ownPath)
                     if (pushed == null && tree.stat(ownPath) != null) ownDeclined = true
                 }
@@ -328,17 +375,43 @@ class RoomSync(
                     }
                 }
             }
-            val got = if (ownDeclined) null else mirror.pullRecentChanges(state, me)
+            // PULL REGARDLESS OF WHETHER OUR PUSH GOT OUT.
+            //
+            // This used to be `if (ownDeclined) null else ...`, and that one
+            // coupling is why nothing came DOWN from the desktop for days at
+            // a time. ownDeclined means our own journal's remote copy has
+            // moved from the recorded agreement, so pushing would clobber
+            // it — a real reason not to push, and no reason at all not to
+            // listen. pullRecentChanges never pushes, never deletes, and
+            // explicitly refuses to write over a local copy that has moved
+            // (see its doc): it is safe in exactly the situation the decline
+            // describes.
+            //
+            // With them coupled, one stuck journal turned EVERY 15-minute
+            // pass into a no-op that threw, so the phone kept pushing
+            // through other paths while receiving nothing — the "stuff goes
+            // up but never comes down" asymmetry (Jim). Uncoupled, a phone
+            // that cannot speak can still hear.
+            onProgress("checking for changes from other devices")
+            val got = mirror.pullRecentChanges(state, me)
             store.saveSyncState(room.key, state)
             if (ownDeclined) onProgress("this device's journal needs a full check")
-            if (!ownDeclined && (pushed != null || got != null)) {
+            if (pushed != null || got != null) {
                 val pushedCount = (pushed?.pushed ?: 0) + roomPushes.sumOf { it.pushed }
                 val moved = (got?.pulled ?: 0) > 0 || pushedCount > 0
                 // ONLY invalidate when the folder actually moved. A quiet
                 // quick pass — the overwhelmingly common case, every 15
                 // minutes — must leave the fingerprint standing, or the
                 // next full pass is forced to walk for no reason.
-                if (moved) store.setSyncSignature(room.key, null)
+                //
+                // A DECLINED PUSH invalidates too. Now that a decline no
+                // longer stops the pull, this run can succeed with our own
+                // journal still stuck — and a stuck journal that nothing
+                // ever escalates is just silent data loss with a green
+                // tick. Dropping the fingerprint makes the next full pass
+                // actually walk and settle it, instead of skipping on a
+                // "nothing changed" that was never true for this file.
+                if (moved || ownDeclined) store.setSyncSignature(room.key, null)
                 return MirrorSync.Result(
                     pulled = got?.pulled ?: 0,
                     pushed = pushedCount,
@@ -586,10 +659,32 @@ internal fun reportToEumeter(
                 .putExtra("ok", ok)
                 .putExtra("running", false)
                 .putExtra("note", note)
-                .putExtra("at", System.currentTimeMillis()),
+                .putExtra("at", System.currentTimeMillis())
+                // WHAT EUSYNC CARRIES, per room — so eumeter can say on a
+                // room's own settings whether it is shared, through what,
+                // and when it last moved. eumeter had no way to know any of
+                // that before; "shared" was only ever its own local mark.
+                .putExtra("rooms", carriedRoomsJson(context)),
         )
     }
 }
+
+/** Every surface eusync carries, as eumeter needs to know it. */
+internal fun carriedRoomsJson(context: Context): String = runCatching {
+    val arr = org.json.JSONArray()
+    EusyncStore.get(context).rooms().forEach { r ->
+        arr.put(
+            org.json.JSONObject()
+                .put("name", r.name)
+                .put("kind", r.kind)
+                .put("recipe", r.recipe)
+                .put("hosting", r.hosting)
+                .put("lastSyncAt", r.lastSyncAt)
+                .put("lastSyncNote", r.lastSyncNote),
+        )
+    }
+    arr.toString()
+}.getOrDefault("[]")
 
 /** [LocalTree] over a SAF directory grant.
  *

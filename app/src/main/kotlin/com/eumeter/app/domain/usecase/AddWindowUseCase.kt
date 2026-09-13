@@ -56,7 +56,7 @@ class AddWindowUseCase @Inject constructor(
                     )
                 }
             rooms.forEach { r ->
-                out += WindowDestination("room:${r.id}", r.name, "room — a super-room window; the note stays general")
+                out += WindowDestination("room:${r.id}", r.name, "room — a window from the room; the note stays in your personal record")
             }
         } else {
             val room = rooms.firstOrNull { it.uid == ownRoomUid } ?: return out

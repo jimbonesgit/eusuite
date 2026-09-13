@@ -82,6 +82,7 @@ fun SettingsScreen(
     val pulseGraceMinutes   by viewModel.pulseGraceMinutes.collectAsStateWithLifecycle()
     val defaultEditLockMode by viewModel.defaultEditLockMode.collectAsStateWithLifecycle()
     val isDarkTheme         by viewModel.isDarkTheme.collectAsStateWithLifecycle()
+    val followLayouts       by viewModel.followLayouts.collectAsStateWithLifecycle()
     val storageFolderUri    by viewModel.storageFolderUri.collectAsStateWithLifecycle()
     val syncMode            by viewModel.syncMode.collectAsStateWithLifecycle()
     val dayChangeTime       by viewModel.dayChangeTime.collectAsStateWithLifecycle()
@@ -326,6 +327,31 @@ fun SettingsScreen(
             Switch(
                 checked         = isDarkTheme,
                 onCheckedChange = { viewModel.setIsDarkTheme(it) },
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier          = Modifier.fillMaxWidth(),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text  = "Keep panel layout and colours in step with my other devices",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text  = "Whenever another of your devices arranges the home screen or a room " +
+                        "more recently than this one, this device takes that arrangement. " +
+                        "Turn it on everywhere and the newest edit wins on all of them. " +
+                        "Off, each device keeps its own layout and you can copy one by hand.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked         = followLayouts,
+                onCheckedChange = { viewModel.setFollowLayouts(it) },
             )
         }
 
@@ -577,10 +603,18 @@ fun SettingsScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(6.dp))
-        val eusyncInstalled = remember {
-            runCatching {
-                context.packageManager.getPackageInfo("com.eumeter.eusync", 0)
-            }.isSuccess
+        // RE-CHECKED while the screen is open. A one-shot remember{} meant
+        // installing eusync from this very screen (the "Get eusync" button
+        // below) left it saying "not there" until Settings was reopened.
+        val eusyncInstalled by produceState(
+            runCatching { context.packageManager.getPackageInfo("com.eumeter.eusync", 0) }.isSuccess,
+        ) {
+            while (true) {
+                kotlinx.coroutines.delay(2_000)
+                value = runCatching {
+                    context.packageManager.getPackageInfo("com.eumeter.eusync", 0)
+                }.isSuccess
+            }
         }
         run {
             // Say what IS true for THIS setup — never imply a carrier that

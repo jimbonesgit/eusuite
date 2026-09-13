@@ -60,21 +60,36 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
         // Say what IS true: only claim eusync is carrying the record when its
         // registry actually has a record entry — never imply setup that hasn't
         // happened (the two apps' stories must agree).
-        val eusyncCarrying = remember {
-            runCatching {
-                val f = java.io.File(
-                    System.getenv("XDG_CONFIG_HOME")
-                        ?: (System.getProperty("user.home") + "/.config"),
-                    "eusync/rooms.json",
-                )
-                f.isFile && org.json.JSONArray(f.readText()).let { arr ->
-                    (0 until arr.length()).any {
-                        arr.getJSONObject(it).optString("kind") == "main"
-                    }
+        // RE-CHECKED every few seconds while the screen is open: setting
+        // eusync up for the first time happens with this window sitting
+        // right here, and a remembered "not there" stayed wrong until the
+        // screen was reopened (Jim).
+        fun carryingNow(): Boolean = runCatching {
+            val f = java.io.File(
+                System.getenv("XDG_CONFIG_HOME")
+                    ?: (System.getProperty("user.home") + "/.config"),
+                "eusync/rooms.json",
+            )
+            f.isFile && org.json.JSONArray(f.readText()).let { arr ->
+                (0 until arr.length()).any {
+                    arr.getJSONObject(it).optString("kind") == "main"
                 }
-            }.getOrDefault(false)
+            }
+        }.getOrDefault(false)
+        val eusyncCarrying by androidx.compose.runtime.produceState(carryingNow()) {
+            while (true) {
+                kotlinx.coroutines.delay(3_000)
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { carryingNow() }
+            }
         }
-        val eusyncInstalled = remember { java.io.File("/opt/eusync/bin/eusync").exists() }
+        val eusyncInstalled by androidx.compose.runtime.produceState(
+            java.io.File("/opt/eusync/bin/eusync").exists(),
+        ) {
+            while (true) {
+                kotlinx.coroutines.delay(3_000)
+                value = java.io.File("/opt/eusync/bin/eusync").exists()
+            }
+        }
         Text(
             when {
                 eusyncCarrying ->
@@ -389,6 +404,45 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
             androidx.compose.material3.Switch(
                 checked = launchEusync,
                 onCheckedChange = { on -> Prefs.setLaunchEusync(on); launchEusync = on },
+            )
+        }
+        Spacer(Modifier.height(16.dp))
+        Text("Appearance", style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary)
+        var followLayouts by remember { mutableStateOf(Prefs.followLayouts()) }
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Keep panel layout and colours in step with my other devices", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    "Whenever another of your devices arranges the home screen or a room " +
+                        "more recently than this one, this device takes that arrangement. " +
+                        "Turn it on everywhere and the newest edit wins on all of them. " +
+                        "Off, each device keeps its own layout and you can copy one by hand.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            androidx.compose.material3.Switch(
+                checked = followLayouts,
+                onCheckedChange = { on -> Prefs.setFollowLayouts(on); followLayouts = on },
+            )
+        }
+        Spacer(Modifier.height(16.dp))
+        Text("Notes", style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary)
+        var saveReturns by remember { mutableStateOf(Prefs.saveReturnsBack()) }
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Saving a note goes back to where you were", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    "The phone always does this. Off, Save just saves and you stay in the note.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            androidx.compose.material3.Switch(
+                checked = saveReturns,
+                onCheckedChange = { on -> Prefs.setSaveReturnsBack(on); saveReturns = on },
             )
         }
         Spacer(Modifier.height(16.dp))

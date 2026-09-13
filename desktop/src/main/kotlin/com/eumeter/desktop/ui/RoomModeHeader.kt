@@ -70,6 +70,14 @@ fun RoomModeHeader(
         }.getOrNull()?.let { parseColorOrNull(it) }
     } ?: MaterialTheme.colorScheme.primary
 
+    // Does this room gate recording on a session at all? Absent = yes
+    // (rooms made before the default flipped); the phone reads it the
+    // same way (HomeViewModel.sessionGateOk).
+    val requireSession = remember(room) {
+        runCatching {
+            JSONObject(room?.strOrNull("config") ?: "{}").optBoolean("requireSession", true)
+        }.getOrDefault(true)
+    }
     val paused = session?.lngOrNull("pauseStartedAt") != null
     var confirmDiscard by remember(session?.optString("uid")) { mutableStateOf(false) }
 
@@ -141,7 +149,8 @@ fun RoomModeHeader(
                 }
                 Spacer(Modifier.width(10.dp))
                 Text(
-                    "Nothing records until you start.",
+                    if (requireSession) "Nothing records until you start."
+                    else "Optional here \u2014 entries link to a session only while one runs.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

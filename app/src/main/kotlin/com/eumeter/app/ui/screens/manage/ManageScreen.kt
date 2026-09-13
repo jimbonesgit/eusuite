@@ -2349,6 +2349,17 @@ internal fun MetricTypeFields(
         // ── Start survey: asked when a session begins — preliminary data
         // about that sitting. A real survey: each question's type decides
         // forced choice vs free text (build them in Manage → Surveys).
+        //
+        // ONLY WHEN SESSIONS ARE ON — it fires when a session begins, so
+        // without sessions it has nothing to hang off. And BEHIND A BUTTON
+        // until asked for: a new room's form is long enough without a
+        // survey row and a tag row nobody has decided they want (Jim).
+        var showSurvey by remember { mutableStateOf(false) }
+        var showTags by remember { mutableStateOf(false) }
+        if (state.roomRequireSession && !showSurvey && state.surveyId <= 0L) {
+            TextButton(onClick = { showSurvey = true }) { Text("Add a start survey…") }
+        }
+        if (state.roomRequireSession && (showSurvey || state.surveyId > 0L)) {
         Text(
             text  = "Start survey (optional)",
             style = MaterialTheme.typography.labelMedium,
@@ -2387,14 +2398,20 @@ internal fun MetricTypeFields(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        }
         Spacer(Modifier.height(12.dp))
-        // Tags go anywhere, on anything — rooms included.
-        TagPickerSection(
-            onCreateTag   = onCreateTag,
-            currentTags   = state.tags.ifBlank { null },
-            availableTags = availableTags,
-            onTagsChanged = { onUpdate { copy(tags = it ?: "") } },
-        )
+        // Tags go anywhere, on anything — rooms included; asked for, not
+        // presented.
+        if (!showTags && state.tags.isBlank()) {
+            TextButton(onClick = { showTags = true }) { Text("Add tags…") }
+        } else {
+            TagPickerSection(
+                onCreateTag   = onCreateTag,
+                currentTags   = state.tags.ifBlank { null },
+                availableTags = availableTags,
+                onTagsChanged = { onUpdate { copy(tags = it ?: "") } },
+            )
+        }
         Spacer(Modifier.height(12.dp))
         // Import a shared room DEFINITION from a file — name, colour, prompts;
         // never anyone's data. The file wins over the fields above.

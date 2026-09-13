@@ -119,6 +119,9 @@ class DesktopStore(
         private set
 
     var lastLoadedAt: Long = 0L
+    /** True once this process has appended to its own journal (or created
+     *  it): the tail then ends on a newline by construction. */
+    @Volatile private var tailKnownClean = false
         private set
     var lastSavedAt: Long = 0L
 
@@ -221,6 +224,7 @@ class DesktopStore(
         for (t in tableKeys) {
             tables.getValue(t).clear()
             tables.getValue(t).putAll(fresh.getValue(t))
+            rowCache.remove(t); entriesIndex = null
             nextId[t] = (tables.getValue(t).values.maxOfOrNull {
                 (it.opt("id") as? Number)?.toLong() ?: 0L
             } ?: 0L) + 1
@@ -232,8 +236,41 @@ class DesktopStore(
 
     // ── Queries (UI reads) ───────────────────────────────────────────────
 
+    /**
+     * ONE LIST PER TABLE PER CHANGE. rows() copied the whole table into a
+     * fresh list on every call, and the screens call it from inside
+     * composable bodies — the standing list, the home grid, the metric
+     * lookups — dozens of times per frame on a big record. The copy is now
+     * made once and handed out until the table changes; every write path
+     * drops it. The lists are immutable snapshots, so a caller holding one
+     * across a write simply sees the old rows, exactly as before.
+     */
+    private val rowCache = HashMap<String, List<JSONObject>>()
+
     fun rows(table: String): List<JSONObject> = synchronized(this) {
-        tables[table]?.values?.toList() ?: emptyList()
+        rowCache.getOrPut(table) { tables[table]?.values?.toList() ?: emptyList() }
+    }
+
+    /**
+     * ENTRIES BY METRIC, indexed once per change. The entries table is the
+     * big one (every tap, every note version, every reset — tens of
+     * thousands of rows on a real record), and the note editor, the to-do
+     * pane, the backfill dialog and every autosave each walked ALL of it
+     * to find one metric's rows — on the UI thread, on every open, on
+     * every 2-second autosave. Built lazily from the cached row list and
+     * dropped with it, so it costs one pass per actual change.
+     *
+     * Live rows only (tombstones excluded), which is what every caller
+     * filtered for anyway; [rows] still has everything.
+     */
+    private var entriesIndex: Map<String, List<JSONObject>>? = null
+
+    fun entriesOf(metricUid: String): List<JSONObject> = synchronized(this) {
+        val idx = entriesIndex ?: rows(com.eumeter.desktop.model.T.ENTRIES).asSequence()
+            .filter { it.isNull("deletedAt") || !it.has("deletedAt") }
+            .groupBy { it.optString("metricUid") }
+            .also { entriesIndex = it }
+        idx[metricUid].orEmpty()
     }
 
     fun row(table: String, uid: String): JSONObject? = synchronized(this) {
@@ -291,6 +328,7 @@ class DesktopStore(
             row.put("inRoomOnly", true)
         }
         tables.getValue(table)[row.getString("uid")] = row
+        rowCache.remove(table); if (table == com.eumeter.desktop.model.T.ENTRIES) entriesIndex = null
         dirty.getValue(table) += row.getString("uid")
         save()
         return row
@@ -304,6 +342,7 @@ class DesktopStore(
         copy.put("updatedAt", SyncStamp.now())
         copy.put("writerId", writerId)
         tables.getValue(table)[uid] = copy
+        rowCache.remove(table); if (table == com.eumeter.desktop.model.T.ENTRIES) entriesIndex = null
         dirty.getValue(table) += uid
         save()
         return true
@@ -485,21 +524,27 @@ class DesktopStore(
             }
         }
         if (lines.isNotEmpty()) {
-            journalDir.mkdirs()
+            if (!journalDir.isDirectory) journalDir.mkdirs()
             if (!ownJournal.exists()) {
                 ownJournal.writeText(Journal.headerLine(writerId) + "\n")
+                tailKnownClean = true
             }
             // TAIL GUARD: a crash mid-append leaves a partial last line, and
             // the next append glued onto it — Journal.parse then dropped
             // both that row and the first one written after the crash.
             // Start on a fresh line whenever the file does not end on one.
-            val endsOnNewline = runCatching {
+            // PROBED ONCE: after our own append the tail is known to end on
+            // a newline (every line written here does), so the open/seek/
+            // read is paid on the first save of the process, not on every
+            // keystroke's autosave.
+            val endsOnNewline = tailKnownClean || runCatching {
                 val len = ownJournal.length()
                 if (len == 0L) true else java.io.RandomAccessFile(ownJournal, "r").use { raf ->
                     raf.seek(len - 1); raf.read() == '\n'.code
                 }
             }.getOrDefault(true)
             ownJournal.appendText((if (endsOnNewline) "" else "\n") + lines.toString())
+            tailKnownClean = true
             lastJournalAppendAt = System.currentTimeMillis()
             rollJournalIfLarge()
         }
@@ -754,6 +799,7 @@ class DesktopStore(
             for (t in tableKeys) {
                 val arr = fresh.optJSONArray(t) ?: continue
                 val map = tables.getValue(t)
+                rowCache.remove(t); entriesIndex = null
                 for (i in 0 until arr.length()) {
                     val row = arr.optJSONObject(i) ?: continue
                     val uid = MergeCore.uidOf(row) ?: continue
@@ -778,6 +824,18 @@ class DesktopStore(
 
     /** Reload when the sync client changes the folder under us. Debounced;
      *  reloading our own writes is harmless (LWW keeps the newest). */
+    /** Re-read the folder if anything in it is newer than the last load —
+     *  a stat of the record and its journals, nothing more when quiet. */
+    fun reloadIfChanged() {
+        val since = lastLoadedAt
+        if (since == 0L) return
+        val newest = listOfNotNull(
+            File(folder, "data.json").takeIf { it.isFile }?.lastModified(),
+            journalDir.listFiles()?.filter { it.isFile }?.maxOfOrNull { it.lastModified() },
+        ).maxOrNull() ?: return
+        if (newest > since) load()
+    }
+
     fun startWatching() {
         val thread = Thread({
             runCatching {
@@ -862,6 +920,7 @@ class DesktopStore(
         own.put("roomUid", roomUid)
         own.put("updatedAt", SyncStamp.now())
         tables.getValue("roomLayouts")[key] = own
+        rowCache.remove("roomLayouts")
         dirty.getValue("roomLayouts") += key
         save()
     }
@@ -879,6 +938,7 @@ class DesktopStore(
         own.put("writerId", writerId)
         own.put("updatedAt", SyncStamp.now())
         tables.getValue("layouts")[writerId] = own
+        rowCache.remove("layouts")
         dirty.getValue("layouts") += writerId
         save()
     }
@@ -907,6 +967,7 @@ class DesktopStore(
             .put("panels", org.json.JSONArray())
             .put("panelMetrics", org.json.JSONArray())
         tables.getValue("roomLayouts")[key] = fresh
+        rowCache.remove("roomLayouts")
         dirty.getValue("roomLayouts") += key
         save()
     }
@@ -935,6 +996,7 @@ class DesktopStore(
         copy.put("updatedAt", SyncStamp.now())
         copy.put("writerId", writerId)
         tables.getValue(table)[key] = copy
+        rowCache.remove(table); if (table == com.eumeter.desktop.model.T.ENTRIES) entriesIndex = null
         dirty.getValue(table) += key
         save()
         return true

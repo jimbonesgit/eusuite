@@ -85,9 +85,14 @@ fun main() {
             }
         }
         // Reopen at whatever size it was left at.
+        // Reopen WHERE it was left too, not just how big (Jim).
+        val savedPos = com.eumeter.desktop.store.Prefs.windowPosition()
         val windowState = rememberWindowState(
             width = com.eumeter.desktop.store.Prefs.windowWidth().dp,
             height = com.eumeter.desktop.store.Prefs.windowHeight().dp,
+            position = savedPos?.let { (x, y) ->
+                androidx.compose.ui.window.WindowPosition(x.dp, y.dp)
+            } ?: androidx.compose.ui.window.WindowPosition.PlatformDefault,
         )
         // Persist as it changes, so a crash or a kill still remembers.
         androidx.compose.runtime.LaunchedEffect(windowState) {
@@ -99,12 +104,25 @@ fun main() {
                     )
                 }
         }
+        androidx.compose.runtime.LaunchedEffect(windowState) {
+            androidx.compose.runtime.snapshotFlow { windowState.position }
+                .collect { pos ->
+                    if (pos.isSpecified) {
+                        com.eumeter.desktop.store.Prefs.setWindowPosition(
+                            pos.x.value.toInt(), pos.y.value.toInt(),
+                        )
+                    }
+                }
+        }
         Window(
             // The phone saves on ON_PAUSE; closing the window is the
             // desktop's pause. Flush every open editor BEFORE exiting —
             // exitApplication() does not promise the composition a dispose.
             onCloseRequest = {
                 com.eumeter.desktop.ui.EditorFlush.all()
+                // Preferences are written a beat after they change (off the
+                // UI thread); closing must not lose that beat.
+                com.eumeter.desktop.store.Prefs.flush()
                 exitApplication()
             },
             title = "eumeter",

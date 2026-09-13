@@ -602,6 +602,11 @@ private fun TextCaptureDialog(
     var text by remember { mutableStateOf("") }
     var tags by remember { mutableStateOf("") }
     var showHistory by remember { mutableStateOf(false) }
+    // OPENING IS TYPING. The hue's hex field next door already focuses
+    // itself; this one needed a second click before a word could be
+    // written (Jim). Same rule as the phone's capture overlay.
+    val entryFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { entryFocus.requestFocus() } }
     CaptureSheet(
         title = title,
         onDismiss = onDismiss,
@@ -616,7 +621,7 @@ private fun TextCaptureDialog(
                 OutlinedTextField(
                     value = text, onValueChange = { text = it },
                     label = { Text(label) },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().focusRequester(entryFocus),
                     singleLine = !multiline,
                     minLines = if (multiline) 4 else 1,
                 )

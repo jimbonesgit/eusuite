@@ -276,6 +276,70 @@ object EusyncCall {
     }
 
     /** One attempt at the socket. False when nothing is listening. */
+    /**
+     * "Share this room" — eusync opens on the room's share step. Launches
+     * eusync if it is not running, then waits (briefly) for the listener.
+     * False when there is nobody to ask, so the caller can say so.
+     */
+    fun share(roomName: String): Boolean {
+        if (!available()) {
+            if (!open()) return false
+            val deadline = System.currentTimeMillis() + 10_000L
+            while (!available() && System.currentTimeMillis() < deadline) {
+                runCatching { Thread.sleep(300) }
+            }
+            if (!available()) return false
+        }
+        return runCatching {
+            connect().use { sock ->
+                sock.getOutputStream().apply {
+                    write(("share " + roomName.replace('\n', ' ') + "\n").toByteArray())
+                    flush()
+                }
+            }
+            true
+        }.getOrDefault(false)
+    }
+
+    /** What eusync carries for a room, from its rooms.json — null when the
+     *  room is not carried (not shared) or eusync is not set up. eusync
+     *  names nested rooms by path ("A/B"); a bare name matches its last
+     *  segment. */
+    data class Carry(val name: String, val recipe: String, val hosting: Boolean, val lastSyncAt: Long, val lastSyncNote: String)
+
+    fun carryOf(roomName: String): Carry? = runCatching {
+        val f = File(portFile().parentFile, "rooms.json")
+        if (!f.isFile) return null
+        val arr = org.json.JSONArray(f.readText())
+        val rows = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+            .filter { it.optString("kind", "room") != "main" }
+        val hit = rows.firstOrNull { it.optString("name").equals(roomName, true) }
+            ?: rows.firstOrNull {
+                it.optString("name").substringAfterLast('/')
+                    .equals(roomName.substringAfterLast('/'), true)
+            } ?: return null
+        Carry(
+            name = hit.optString("name"), recipe = hit.optString("recipe"),
+            hosting = hit.optBoolean("hosting"), lastSyncAt = hit.optLong("lastSyncAt"),
+            lastSyncNote = hit.optString("lastSyncNote"),
+        )
+    }.getOrNull()
+
+    fun describe(c: Carry): String {
+        val where = if (c.recipe == "webdav") "your own server" else "Google Drive"
+        val role = if (c.hosting) "you host it" else "you joined it"
+        val ago = if (c.lastSyncAt > 0L) {
+            val mins = (System.currentTimeMillis() - c.lastSyncAt) / 60_000L
+            when {
+                mins < 1 -> "carried just now"
+                mins < 60 -> "carried $mins min ago"
+                mins < 48 * 60 -> "carried ${mins / 60} h ago"
+                else -> "carried ${mins / (60 * 24)} days ago"
+            }
+        } else "not carried yet"
+        return "Shared through eusync on $where \u2014 $role \u00B7 $ago"
+    }
+
     private fun send(thorough: Boolean): Boolean = runCatching {
         connect().use { sock ->
             sock.getOutputStream().apply {

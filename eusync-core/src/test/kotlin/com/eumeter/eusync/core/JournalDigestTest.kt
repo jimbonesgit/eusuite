@@ -7,11 +7,15 @@ import org.junit.Test
 
 class JournalDigestTest {
 
+    /** A journal read from its first byte — an explicit mark of 0, which
+     *  is a genuine first carry and NOT the "no mark at all" case that
+     *  means the file was re-sent whole. */
     private fun digest(lines: List<String>, names: Map<String, String> = emptyMap()): String? =
         JournalDigest.ofBytes(
             listOf("journal/w.jsonl"),
             { lines.joinToString("\n").toByteArray() },
             names,
+            offsets = mapOf("journal/w.jsonl" to 0L),
         )
 
     private fun entry(metricUid: String, deleted: Boolean = false) =
@@ -115,15 +119,59 @@ class JournalDigestTest {
         )
     }
 
-    @Test fun `a path with no offset is a brand-new journal — all of it counts`() {
-        val bytes = (entry("m1") + "\n" + entry("m1") + "\n").toByteArray()
+    /**
+     * THE "172" REGRESSION.
+     *
+     * A metric tapped three or four times was reported as 172 entries. The
+     * journal's agreement had been dropped, which does TWO things at once:
+     * the full walk re-uploads the journal whole, and the digest is left
+     * with no offset. It then counted every line in the re-sent file and
+     * presented a lifetime of records as one sync's work.
+     *
+     * The history is meant to say WHAT CHANGED. With no window there is no
+     * honest count, so it says what actually happened instead — the file
+     * went up again — and never invents a number.
+     */
+    @Test fun `a journal with no offset is named as a re-send, never counted`() {
+        val many = (1..400).joinToString("\n") { entry("m1") }
+        val out = JournalDigest.ofBytes(
+            listOf("journal/w.jsonl"),
+            { many.toByteArray() },
+            mapOf("m1" to "coffee"),
+            offsets = emptyMap(),
+        )
+        assertEquals("1 journal re-sent in full", out)
+        assertTrue("invented a count for an unknown window", !out!!.contains("400"))
+    }
+
+    /** Real changes stay the headline; the re-send is the footnote. */
+    @Test fun `new records are reported ahead of a re-send`() {
+        val fresh = entry("m1") + "\n" + entry("m1") + "\n"
+        val head = entry("old") + "\n"
+        val known = (head + fresh).toByteArray()
+        val out = JournalDigest.ofBytes(
+            listOf("journal/known.jsonl", "journal/lost.jsonl"),
+            { rel -> if (rel == "journal/known.jsonl") known else entry("m1").toByteArray() },
+            mapOf("m1" to "coffee"),
+            offsets = mapOf("journal/known.jsonl" to head.toByteArray().size.toLong()),
+        )!!
+        assertTrue("lost the real changes: $out", out.startsWith("2 for \u201Ccoffee\u201D"))
+        assertTrue("did not mention the re-send: $out", out.contains("re-sent in full"))
+    }
+
+    /** An offset that IS known still reports exactly the run's own window,
+     *  however long the journal behind it is. */
+    @Test fun `a known offset is exact even on a long journal`() {
+        val head = (1..400).joinToString("\n") { entry("old") } + "\n"
+        val tail = entry("m1") + "\n" + entry("m1") + "\n" + entry("m1") + "\n"
+        val bytes = (head + tail).toByteArray()
         val out = JournalDigest.ofBytes(
             listOf("journal/w.jsonl"),
             { bytes },
             mapOf("m1" to "coffee"),
-            offsets = emptyMap(),
+            offsets = mapOf("journal/w.jsonl" to head.toByteArray().size.toLong()),
         )
-        assertEquals("2 for “coffee”", out)
+        assertEquals("3 for \u201Ccoffee\u201D", out)
     }
 
     @Test fun `a non-journal path is ignored`() {
@@ -143,6 +191,7 @@ class JournalDigestTest {
                     .toByteArray()
                 else null
             },
+            offsets = mapOf("journal/a.jsonl" to 0L, "journal/b.jsonl" to 0L),
         )
         assertEquals("1 pulse", out)
     }
@@ -157,5 +206,23 @@ class JournalDigestTest {
     @Test fun `metric names survive a record with no metrics`() {
         assertEquals(emptyMap<String, String>(), JournalDigest.metricNamesFrom("""{"pulses":[]}"""))
         assertEquals(emptyMap<String, String>(), JournalDigest.metricNamesFrom("not json"))
+    }
+}
+
+class StandingNoteDigestTest {
+    /** A standing-note edit is a metricEntries row on a NOTE metric; the
+     *  history must name the note, not bury it as "1 entry". Jim: "I
+     *  edited notes that I don't see it saying changed". */
+    @Test fun `a standing note version is named after its note`() {
+        val names = JournalDigest.metricNamesFrom(
+            """{"metrics":[{"uid":"n1","name":"journal","inputType":"NOTE"}]}""",
+        )
+        val out = JournalDigest.ofBytes(
+            listOf("journal/w.jsonl"),
+            { """{"table":"metricEntries","row":{"uid":"v1","metricUid":"n1","textValue":"hello"}}""".toByteArray() },
+            names,
+            offsets = mapOf("journal/w.jsonl" to 0L),
+        )
+        assertEquals("1 for “journal”", out)
     }
 }

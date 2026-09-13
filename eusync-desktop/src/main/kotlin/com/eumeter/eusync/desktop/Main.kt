@@ -26,6 +26,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
@@ -290,6 +291,12 @@ class SyncManager {
             throw IllegalStateException("stopped syncing — this device was removed$who")
         }
         carryDepth.incrementAndGet()
+        com.eumeter.eusync.core.SyncInterrupt.reset()
+        // EVERY STATUS LINE NAMES ITS SUBJECT, so a run over the record and
+        // two rooms reads as one run with three parts, not one that keeps
+        // restarting — the same rule as the phone's RoomSync.
+        val subject = if (room.kind == "main") "Your record" else "Room \u201C${room.name}\u201D"
+        val progress: (String) -> Unit = { op -> status.value = "$subject \u2014 $op" }
         try {
         val startedAt = System.currentTimeMillis()
         val state = DeskPrefs.loadSyncState(room.key)
@@ -310,9 +317,19 @@ class SyncManager {
                 runCatching { quickExchange(room, state) }.getOrNull()
                     ?.also { DeskPrefs.saveSyncState(room.key, state) }
             } else null
+        // A FULL CHECK EXCHANGES JOURNALS FIRST (same rule as the phone):
+        // what was just written goes in seconds; the walk over a big
+        // record follows at its own pace. Best effort.
+        if (quickResult == null) {
+            progress("sending and fetching recent changes first")
+            runCatching { quickExchange(room, state) }
+                .onSuccess { DeskPrefs.saveSyncState(room.key, state) }
+        }
         val result = quickResult ?: try {
+            progress("comparing every file on both sides")
             MirrorSync(
                 FileTree(File(room.localDir)), endpointFor(room),
+                onProgress = progress,
                 onCheckpoint = { DeskPrefs.saveSyncState(room.key, it) },
             ).sync(
                 state,
@@ -329,6 +346,15 @@ class SyncManager {
                     }
                 },
             )
+        } catch (e: com.eumeter.eusync.core.SyncInterruptedException) {
+            // Stopped at a safe point by the person; every agreement made
+            // so far is checkpointed, so nothing is lost.
+            DeskPrefs.saveSyncState(room.key, state)
+            DeskPrefs.addSyncEvent(
+                room.name, ok = true,
+                note = "stopped by you \u2014 nothing lost; the next run carries on",
+            )
+            throw e
         } catch (e: Exception) {
             // A failure is history too — recorded here so EVERY caller is
             // covered, not just the ones that happen to catch.
@@ -380,7 +406,7 @@ class SyncManager {
             result.note() + " · ${movedBytes / 1_048_576} MB — large transfer, " +
                 "other devices will be slow until it finishes"
         } else result.note()
-        DeskPrefs.putRoom(room.copy(lastSyncNote = note))
+        DeskPrefs.putRoom(room.copy(lastSyncNote = note, lastSyncAt = System.currentTimeMillis()))
         // Every run recorded, not just the latest — a success must never
         // erase the failure before it.
         // EVERY run, fast path included. Hiding the quiet ones made the
@@ -413,7 +439,11 @@ class SyncManager {
      *  thing most people are actually here for with a feature they may
      *  never use. */
     fun syncAll(thorough: Boolean = false, quick: Boolean = false): String {
-        val list = DeskPrefs.rooms().filter { it.localDir.isNotBlank() }
+        // ROOMS FIRST, NEWEST FIRST, THE RECORD LAST — a shared room is
+        // what another person is waiting on; the record only ever serves
+        // this person's other devices. Same order as the phone's worker.
+        val all = DeskPrefs.rooms().filter { it.localDir.isNotBlank() }
+        val list = all.filter { it.kind != "main" }.asReversed() + all.filter { it.kind == "main" }
         if (list.isEmpty()) return "nothing set up to carry yet"
         // COUNT the runs in flight. A press while the heartbeat is carrying
         // queues behind it (syncRoom is serialised), and when the FIRST run
@@ -429,7 +459,9 @@ class SyncManager {
         var hasRecord = false
         var roomsOk = 0
         var roomsTotal = 0
-        list.forEach { room ->
+        var stopped = false
+        for (room in list) {
+            if (stopped) break
             val isRecord = room.kind == "main"
             if (isRecord) hasRecord = true else roomsTotal++
             runCatching { syncRoom(room, thorough, quick) }
@@ -438,9 +470,13 @@ class SyncManager {
                     if (isRecord) recordOk = true else roomsOk++
                 }
                 .onFailure { e ->
-                    if (firstError == null) firstError = "${room.name}: ${e.message}"
+                    // "Stop" means the whole run, not just this surface —
+                    // and it is not an error.
+                    if (e is com.eumeter.eusync.core.SyncInterruptedException) stopped = true
+                    else if (firstError == null) firstError = "${room.name}: ${e.message}"
                 }
         }
+        if (stopped) return "stopped by you \u2014 the next run carries on"
         if (ok != list.size) sawError = true
         carryDepth.decrementAndGet()
         if (activeRuns.decrementAndGet() == 0) {
@@ -462,6 +498,20 @@ class SyncManager {
         return File(DeskPrefs.roomsDir(), clean).apply { mkdirs() }
     }
 
+    /** Drive's 404 for an unauthorised folder, said in words that name the
+     *  real situation: the room exists, this account just isn't in it yet. */
+    fun driveJoinBlocked(e: Throwable): String {
+        val raw = e.message.orEmpty()
+        return if (raw.contains("404")) {
+            "eusync couldn't open that room on Drive. Being given access isn't " +
+                "enough on its own \u2014 open the room's Drive link once in your " +
+                "browser, with the same Google account eusync uses, then join again. " +
+                "Check too that the host really shared it with this account."
+        } else {
+            raw.ifBlank { "Couldn't open that room on Drive." }
+        }
+    }
+
     fun join(payload: InviteCodec.Payload, yourName: String = "") {
         val room = when (payload.recipe) {
             "webdav" -> {
@@ -481,8 +531,28 @@ class SyncManager {
             else -> {
                 val folderId = payload.folderId
                     ?: throw IllegalStateException("Invite has no folder id.")
-                val meta = driveRest().getMeta(folderId)
+                // drive.file means "files this app created" — a room folder
+                // the HOST's eusync made is invisible until this Google
+                // account has pointed at it once in Drive's own chooser.
+                // Drive reports that as a bare 404 (the same answer it gives
+                // for a folder that isn't there at all), which read as "the
+                // room is gone" and taught nobody anything.
+                val meta = runCatching { driveRest().getMeta(folderId) }.getOrElse { e ->
+                    throw IllegalStateException(driveJoinBlocked(e), e)
+                }
                 val name = payload.name.ifBlank { meta.name }
+                // The silent half of the same problem: files.list does not
+                // refuse an unauthorised folder, it returns NOTHING — so a
+                // room could join cleanly and then sync empty forever.
+                val entries = runCatching { driveRest().listChildren(folderId) }
+                    .getOrElse { e -> throw IllegalStateException(driveJoinBlocked(e), e) }
+                if (entries.isEmpty()) {
+                    throw IllegalStateException(
+                        "\u201C$name\u201D opened, but eusync can't see anything " +
+                            "inside it. Either the host hasn't synced the room yet, " +
+                            "or this Google account hasn't been let into it.",
+                    )
+                }
                 DeskPrefs.Room(
                     key = folderId, name = name, recipe = "gdrive",
                     endpoint = JSONObject().put("folderId", folderId),
@@ -565,29 +635,57 @@ class SyncManager {
             ?: throw IllegalStateException("Sharing in place needs the record carried on Drive.")
         val rest = driveRest()
         val recordId = main.endpoint.optString("folderId")
-        // Rooms nest: walk the PATH ("A/B" = rooms/A/rooms/B).
-        var cursor = rest.listChildren(recordId)
-            .firstOrNull { it.isFolder && it.name == "rooms" }
-            ?: throw IllegalStateException(
-                "No rooms folder on Drive yet — run one record sync first.")
         fun sanitize(s: String) = s.replace(Regex("[\\/:*?\"<>|]"), " ")
             .replace(Regex("\\s+"), " ").trim().ifBlank { "room" }
-        var target: com.eumeter.eusync.core.DriveRest.RemoteFile? = null
-        roomName.split('/').filter { it.isNotBlank() }.forEachIndexed { i, seg ->
-            if (i > 0) {
-                cursor = rest.listChildren(cursor.id)
-                    .firstOrNull { it.isFolder && it.name == "rooms" }
-                    ?: throw IllegalStateException(
-                        "\u201C$roomName\u201D isn't on Drive yet — sync your record once, then share.")
+        val segments = roomName.split('/').filter { it.isNotBlank() }
+        // Rooms nest: walk the PATH ("A/B" = rooms/A/rooms/B). Null = not
+        // on Drive yet, which is a WAIT, not an error.
+        fun findOnDrive(): com.eumeter.eusync.core.DriveRest.RemoteFile? {
+            var cursor = rest.listChildren(recordId)
+                .firstOrNull { it.isFolder && it.name == "rooms" } ?: return null
+            var target: com.eumeter.eusync.core.DriveRest.RemoteFile? = null
+            segments.forEachIndexed { i, seg ->
+                if (i > 0) {
+                    cursor = rest.listChildren(cursor.id)
+                        .firstOrNull { it.isFolder && it.name == "rooms" } ?: return null
+                }
+                target = rest.listChildren(cursor.id)
+                    .firstOrNull { it.isFolder && it.name == sanitize(seg) } ?: return null
+                cursor = target!!
             }
-            target = rest.listChildren(cursor.id)
-                .firstOrNull { it.isFolder && it.name == sanitize(seg) }
-                ?: throw IllegalStateException(
-                    "\u201C$roomName\u201D isn't on Drive yet — sync your record once, then share.")
-            cursor = target!!
+            return target
         }
-        val resolved = target ?: throw IllegalStateException(
-            "\u201C$roomName\u201D isn't on Drive yet — sync your record once, then share.")
+        var found = findOnDrive()
+        // NOT THERE YET IS NOT A FAILURE (same rule as the phone): a run in
+        // flight is probably creating this very folder, so wait for it; if
+        // the folder still isn't there, carry it up ourselves; only then
+        // say anything, and in plain words.
+        if (found == null && carryDepth.get() > 0) {
+            status.value = "Waiting for the sync in progress to finish before sharing\u2026"
+            var waited = 0L
+            while (carryDepth.get() > 0 && waited < 5 * 60_000L) {
+                Thread.sleep(2_000); waited += 2_000
+            }
+            found = findOnDrive()
+        }
+        if (found == null && main.localDir.isNotBlank()) {
+            status.value = "Putting \u201C$roomName\u201D on Drive first\u2026"
+            val rel = "rooms/" + segments.joinToString("/rooms/") { sanitize(it) }
+            runCatching {
+                synchronized(syncLock) {
+                    val state = DeskPrefs.loadSyncState(main.key)
+                    MirrorSync(
+                        FileTree(File(main.localDir)), endpointFor(main),
+                        onCheckpoint = { DeskPrefs.saveSyncState(main.key, it) },
+                    ).syncOnePath(state, "$rel/data.json")
+                    DeskPrefs.saveSyncState(main.key, state)
+                }
+            }
+            found = findOnDrive()
+        }
+        val resolved = found ?: throw IllegalStateException(
+            "\u201C$roomName\u201D hasn't reached Drive yet. Run a Full check on your " +
+                "record, then share it again.")
         val room = DeskPrefs.Room(
             key = resolved.id, name = roomName, recipe = "gdrive",
             endpoint = JSONObject().put("folderId", resolved.id),
@@ -685,7 +783,11 @@ private fun askSync(quick: Boolean) {
 }
 
 /** What a line arriving on the instance socket asks this process to do. */
-internal enum class InstanceCommand { SHOW_WINDOW, SYNC_QUICK, SYNC_FULL, PING, STATUS }
+internal enum class InstanceCommand { SHOW_WINDOW, SYNC_QUICK, SYNC_FULL, PING, STATUS, SHARE }
+
+/** eumeter's "Share with eusync…" named a room: "share <name>" over the
+ *  socket. The window picks it up and lands on that room's share step. */
+internal val shareRequests = MutableStateFlow<String?>(null)
 
 /** Is a carry in flight right now? Counted by [SyncManager.syncRoom] and
  *  syncAll, read by the socket thread to answer STATUS — so eumeter's sync
@@ -716,7 +818,8 @@ internal fun parseInstanceCommand(line: String?): InstanceCommand =
         "ping" -> InstanceCommand.PING
         // "Are you carrying right now?" — answered with a line back.
         "status" -> InstanceCommand.STATUS
-        else -> InstanceCommand.SHOW_WINDOW
+        else -> if (line?.trim()?.startsWith("share ") == true) InstanceCommand.SHARE
+        else InstanceCommand.SHOW_WINDOW
     }
 
 fun main(args: Array<String>) {
@@ -791,6 +894,10 @@ fun main(args: Array<String>) {
                         sock.soTimeout = 500
                         val line = sock.getInputStream().bufferedReader().readLine()
                         when (parseInstanceCommand(line)) {
+                            InstanceCommand.SHARE -> {
+                                shareRequests.value = line!!.trim().removePrefix("share ").trim()
+                                showWindowRequests.value += 1
+                            }
                             InstanceCommand.SYNC_QUICK ->
                                 askSync(quick = true)
                             InstanceCommand.SYNC_FULL ->
@@ -869,6 +976,27 @@ private fun watchSignature(dir: File): Long {
         if (depth > 12) return
         (d.listFiles() ?: return).sortedBy { it.name }.forEach { f ->
             if (f.isDirectory) { sig = sig * 31 + f.name.hashCode(); walkCabinets(f, depth + 1) } else mix(f)
+        }
+    }
+    return sig
+}
+
+/**
+ * The filing cabinets' own files, SEPARATELY and SELDOM. A note edit lands
+ * in the journal, which [watchSignature] already sees; what only this walk
+ * sees is an imported vault's own files deep in cabinets/. That walk is a
+ * stat of every file in every cabinet — thousands, for a big vault — and
+ * it ran every 20 seconds, which is exactly the "huge cabinet bogs down the
+ * experience" cost (Jim). Its own signature, checked every few minutes.
+ */
+private fun cabinetSignature(dir: File): Long {
+    var sig = 0L
+    fun walkCabinets(d: File, depth: Int) {
+        if (depth > 12) return
+        (d.listFiles() ?: return).sortedBy { it.name }.forEach { f ->
+            sig = sig * 31 + f.name.hashCode()
+            if (f.isDirectory) walkCabinets(f, depth + 1)
+            else { sig = sig * 31 + f.lastModified(); sig = sig * 31 + f.length() }
         }
     }
     walkCabinets(File(dir, "cabinets"), 0)
@@ -976,14 +1104,24 @@ private fun runApp(args: Array<String>) = application {
     LaunchedEffect(Unit) {
         val lastSeen = mutableMapOf<String, Long>()
         var pendingSince = 0L
+        var tick = 0
         while (true) {
             delay(20_000L)
+            tick++
+            if (DeskPrefs.paused) continue
             var changed = false
+            // The cabinet walk only every 15th tick (five minutes).
+            val withCabinets = tick % 15 == 0
             for (room in DeskPrefs.rooms()) {
                 if (room.localDir.isBlank()) continue
                 val sig = watchSignature(File(room.localDir))
                 val prev = lastSeen.put(room.key, sig)
                 if (prev != null && prev != sig) changed = true
+                if (withCabinets) {
+                    val cab = cabinetSignature(File(room.localDir))
+                    val prevCab = lastSeen.put(room.key + ":cabinets", cab)
+                    if (prevCab != null && prevCab != cab) changed = true
+                }
             }
             if (changed && pendingSince == 0L) pendingSince = System.currentTimeMillis()
             if (pendingSince != 0L && System.currentTimeMillis() - pendingSince > 60_000L) {
@@ -1010,6 +1148,7 @@ private fun runApp(args: Array<String>) = application {
     LaunchedEffect(Unit) {
         while (true) {
             delay(DeskPrefs.syncIntervalMin.coerceAtLeast(1) * 60_000L)
+            if (DeskPrefs.paused) continue
             val walkDue = DeskPrefs.rooms().any {
                 it.localDir.isNotBlank() &&
                     com.eumeter.eusync.core.WalkSchedule.due(DeskPrefs.lastFullWalkAt(it.key))
@@ -1347,11 +1486,23 @@ private fun EusyncWindow(manager: SyncManager) {
     val error by manager.error.collectAsState()
     var showJoin by remember { mutableStateOf(false) }
     var showHost by remember { mutableStateOf(false) }
+    /** The room eumeter asked us to share — lands on its confirm step. */
+    var hostPick by remember { mutableStateOf<String?>(null) }
     var showServerForm by remember { mutableStateOf(false) }
     var davPrefillName by remember { mutableStateOf("") }
     var davYourName by remember { mutableStateOf("") }
     var nameFor by remember { mutableStateOf<DeskPrefs.Room?>(null) }
     var inviteFor by remember { mutableStateOf<DeskPrefs.Room?>(null) }
+    val shareAsked by shareRequests.collectAsState()
+    LaunchedEffect(shareAsked) {
+        val name = shareAsked ?: return@LaunchedEffect
+        shareRequests.value = null
+        fun same(a: String, b: String) = a.equals(b, true) ||
+            a.substringAfterLast('/').equals(b.substringAfterLast('/'), true)
+        val already = DeskPrefs.rooms().firstOrNull { it.kind != "main" && same(it.name, name) }
+        if (already != null) inviteFor = already
+        else { hostPick = name; showHost = true }
+    }
     var skippedWelcome by remember { mutableStateOf(false) }
     var newHomePath by remember { mutableStateOf<String?>(null) }
     var recordWizard by remember { mutableStateOf(0) } // 0 off · 1 local · 2 dest
@@ -1659,7 +1810,17 @@ private fun EusyncWindow(manager: SyncManager) {
             }.getOrNull().orEmpty().filter { it.lowercase() !in shared }
         }
         var yourName by remember { mutableStateOf(DeskPrefs.defaultUserName ?: "") }
-        var picked by remember { mutableStateOf<String?>(null) }
+        // Handed a room by eumeter: land on its confirm step directly.
+        var picked by remember {
+            mutableStateOf(
+                hostPick?.let { want ->
+                    candidates.firstOrNull {
+                        it.equals(want, true) ||
+                            it.substringAfterLast('/').equals(want.substringAfterLast('/'), true)
+                    }
+                }.also { hostPick = null },
+            )
+        }
         var saveAsDefault by remember { mutableStateOf(true) }
         val hadDefault = remember { !DeskPrefs.defaultUserName.isNullOrBlank() }
         val leavesPersonal = remember(picked) {
@@ -1886,18 +2047,40 @@ private fun EusyncWindow(manager: SyncManager) {
                     }
                     Text(
                         if (room.recipe == "webdav") {
-                            "This code doesn't expire and it CARRIES access — treat it " +
-                                "like a key, not a link. Send it privately, and change " +
-                                "the server password/token to revoke every code you've " +
-                                "handed out."
+                            "This invite doesn't expire and it CARRIES access — treat " +
+                                "it like a key, not a link. Send it privately, and " +
+                                "change the server password/token to revoke every one " +
+                                "you've handed out."
                         } else {
-                            "This code doesn't expire, but it opens nothing by itself: " +
-                                "it only names the room. Drive permissions decide who " +
-                                "gets in — manage them from the phone's Access card."
+                            "This invite doesn't expire, but it opens nothing by " +
+                                "itself: it only names the room. Drive permissions " +
+                                "decide who gets in — manage them from the phone's " +
+                                "Access card.\n\nWhoever you send it to taps the room " +
+                                "once in Google's own chooser to finish joining; " +
+                                "Google requires that and an invite can't do it for " +
+                                "them."
                         },
                         style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
                     )
-                    OutlinedTextField(code, {}, readOnly = true, modifier = Modifier.fillMaxWidth())
+                    // SEND THIS, not the bare code: it names the room, keeps
+                    // the code intact for pasting or scanning, and carries
+                    // the Drive link — which is the part a non-technical
+                    // recipient actually knows what to do with.
+                    val message = remember(code, room.name, room.recipe) {
+                        InviteCodec.shareMessage(room.name, code, room.recipe, DeskPrefs.joinPage)
+                    }
+                    OutlinedTextField(
+                        message, {}, readOnly = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Send this") },
+                    )
+                    TextButton(onClick = {
+                        runCatching {
+                            java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(
+                                java.awt.datatransfer.StringSelection(message), null,
+                            )
+                        }
+                    }) { Text("Copy invite") }
                 }
             },
             confirmButton = { TextButton(onClick = { inviteFor = null }) { Text("Done") } },
@@ -1925,6 +2108,8 @@ private fun MainView(
     var settingsOpen by remember { mutableStateOf(false) }
     var historyOpen by remember { mutableStateOf(false) }
     var conflictsOpen by remember { mutableStateOf(false) }
+    val kind by manager.kind.collectAsState()
+    var paused by remember { mutableStateOf(DeskPrefs.paused) }
     val mainEntry = rooms.firstOrNull { it.kind == "main" }
 
     // ── Conflicts, scanned from the FOLDERS ──────────────────────────────
@@ -2084,12 +2269,37 @@ private fun MainView(
             SelectionContainer {
                 Text(status, style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted)
             }
+            // STOP THIS RUN — at its next safe point, losing nothing. The
+            // only "stop" before this was "stop carrying", far too strong.
+            if (kind == TrayKind.SYNCING) {
+                TextButton(onClick = { com.eumeter.eusync.core.SyncInterrupt.request() }) {
+                    Text(
+                        if (com.eumeter.eusync.core.SyncInterrupt.isRequested) "Stopping\u2026" else "Stop",
+                        style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
+                    )
+                }
+            }
         }
         error?.let {
+            // Neutral, not red: what lands here is usually "no network
+            // right now", and red on a dark ground read as an alarm.
             SelectionContainer {
-                Text(it, color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall)
+                Text(it, color = Eu.OnSurfaceWarm, style = MaterialTheme.typography.bodySmall)
             }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    if (paused) "Paused \u2014 nothing runs on its own" else "Runs on its own",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Text(
+                    if (paused) "The watcher and the timer are off until you switch this back on. The buttons still work."
+                    else "Carries changes as eumeter saves them, and checks in on a timer.",
+                    style = MaterialTheme.typography.labelSmall, color = Eu.OnSurfaceMuted,
+                )
+            }
+            Switch(checked = !paused, onCheckedChange = { paused = !it; DeskPrefs.paused = !it })
         }
 
         Text("Your record", style = MaterialTheme.typography.titleMedium,

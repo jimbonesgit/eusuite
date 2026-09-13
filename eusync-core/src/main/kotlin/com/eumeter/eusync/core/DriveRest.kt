@@ -238,29 +238,84 @@ class DriveRest(
         return bytes
     }
 
-    fun uploadNew(parentId: String, name: String, bytes: ByteArray): String {
+    /**
+     * ASK DRIVE WHAT IT ACTUALLY STORED, never assume it stored ours.
+     *
+     * Both uploads request md5Checksum alongside the id, and the [Endpoint]
+     * adapter records THAT as the agreement rather than a hash of the bytes
+     * it happened to send. The difference is the whole of the stuck-journal
+     * bug (2026-09-11):
+     *
+     * A PATCH goes out and Drive commits it, but the response is lost —
+     * a tunnel, a wifi-to-cellular handoff, Doze killing the socket. The
+     * retry loop in [request] sends it again, and by then eumeter has
+     * appended another row, so the second attempt carries different bytes.
+     * eusync then wrote down the md5 of whichever attempt it believed won
+     * while Drive held the other, and `existing.sig != known.remoteSig` was
+     * true from that moment ON FOREVER: every quick push declined, and the
+     * journal only ever came unstuck if a full walk happened to run.
+     *
+     * It selected for the biggest file — the longest-running metric on the
+     * longest-running device — because the window is the upload's duration,
+     * which is exactly the opposite of where you want a race (Jim: "this
+     * is far from an old metric or device... the 'safest' seeming metric").
+     *
+     * Taking the checksum from the response closes it at the source: the
+     * agreement now records what the server HAS, so a lost response leaves
+     * the two sides agreeing about the retry's bytes instead of disagreeing
+     * about which attempt counted. Costs nothing — both calls already asked
+     * for a fields list, and md5Checksum is one more name in it.
+     *
+     * Null when Drive does not report one (it omits md5Checksum for Docs
+     * and some shortcuts). Null means "no agreement recorded", which is the
+     * safe direction — the next walk reconciles properly rather than
+     * trusting a number we invented.
+     */
+    fun uploadNew(parentId: String, name: String, bytes: ByteArray): Pair<String, String?> {
         val boundary = "eusync-${System.nanoTime()}"
         val meta = JSONObject().put("name", name).put("parents", JSONArray().put(parentId))
         val body = buildMultipart(boundary, meta, bytes)
         val o = expectJson(
             request(
-                "POST", "$UPLOAD/files?uploadType=multipart&fields=id",
+                "POST", "$UPLOAD/files?uploadType=multipart&fields=${enc("id,md5Checksum")}",
                 body, "multipart/related; boundary=$boundary",
             ),
             "upload $name",
         )
-        return o.getString("id")
+        val id = o.getString("id")
+        return id to (o.optString("md5Checksum").takeIf { it.isNotBlank() } ?: askChecksum(id))
     }
 
-    fun uploadUpdate(fileId: String, bytes: ByteArray) {
-        expectJson(
+    /** The new checksum AS DRIVE REPORTS IT — see [uploadNew]. */
+    fun uploadUpdate(fileId: String, bytes: ByteArray): String? {
+        val o = expectJson(
             request(
-                "PATCH", "$UPLOAD/files/${enc(fileId)}?uploadType=media&fields=id",
+                "PATCH",
+                "$UPLOAD/files/${enc(fileId)}?uploadType=media&fields=${enc("id,md5Checksum")}",
                 bytes, "application/octet-stream",
             ),
             "update file",
         )
+        return o.optString("md5Checksum").takeIf { it.isNotBlank() }
+            ?: askChecksum(fileId)
     }
+
+    /**
+     * One extra GET for the checksum, when the upload response omitted it.
+     *
+     * The same shape as the WebDAV client's fallback (an ETag, else a fresh
+     * stat). Without it, a response with no md5Checksum would record an
+     * empty agreement, and an empty agreement never matches the real
+     * checksum the next listing returns — so that file would decline on
+     * EVERY quick push, which is the stall this whole change exists to
+     * remove, just arrived at from the other side.
+     *
+     * Best-effort: null on any failure, and null simply means no agreement
+     * was recorded, which the next full walk settles properly. A summary of
+     * the upload must never be able to fail the upload.
+     */
+    private fun askChecksum(fileId: String): String? =
+        runCatching { getMeta(fileId).md5 }.getOrNull()
 
     fun createFolder(parentId: String, name: String): String {
         val meta = JSONObject()
@@ -416,13 +471,14 @@ class DriveEndpoint(
 
     override fun download(ref: String): ByteArray = rest.download(ref)
 
+    // THE SERVER'S CHECKSUM, not ours — see DriveRest.uploadNew. Falling
+    // back to a local hash here would reintroduce exactly the disagreement
+    // this fixes, so a Drive that reports nothing records nothing.
     override fun uploadNew(dirRef: String, name: String, bytes: ByteArray): Pair<String, String?> =
-        rest.uploadNew(dirRef, name, bytes) to Digest.md5(bytes)
+        rest.uploadNew(dirRef, name, bytes)
 
-    override fun uploadUpdate(ref: String, bytes: ByteArray): String? {
+    override fun uploadUpdate(ref: String, bytes: ByteArray): String? =
         rest.uploadUpdate(ref, bytes)
-        return Digest.md5(bytes)
-    }
 
     override fun createDir(parentRef: String, name: String): String =
         // Find-first: creating blindly is how duplicates are born on Drive.

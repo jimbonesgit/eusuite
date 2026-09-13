@@ -72,6 +72,7 @@ class BackupUseCase @Inject constructor(
     private val surveyDao: SurveyDao,
     private val drawerDao: com.eumeter.app.data.local.dao.DrawerDao,
     private val repairCabinets: RepairCabinetsUseCase,
+    private val roomLayouts: RoomLayoutUseCase,
     private val goalExprHistoryDao: com.eumeter.app.data.local.dao.GoalExprHistoryDao,
     private val syncDao: com.eumeter.app.data.local.dao.SyncDao,
     private val syncIngest: SyncIngestUseCase,
@@ -300,7 +301,7 @@ class BackupUseCase @Inject constructor(
             hues = hueDao.getAllForBackup(),
             metrics = metricDao.getAllForBackup(),
             entries = metricEntryDao.getAllForBackup(),
-            tags = tagDao.observeAll().first(),
+            tags = tagDao.getAllForBackup(),
             annotations = annotationDao.getAllForBackup(),
             goalHistoryM = goalExprHistoryDao.getAllMetricHistoryForBackup(),
             goalHistoryP = goalExprHistoryDao.getAllPanelHistoryForBackup(),
@@ -461,9 +462,16 @@ class BackupUseCase @Inject constructor(
                 } + "|" + fpJoins.joinToString { "${it.panelId},${it.metricId},${it.position}" },
             ),
         ).append('\n')
-        val fpTags = tagDao.observeAll().first()
+        // TOMBSTONES INCLUDED, here and at both export sites. The live-only
+        // query hid every deletion from the record: the tag simply vanished
+        // from the export, the merge kept the other device's still-live row
+        // (missing means keep), and the tag came back — "a deleted tag on
+        // one device wasn't deleted on the other" (Jim). The fingerprint
+        // has to move on a delete too, or the quick push never notices.
+        val fpTags = tagDao.getAllForBackup()
         sb.append("tags=").append(fpTags.size).append(':')
-            .append(fpTags.maxOfOrNull { it.id } ?: 0L).append('\n')
+            .append(fpTags.maxOfOrNull { it.id } ?: 0L).append(':')
+            .append(fpTags.maxOfOrNull { it.updatedAt } ?: 0L).append('\n')
         sb.append("name=").append(settings.deviceNameUpdatedAt.first()).append('\n')
         fun meta(f: DocumentFile) =
             "${f.name}:${runCatching { f.length() }.getOrDefault(-1L)}:" +
@@ -628,6 +636,9 @@ class BackupUseCase @Inject constructor(
                         // what arrived, like room doors.
                         runCatching { repairCabinets(newDrawerIds = r.newDrawerIds) }
                         runCatching { repairArchiveInvariant() }
+                        // Layout following (Settings → Appearance): adopt a
+                        // newer arrangement from another of your devices.
+                        runCatching { roomLayouts.followNewest() }
                         // Screens that hold text stable (the note editor) get
                         // an explicit nudge; everything Room-observed refreshes
                         // by itself.
@@ -1799,7 +1810,7 @@ class BackupUseCase @Inject constructor(
         val hues         = hueDao.getAllForBackup()
         val metrics      = metricDao.getAllForBackup()
         val entries      = metricEntryDao.getAllForBackup()
-        val tags         = tagDao.observeAll().first()
+        val tags         = tagDao.getAllForBackup()
         val annotations  = annotationDao.getAllForBackup()
         val goalHistoryM = goalExprHistoryDao.getAllMetricHistoryForBackup()
         val goalHistoryP = goalExprHistoryDao.getAllPanelHistoryForBackup()

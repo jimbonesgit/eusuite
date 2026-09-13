@@ -47,6 +47,34 @@ class SettingsDataStore @Inject constructor(
 
     private val isDarkThemeKey = booleanPreferencesKey("is_dark_theme")
 
+    // ── Layout following ─────────────────────────────────────────────────
+    // Off by default: layouts are offered, never imposed (SYNC_ENGINE_SPEC
+    // §7). On, this device adopts the newest arrangement any of YOUR OTHER
+    // devices has written — home grid and rooms alike — whenever it is newer
+    // than this device's own and actually different (LayoutFingerprint).
+    // Colours ride in displayConfig, so they follow too.
+    private val followLayoutsKey = booleanPreferencesKey("follow_layouts")
+    private val followedLayoutSigsKey = stringPreferencesKey("followed_layout_sigs")
+
+    val followLayouts: Flow<Boolean> = context.dataStore.data
+        .map { prefs -> prefs[followLayoutsKey] ?: false }
+
+    suspend fun setFollowLayouts(on: Boolean) {
+        context.dataStore.edit { it[followLayoutsKey] = on }
+    }
+
+    /** surface ("home" or a room uid) → fingerprint last adopted there. */
+    val followedLayoutSigs: Flow<String> = context.dataStore.data
+        .map { prefs -> prefs[followedLayoutSigsKey] ?: "{}" }
+
+    suspend fun setFollowedLayoutSig(surface: String, sig: String) {
+        context.dataStore.edit { prefs ->
+            val o = runCatching { org.json.JSONObject(prefs[followedLayoutSigsKey] ?: "{}") }
+                .getOrDefault(org.json.JSONObject())
+            prefs[followedLayoutSigsKey] = o.put(surface, sig).toString()
+        }
+    }
+
     val isDarkTheme: Flow<Boolean> = context.dataStore.data
         .map { prefs -> prefs[isDarkThemeKey] ?: true }
 

@@ -9,6 +9,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -87,9 +88,24 @@ class MainActivity : ComponentActivity() {
             intent.getStringExtra("eusync_folder_hint")?.let { store.pendingFolderHint = it }
             intent.getStringExtra("eusync_drive_name")?.let { store.pendingDriveName = it }
         }
+        intent?.getStringExtra("eusync_share_room_name")?.let { store.pendingShareName = it }
+        takeInviteLink(intent, store)
         EusyncWorker.schedule(this)
-        // Opening the app is its own trigger: a full pass, once.
-        EusyncWorker.scheduleOnOpen(this)
+        // OPENING THE APP TRIGGERS NOTHING. It used to enqueue a full pass
+        // ("opening is its own trigger"), and that one line is what made
+        // eusync unusable to open: the walk was already queued before the
+        // screen drew, so Quick sync — and Full check, and simply LOOKING
+        // at the history — all queued behind a reconciliation nobody asked
+        // for. Backing out and reopening enqueued another (KEEP only
+        // dedupes against one still in flight), which is the "it started a
+        // background check again the instant it finished" (Jim).
+        //
+        // Nothing is lost by not syncing here. The 15-minute quick pass
+        // carries every real change on its own, the night-gated backstop
+        // (WalkSchedule) reconciles, and the two buttons on this screen do
+        // exactly what they say the moment they are pressed. Opening an app
+        // to SEE something must never cost minutes of work the person did
+        // not ask for.
 
         // THE ONE THING EUSYNC NEEDS A PERMISSION FOR: being able to say
         // "syncing has stopped and needs you". This app is supposed to be
@@ -142,17 +158,49 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/** A tapped invite link (eumeter://join#CODE, or the join page's URL with
+ *  the code in its fragment) → the join step, prefilled. The code can be
+ *  in the fragment or a `code` query parameter; whatever is found goes
+ *  through [InviteCodec.decode], which finds the token wherever it sits. */
+internal fun takeInviteLink(intent: Intent?, store: EusyncStore) {
+    val data = intent?.data ?: return
+    if (intent.action != Intent.ACTION_VIEW) return
+    val raw = data.fragment?.takeIf { it.isNotBlank() }
+        ?: runCatching { data.getQueryParameter("code") }.getOrNull()
+        ?: data.toString()
+    val decoded = runCatching { java.net.URLDecoder.decode(raw, "UTF-8") }.getOrDefault(raw)
+    if (InviteCodec.decode(decoded) != null) store.pendingInviteCode = decoded
+}
+
 /** The exception chain, verbatim — diagnosis needs the real failure, not a
  *  paraphrase. */
 internal fun errorChain(e: Throwable): String {
     val parts = mutableListOf<String>()
     var cur: Throwable? = e
     while (cur != null && parts.size < 4) {
-        parts += "${cur.javaClass.simpleName}: ${cur.message ?: "(no message)"}"
+        // A message WRITTEN FOR A PERSON needs no class in front of it.
+        // "IllegalStateException: Sign in with Google first." reads as a
+        // crash (a user reported exactly that); the sentence alone reads
+        // as what it is. Anything else keeps its class — that is the
+        // diagnosis a bug report needs.
+        val human = cur is IllegalStateException ||
+            cur is com.eumeter.eusync.core.SyncInterruptedException
+        parts += if (human && !cur.message.isNullOrBlank()) cur.message!!
+        else "${cur.javaClass.simpleName}: ${cur.message ?: "(no message)"}"
         cur = cur.cause?.takeIf { it !== cur }
     }
     return parts.joinToString(" \u2190 ")
 }
+
+/** A Drive join paused at the confirm step, holding everything needed to
+ *  finish it the moment the user taps the room.
+ *
+ *  No token here: Play Services draws the picker and authorises in the same
+ *  step, so the pick IS the grant and there is nothing to pre-fetch. */
+internal data class PickerJoin(
+    val payload: InviteCodec.Payload,
+    val yourName: String,
+)
 
 private fun sanitizeDirName(name: String): String = name
     .replace(Regex("[\\\\/:*?\"<>|]"), " ")
@@ -167,12 +215,43 @@ private fun EusyncApp(store: EusyncStore) {
     var account by remember {
         mutableStateOf(GoogleSignIn.getLastSignedInAccount(context)?.account)
     }
+    // RE-READ ON EVERY RETURN TO THE SCREEN. This used to be captured once,
+    // at first composition, and updated only by our own sign-in button —
+    // so an account that arrived any other way (Play Services finishing
+    // after the screen drew, a sign-in in another activity, the phone
+    // restoring its accounts) left the screen convinced nobody was signed
+    // in, and "Sign in with Google first" kept appearing to a user who
+    // had just done exactly that.
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, ev ->
+            if (ev == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                account = GoogleSignIn.getLastSignedInAccount(context)?.account
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
+    /** The account as Play Services knows it RIGHT NOW — the remembered
+     *  value first, and a fresh look when that is empty, so a check never
+     *  refuses an account that is actually there. */
+    fun currentAccount(): Account? = account
+        ?: GoogleSignIn.getLastSignedInAccount(context)?.account?.also { account = it }
     var rooms by remember { mutableStateOf(store.rooms()) }
+    var pausedState by remember { mutableStateOf(store.paused) }
+    /** eumeter's "Share with eusync…" handed us a room name — see HomeScreen. */
+    var sharePrefill by remember { mutableStateOf(store.pendingShareName) }
+    /** A tapped invite link — the join step opens with it filled in. */
+    var joinPrefill by remember { mutableStateOf(store.pendingInviteCode) }
     var baseFolder by remember { mutableStateOf(store.baseFolderUri) }
     var openRoomKey by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var pendingAfterConsent by remember { mutableStateOf<(() -> Unit)?>(null) }
+    /** A Drive join waiting on the one thing a link can't carry: the user
+     *  confirming the folder in Google's chooser, which is what authorises
+     *  this app for it. Null whenever no join is mid-flight. */
+    var pickerFor by remember { mutableStateOf<PickerJoin?>(null) }
 
     fun refresh() {
         rooms = store.rooms()
@@ -193,7 +272,8 @@ private fun EusyncApp(store: EusyncStore) {
             secret = room.endpoint.optString("secret").takeIf { it.isNotBlank() },
         )
         else -> {
-            val acct: Account = account ?: throw IllegalStateException("Sign in with Google first.")
+            val acct: Account = currentAccount()
+                ?: throw IllegalStateException("Sign in with Google first.")
             DriveEndpoint(DriveClient(context, acct).rest, room.endpoint.optString("folderId"))
         }
     }
@@ -261,6 +341,9 @@ private fun EusyncApp(store: EusyncStore) {
         }.onSuccess { signed ->
             account = signed.account
             store.accountName = signed.email
+            // The "sign in again" notification is answered: take it down,
+            // instead of leaving it standing after the person did the thing.
+            EusyncWorker.clearAttention(context)
             pendingAfterSignIn?.invoke()
             pendingAfterSignIn = null
         }.onFailure {
@@ -362,7 +445,7 @@ private fun EusyncApp(store: EusyncStore) {
     }
 
     fun ensureSignedIn(then: () -> Unit) {
-        if (account != null) then()
+        if (currentAccount() != null) then()
         else {
             pendingAfterSignIn = then
             launchSignIn()
@@ -458,6 +541,10 @@ private fun EusyncApp(store: EusyncStore) {
                 syncJustFinished++
             }
             wasRunning = running
+            // eumeter may hand a room over while this screen is already
+            // open (its launch intent resumes us without onCreate).
+            store.pendingShareName?.let { if (sharePrefill == null) sharePrefill = it }
+            store.pendingInviteCode?.let { if (joinPrefill == null) joinPrefill = it }
             kotlinx.coroutines.delay(500)
         }
     }
@@ -488,7 +575,7 @@ private fun EusyncApp(store: EusyncStore) {
         // happens in front of the user. Cheap, and it settles the one thing
         // the background run has no way to ask for.
         runJob("Starting sync\u2026", retry = retry) {
-            val acct = account ?: throw IllegalStateException("Sign in with Google first.")
+            val acct = currentAccount() ?: throw IllegalStateException("Sign in with Google first.")
             DriveClient(context, acct).warmToken()
             EusyncWorker.syncNow(context)
         }
@@ -504,7 +591,19 @@ private fun EusyncApp(store: EusyncStore) {
      * want on another device now.
      */
     fun quickSync() {
-        if (RoomSync.runningSince != 0L) return
+        // QUEUED, NOT IGNORED. A press during a full check used to do
+        // nothing at all — the person stared at the walk's spinner while
+        // their note sat uncarried. The worker queues a hand-asked quick
+        // run behind whatever is running (waitIfBusy), so the press
+        // always lands; say so while it waits.
+        if (RoomSync.runningSince != 0L) {
+            error = null
+            busy = "Quick sync will run as soon as the current check finishes\u2026"
+            scope.launch {
+                while (RoomSync.runningSince != 0L) kotlinx.coroutines.delay(500)
+                busy = null
+            }
+        }
         EusyncWorker.quickSyncNow(context)
     }
 
@@ -766,6 +865,32 @@ private fun EusyncApp(store: EusyncStore) {
         )
     }
 
+    /**
+     * A Drive join failure, said in words a user can act on.
+     *
+     * Drive answers "404 not found" for a folder this app hasn't been
+     * authorised for — the same answer it gives for a folder that genuinely
+     * doesn't exist, deliberately, so an app can't probe for files it has
+     * no business knowing about. Surfacing that raw taught the user nothing
+     * (and read as "the room is gone", which is far more alarming than the
+     * truth): the room is there, this device just hasn't been let in yet.
+     */
+    fun driveJoinBlocked(e: Throwable): String {
+        val raw = e.message.orEmpty()
+        return if (raw.contains("404")) {
+            "eusync couldn't open that room. On Google Drive, being given " +
+                "access isn't enough on its own — you also have to point " +
+                "eusync at the folder once, in Google's own chooser, and " +
+                "that step is what lets it read the room. Try joining again " +
+                "and pick the room folder when Google asks.\n\n" +
+                "If you picked a folder already, check it was the room " +
+                "itself (the host can tell you its name), and that the host " +
+                "has actually shared it with this Google account."
+        } else {
+            raw.ifBlank { "Couldn't open that room on Drive." }
+        }
+    }
+
     fun joinRoomNow(payload: InviteCodec.Payload, yourName: String) {
         runJob("Joining…", retry = { joinRoomNow(payload, yourName) }) {
             val room: EusyncStore.Room = when (payload.recipe) {
@@ -790,11 +915,36 @@ private fun EusyncApp(store: EusyncStore) {
                 else -> {
                     val folderId = payload.folderId
                         ?: throw IllegalStateException("Invite has no folder id.")
-                    val acct = account ?: throw IllegalStateException(
+                    val acct = currentAccount() ?: throw IllegalStateException(
                         "This room lives on Google Drive — sign in first.",
                     )
-                    val meta = DriveClient(context, acct).getMeta(folderId)
+                    val client = DriveClient(context, acct)
+                    // The folder was created by the HOST's eusync, so under
+                    // drive.file this call answers 404 until the user has
+                    // picked the folder in Google's own chooser (see
+                    // [DrivePicker]). joinRoom sends them there first, so
+                    // reaching here with a 404 means the pick didn't take —
+                    // and the raw HTTP code explains nothing to a user.
+                    val meta = runCatching { client.getMeta(folderId) }.getOrElse { e ->
+                        throw IllegalStateException(driveJoinBlocked(e), e)
+                    }
                     val name = payload.name.ifBlank { meta.name }
+                    // SILENT EMPTY IS THE WORSE FAILURE. files.list does not
+                    // refuse an unauthorised folder — it returns nothing —
+                    // so a room could "join" and then sync forever against
+                    // what looks like an empty folder. A host's room always
+                    // carries journal/ once it has synced even once; nothing
+                    // at all here means the grant didn't really land.
+                    val entries = runCatching { client.listChildren(folderId) }
+                        .getOrElse { e -> throw IllegalStateException(driveJoinBlocked(e), e) }
+                    if (entries.isEmpty()) {
+                        throw IllegalStateException(
+                            "“$name” opened, but eusync can't see anything inside it. " +
+                                "That usually means the host hasn't synced the room " +
+                                "yet — ask them to open eusync once — or that the " +
+                                "folder you chose isn't the room itself.",
+                        )
+                    }
                     EusyncStore.Room(
                         key = folderId,
                         name = name,
@@ -817,14 +967,115 @@ private fun EusyncApp(store: EusyncStore) {
         }
     }
 
+    /**
+     * Finish a join once the user has picked the room.
+     *
+     * Picking the WRONG folder is the one mistake Drive cannot catch for
+     * us — it would hand over a real folder that simply isn't the room, and
+     * the join would "work".
+     */
+    fun finishPickedJoin(pending: PickerJoin, picked: DrivePicker.Picked) {
+        if (!DrivePicker.matches(pending.payload.folderId, picked.folderId)) {
+            error = "That isn't the room in the invite. Choose the folder the " +
+                "host shared with you — it is usually called " +
+                "\u201C${pending.payload.name.ifBlank { "the room's name" }}\u201D."
+            return
+        }
+        // The pick just authorised this app for the folder, so the ordinary
+        // join can now see it.
+        joinRoomNow(
+            pending.payload.copy(
+                folderId = picked.folderId,
+                name = pending.payload.name.ifBlank { picked.name },
+            ),
+            pending.yourName,
+        )
+    }
+
+    /**
+     * THE PICKER COMES BACK HERE.
+     *
+     * Play Services draws the chooser in its own activity, so the result
+     * arrives the way any activity result does. A cancel is silent — backing
+     * out of a folder chooser is a decision, not an error worth a red box.
+     */
+    val pickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult(),
+    ) { activityResult ->
+        val pending = pickerFor
+        pickerFor = null
+        if (pending == null) return@rememberLauncherForActivityResult
+        val picked = DrivePicker.pickedFrom(context, activityResult.data)
+        if (picked == null) {
+            // No ids came back: either the user chose nothing, or they were
+            // sent to the account/consent step and never reached the picker.
+            return@rememberLauncherForActivityResult
+        }
+        finishPickedJoin(pending, picked)
+    }
+
+    /**
+     * JOINING A DRIVE ROOM IS TWO GRANTS, not one.
+     *
+     * The host's invite grants access to the folder (a Drive ACL). It
+     * cannot grant the OTHER thing eusync needs: this app being authorised
+     * for a folder it didn't create. Only the user picking it in Google's
+     * chooser does that — so the picker isn't an extra hoop bolted onto the
+     * join, it IS the join, and the invite is a pointer to what to pick.
+     *
+     * A room on a server needs none of this: that invite really does carry
+     * access, which is why the two recipes part company right here.
+     */
     fun joinRoom(payload: InviteCodec.Payload, yourName: String) {
         // Everything needed is gathered on the spot: the one-time folder
         // grant, and Google only if the room actually lives on Drive.
         ensureFolder {
-            if (payload.recipe != "webdav" && account == null) {
-                ensureSignedIn { joinRoomNow(payload, yourName) }
-            } else {
+            if (payload.recipe == "webdav") {
                 joinRoomNow(payload, yourName)
+            } else {
+                ensureSignedIn {
+                    // ONE STEP, NOT TWO. Play Services authorises and shows
+                    // the picker together, so there is no token to fetch
+                    // first and no dialog of ours to keep out of its way.
+                    pickerFor = PickerJoin(payload, yourName)
+                    DrivePicker.authorize(context)
+                        .addOnSuccessListener { result ->
+                            val intent = result.pendingIntent
+                            if (result.hasResolution() && intent != null) {
+                                pickerLauncher.launch(
+                                    IntentSenderRequest.Builder(intent.intentSender).build(),
+                                )
+                            } else {
+                                // No screen to show means no pick happened —
+                                // and without a pick this app still cannot
+                                // see the room, so the join must not proceed.
+                                val pending = pickerFor
+                                pickerFor = null
+                                val picked = pending?.let {
+                                    DrivePicker.pickedFrom(result)
+                                }
+                                if (pending != null && picked != null) {
+                                    finishPickedJoin(pending, picked)
+                                } else {
+                                    // Should not happen now the request asks
+                                    // for consent every time (see DrivePicker):
+                                    // a satisfied request used to return here
+                                    // silently, with no picker and no pick.
+                                    error = "Google returned without showing the " +
+                                        "folder chooser, so eusync still can't read " +
+                                        "the room. Try joining again — if it keeps " +
+                                        "happening, a room on your own server needs " +
+                                        "no Google step at all."
+                                }
+                            }
+                        }
+                        .addOnFailureListener { e ->
+                            pickerFor = null
+                            error = "Couldn't open Google's folder chooser " +
+                                "(${e.message ?: "no reason given"}). A room on your " +
+                                "own server needs no Google step at all."
+                        }
+                }
             }
         }
     }
@@ -862,42 +1113,67 @@ private fun EusyncApp(store: EusyncStore) {
         val main = rooms.firstOrNull { it.kind == "main" && it.recipe == "gdrive" } ?: return
         ensureSignedIn {
             runJob("Sharing $roomName…", retry = { shareRoomInPlace(roomName, yourName) }) {
-                val acct = account ?: return@runJob
+                val acct = currentAccount() ?: return@runJob
                 val client = DriveClient(context, acct)
                 val recordId = main.endpoint.optString("folderId")
+                val segments = roomName.split('/').filter { it.isNotBlank() }
                 // Rooms nest, so walk the PATH: "A/B" is rooms/A/rooms/B.
                 // Sharing B grants only B's folder — the people in A already
                 // reach it through A, and anyone invited here gets B alone.
-                var cursor = client.rest.listChildren(recordId)
-                    .firstOrNull { it.isFolder && it.name == "rooms" }
-                    ?: throw IllegalStateException(
-                        "No rooms folder on Drive yet — run one record sync first.",
-                    )
-                val segments = roomName.split('/').filter { it.isNotBlank() }
-                var target: DriveRest.RemoteFile? = null
-                segments.forEachIndexed { i, seg ->
-                    if (i > 0) {
-                        cursor = client.rest.listChildren(cursor.id)
-                            .firstOrNull { it.isFolder && it.name == "rooms" }
-                            ?: throw IllegalStateException(
-                                "“$roomName” isn't on Drive yet — sync your record once, then share.",
-                            )
+                // Null = not on Drive yet; that is a WAIT, not an error.
+                fun findOnDrive(): DriveRest.RemoteFile? {
+                    var cursor = client.rest.listChildren(recordId)
+                        .firstOrNull { it.isFolder && it.name == "rooms" } ?: return null
+                    var target: DriveRest.RemoteFile? = null
+                    segments.forEachIndexed { i, seg ->
+                        if (i > 0) {
+                            cursor = client.rest.listChildren(cursor.id)
+                                .firstOrNull { it.isFolder && it.name == "rooms" } ?: return null
+                        }
+                        target = client.rest.listChildren(cursor.id)
+                            .firstOrNull { it.isFolder && it.name == sanitizeDirName(seg) }
+                            ?: return null
+                        cursor = target!!
                     }
-                    target = client.rest.listChildren(cursor.id)
-                        .firstOrNull { it.isFolder && it.name == sanitizeDirName(seg) }
-                        ?: throw IllegalStateException(
-                            "“$roomName” isn't on Drive yet — sync your record once, then share.",
-                        )
-                    cursor = target!!
+                    return target
                 }
-                val resolved = target ?: throw IllegalStateException(
-                    "“$roomName” isn't on Drive yet — sync your record once, then share.",
+                var resolved = findOnDrive()
+                // NOT THERE YET IS NOT A FAILURE. A room made a minute ago
+                // reaches Drive on the next carry — and if a carry is in
+                // flight right now it is probably creating this very
+                // folder. Saying "can't, sync first" in red to someone who
+                // can see the sync running was the wrong answer (Jim:
+                // "just wait, it will go"). So: wait for a run in flight,
+                // look again, and if the folder still isn't there, carry it
+                // up ourselves and look once more. Only after all that is
+                // anything reported, and then in plain words.
+                if (resolved == null && RoomSync.runningSince != 0L) {
+                    var waited = 0L
+                    while (RoomSync.runningSince != 0L && waited < 5 * 60_000L) {
+                        busy = "Waiting for the sync in progress to finish before sharing…"
+                        Thread.sleep(2_000)
+                        waited += 2_000
+                    }
+                    resolved = findOnDrive()
+                }
+                if (resolved == null) {
+                    busy = "Putting “$roomName” on Drive first…"
+                    val rel = "rooms/" + segments.joinToString("/rooms/") { sanitizeDirName(it) }
+                    runCatching {
+                        RoomSync(context, DriveEndpoint(client.rest, recordId), store)
+                            .sync(main, changedPath = "$rel/data.json", waitIfBusy = true)
+                    }
+                    resolved = findOnDrive()
+                }
+                val onDrive = resolved ?: throw IllegalStateException(
+                    "“$roomName” hasn't reached Drive yet. Run a Full check on your " +
+                        "record, then share it again.",
                 )
                 val room = EusyncStore.Room(
-                    key = resolved.id,
+                    key = onDrive.id,
                     name = roomName,
                     recipe = "gdrive",
-                    endpoint = JSONObject().put("folderId", resolved.id),
+                    endpoint = JSONObject().put("folderId", onDrive.id),
                     localDirUri = "",
                     hosting = true,
                     lastSyncNote = "shared in place — eumeter's backup keeps it fresh",
@@ -905,8 +1181,8 @@ private fun EusyncApp(store: EusyncStore) {
                 )
                 store.putRoom(room)
                 sendRoomIdentity(room)
-                pendingInviteKey = resolved.id
-                openRoomKey = resolved.id
+                pendingInviteKey = onDrive.id
+                openRoomKey = onDrive.id
             }
         }
     }
@@ -1124,7 +1400,7 @@ private fun EusyncApp(store: EusyncStore) {
         BackHandler { openRoomKey = null; pendingInviteKey = null }
         RoomScreen(
             room = openRoom,
-            busy = busy ?: bgOp.takeIf { it.isNotBlank() }?.let { "background sync — $it" },
+            busy = busy ?: bgOp.takeIf { it.isNotBlank() },
             error = error,
             initialShowInvite = pendingInviteKey == openRoom.key,
             conflictPaths = store.conflictPaths(openRoom.key),
@@ -1170,7 +1446,7 @@ private fun EusyncApp(store: EusyncStore) {
     } else {
         HomeScreen(
             rooms = rooms,
-            busy = busy ?: bgOp.takeIf { it.isNotBlank() }?.let { "background sync — $it" },
+            busy = busy ?: bgOp.takeIf { it.isNotBlank() },
             error = error,
             accountName = if (account != null) store.accountName else null,
             folderConnected = baseFolder != null,
@@ -1203,6 +1479,8 @@ private fun EusyncApp(store: EusyncStore) {
                 }
             },
             onChangeCarrier = { changingCarrier = true; showRecordDest = true },
+            paused = pausedState,
+            onSetPaused = { on -> store.paused = on; pausedState = on },
             onShareExisting = { name, yourName -> shareRoomInPlace(name, yourName) },
             defaultYourName = store.defaultUserName ?: "",
             deviceNameValue = store.deviceName ?: android.os.Build.MODEL ?: "Phone",
@@ -1243,6 +1521,10 @@ private fun EusyncApp(store: EusyncStore) {
             },
             openNames = openNamesOnHome,
             onOpenNamesHandled = { openNamesOnHome = false },
+            sharePrefill = sharePrefill,
+            onSharePrefillHandled = { sharePrefill = null; store.pendingShareName = null },
+            joinPrefill = joinPrefill,
+            onJoinPrefillHandled = { joinPrefill = null; store.pendingInviteCode = null },
             onSyncAll = { syncAll() },
             onChangeBaseFolder = { launchFolderPicker() },
             onConnCheck = { runConnCheck() },
@@ -1548,6 +1830,9 @@ private fun HomeScreen(
     onQuickSync: () -> Unit,
     onStopCarryRecord: () -> Unit,
     onChangeCarrier: () -> Unit,
+    /** Nothing runs on its own while paused; the buttons still work. */
+    paused: Boolean,
+    onSetPaused: (Boolean) -> Unit,
     onShareExisting: (name: String, yourName: String) -> Unit,
     defaultYourName: String,
     deviceNameValue: String,
@@ -1576,8 +1861,22 @@ private fun HomeScreen(
     /** One-shot: open the names dialog on arrival (asked for elsewhere). */
     openNames: Boolean,
     onOpenNamesHandled: () -> Unit,
+    /** One-shot: eumeter's "Share with eusync…" named a room — open the
+     *  share step on it (or the room itself, if it is already shared). */
+    sharePrefill: String? = null,
+    onSharePrefillHandled: () -> Unit = {},
+    /** One-shot: an invite arrived as a tapped link — open the join step on it. */
+    joinPrefill: String? = null,
+    onJoinPrefillHandled: () -> Unit = {},
 ) {
     var showJoin by remember { mutableStateOf(false) }
+    var joinInitial by remember { mutableStateOf("") }
+    LaunchedEffect(joinPrefill) {
+        val code = joinPrefill ?: return@LaunchedEffect
+        onJoinPrefillHandled()
+        joinInitial = code
+        showJoin = true
+    }
     var showShare by remember { mutableStateOf(false) }
     var showWebDavSetup by remember { mutableStateOf(false) }
     var davPrefillName by remember { mutableStateOf("") }
@@ -1592,6 +1891,20 @@ private fun HomeScreen(
 
     val mainEntry = rooms.firstOrNull { it.kind == "main" }
     val roomEntries = rooms.filter { it.kind != "main" }
+
+    /** The room eumeter asked us to share, matched against the share
+     *  step's candidates once that step opens. */
+    var sharePick by remember { mutableStateOf<String?>(null) }
+    fun sameRoom(a: String, b: String): Boolean =
+        a.equals(b, ignoreCase = true) ||
+            a.substringAfterLast('/').equals(b.substringAfterLast('/'), ignoreCase = true)
+    LaunchedEffect(sharePrefill) {
+        val name = sharePrefill ?: return@LaunchedEffect
+        onSharePrefillHandled()
+        val already = roomEntries.firstOrNull { sameRoom(it.name, name) }
+        if (already != null) onOpenRoom(already.key)
+        else { sharePick = name; showShare = true }
+    }
 
     if (showWelcome) {
         WelcomeScreen(
@@ -1719,10 +2032,12 @@ private fun HomeScreen(
             }
         }
 
-        // Only when there is something a PERSON must do. Duplicate copies
-        // and eusync's own logs are tidied during the sync that finds them,
-        // so a standing "Conflicts" entry with nothing behind it would be
-        // an errand the app invents for itself.
+        // CONFLICTS ARE ALWAYS REACHABLE, and reachable WHERE THE DESKTOP
+        // HAS THEM: a "Conflicts (n)" link in the footer row at the bottom,
+        // beside Sync history. A standalone "Check" row up here was the
+        // odd one out ("why the disparity between device versions" —
+        // Jim). The card stays for the one case that must not be missed:
+        // something is actually waiting on a decision.
         if (conflictsWaiting > 0) {
             SectionCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1797,7 +2112,42 @@ private fun HomeScreen(
                     Button(onClick = onQuickSync) { Text("Quick sync") }
                     OutlinedButton(onClick = onSyncRecord) { Text("Full check") }
                 }
-                if (room.lastSyncNote.isNotBlank()) Hint("Last sync: " + room.lastSyncNote)
+                // THE STANDING OUTCOME LINE. A spinner that vanishes and a
+                // note with no time on it left people unsure whether
+                // anything had happened at all ("it finishes a second then
+                // spins again, always saying the same" — Jim). Say WHEN
+                // and WHAT, and keep saying it until the next run replaces
+                // it.
+                if (room.lastSyncAt > 0L || room.lastSyncNote.isNotBlank()) {
+                    val whenText = if (room.lastSyncAt > 0L) {
+                        java.text.SimpleDateFormat("EEE HH:mm", java.util.Locale.getDefault())
+                            .format(java.util.Date(room.lastSyncAt))
+                    } else ""
+                    androidx.compose.foundation.text.selection.SelectionContainer {
+                        Hint(
+                            listOf(
+                                if (room.lastSyncNote.startsWith("failed")) "Last try" else "Last carried",
+                                whenText,
+                                room.lastSyncNote,
+                            ).filter { it.isNotBlank() }.joinToString(" · "),
+                        )
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            if (paused) "Paused — nothing runs on its own" else "Runs on its own",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Hint(
+                            if (paused) {
+                                "The timers are off until you switch this back on. The " +
+                                    "two buttons above still work."
+                            } else "Every 15 minutes for recent changes; a proper check overnight.",
+                        )
+                    }
+                    Switch(checked = !paused, onCheckedChange = { onSetPaused(!it) })
+                }
                 Hint(
                     "Quick sync exchanges just what changed recently — a few " +
                         "seconds, and it runs on its own every so often too. " +
@@ -1826,7 +2176,7 @@ private fun HomeScreen(
                                 "Tap again — stops syncing only; your record stays"
                             } else "Stop carrying…",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.error,
+                            color = EuColors.OnSurfaceMuted,
                         )
                     }
                 }
@@ -1910,6 +2260,14 @@ private fun HomeScreen(
                     Text("Sync history", style = MaterialTheme.typography.labelSmall,
                         color = EuColors.OnSurfaceMuted)
                 }
+                // Same place, same words as the desktop window's bottom row.
+                TextButton(onClick = onOpenConflicts) {
+                    Text(
+                        "Conflicts" + (if (conflictsWaiting > 0) " ($conflictsWaiting)" else ""),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (conflictsWaiting > 0) EuColors.GoldBright else EuColors.OnSurfaceMuted,
+                    )
+                }
                 TextButton(onClick = { showIdentity = true }) {
                     Text("Names & identity", style = MaterialTheme.typography.labelSmall,
                         color = EuColors.OnSurfaceMuted)
@@ -1935,7 +2293,8 @@ private fun HomeScreen(
     if (showJoin) {
         JoinDialog(
             defaultYourName = defaultYourName,
-            onDismiss = { showJoin = false },
+            initialText = joinInitial,
+            onDismiss = { showJoin = false; joinInitial = "" },
             onJoin = { text, yourName, makeDefault ->
                 showJoin = false
                 if (defaultYourName.isBlank() && makeDefault && yourName.isNotBlank()) {
@@ -1958,7 +2317,10 @@ private fun HomeScreen(
             existingRooms().filter { it.lowercase() !in shared }
         }
         var yourName by remember { mutableStateOf(defaultYourName) }
-        var picked by remember { mutableStateOf<String?>(null) }
+        // Handed a room by eumeter: land on its confirm step directly.
+        var picked by remember {
+            mutableStateOf(sharePick?.let { want -> candidates.firstOrNull { sameRoom(it, want) } })
+        }
         var saveAsDefault by remember { mutableStateOf(true) }
         val recordOnDrive = mainEntry?.recipe == "gdrive"
         // Only read the room's record once a room is actually picked.
@@ -2204,8 +2566,10 @@ private fun HomeScreen(
                                     // detail view can never disagree.
                                     e.displayNote(),
                                     style = MaterialTheme.typography.bodySmall,
+                                    // The note already says "failed:" — the
+                                    // colour need not shout it too.
                                     color = if (e.ok) EuColors.OnSurfaceWarm
-                                    else MaterialTheme.colorScheme.error,
+                                    else EuColors.OnSurfaceMuted,
                                     maxLines = 2,
                                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                 )
@@ -2444,11 +2808,30 @@ internal fun StatusLines(busy: String?, error: String?) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             CircularProgressIndicator(Modifier.size(16.dp))
             Spacer(Modifier.width(10.dp))
-            Text(it, style = MaterialTheme.typography.bodySmall)
+            Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+            // STOP, not "stop carrying": a run in flight can be asked to
+            // stop at its next safe point (between files), losing nothing
+            // — the next run carries on from where this one left off.
+            if (RoomSync.runningSince != 0L) {
+                TextButton(onClick = { com.eumeter.eusync.core.SyncInterrupt.request() }) {
+                    Text(
+                        if (com.eumeter.eusync.core.SyncInterrupt.isRequested) "Stopping…" else "Stop",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = EuColors.OnSurfaceMuted,
+                    )
+                }
+            }
         }
     }
     error?.let {
-        Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        // NEUTRAL, AND COPYABLE. Red on near-black read as an alarm for
+        // what is usually "no network right now" (Jim: "looks terribly
+        // alarming, should be neutral stuff"); and a message that cannot
+        // be selected cannot be searched, reported, or pasted back to
+        // anyone — the desktop has had that rule from the start.
+        androidx.compose.foundation.text.selection.SelectionContainer {
+            Text(it, color = EuColors.OnSurfaceWarm, style = MaterialTheme.typography.bodySmall)
+        }
     }
 }
 
@@ -2682,8 +3065,40 @@ private fun RoomScreen(
                         Image(qr.asImageBitmap(), contentDescription = "Invite QR",
                             modifier = Modifier.size(220.dp))
                     }
-                    TextButton(onClick = { clipboard.setText(AnnotatedString(code)) }) {
-                        Text("Copy invite code")
+                    // SENDING IT IS THE POINT. Copy-a-code asks the host to
+                    // find a messenger themselves and paste something that
+                    // looks like gibberish; the share sheet is the way a
+                    // non-technical person actually passes anything on, and
+                    // the message that travels with it explains itself at
+                    // the other end.
+                    val ctx = LocalContext.current
+                    val joinPage = remember {
+                        runCatching { ctx.getString(R.string.eusync_join_page) }.getOrDefault("")
+                    }
+                    val message = remember(code, room.name, room.recipe, joinPage) {
+                        InviteCodec.shareMessage(room.name, code, room.recipe, joinPage)
+                    }
+                    Button(
+                        onClick = {
+                            runCatching {
+                                ctx.startActivity(
+                                    Intent.createChooser(
+                                        Intent(Intent.ACTION_SEND)
+                                            .setType("text/plain")
+                                            .putExtra(
+                                                Intent.EXTRA_SUBJECT,
+                                                "Join \u201C${room.name}\u201D on eumeter",
+                                            )
+                                            .putExtra(Intent.EXTRA_TEXT, message),
+                                        "Send the invite",
+                                    ),
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Send the invite") }
+                    TextButton(onClick = { clipboard.setText(AnnotatedString(message)) }) {
+                        Text("Copy invite")
                     }
                     // The code does NOT expire on its own — saying so
                     // plainly beats implying a rotation that doesn't exist.
@@ -2691,11 +3106,15 @@ private fun RoomScreen(
                     // above; for WebDAV it's the server's credentials.
                     Hint(
                         if (room.recipe == "gdrive") {
-                            "This code doesn't expire, but it opens nothing by itself: " +
-                                "it only names the room. People get in while the " +
-                                "invite window (in Access, above) is OPEN, or if you " +
-                                "invited them by email. Close the window once everyone " +
-                                "is in — members already in keep their access."
+                            "This invite doesn't expire, but it opens nothing by " +
+                                "itself: it only names the room. People get in while " +
+                                "the invite window (in Access, above) is OPEN, or if " +
+                                "you invited them by email. Close the window once " +
+                                "everyone is in — members already in keep their " +
+                                "access.\n\nOn Drive, whoever you send this to taps " +
+                                "the room once in Google's own chooser to finish " +
+                                "joining — Google requires that, and it is the only " +
+                                "step an invite can't do for them."
                         } else {
                             "This code doesn't expire and it CARRIES access to the " +
                                 "room — treat it like a key, not a link. Send it " +
@@ -2765,6 +3184,7 @@ private fun DriveAccessCard(
 ) {
     var grants by remember(room.key) { mutableStateOf<List<DriveRest.Grant>?>(null) }
     var inviteEmail by remember(room.key) { mutableStateOf("") }
+    val inviteCtx = LocalContext.current
     val folderId = room.endpoint.optString("folderId")
 
     fun withDrive(label: String, block: suspend (DriveClient) -> Unit) {
@@ -2816,24 +3236,61 @@ private fun DriveAccessCard(
                     }
                 }
             }
+            // THE ADDRESS IS A GOOGLE ACCOUNT, so the field knows it is
+            // typing one: an email keyboard, and a bare name completes to
+            // @gmail.com — the account most people sharing through Drive
+            // have. The completed address is shown before anything is
+            // sent, so a work or school account is one edit away.
+            val pickContact = rememberLauncherForActivityResult(
+                ActivityResultContracts.StartActivityForResult(),
+            ) { result ->
+                val uri = result.data?.data ?: return@rememberLauncherForActivityResult
+                // The picker grants read access to the one row picked, so
+                // this needs no contacts permission of its own.
+                runCatching {
+                    inviteCtx.contentResolver.query(
+                        uri,
+                        arrayOf(android.provider.ContactsContract.CommonDataKinds.Email.ADDRESS),
+                        null, null, null,
+                    )?.use { c -> if (c.moveToFirst()) inviteEmail = c.getString(0).orEmpty() }
+                }
+            }
+            val completed = InviteCodec.completeEmail(inviteEmail)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
                     value = inviteEmail,
                     onValueChange = { inviteEmail = it },
                     label = { Text("Invite by email") },
                     singleLine = true,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Email,
+                    ),
+                    supportingText = if (completed != null && completed != inviteEmail.trim()) {
+                        { Text("Will invite $completed") }
+                    } else null,
                     modifier = Modifier.weight(1f),
                 )
                 TextButton(onClick = {
-                    val email = inviteEmail.trim()
-                    if (email.isNotEmpty()) {
-                        withDrive("Inviting $email…") {
-                            it.grantWriter(folderId, email)
-                            grants = it.listGrants(folderId)
-                        }
-                        inviteEmail = ""
+                    val email = completed ?: return@TextButton
+                    withDrive("Inviting $email…") {
+                        it.grantWriter(folderId, email)
+                        grants = it.listGrants(folderId)
                     }
+                    inviteEmail = ""
                 }) { Text("Invite") }
+            }
+            TextButton(onClick = {
+                runCatching {
+                    pickContact.launch(
+                        Intent(
+                            Intent.ACTION_PICK,
+                            android.provider.ContactsContract.CommonDataKinds.Email.CONTENT_URI,
+                        ),
+                    )
+                }
+            }) {
+                Text("From contacts", style = MaterialTheme.typography.labelSmall,
+                    color = EuColors.OnSurfaceMuted)
             }
         }
     }
@@ -2846,8 +3303,10 @@ private fun JoinDialog(
     defaultYourName: String,
     onDismiss: () -> Unit,
     onJoin: (invite: String, yourName: String, makeDefault: Boolean) -> Unit,
+    /** From a tapped link: the invite already in the box. */
+    initialText: String = "",
 ) {
-    var text by remember { mutableStateOf("") }
+    var text by remember { mutableStateOf(initialText) }
     var yourName by remember { mutableStateOf(defaultYourName) }
     var saveAsDefault by remember { mutableStateOf(true) }
     AlertDialog(
@@ -2859,6 +3318,14 @@ private fun JoinDialog(
                     "Paste the invite the host sent you — a eusync code, a Drive " +
                         "folder link, or a server URL all work.",
                     style = MaterialTheme.typography.bodySmall,
+                )
+                // Said BEFORE it happens, not discovered as a failure. A
+                // Drive join ends with Google asking the user to tap the
+                // room; unannounced, that read as the invite not working.
+                Hint(
+                    "If the room is on Google Drive, the last step is tapping it " +
+                        "once in Google's own chooser — that's what lets eusync read " +
+                        "it, and an invite can't do it for you.",
                 )
                 // SCAN — the other half of the QR the host is showing.
                 // Google's scanner activity does the camera work, so eusync
@@ -2896,11 +3363,13 @@ private fun JoinDialog(
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("Scan the host's QR") }
                 scanError?.let {
-                    Text(
-                        it,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
+                    androidx.compose.foundation.text.selection.SelectionContainer {
+                        Text(
+                            it,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = EuColors.OnSurfaceWarm,
+                        )
+                    }
                 }
                 Text("or paste it:", style = MaterialTheme.typography.labelSmall,
                     color = EuColors.OnSurfaceMuted)

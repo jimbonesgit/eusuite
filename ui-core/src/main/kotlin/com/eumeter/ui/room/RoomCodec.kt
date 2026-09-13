@@ -30,6 +30,10 @@ object RoomCodec {
             put("name", name)
             cfg.optString("bannerColorHex").takeIf { it.isNotBlank() }?.let { put("color", it) }
             cfg.optJSONArray("prompts")?.let { put("prompts", it) }
+            // Whether the room gates recording on a session is part of what
+            // the room IS — a shared definition without it arrived as
+            // "sessions required" whatever the host had chosen.
+            if (cfg.has("requireSession")) put("requireSession", cfg.optBoolean("requireSession", true))
             startSurveyJson?.let { put("startSurvey", JSONObject(it)) }
         }.toString()
     }
@@ -43,6 +47,7 @@ object RoomCodec {
         val cfg = JSONObject()
         root.optString("color").takeIf { it.isNotBlank() }?.let { cfg.put("bannerColorHex", it) }
         root.optJSONArray("prompts")?.let { cfg.put("prompts", it) }
+        if (root.has("requireSession")) cfg.put("requireSession", root.optBoolean("requireSession", true))
         return PortableRoom(
             name            = name,
             config          = cfg.toString(),

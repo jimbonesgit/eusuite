@@ -76,18 +76,26 @@ object JournalDigest {
          *  so everything before the offset was already reported by earlier
          *  runs; counting it again would describe the record, not the sync
          *  (Jim: "it's about what is being synced that's NEW"). A path
-         *  with no offset is a journal this device has never seen — all of
-         *  it is new. */
+         *  with no offset is a journal whose window this device cannot
+         *  work out; only its tail is described — see [newLinesOf]. */
         offsets: Map<String, Long> = emptyMap(),
     ): String? = runCatching {
         val lines = mutableListOf<String>()
+        var resent = 0
         for (rel in paths) {
             if (!rel.startsWith("journal/") || !rel.endsWith(".jsonl")) continue
             val bytes = read(rel) ?: continue
             if (bytes.size > MAX_BYTES) continue
-            lines += newLinesOf(bytes, offsets[rel] ?: 0L)
+            // ABSENT vs ZERO, and the difference is the whole fix. No key
+            // at all = no agreement on record = the run re-sent this
+            // journal whole; named, never counted (see [resentLabel]). A
+            // key that IS present and zero is a journal starting at its
+            // first byte — a real first carry, and every line of it is
+            // genuinely news.
+            val mark = offsets[rel]
+            if (mark == null) resent++ else lines += newLinesOf(bytes, mark)
         }
-        digestOf(lines.asSequence(), metricNames, limit)
+        withResent(digestOf(lines.asSequence(), metricNames, limit), resent)
     }.getOrNull()
 
     /**
@@ -99,10 +107,52 @@ object JournalDigest {
      * which is this reader's contract.
      */
     private fun newLinesOf(bytes: ByteArray, offset: Long): List<String> {
+        // A KNOWN zero is a journal read from its first byte — all news.
+        // Only an ABSENT mark means "window unknown", and that never
+        // reaches here; the callers turn it into a re-send instead.
         if (offset <= 0L) return String(bytes, Charsets.UTF_8).lines()
         if (offset >= bytes.size) return emptyList()
         return String(bytes, offset.toInt(), bytes.size - offset.toInt(), Charsets.UTF_8)
             .lines()
+    }
+
+    /**
+     * NO OFFSET = A WHOLE-FILE RE-SEND, and it must be NAMED as one.
+     *
+     * This used to count every line in the file, on the reasoning that a
+     * journal with no recorded mark has never been seen here so all of it
+     * is new. It is the one case where that reasoning is most wrong. A
+     * missing agreement is ALSO what makes the full walk re-upload the
+     * journal whole (MirrorSync: `known == null || localChanged` →
+     * uploadNew), so the single most likely reason there is no offset is
+     * that eusync just re-sent a file it had already sent. The digest then
+     * described the re-send as the user's activity: a metric tapped three
+     * or four times reported as 172 entries (Jim).
+     *
+     * Capping the count was the first fix here and it was still a lie —
+     * "50 entries" is the same false claim in a smaller font. The history
+     * is supposed to say WHAT CHANGED, so when this run's window cannot be
+     * worked out, the honest sentence is that the file went up again, not
+     * a number nobody asked to be cumulative. A count is only ever printed
+     * for a window we actually know.
+     */
+    private fun resentLabel(count: Int): String =
+        if (count == 1) "1 journal re-sent in full"
+        else "$count journals re-sent in full"
+
+    /**
+     * Add the re-send note to a digest, keeping REAL CHANGES FIRST.
+     *
+     * Both halves can be true at once — a run can carry three new entries
+     * and re-send a journal whose agreement was lost — and the ordering
+     * matters: what the person actually did is the news, and the transport
+     * having repeated itself is a footnote that explains the size of the
+     * run without pretending to be activity.
+     */
+    private fun withResent(digest: String?, resent: Int): String? = when {
+        resent <= 0 -> digest
+        digest == null -> resentLabel(resent)
+        else -> "$digest (${resentLabel(resent)})"
     }
 
     /** Metric uid → label, from an already-loaded record. */
@@ -126,15 +176,18 @@ object JournalDigest {
         /** See [ofBytes]: where this run's NEW content begins, per path. */
         offsets: Map<String, Long> = emptyMap(),
     ): String? = runCatching {
-        val lines = sequence {
-            for (rel in paths) {
-                if (!rel.startsWith("journal/") || !rel.endsWith(".jsonl")) continue
-                val f = File(root, rel)
-                if (!f.isFile || f.length() > MAX_BYTES) continue
-                yieldAll(newLinesOf(f.readBytes(), offsets[rel] ?: 0L))
-            }
+        var resent = 0
+        val lines = mutableListOf<String>()
+        for (rel in paths) {
+            if (!rel.startsWith("journal/") || !rel.endsWith(".jsonl")) continue
+            val f = File(root, rel)
+            if (!f.isFile || f.length() > MAX_BYTES) continue
+            // See [resentLabel]: an ABSENT mark is a re-send, not news. A
+            // present zero is a genuine first carry and counts in full.
+            val mark = offsets[rel]
+            if (mark == null) resent++ else lines += newLinesOf(f.readBytes(), mark)
         }
-        digestOf(lines, metricNames, limit)
+        withResent(digestOf(lines.asSequence(), metricNames, limit), resent)
     }.getOrNull()
 
     /**

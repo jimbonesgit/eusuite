@@ -638,6 +638,9 @@ internal fun DrawerSettingsDialog(
     onDelete    : () -> Unit,
     onRemoveDoor: () -> Unit,
     onDismiss   : () -> Unit,
+    /** The record's (or a room's) default cabinet — undeletable, door only. */
+    isDefault   : Boolean = false,
+    drawersInside: Int = 0,
 ) {
     var name by remember(drawer?.optString("uid")) { mutableStateOf(drawer?.optString("name") ?: "") }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -655,10 +658,22 @@ internal fun DrawerSettingsDialog(
                         label = { Text("Name") }, singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    if (isDefault) {
+                        Text(
+                            "This is the cabinet every standing note is filed in unless " +
+                                "you file it elsewhere. It can't be deleted — but its door " +
+                                "can come off this screen, and go back on from Add.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     if (confirmDelete) {
                         Text(
-                            "Delete this $kind? Its notes are archived (their history is kept) " +
-                                "and the drawers inside it go with it.",
+                            "DELETE THIS ${kind.uppercase()} — not just its door. " +
+                                (if (drawersInside > 0) "The $drawersInside drawer${if (drawersInside == 1) "" else "s"} inside it go too. " else "") +
+                                "Every note filed in it is archived (its history is kept) " +
+                                "and can be brought back one at a time from Metrics. " +
+                                "This reaches your other devices.",
                             color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodySmall,
                         )
@@ -669,12 +684,12 @@ internal fun DrawerSettingsDialog(
         },
         confirmButton = {
             if (drawer == null) TextButton(onClick = onRemoveDoor) { Text("Remove door") }
-            else if (confirmDelete) TextButton(onClick = onDelete) { Text("Delete $kind") }
+            else if (confirmDelete) TextButton(onClick = onDelete) { Text("Delete $kind and its contents") }
             else TextButton(onClick = { onRename(name) }, enabled = name.isNotBlank()) { Text("Save") }
         },
         dismissButton = {
             Row {
-                if (drawer != null && !confirmDelete) {
+                if (drawer != null && !confirmDelete && !isDefault) {
                     TextButton(onClick = { confirmDelete = true }) {
                         Text("Delete…", color = MaterialTheme.colorScheme.error)
                     }

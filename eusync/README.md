@@ -42,6 +42,15 @@ fail with a developer error until this is done:
 
 No config file to download — Android clients match by package + SHA-1.
 
+5. APIs & Services → **Library** → enable **Google Picker API**, then
+   **Credentials** → Create credentials → **API key** (restrict it to the
+   Picker API). Copy `drive-picker.properties.example` to
+   `drive-picker.properties` at the repo root and fill in `apiKey=`.
+
+   This key is what lets someone JOIN a Drive room. Without it the join
+   step says so plainly and WebDAV rooms still work; with it, joining is
+   one confirm tap. See "Joining a Drive room" below for why it is needed.
+
 Scope note: eusync requests only `drive.file` — access to files/folders it
 created itself. The consent screen shows the gentle "only the specific
 files you use with this app" wording, and the scope is non-restricted, so
@@ -49,6 +58,34 @@ no verification assessment is ever needed. The app keeps ONE folder
 ("eumeter", created at the Drive root) and can never see anything else.
 While the consent screen is in Testing, only listed test users can sign in;
 the "unverified app" screen is expected.
+
+### Joining a Drive room (why there is a confirm step)
+
+`drive.file` is access to *files this app created*. A shared room's folder
+was created by the HOST's eusync, so the joiner's eusync cannot see it —
+and Drive does not say "forbidden", it says **404 not found**, exactly as
+if the folder did not exist. Worse, `files.list` on such a folder returns
+an EMPTY LIST rather than an error, so a join that got past the 404 would
+land in a room that silently syncs nothing forever.
+
+A Drive permission grant does not fix this. Being *allowed* to read a
+folder and having *authorised this app* for it are two different gates, and
+an invite — link, code or QR — can only ever satisfy the first.
+
+The second gate has exactly one key that doesn't mean asking for "see and
+edit ALL your Drive files": **the user picking the folder in Google's own
+picker**. Picking IS the grant — Google then adds that folder and its
+contents to the app's `drive.file` set permanently, and every later sync
+runs on the plain REST client.
+
+So a Drive invite is a POINTER, not a credential:
+
+- the invite (link / code / QR) says *which* room, and the picker opens
+  straight onto it — the recipient confirms, they don't go browsing;
+- the one tap in Google's chooser is what actually lets eusync read it.
+
+WebDAV is different and stays different: that invite really does carry
+access, which is why it needs no accounts and no picker.
 
 **WARNING — Testing status expires every refresh token after 7 days.**
 Google silently kills all of the project's OAuth tokens a week after they

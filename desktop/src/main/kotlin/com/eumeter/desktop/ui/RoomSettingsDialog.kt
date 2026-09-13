@@ -24,6 +24,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,23 +56,66 @@ private val CAPTURE_KINDS = listOf(
     "audio"  to "Audio",
 )
 
-/** The phone's CaptureScopeSelector, verbatim. */
+/** The three destinations, in chip order (the phone's CAPTURE_SCOPES). */
+private val CAPTURE_SCOPES = listOf("general" to "Personal record", "room" to "In room", "both" to "Both")
+
+private fun captureScopeSummary(scopes: Map<String, String>): String {
+    val all = CAPTURE_KINDS.map { (k, _) -> scopes[k] ?: "general" }.distinct()
+    return if (all.size == 1) CAPTURE_SCOPES.first { it.first == all[0] }.second else "Mixed"
+}
+
+/** The phone's CaptureScopeSelector, verbatim: one summary line, an
+ *  "All kinds" row that sets everything at once, per-kind rows behind
+ *  "Change". */
 @Composable
 private fun CaptureScopeSelector(
     scopes  : Map<String, String>,
     onChange: (kind: String, scope: String) -> Unit,
 ) {
+    var expanded by remember { mutableStateOf(false) }
+    val everyKindSame = CAPTURE_KINDS.map { (k, _) -> scopes[k] ?: "general" }.distinct().singleOrNull()
     Column(Modifier.fillMaxWidth()) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text  = "Captures taken in this room",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text  = "Go to: " + captureScopeSummary(scopes),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            TextButton(onClick = { expanded = !expanded }) {
+                Text(if (expanded) "Done" else "Change")
+            }
+        }
+        if (!expanded) return@Column
         Text(
-            text  = "Where captures go",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            text  = "Super-room: your main record, as if taken anywhere else. In room: kept only in the room. Both: room-kept and in your main streams.",
+            text  = "Personal record: only your own data — nothing lands in the room. " +
+                "In room: kept only here, session or not. Both: here and in your " +
+                "personal record. At least one place, always.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
         )
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text     = "All kinds",
+                style    = MaterialTheme.typography.bodySmall,
+                color    = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            CAPTURE_SCOPES.forEach { (value, chipLabel) ->
+                FilterChip(
+                    selected = everyKindSame == value,
+                    onClick  = { CAPTURE_KINDS.forEach { (kind, _) -> onChange(kind, value) } },
+                    label    = { Text(chipLabel, style = MaterialTheme.typography.labelSmall) },
+                    modifier = Modifier.padding(start = 4.dp),
+                )
+            }
+        }
         CAPTURE_KINDS.forEach { (kind, kindLabel) ->
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Text(
@@ -77,15 +124,14 @@ private fun CaptureScopeSelector(
                     color    = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f),
                 )
-                listOf("general" to "Super-room", "room" to "In room", "both" to "Both")
-                    .forEach { (value, chipLabel) ->
-                        FilterChip(
-                            selected = (scopes[kind] ?: "general") == value,
-                            onClick  = { onChange(kind, value) },
-                            label    = { Text(chipLabel, style = MaterialTheme.typography.labelSmall) },
-                            modifier = Modifier.padding(start = 4.dp),
-                        )
-                    }
+                CAPTURE_SCOPES.forEach { (value, chipLabel) ->
+                    FilterChip(
+                        selected = (scopes[kind] ?: "general") == value,
+                        onClick  = { onChange(kind, value) },
+                        label    = { Text(chipLabel, style = MaterialTheme.typography.labelSmall) },
+                        modifier = Modifier.padding(start = 4.dp),
+                    )
+                }
             }
         }
     }
@@ -136,7 +182,12 @@ internal fun RoomSettingsDialog(
         mutableStateOf(CAPTURE_KINDS.associate { (kind, _) -> kind to RoomOps.roomCaptureScope(config, kind) })
     }
     var requireSession by remember(uid) {
-        mutableStateOf(runCatching { JSONObject(config).optBoolean("requireSession", true) }.getOrDefault(true))
+        // A NEW room defaults to no sessions (the phone's rule); an existing
+        // room without the key was made when absent meant required.
+        mutableStateOf(
+            if (room == null) false
+            else runCatching { JSONObject(config).optBoolean("requireSession", true) }.getOrDefault(true),
+        )
     }
     var startSurveyId by remember(uid) {
         mutableStateOf(runCatching { JSONObject(config).optLong("startSurveyId", -1L).takeIf { it > 0 } }.getOrNull())
@@ -161,7 +212,7 @@ internal fun RoomSettingsDialog(
         if (colorHex.isBlank()) cfg.remove("bannerColorHex") else cfg.put("bannerColorHex", colorHex.trim())
         startSurveyId?.let { cfg.put("startSurveyId", it) } ?: cfg.remove("startSurveyId")
         roomTags?.takeIf { it.isNotBlank() }?.let { cfg.put("tags", it) } ?: cfg.remove("tags")
-        if (requireSession) cfg.remove("requireSession") else cfg.put("requireSession", false)
+        cfg.put("requireSession", requireSession)  // explicit: absent = required (legacy)
         cfg.remove("roomCaptures")   // legacy single switch — superseded per kind
         if (captureScopes.values.all { it == "general" }) cfg.remove("captureScope")
         else cfg.put("captureScope", JSONObject().apply {
@@ -274,6 +325,19 @@ internal fun RoomSettingsDialog(
                         )
                     }
                 }
+                // The phone's rule: a start survey only exists when sessions
+                // do, and on a NEW room it sits behind "Add…" until asked for.
+                var showSurvey by remember(uid) { mutableStateOf(room != null) }
+                var showTags by remember(uid) { mutableStateOf(room != null) }
+                if (!requireSession) {
+                    Text(
+                        text  = "Start surveys are asked when a session begins — switch on “Require a session to record” below to use one.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    )
+                } else if (!showSurvey && startSurveyId == null) {
+                    TextButton(onClick = { showSurvey = true }) { Text("Add a start survey…") }
+                } else {
                 Text(
                     text  = "Start survey — asked when a session begins",
                     style = MaterialTheme.typography.labelMedium,
@@ -310,6 +374,7 @@ internal fun RoomSettingsDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                }
                 CaptureScopeSelector(
                     scopes   = captureScopes,
                     onChange = { kind, scope -> captureScopes = captureScopes + (kind to scope) },
@@ -374,25 +439,50 @@ internal fun RoomSettingsDialog(
                     )
                 }
                 Spacer(Modifier.height(8.dp))
-                TagField(
-                    value = roomTags.orEmpty(),
-                    onValueChange = { roomTags = it.ifBlank { null } },
-                    known = remember(store, rev) { store.tags() },
-                    onCreateTag = { store.addTag(it) },
-                )
+                if (!showTags && roomTags.isNullOrBlank()) {
+                    TextButton(onClick = { showTags = true }) { Text("Add tags…") }
+                } else {
+                    TagField(
+                        value = roomTags.orEmpty(),
+                        onValueChange = { roomTags = it.ifBlank { null } },
+                        known = remember(store, rev) { store.tags() },
+                        onCreateTag = { store.addTag(it) },
+                    )
+                }
                 if (room != null) {
+                    // SHARING GOES THROUGH EUSYNC (the phone's rule): this
+                    // line says what eusync knows about the room, and the
+                    // button lands in eusync on this room's share step.
+                    // The file export lives on the Rooms screen.
+                    val carried = remember(uid, rev) {
+                        com.eumeter.desktop.store.EusyncCall.carryOf(room.optString("name"))
+                    }
+                    var shareSaid by remember(uid) { mutableStateOf<String?>(null) }
+                    val shareScope = rememberCoroutineScope()
+                    Text(
+                        text  = shareSaid ?: when {
+                            carried != null -> com.eumeter.desktop.store.EusyncCall.describe(carried)
+                            !com.eumeter.desktop.store.EusyncCall.installed() ->
+                                "Not shared. Sharing a room needs eusync \u2014 see Settings."
+                            else -> "Not shared. Share it through eusync to let others in \u2014 nothing else of yours goes with it."
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         TextButton(onClick = {
-                            val surveyJson = startSurveyId?.let { sid ->
-                                (roomStore?.let { SurveyAdapter(it).surveyById(sid) } ?: SurveyAdapter(store).surveyById(sid))
-                                    ?.let { runCatching { com.eumeter.ui.survey.SurveyCodec.encode(it) }.getOrNull() }
+                            val name = room.optString("name")
+                            shareSaid = "Opening eusync\u2026"
+                            shareScope.launch {
+                                val ok = withContext(Dispatchers.IO) {
+                                    com.eumeter.desktop.store.EusyncCall.share(name)
+                                }
+                                shareSaid = if (ok) null
+                                else "eusync isn't running and couldn't be started \u2014 open it from Settings."
                             }
-                            val text = com.eumeter.ui.room.RoomCodec.encode(room.optString("name"), builtConfig(), surveyJson)
-                            val safe = room.optString("name").replace(Regex("[\\\\/:*?\"<>|]"), " ").trim()
-                            pickSaveFileNative("$safe.eumeter-room.json")?.let { path ->
-                                runCatching { java.io.File(path).writeText(text) }
-                            }
-                        }, modifier = Modifier.handCursor()) { Text("Share file") }
+                        }, modifier = Modifier.handCursor()) {
+                            Text(if (carried != null) "Open in eusync" else "Share with eusync\u2026")
+                        }
                         Spacer(Modifier.weight(1f))
                         if (onArchive != null) TextButton(onClick = { onArchive(); onDismiss() }) { Text("Archive") }
                         if (onDelete != null) TextButton(onClick = { showDeleteConfirm = true }) {

@@ -151,8 +151,8 @@ private val SECTIONS = listOf(
         "with every loose note). At least one place, always; every kind decides independently. " +
         "Discarding a session marks it deleted (the trace is kept). " +
         "ROOMS ARE SECTIONED OFF: any metric placed in a room belongs to that room — " +
-        "except SUPER-ROOM panels, the one deliberate exception: created via the room's add " +
-        "chooser, a super-room panel is a window OUT of the room — its metric stays general, " +
+        "except PERSONAL-RECORD panels, the one deliberate exception: created via the room's add " +
+        "chooser, a personal-record panel is a window OUT of the room — its metric stays in your personal record, " +
         "everything recorded through it goes to the general log and backup, sessions ignore it " +
         "(no gate, no clean-slate reset, no session link), and it renders with hard-cut corners " +
         "so it never passes for room data. Otherwise: " +

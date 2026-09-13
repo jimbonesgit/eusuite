@@ -103,7 +103,5 @@ object TapLog {
         (latestRow(store, metricUid)?.opt("valueNumeric") as? Number)?.toDouble()
 
     private fun latestRow(store: DesktopStore, metricUid: String): JSONObject? =
-        store.rows(T.ENTRIES)
-            .filter { it.isLive && it.optString("metricUid") == metricUid }
-            .maxByOrNull { it.timestampMs }
+        store.entriesOf(metricUid).maxByOrNull { it.timestampMs }
 }

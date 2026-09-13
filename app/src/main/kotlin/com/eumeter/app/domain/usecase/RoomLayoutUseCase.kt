@@ -176,6 +176,50 @@ class RoomLayoutUseCase @Inject constructor(
      * Read from the MAIN record — the home grid is a device's own view of
      * your general space, and the devices that hold one meet in data.json.
      */
+    /**
+     * FOLLOW THE NEWEST ARRANGEMENT from your other devices — home and
+     * every room — when the setting is on. Called after every ingest.
+     *
+     * Adopts only when the newest offer is (a) one of your own devices,
+     * (b) stamped newer than this device's own layout, and (c) a different
+     * arrangement (LayoutFingerprint) from both what we have and what we
+     * last adopted. (c) is what stops two following devices ping-ponging:
+     * adopting re-stamps our row, which the other device would otherwise
+     * read as fresh news and adopt back, forever.
+     */
+    suspend fun followNewest(): Int {
+        if (!settings.followLayouts.first()) return 0
+        val known = settings.knownWriters.first()
+        val sigs = runCatching { JSONObject(settings.followedLayoutSigs.first()) }.getOrDefault(JSONObject())
+        val ownStamp = settings.layoutSnapshotStamp.first()
+        var adopted = 0
+        // Home.
+        homeOffersFor(known).firstOrNull { it.isOwnDevice }?.let { offer ->
+            val sig = com.eumeter.app.domain.sync.LayoutFingerprint.of(offer.raw())
+            if (offer.updatedAt > ownStamp && sig != sigs.optString("home")) {
+                adoptHome(offer)
+                settings.setFollowedLayoutSig("home", sig)
+                adopted++
+            }
+        }
+        // Rooms.
+        for (room in roomDao.getAllRoomsForBackup().filter { it.deletedAt == null }) {
+            val offer = offersFor(room.id, known).firstOrNull { it.isOwnDevice } ?: continue
+            val sig = com.eumeter.app.domain.sync.LayoutFingerprint.of(offer.raw())
+            if (sig == sigs.optString(room.uid)) continue
+            // Own room arrangement's stamp: the freshest row of ours, if any.
+            val mine = readRoomRecord(room.uid)?.optJSONArray("roomLayouts")?.let { arr ->
+                (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+                    .firstOrNull { it.optString("writerId") == com.eumeter.app.domain.sync.SyncStamp.writerId }
+            }?.let { MergeCore.stampOf(it) } ?: 0L
+            if (offer.updatedAt <= mine) continue
+            adopt(room.id, offer)
+            settings.setFollowedLayoutSig(room.uid, sig)
+            adopted++
+        }
+        return adopted
+    }
+
     suspend fun homeOffersFor(knownWriters: String): List<Offer> {
         val record = readMainRecord() ?: return emptyList()
         val arr = record.optJSONArray("layouts") ?: return emptyList()

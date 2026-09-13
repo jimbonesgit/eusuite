@@ -163,6 +163,16 @@ object CabinetOps {
         val roomUid = if (inRoom) store.roomUid else null
         val defaultUid = if (inRoom) SyncStamp.defaultCabinetUid(store.roomUid) else SyncStamp.HOME_CABINET_UID
         var drawers = drawersLive(store)
+        // A TOMBSTONED default cabinet is REVIVED, never re-minted: the
+        // uid is derived, so a fresh row under it would resurrect the
+        // deletion on every device forever (the phone's RepairCabinets
+        // learned this first). The dialog no longer offers deleting it,
+        // but an old record may carry the tombstone.
+        val revived = if (drawers.none { it.optString("uid") == defaultUid }) {
+            store.rows(T.DRAWERS).firstOrNull { it.optString("uid") == defaultUid && !it.isLive }
+                ?.also { store.editRow(T.DRAWERS, defaultUid) { put("deletedAt", JSONObject.NULL) } }
+        } else null
+        if (revived != null) drawers = drawersLive(store)
         val cabinet = drawers.firstOrNull { it.optString("uid") == defaultUid }
             ?: drawers.firstOrNull { it.isNull("parentUid") && it.strOrNull("roomUid") == roomUid }
             ?: store.newRow(T.DRAWERS) {
@@ -216,6 +226,9 @@ object CabinetOps {
             fresh.sortedBy { it.optString("name").lowercase() }.forEach { d ->
                 val uid = d.optString("uid")
                 if (uid in doored) return@forEach
+                // The default cabinet gets no door unasked (the phone's
+                // rule): "Door to an existing cabinet" in Add puts one on.
+                if (uid == defaultUid) return@forEach
                 if (cabinetOf(uid, drawers) == null) return@forEach
                 PanelOps.addDoorPanel(store, doorConfig(uid, d.optString("name")), d.strOrNull("parentUid"))
             }

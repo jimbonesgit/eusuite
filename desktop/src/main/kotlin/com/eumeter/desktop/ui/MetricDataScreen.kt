@@ -89,11 +89,8 @@ fun MetricDataScreen(store: DesktopStore, metricUid: String, onBack: () -> Unit)
 
     // Every entry, resets and summaries excluded: this is what the user did.
     val entries = remember(revision, metricUid) {
-        store.rows(T.ENTRIES)
-            .filter {
-                it.isLive && it.strOrNull("metricUid") == metricUid &&
-                    !it.optBoolean("isReset") && !it.optBoolean("isSummary")
-            }
+        store.entriesOf(metricUid ?: "")
+            .filter { !it.optBoolean("isReset") && !it.optBoolean("isSummary") }
             .map { row ->
                 com.eumeter.ui.model.PanelEntry(
                     metricId = metricRow.optLong("id"),

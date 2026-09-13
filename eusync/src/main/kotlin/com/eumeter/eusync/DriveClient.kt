@@ -53,6 +53,11 @@ class DriveClient(
         token()
     }
 
+    /** The raw OAuth access token, for Google's own picker to authenticate
+     *  with. Already limited to [DRIVE_SCOPE], so handing it to the picker
+     *  cannot widen what eusync is able to reach. */
+    fun accessToken(): String = token()
+
     fun listChildren(folderId: String) = rest.listChildren(folderId)
     fun getMeta(fileId: String) = rest.getMeta(fileId)
     fun listGrants(fileId: String) = rest.listGrants(fileId)
