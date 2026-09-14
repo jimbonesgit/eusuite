@@ -111,8 +111,10 @@ object InviteCodec {
                 appendLine(link)
                 appendLine()
                 appendLine(
-                    "Google will ask you to tap the room once to confirm it \u2014 " +
-                        "that's what lets eusync read it.",
+                    "Google will ask you to pick the room's files once in its chooser " +
+                        "\u2014 under \u201CShared with me\u201D, in the folder named after the " +
+                        "room: select data.json, revoked.json and the journal folder, then " +
+                        "open journal and select every file. eusync says if anything is missed.",
                 )
             }
         }

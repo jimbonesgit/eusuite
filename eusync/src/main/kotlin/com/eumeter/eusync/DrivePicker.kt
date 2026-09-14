@@ -77,8 +77,15 @@ object DrivePicker {
      * joins the set of things this app was allowed to touch, the moment it
      * is picked.
      */
-    fun request(): AuthorizationRequest =
+    fun request(multiple: Boolean = false): AuthorizationRequest =
         AuthorizationRequest.builder()
+            // Several files in one screen — the fixed-file room design
+            // needs a joiner to pick every file the host created, once.
+            .also { b ->
+                if (multiple) b.addResourceParameter(
+                    AuthorizationRequest.ResourceParameter.PICKER_ALLOW_MULTIPLE, "true",
+                )
+            }
             .setRequestedScopes(listOf(Scope(com.eumeter.eusync.core.DriveRest.DRIVE_SCOPE)))
             // WITHOUT THIS THERE IS NO SCREEN AT ALL, and that is the whole
             // trap. eusync already holds `drive.file` — it is the scope it
@@ -114,8 +121,17 @@ object DrivePicker {
      * every time: there is always a folder for the user to choose, even on
      * an account that granted the scope long ago.
      */
-    fun authorize(context: Context): Task<AuthorizationResult> =
-        Identity.getAuthorizationClient(context).authorize(request())
+    fun authorize(context: Context, multiple: Boolean = false): Task<AuthorizationResult> =
+        Identity.getAuthorizationClient(context).authorize(request(multiple))
+
+    /** EVERY id the user picked, in order — the multi-select shape. */
+    fun pickedIdsFrom(context: Context, data: Intent?): List<String> {
+        val result = runCatching {
+            Identity.getAuthorizationClient(context).getAuthorizationResultFromIntent(data)
+        }.getOrNull() ?: return emptyList()
+        return result.tokenResponseParams?.getString(PICKED_FILE_IDS)
+            ?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
+    }
 
     /**
      * WHAT THE USER PICKED, out of the result Play Services hands back.

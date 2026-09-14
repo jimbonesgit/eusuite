@@ -8,6 +8,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.eumeter.desktop.ui.EumeterTheme
@@ -86,8 +87,14 @@ fun main() {
         }
         // Reopen at whatever size it was left at.
         // Reopen WHERE it was left too, not just how big (Jim).
+        // Maximised is remembered as a STATE, not as a size (see Prefs).
         val savedPos = com.eumeter.desktop.store.Prefs.windowPosition()
         val windowState = rememberWindowState(
+            placement = if (com.eumeter.desktop.store.Prefs.windowMaximized()) {
+                WindowPlacement.Maximized
+            } else {
+                WindowPlacement.Floating
+            },
             width = com.eumeter.desktop.store.Prefs.windowWidth().dp,
             height = com.eumeter.desktop.store.Prefs.windowHeight().dp,
             position = savedPos?.let { (x, y) ->
@@ -95,9 +102,14 @@ fun main() {
             } ?: androidx.compose.ui.window.WindowPosition.PlatformDefault,
         )
         // Persist as it changes, so a crash or a kill still remembers.
+        // Size and position are only worth keeping while the window is
+        // FLOATING: maximised, both describe the screen, and un-maximising
+        // later would otherwise come back to a window the size of the
+        // screen instead of the one the user had shaped.
         androidx.compose.runtime.LaunchedEffect(windowState) {
-            androidx.compose.runtime.snapshotFlow { windowState.size }
-                .collect { size ->
+            androidx.compose.runtime.snapshotFlow { windowState.placement to windowState.size }
+                .collect { (placement, size) ->
+                    if (placement != WindowPlacement.Floating) return@collect
                     com.eumeter.desktop.store.Prefs.setWindowSize(
                         size.width.value.toInt(),
                         size.height.value.toInt(),
@@ -105,13 +117,24 @@ fun main() {
                 }
         }
         androidx.compose.runtime.LaunchedEffect(windowState) {
-            androidx.compose.runtime.snapshotFlow { windowState.position }
-                .collect { pos ->
+            androidx.compose.runtime.snapshotFlow { windowState.placement to windowState.position }
+                .collect { (placement, pos) ->
+                    if (placement != WindowPlacement.Floating) return@collect
                     if (pos.isSpecified) {
                         com.eumeter.desktop.store.Prefs.setWindowPosition(
                             pos.x.value.toInt(), pos.y.value.toInt(),
                         )
                     }
+                }
+        }
+        androidx.compose.runtime.LaunchedEffect(windowState) {
+            androidx.compose.runtime.snapshotFlow { windowState.placement }
+                .collect { placement ->
+                    // Fullscreen is a moment, not a way of leaving the app.
+                    if (placement == WindowPlacement.Fullscreen) return@collect
+                    com.eumeter.desktop.store.Prefs.setWindowMaximized(
+                        placement == WindowPlacement.Maximized,
+                    )
                 }
         }
         Window(

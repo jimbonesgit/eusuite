@@ -1,6 +1,7 @@
 package com.eumeter.desktop.store
 
 import org.json.JSONArray
+import com.eumeter.desktop.model.renderId
 import org.json.JSONObject
 
 /**
@@ -118,9 +119,23 @@ object PanelOps {
     /** Per-panel display settings (the renderer's `displayConfig` JSON). */
     fun setDisplayConfig(store: DesktopStore, panelId: Long, displayConfig: String): Boolean =
         store.editOwnLayout {
+            // The dialog speaks render ids (what the grid was built with);
+            // the layout row speaks whatever ids its panelMetrics pairs
+            // say. Rewrite the compound rule / goal expression through
+            // the reverse of the pairing HomeAdapter reads with, so the
+            // phone — which resolves those same pairs — reads it back.
+            val renderIdOfUid = store.rows(com.eumeter.desktop.model.T.METRICS)
+                .associate { it.optString("uid") to it.renderId }
+            val toLayoutId = HashMap<Long, Long>()
+            optJSONArray("panelMetrics")?.objects().orEmpty().forEach { pm ->
+                if (pm.isNull("metricId")) return@forEach
+                val render = renderIdOfUid[pm.optString("metricUid")] ?: return@forEach
+                if (render != 0L) toLayoutId.putIfAbsent(render, pm.optLong("metricId"))
+            }
+            val portable = com.eumeter.ui.model.DisplayConfigIds.remap(displayConfig, toLayoutId)
             val updated = panelsOf(this).map { p ->
                 if (p.optLong("id") == panelId) {
-                    JSONObject(p.toString()).put("displayConfig", displayConfig)
+                    JSONObject(p.toString()).put("displayConfig", portable)
                 } else p
             }
             put("panels", updated.toArray())

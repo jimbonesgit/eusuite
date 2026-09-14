@@ -113,7 +113,10 @@ class PulseViewModel @Inject constructor(
     private val roomsRevision = com.eumeter.app.domain.SyncEvents.ingestTick
 
     /** The pulse button doubles as the way OUT of a room, back to the real home. */
-    fun exitRoomToHome() { activeRoomStore.exitToHome() }
+    fun exitRoomToHome() {
+        com.eumeter.app.FreezeWatch.note("room-exit (pulse button)")
+        activeRoomStore.exitToHome()
+    }
 
     private val _uiState = MutableStateFlow(PulseUiState())
     val uiState: StateFlow<PulseUiState> = _uiState.asStateFlow()

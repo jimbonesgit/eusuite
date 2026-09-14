@@ -84,6 +84,14 @@ class EusyncWorker(
         // they KNOW they changed something. Walking is the whole point.
         val thorough = inputData.getBoolean(KEY_THOROUGH, false)
         val changedPath = inputData.getString(KEY_CHANGED_PATH)?.takeIf { it.isNotBlank() }
+        // ONE ROOM ONLY, when asked for one (the room's own sync button in
+        // eusync or in eumeter). Everything else is left alone this run.
+        val onlyRoom = inputData.getString(KEY_ROOM)?.takeIf { it.isNotBlank() }
+        // "Stop" stops THIS PASS — every room of it. The flag is reset here,
+        // once, and never per room: reset inside each room's sync let the
+        // next room start fresh a moment after the press, so Stop looked
+        // like it did nothing.
+        com.eumeter.eusync.core.SyncInterrupt.reset()
         // PAUSED = the timers return at once. Only the unattended runs:
         // a hand-pressed button is the person asking, and they can see
         // the switch on the same screen.
@@ -174,10 +182,12 @@ class EusyncWorker(
         // for this person's other devices. Stored order was insertion
         // order, which put the record first because it was set up first.
         val all = store.rooms()
-        val ordered = all.filter { it.kind != "main" }.asReversed() + all.filter { it.kind == "main" }
+        val ordered = (all.filter { it.kind != "main" }.asReversed() + all.filter { it.kind == "main" })
+            .filter { onlyRoom == null || it.key == onlyRoom }
         var anySucceeded = false
+        var stopped = false
         for (room in ordered) {
-            if (!room.mirrored) continue
+            if (!room.mirrored || stopped) continue
             // Already stood down for this record: don't touch the network
             // at all, and don't log a "failure" every cycle.
             //
@@ -225,9 +235,12 @@ class EusyncWorker(
                     user = room.endpoint.optString("user").takeIf { it.isNotBlank() },
                     secret = room.endpoint.optString("secret").takeIf { it.isNotBlank() },
                 )
-                else -> DriveEndpoint(
-                    DriveClient(applicationContext, account!!, background = true).rest,
-                    room.endpoint.optString("folderId"),
+                else -> FixedRooms.endpoint(
+                    store, room,
+                    DriveEndpoint(
+                        DriveClient(applicationContext, account!!, background = true).rest,
+                        room.endpoint.optString("folderId"),
+                    ),
                 )
             }
             runCatching {
@@ -242,6 +255,7 @@ class EusyncWorker(
                         RoomSync(applicationContext, endpoint, store, background = true)
                             .sync(room, quick = true, waitIfBusy = !isPeriodic(), escalate = false)
                     }
+                    com.eumeter.eusync.core.SyncInterrupt.check()
                 }
                 val result = RoomSync(applicationContext, endpoint, store, background = true)
                     .sync(
@@ -273,8 +287,10 @@ class EusyncWorker(
                 // could stop syncing for good and still read "up to date".
                 if (e is com.eumeter.eusync.core.SyncInterruptedException) {
                     // Stopped by the person, at a safe point. Not a failure
-                    // and not a retry: they asked for quiet.
+                    // and not a retry: they asked for quiet — for the whole
+                    // pass, so the rooms after this one are not started.
                     store.putRoom(room.copy(lastSyncNote = "stopped by you — the next run carries on"))
+                    stopped = true
                 } else if (e !is SyncBusyException) {
                     val why = Net.describeFailure(applicationContext, e, true)
                     store.putRoom(room.copy(lastSyncNote = "failed: $why"))
@@ -502,6 +518,9 @@ class EusyncWorker(
         /** One file eumeter just wrote and named — carried without a walk. */
         const val KEY_CHANGED_PATH = "changedPath"
 
+        /** Sync ONE room (its store key) and nothing else this run. */
+        const val KEY_ROOM = "room"
+
         /** Journals only, both ways — cheap enough to run often. */
         const val KEY_QUICK = "quick"
 
@@ -685,6 +704,37 @@ class EusyncWorker(
                         androidx.work.Data.Builder()
                             .putBoolean(KEY_QUICK, true)
                             .putString(KEY_CHANGED_PATH, changedPath ?: "")
+                            .build(),
+                    )
+                    .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                    .build(),
+            )
+        }
+
+        /**
+         * ONE ROOM, NOW — the room's own sync button, in eusync or in
+         * eumeter's room header. Not all-or-nothing: the other surfaces
+         * are left alone, so a shared room someone is waiting on goes in
+         * seconds whatever the personal record is doing.
+         *
+         * Its own unique work name per room, expedited, and it QUEUES
+         * behind a run in flight (waitIfBusy for hand-asked runs) — the
+         * person can press Stop on that run to let this one through
+         * immediately, which is what "priority" means here without
+         * killing a transfer mid-file.
+         */
+        fun syncRoomNow(context: Context, roomKey: String, thorough: Boolean = false) {
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                "eusync-room-$roomKey",
+                ExistingWorkPolicy.REPLACE,
+                OneTimeWorkRequestBuilder<EusyncWorker>()
+                    .setConstraints(NET)
+                    .gentleRetry()
+                    .setInputData(
+                        androidx.work.Data.Builder()
+                            .putString(KEY_ROOM, roomKey)
+                            .putBoolean(KEY_QUICK, !thorough)
+                            .putBoolean(KEY_THOROUGH, thorough)
                             .build(),
                     )
                     .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)

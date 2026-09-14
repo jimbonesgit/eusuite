@@ -55,7 +55,7 @@
     <p><b>What happens next.</b></p>
     <ol>
       <li>eusync asks for the name you'll go by in this room.</li>
-      <li>If the room lives on Google Drive, Google asks you to tap the room once in its own chooser — that is what lets eusync read it.</li>
+      <li>If the room lives on Google Drive, Google's chooser opens — on <em>your</em> Drive, where the room isn't. Open <b>Shared with me</b>, then the room's folder. Select <code>data.json</code>, <code>revoked.json</code> and the <code>journal</code> folder (tap once, don't open it), then open <code>journal</code> and select every file. eusync tells you if anything was missed.</li>
       <li>The room appears in eumeter as a door on your home screen.</li>
     </ol>
     <p>Only this room is shared. Nothing else of yours, and nothing else of the host's, crosses over.</p>
@@ -81,7 +81,10 @@
   // URI's fragment, so eusync reads it exactly as it reads a pasted one.
   var open = document.getElementById('open');
   var fallback = encodeURIComponent('https://play.google.com/store/apps/details?id=com.eumeter.eusync');
-  open.href = 'intent://join#Intent;scheme=eumeter;package=com.eumeter.eusync;' +
+  // The code travels as ?code= here, not in a fragment: the intent URI's
+  // own '#Intent;' marker owns the fragment. eusync reads either form.
+  open.href = 'intent://join?code=' + encodeURIComponent(code) +
+    '#Intent;scheme=eumeter;package=com.eumeter.eusync;' +
     'S.browser_fallback_url=' + fallback + ';end';
   // Non-Chrome browsers get the plain custom scheme instead.
   if (!/Android/i.test(navigator.userAgent) || !/Chrome/i.test(navigator.userAgent)) {

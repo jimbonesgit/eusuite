@@ -106,6 +106,12 @@ class RoomLayoutUseCase @Inject constructor(
         val roomsByUid = roomDao.getAllRoomsForBackup()
             .filter { it.deletedAt == null }
             .associateBy { it.uid }
+        // The writer's metric ids → ours, from the row's own
+        // (metricId, metricUid) pairs — what makes a compound's custom
+        // rule mean the same metrics here as where it was written.
+        val metricIdMap = com.eumeter.ui.model.DisplayConfigIds.mapOf(
+            row.optJSONArray("panelMetrics"),
+        ) { uid -> metricsByUid[uid]?.id }
 
         // Out with this device's current arrangement of THIS room only.
         val existing = panelDao.getAllPanelsSuspend().filter { it.roomId == roomId }
@@ -120,8 +126,11 @@ class RoomLayoutUseCase @Inject constructor(
         for (p in ordered) {
             val foreignId = p.optLong("id")
             val parentForeign = if (p.isNull("parentPanelId")) null else p.optLong("parentPanelId")
-            // A door panel must point at the room as THIS device knows it.
-            val display = remapDoor(p.optString("displayConfig", "{}"), p, roomsByUid)
+            // A door panel must point at the room as THIS device knows it —
+            // and a compound rule at the metrics as this device knows them.
+            val display = com.eumeter.ui.model.DisplayConfigIds.remap(
+                remapDoor(p.optString("displayConfig", "{}"), p, roomsByUid), metricIdMap,
+            )
             val newId = panelDao.insertPanel(
                 PanelEntity(
                     gridCol = p.optInt("gridCol"),
@@ -264,6 +273,12 @@ class RoomLayoutUseCase @Inject constructor(
         val roomsByUid = roomDao.getAllRoomsForBackup()
             .filter { it.deletedAt == null }
             .associateBy { it.uid }
+        // The writer's metric ids → ours, from the row's own
+        // (metricId, metricUid) pairs — what makes a compound's custom
+        // rule mean the same metrics here as where it was written.
+        val metricIdMap = com.eumeter.ui.model.DisplayConfigIds.mapOf(
+            row.optJSONArray("panelMetrics"),
+        ) { uid -> metricsByUid[uid]?.id }
 
         // Out with this device's current MAIN grid only (roomId == null).
         panelDao.getAllPanelsSuspend().filter { it.roomId == null }
@@ -289,7 +304,9 @@ class RoomLayoutUseCase @Inject constructor(
             if (foreignRoomUid.isNotBlank() || foreignRoomId > 0L) continue
             val foreignId = p.optLong("id")
             val parentForeign = if (p.isNull("parentPanelId")) null else p.optLong("parentPanelId")
-            val display = remapDoor(p.optString("displayConfig", "{}"), p, roomsByUid)
+            val display = com.eumeter.ui.model.DisplayConfigIds.remap(
+                remapDoor(p.optString("displayConfig", "{}"), p, roomsByUid), metricIdMap,
+            )
             val newId = panelDao.insertPanel(
                 PanelEntity(
                     gridCol = p.optInt("gridCol"),

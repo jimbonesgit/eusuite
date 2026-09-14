@@ -479,7 +479,7 @@ fun RoomsManageContent(
                                 "Everything from your time in it stays in your data; the room " +
                                 "lives on for the others, and nothing new arrives."
                         } else {
-                            "Sessions stay in your data; the room and its layout are removed."
+                            "What you recorded stays in your data; the room and its layout are removed."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,

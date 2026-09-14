@@ -6,7 +6,11 @@ import androidx.room.PrimaryKey
 
 @Entity(
     tableName = "metrics",
-    indices   = [Index(value = ["name"], unique = true)],
+    // NOT unique. Names are unique PER RECORD (the personal record, each
+    // room) — see MetricNameScopeUseCase — and a room's metric may share a
+    // name with a personal one. The unique index made the ingest rename
+    // arrivals "·2" across records (v39 dropped it).
+    indices   = [Index(value = ["name"])],
 )
 data class MetricEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,

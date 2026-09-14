@@ -189,6 +189,7 @@ class CreateMetricViewModel @Inject constructor(
     private val activeRoomStore : ActiveRoomStore,
     private val surveyRepository: SurveyRepository,
     private val repairCabinets  : com.eumeter.app.domain.usecase.RepairCabinetsUseCase,
+    private val nameScope       : com.eumeter.app.domain.usecase.MetricNameScopeUseCase,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -425,9 +426,10 @@ class CreateMetricViewModel @Inject constructor(
                 }
 
                 val trimmedName = state.name.trim()
-                val existingMetric = metricRepository.getMetricByName(trimmedName)
-                if (existingMetric != null) {
-                    _uiState.value = _uiState.value.copy(isSaving = false, error = "A metric named \"$trimmedName\" already exists")
+                // Unique within the record it is being made in — this room,
+                // or the personal record — not across the whole device.
+                if (nameScope.nameTaken(trimmedName, roomId = activeRoomStore.activeRoomId.value)) {
+                    _uiState.value = _uiState.value.copy(isSaving = false, error = "A metric named \"$trimmedName\" already exists here")
                     return@launch
                 }
 

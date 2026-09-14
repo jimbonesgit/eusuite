@@ -62,7 +62,7 @@ invariants that keep those clients calm:
                                    responses, annotations, writers) — a full
                                    sync surface with its own journal/
       journal/                 ←   per-writer journals for THIS room's participants
-      sessions/                ←   one readable .md per session + outside-sessions.md
+      sessions/                ←   ONLY when the room uses sessions: one readable .md per session + outside-sessions.md
       quick-notes/  cabinets/  exports/  audio/
   *.conflict-N.*               ← divergent copies preserved by healing, never deleted
 ```

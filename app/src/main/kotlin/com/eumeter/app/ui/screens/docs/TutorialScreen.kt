@@ -81,7 +81,7 @@ private val PAGES = listOf(
             "When you create a metric you pick its shape. Broadly:",
             "Yes / No, Number, and Duration for things you count, measure or time.",
             "Text, Multiple choice, Standing note and To-do list for things you write.",
-            "Survey for multi-question check-ins; Alarm for scheduled rings that record how you respond; Room for a separate space you enter to record in session.",
+            "Survey for multi-question check-ins; Alarm for scheduled rings that record how you respond; Room for a separate space with its own panels and its own record.",
             "Each type opens its own options when you create one — the picker explains as you go.",
         ),
     ),

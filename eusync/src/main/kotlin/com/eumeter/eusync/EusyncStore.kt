@@ -166,6 +166,12 @@ class EusyncStore private constructor(private val context: Context) {
         get() = load().optString("pendingInviteCode").takeIf { it.isNotBlank() }
         set(v) = edit { it.put("pendingInviteCode", v ?: "") }
 
+    /** The Drive sharing EXPERIMENT's state (ShareTest.kt) — folder and
+     *  file ids on the host side, picked ids on the joiner side. */
+    var shareTest: String?
+        get() = load().optString("shareTest").takeIf { it.isNotBlank() }
+        set(v) = edit { it.put("shareTest", v ?: "") }
+
     var pendingDriveName: String?
         get() = load().optString("pendingDriveName").takeIf { it.isNotBlank() }
         set(v) = edit { it.put("pendingDriveName", v ?: "") }

@@ -113,7 +113,71 @@ class FoldHit(
     val transEnd: Int,
     val key: String,
     val folded: Boolean,
+    /** Original offset of the line's start. */
+    val origLineStart: Int = 0,
+    /** Original offset where the line's PROSE begins — past its indent and
+     *  its "- " / "- [ ] " / "# " marker. The tap target for a fold is
+     *  everything left of this: the arrow, the indent and the bullet,
+     *  which is where a finger or a mouse actually lands. */
+    val origProseStart: Int = 0,
 )
+
+/**
+ * Toggle a fold — and KEEP THE CARET VISIBLE. Folding a range the caret
+ * sits in would put the caret inside hidden text, and the auto-open rule
+ * ([foldsToOpen]) would immediately unfold it again, so nothing containing
+ * the caret could ever be collapsed (Jim: "cannot collapse at all"). Every
+ * outliner moves the caret to the fold's own line instead; so does this.
+ *
+ * Returns the new folded set and the selection to apply (unchanged unless
+ * it had to move).
+ */
+fun toggleFold(
+    text: String,
+    selection: IntRange,
+    lineIndex: Int,
+    folded: Set<String>,
+): Pair<Set<String>, IntRange> {
+    val lines = text.split("\n")
+    val line = lines.getOrNull(lineIndex) ?: return folded to selection
+    val range = foldableRangeOf(lines, lineIndex) ?: return folded to selection
+    val key = foldKeyOf(lineIndex, line)
+    if (key in folded) return (folded - key) to selection
+    var start = 0
+    for (i in 0 until lineIndex) start += lines[i].length + 1
+    val headEnd = start + line.length
+    var ownedEnd = headEnd
+    for (j in range) ownedEnd += 1 + lines[j].length
+    val caretInside = selection.first <= ownedEnd && selection.last > headEnd
+    return (folded + key) to (if (caretInside) headEnd..headEnd else selection)
+}
+
+/**
+ * Folds the SELECTION has reached into — an edit above that shifted the
+ * offsets, select-all, a jump to the end — which must open, or text would
+ * be typed somewhere invisible. The line a fold is ON does not count: a
+ * caret at the end of the head line is exactly where [toggleFold] leaves
+ * it.
+ */
+fun foldsToOpen(text: String, selection: IntRange, folded: Set<String>): Set<String> {
+    if (folded.isEmpty()) return emptySet()
+    val lines = text.split("\n")
+    val opened = mutableSetOf<String>()
+    var start = 0
+    for ((i, line) in lines.withIndex()) {
+        val end = start + line.length
+        val key = foldKeyOf(i, line)
+        if (key in folded) {
+            foldableRangeOf(lines, i)?.let { owned ->
+                var e = end
+                for (j in owned) e += 1 + lines[j].length
+                if (selection.first <= e && selection.last > end) opened += key
+            }
+        }
+        start = end + 1
+    }
+    return opened
+}
 
 /** A tappable link in the rendered text, in transformed offsets. */
 class LinkHit(
@@ -434,7 +498,11 @@ fun renderLiveMarkdown(
             val at = b.sb.length
             b.replace(lineStart, lineStart, if (folded) "\u25B8 " else "\u25BE ")
             b.style(SpanStyle(color = subtle), at, b.sb.length)
-            b.folds += FoldHit(at, b.sb.length, key, folded)
+            b.folds += FoldHit(
+                at, b.sb.length, key, folded,
+                origLineStart = lineStart,
+                origProseStart = lineStart + (markerEndOf(line) ?: 0),
+            )
         }
         if (revealed) {
             val base = b.sb.length

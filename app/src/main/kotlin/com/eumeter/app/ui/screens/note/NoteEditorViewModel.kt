@@ -34,6 +34,7 @@ class NoteEditorViewModel @Inject constructor(
     private val syncCheck: com.eumeter.app.domain.usecase.SyncCheckUseCase,
     private val quickPush: com.eumeter.app.domain.usecase.QuickPushUseCase,
     private val addWindowUseCase: com.eumeter.app.domain.usecase.AddWindowUseCase,
+    private val nameScope: com.eumeter.app.domain.usecase.MetricNameScopeUseCase,
     ingestBusy: com.eumeter.app.domain.usecase.IngestBusy,
 ) : ViewModel() {
 
@@ -66,17 +67,19 @@ class NoteEditorViewModel @Inject constructor(
     suspend fun resolveWikiLink(target: String): Long? {
         val want = target.substringAfterLast('/').removeSuffix(".md").trim()
         if (want.isBlank()) return null
-        // The exact stored name first — one indexed lookup, and the common
-        // case for links written against eumeter's own notes.
-        metricRepository.getMetricByName(want)
-            ?.takeIf { it.inputType in NOTE_LINK_TYPES }
-            ?.let { return it.id }
-        return metricRepository.observeAll().first()
-            .firstOrNull {
-                it.inputType in NOTE_LINK_TYPES && !it.isArchived &&
-                    it.label().equals(want, ignoreCase = true)
-            }
-            ?.id
+        // Names are unique PER RECORD, so "[[Diary]]" in a room note may
+        // name the room's Diary while the personal record has one too. The
+        // note's own record wins; any other record's note is the fallback.
+        val notes = metricRepository.observeAll().first()
+            .filter { it.inputType in NOTE_LINK_TYPES && !it.isArchived }
+        val exact = notes.filter { it.name == want }
+        val loose = notes.filter { it.label().equals(want, ignoreCase = true) }
+        val candidates = exact.ifEmpty { loose }
+        if (candidates.isEmpty()) return null
+        if (candidates.size == 1) return candidates.single().id
+        val scopes = runCatching { nameScope.snapshot() }.getOrNull() ?: return candidates.first().id
+        val mine = scopes.scopeRoomId(metricId)
+        return (candidates.firstOrNull { scopes.scopeRoomId(it.id) == mine } ?: candidates.first()).id
     }
 
     // ── Add a window (from the note itself) ─────────────────────────────

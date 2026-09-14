@@ -407,9 +407,14 @@ fun HomeScreen(
                 RoomSettingsDialog(
                     onCreateTag     = { viewModel.addTag(it) },
                     room          = chromeRoom,
+                    // Shared = linked here, marked live, OR CARRIED BY EUSYNC —
+                    // the last is what a room shared in place looks like,
+                    // and without it the dialog offered "Store in personal
+                    // data" for a room that cannot be (Jim).
                     isShared      = chromeRoom.uid in linkedUids || runCatching {
                         org.json.JSONObject(chromeRoom.config).optBoolean("sharedLive")
-                    }.getOrDefault(false),
+                    }.getOrDefault(false) ||
+                        com.eumeter.app.ui.EusyncRooms.carryOf(context, chromeRoom.name) != null,
                     onSave        = { updated -> viewModel.updateRoom(updated); roomSettingsOpen = false },
                     onDismiss     = { roomSettingsOpen = false },
                     onCreateSurvey = onCreateSurvey,
@@ -631,13 +636,25 @@ fun HomeScreen(
                         },
                     )
                 } else {
+                    // ONE PAGE FIRST, NEIGHBOURS A MOMENT LATER. Pre-composing
+                    // the pages either side keeps swipes instant — but on a
+                    // surface switch it tripled the work of the one frame that
+                    // already composes the whole personal record over the
+                    // room's grid (the freeze on leaving a room). The current
+                    // page composes alone in that frame; the neighbours follow
+                    // once the switch has settled, in a frame of their own.
+                    var neighboursReady by remember(surfaceRoomId, surfaceDrawerUid) { mutableStateOf(false) }
+                    LaunchedEffect(surfaceRoomId, surfaceDrawerUid) {
+                        delay(450)
+                        neighboursReady = true
+                    }
                     HorizontalPager(
                         state                   = pagerState,
                         // Swiping between pages works in edit mode too: panel
                         // manipulations consume their events, so only dead-space
                         // horizontal drags reach the pager.
                         userScrollEnabled       = true,
-                        beyondViewportPageCount = 1,
+                        beyondViewportPageCount = if (neighboursReady) 1 else 0,
                         verticalAlignment       = Alignment.Top,
                         modifier                = Modifier.heightIn(min = pagerMinHeight),
                     ) { pageIdx ->
@@ -1207,7 +1224,8 @@ fun HomeScreen(
                         room          = room,
                         isShared      = room.uid in linkedUids || runCatching {
                             org.json.JSONObject(room.config).optBoolean("sharedLive")
-                        }.getOrDefault(false),
+                        }.getOrDefault(false) ||
+                            com.eumeter.app.ui.EusyncRooms.carryOf(context, room.name) != null,
                         onSave        = { updated -> viewModel.updateRoom(updated); settingsPanelId = null },
                         onDismiss     = { settingsPanelId = null },
                         onCreateSurvey = onCreateSurvey,
@@ -1737,6 +1755,17 @@ private fun HomePanelGrid(
         Box(modifier = Modifier.fillMaxWidth()) {
         // —— Normal grid: mounted in normal mode, AND during a transition drag.
         if (!editModeActive || tDragId != null) {
+            // ONCE PER GRID, NOT ONCE PER TILE. These conversions were
+            // rebuilt inside every tile on every composition — the whole
+            // metric list copied N times, two maps copied N times — so a
+            // record with many metrics paid O(panels x metrics) of
+            // allocation on the main thread per frame. Leaving a room
+            // composes the entire personal record (three pager pages,
+            // crossfaded over the room's grid) in that one frame: the
+            // freeze on the way out (Jim, repeatedly).
+            val sharedMetrics = remember(allMetrics) { allMetrics.toPanelMetrics() }
+            val sharedTimers = remember(timerStates) { timerStates.mapValues { it.value.toShared() } }
+            val sharedRings = remember(alarmRings) { alarmRings.mapValues { it.value.toShared() } }
             val items = panels.map { pwm ->
                 PanelGridItem(
                     panel   = pwm.panel.toPanelBox(),
@@ -1929,9 +1958,9 @@ private fun HomePanelGrid(
                                 },
                         ) {
                         PanelCard(
-                            panelWithMetrics        = pwm.toPanelWithContent(),
-                            allMetrics              = allMetrics.toPanelMetrics(),
-                            timerStates             = timerStates.mapValues { it.value.toShared() },
+                            panelWithMetrics        = remember(pwm) { pwm.toPanelWithContent() },
+                            allMetrics              = sharedMetrics,
+                            timerStates             = sharedTimers,
                             recentlyLoggedMetricIds = recentlyLoggedMetricIds,
                             onTapBoolean      = { metricId, explicitValue ->
                                 viewModel.tapBoolean(metricId, pwm.latestEntries[metricId]?.valueBool, explicitValue)
@@ -1969,7 +1998,7 @@ private fun HomePanelGrid(
                                 }
                             },
                             onTimerStart  = { metricId, targetMs -> onTimerStart(metricId, targetMs) },
-                            alarmRings     = alarmRings.mapValues { it.value.toShared() },
+                            alarmRings     = sharedRings,
                             onAlarmRespond = { metricId -> viewModel.respondToAlarm(metricId) },
                             onAlarmDismiss = { metricId -> viewModel.dismissAlarmAsMissed(metricId) },
                             onAlarmToggle  = { metricId -> viewModel.toggleAlarmArmed(metricId) },
@@ -4315,6 +4344,11 @@ private fun RoomModeHeader(
 ) {
     val accent = parseColorOrNull(HomeViewModel.roomBannerColor(room))
         ?: MaterialTheme.colorScheme.primary
+    // No sessions = no session row, no "no session running" — nothing
+    // session-shaped at all (the desktop's rule, ported). A session still
+    // running from before the switch was turned off keeps its controls
+    // until it ends.
+    val usesSessions = remember(room.config) { HomeViewModel.roomUsesSessions(room) }
     val paused = session?.pauseStartedAt != null
     var confirmDiscard by remember(session?.id) { mutableStateOf(false) }
 
@@ -4360,6 +4394,7 @@ private fun RoomModeHeader(
                 )
                 Text(
                     text  = when {
+                        session == null && !usesSessions -> "room"
                         session == null -> "room · no session running"
                         paused          -> "session paused · $clock"
                         else            -> "session active · $clock"
@@ -4367,6 +4402,56 @@ private fun RoomModeHeader(
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+            // SYNC THIS ROOM — the same circular arrows the home header has,
+            // in the same place, but for this room only: eusync carries the
+            // room ahead of anything else it has queued, and leaves the
+            // personal record alone. Shown only when eusync carries the room.
+            val syncContext = androidx.compose.ui.platform.LocalContext.current
+            val carried = remember(room.name) {
+                com.eumeter.app.ui.EusyncRooms.carryOf(syncContext, room.name) != null
+            }
+            if (carried) {
+                var pressedAt by remember { mutableStateOf(0L) }
+                val carryStatus by androidx.compose.runtime.produceState(0L to false) {
+                    while (true) {
+                        val p = syncContext.getSharedPreferences(
+                            "eusync_status", android.content.Context.MODE_PRIVATE,
+                        )
+                        value = p.getLong("at", 0L) to p.getBoolean("running", false)
+                        kotlinx.coroutines.delay(1_000)
+                    }
+                }
+                val (carryAt, carryRunning) = carryStatus
+                val nowT = System.currentTimeMillis()
+                val spinning = (carryRunning && nowT - carryAt < 10_000) ||
+                    (nowT - pressedAt < 12_000 && carryAt < pressedAt)
+                val spin = rememberInfiniteTransition(label = "room-sync-spin")
+                val angle by spin.animateFloat(
+                    initialValue  = 0f,
+                    targetValue   = 360f,
+                    animationSpec = infiniteRepeatable(animation = tween(1100, easing = LinearEasing)),
+                    label = "room-sync-angle",
+                )
+                IconButton(onClick = {
+                    pressedAt = System.currentTimeMillis()
+                    runCatching {
+                        syncContext.sendBroadcast(
+                            android.content.Intent("com.eumeter.eusync.action.SYNC_NOW")
+                                .setPackage("com.eumeter.eusync")
+                                .addFlags(android.content.Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
+                                .putExtra("room_name", room.name)
+                                .putExtra("quick", true),
+                        )
+                    }
+                }) {
+                    Icon(
+                        imageVector        = Icons.Outlined.Sync,
+                        contentDescription = "Sync this room",
+                        tint               = MaterialTheme.colorScheme.onSurface,
+                        modifier           = if (spinning) Modifier.rotate(angle) else Modifier,
+                    )
+                }
             }
             IconButton(onClick = onGear) {
                 Icon(
@@ -4376,7 +4461,7 @@ private fun RoomModeHeader(
                 )
             }
         }
-        Row(
+        if (usesSessions || session != null) Row(
             verticalAlignment     = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
             modifier              = Modifier.fillMaxWidth().padding(start = 8.dp),
@@ -4797,16 +4882,62 @@ private fun RoomSettingsDialog(
                         )
                     }
                 }
-                // ── Start survey: a real survey asked when a session starts —
-                // each question's own type decides forced choice vs free text.
-                // Only meaningful when the room has sessions at all.
-                if (!requireSession) {
-                    Text(
-                        text  = "Start surveys are asked when a session begins — switch on “Require a session to record” below to use one.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                val shareContext = androidx.compose.ui.platform.LocalContext.current
+                com.eumeter.app.ui.components.CaptureScopeSelector(
+                    scopes   = captureScopes,
+                    onChange = { kind, scope -> captureScopes = captureScopes + (kind to scope) },
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier          = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Use sessions in this room",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface)
+                        Text(
+                            text  = if (requireSession)
+                                        "The room has sessions: a Start button in its banner, recording only while one runs, entries linked to it — sessions export as units."
+                                    else
+                                        "No sessions at all — the room is a space you record into freely, with nothing to start or end.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                        )
+                    }
+                    androidx.compose.material3.Switch(
+                        checked         = requireSession,
+                        onCheckedChange = { checked -> requireSession = checked },
                     )
-                } else {
+                }
+                Spacer(Modifier.height(8.dp))
+                if (requireSession) Row(
+                    modifier          = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("New session starts clean",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface)
+                        Text(
+                            text  = if (sessionCleanSlate)
+                                        "Starting a session clears every metric in the room — a blank slate, even for never-resetting metrics. Past data stays."
+                                    else
+                                        "Metrics carry their state from one session into the next.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                        )
+                    }
+                    androidx.compose.material3.Switch(
+                        checked         = sessionCleanSlate,
+                        onCheckedChange = { c -> sessionCleanSlate = c },
+                    )
+                }
+                // ── Start survey — BELOW the sessions switch, because it is a
+                // consequence of sessions: it is asked when one begins, so
+                // without sessions there is nothing for it to hang off and
+                // it is not shown at all (the create form's rule).
+                if (requireSession) {
                 Text(
                     text  = "Start survey — asked when a session begins",
                     style = MaterialTheme.typography.labelMedium,
@@ -4851,57 +4982,6 @@ private fun RoomSettingsDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                }
-                val shareContext = androidx.compose.ui.platform.LocalContext.current
-                com.eumeter.app.ui.components.CaptureScopeSelector(
-                    scopes   = captureScopes,
-                    onChange = { kind, scope -> captureScopes = captureScopes + (kind to scope) },
-                )
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier          = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Require a session to record",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface)
-                        Text(
-                            text  = if (requireSession)
-                                        "Recording needs a running session; entries link to it."
-                                    else
-                                        "Record freely — entries link to a session only while one runs.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                        )
-                    }
-                    androidx.compose.material3.Switch(
-                        checked         = requireSession,
-                        onCheckedChange = { checked -> requireSession = checked },
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier          = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("New session starts clean",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface)
-                        Text(
-                            text  = if (sessionCleanSlate)
-                                        "Starting a session clears every metric in the room — a blank slate, even for never-resetting metrics. Past data stays."
-                                    else
-                                        "Metrics carry their state from one session into the next.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                        )
-                    }
-                    androidx.compose.material3.Switch(
-                        checked         = sessionCleanSlate,
-                        onCheckedChange = { c -> sessionCleanSlate = c },
-                    )
                 }
                 Spacer(Modifier.height(8.dp))
                 // ── Personal-record opt-in — SECTIONED OFF IS THE DEFAULT.
@@ -4991,7 +5071,7 @@ private fun RoomSettingsDialog(
                 }
                 if (showDeleteConfirm) {
                     Text(
-                        text  = "Delete this room? Its sessions stay in your data; the room, its door and its layout are removed. Tap Delete again to confirm.",
+                        text  = "Delete this room? What you recorded in it stays in your data; the room, its door and its layout are removed. Tap Delete again to confirm.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )

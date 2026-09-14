@@ -124,7 +124,9 @@ class ShareMessageTest {
         // happens — this text is the fix for "scanning it does nothing".
         assertTrue(
             "the message must warn about Google's confirm step: $msg",
-            "tap the room" in msg.lowercase(),
+            // ...and says WHERE to look: the chooser opens on the joiner's
+            // own Drive, and the room is under "Shared with me".
+            "shared with me" in msg.lowercase() && "select" in msg.lowercase() && "journal" in msg.lowercase(),
         )
     }
 

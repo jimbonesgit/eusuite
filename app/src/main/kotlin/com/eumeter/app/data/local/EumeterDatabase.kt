@@ -64,7 +64,7 @@ import com.eumeter.app.data.local.entity.TagEntity
         SyncHistoryEntity::class,
         DrawerEntity::class,
     ],
-    version = 38,
+    version = 39,
     exportSchema = true,
 )
 abstract class EumeterDatabase : RoomDatabase() {
@@ -609,6 +609,19 @@ val MIGRATION_31_32 = object : Migration(31, 32) {
                 "`writerId` TEXT NOT NULL)",
         )
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_sync_history_uid` ON `sync_history` (`uid`)")
+    }
+}
+
+val MIGRATION_38_39 = object : Migration(38, 39) {
+    // METRIC NAMES ARE UNIQUE PER RECORD, NOT PER DEVICE. The global unique
+    // index on `metrics.name` (v15) forced every arriving room metric to be
+    // renamed "·2" whenever a personal metric shared its name — a room is
+    // sectioned off from the personal record and never needed that. The
+    // index becomes an ordinary one; MetricNameScopeUseCase enforces
+    // uniqueness within each record at the app level.
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("DROP INDEX IF EXISTS `index_metrics_name`")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_metrics_name` ON `metrics` (`name`)")
     }
 }
 

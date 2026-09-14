@@ -130,7 +130,17 @@ class SyncManager {
             user = room.endpoint.optString("user").takeIf { it.isNotBlank() },
             secret = room.endpoint.optString("secret").takeIf { it.isNotBlank() },
         )
-        else -> DriveEndpoint(driveRest(), room.endpoint.optString("folderId"))
+        else -> {
+            // Fixed-file rooms (eusync-core FixedRoom.kt): the record's
+            // endpoint renames journal slots inside every room shared in
+            // place; a joined room's own root likewise.
+            val inner = DriveEndpoint(driveRest(), room.endpoint.optString("folderId"))
+            val roomRefs = if (room.kind == "main") {
+                DeskPrefs.rooms().filter { it.kind != "main" && it.recipe == "gdrive" && it.hosting && it.localDir.isBlank() }
+                    .map { it.key }.toSet()
+            } else setOf(inner.rootRef)
+            com.eumeter.eusync.core.FixedRoomEndpoint(inner, roomRefs, me = eumeterWriterId())
+        }
     }
 
     private val syncLock = Any()
@@ -296,7 +306,11 @@ class SyncManager {
         // two rooms reads as one run with three parts, not one that keeps
         // restarting — the same rule as the phone's RoomSync.
         val subject = if (room.kind == "main") "Your record" else "Room \u201C${room.name}\u201D"
-        val progress: (String) -> Unit = { op -> status.value = "$subject \u2014 $op" }
+        // The subject follows the file: inside a room folder the line is
+        // headed by that room, never "Your record" (ChangeSummary).
+        val progress: (String) -> Unit = { op ->
+            status.value = com.eumeter.eusync.core.ChangeSummary.progressLine(subject, op)
+        }
         try {
         val startedAt = System.currentTimeMillis()
         val state = DeskPrefs.loadSyncState(room.key)
@@ -355,11 +369,15 @@ class SyncManager {
                 note = "stopped by you \u2014 nothing lost; the next run carries on",
             )
             throw e
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             // A failure is history too — recorded here so EVERY caller is
-            // covered, not just the ones that happen to catch.
+            // covered, not just the ones that happen to catch. THROWABLE,
+            // not Exception: an upgrade installed over the running tray
+            // makes the next class load throw an Error, and that run then
+            // left no trace at all (2026-09-14, 22 silent hours).
             DeskPrefs.saveSyncState(room.key, state)
-            DeskPrefs.addSyncEvent(room.name, ok = false, note = e.message ?: "failed")
+            DeskPrefs.addSyncEvent(room.name, ok = false, note = e.message ?: e.javaClass.simpleName)
+            Forensics.note("sync of ${room.name} failed: ${e.stackTraceToString()}")
             throw e
         }
         DeskPrefs.saveSyncState(room.key, state)
@@ -476,13 +494,16 @@ class SyncManager {
                     else if (firstError == null) firstError = "${room.name}: ${e.message}"
                 }
         }
-        if (stopped) return "stopped by you \u2014 the next run carries on"
-        if (ok != list.size) sawError = true
+        // The counters come down on EVERY exit, a stop included: returning
+        // before them left carryDepth raised for good, so eumeter's arrow
+        // saw "running" forever and the tray never came to rest.
+        if (!stopped && ok != list.size) sawError = true
         carryDepth.decrementAndGet()
         if (activeRuns.decrementAndGet() == 0) {
             kind.value = if (sawError) TrayKind.ERROR else TrayKind.IDLE
             sawError = false
         }
+        if (stopped) return "stopped by you \u2014 the next run carries on"
         error.value = firstError
         val parts = mutableListOf<String>()
         if (hasRecord) parts += if (recordOk) "record carried" else "record FAILED"
@@ -544,13 +565,24 @@ class SyncManager {
                 // The silent half of the same problem: files.list does not
                 // refuse an unauthorised folder, it returns NOTHING — so a
                 // room could join cleanly and then sync empty forever.
-                val entries = runCatching { driveRest().listChildren(folderId) }
-                    .getOrElse { e -> throw IllegalStateException(driveJoinBlocked(e), e) }
+                // Tried more than once — a fresh grant can take a moment to
+                // reach the listing endpoint (same as the phone).
+                var entries: List<com.eumeter.eusync.core.DriveRest.RemoteFile> = emptyList()
+                for (attempt in 0 until 4) {
+                    entries = runCatching { driveRest().listChildren(folderId) }
+                        .getOrElse { e -> throw IllegalStateException(driveJoinBlocked(e), e) }
+                    if (entries.isNotEmpty()) break
+                    status.value = "Waiting for Google to let eusync see inside \u201C$name\u201D\u2026"
+                    Thread.sleep(2_500)
+                }
                 if (entries.isEmpty()) {
                     throw IllegalStateException(
-                        "\u201C$name\u201D opened, but eusync can't see anything " +
-                            "inside it. Either the host hasn't synced the room yet, " +
-                            "or this Google account hasn't been let into it.",
+                        "Google let eusync open \u201C${meta.name}\u201D but shows nothing " +
+                            "inside it, after four tries over ten seconds. If the host has " +
+                            "never synced this room, ask them to press Quick sync, then join " +
+                            "again. If they have, this is Google's permission model: eusync " +
+                            "asks only for files you pick or it creates, and that may not " +
+                            "cover files the host's device put in the folder.",
                     )
                 }
                 DeskPrefs.Room(
@@ -686,6 +718,8 @@ class SyncManager {
         val resolved = found ?: throw IllegalStateException(
             "\u201C$roomName\u201D hasn't reached Drive yet. Run a Full check on your " +
                 "record, then share it again.")
+        status.value = "Preparing \u201C$roomName\u201D for joiners\u2026"
+        com.eumeter.eusync.core.FixedRoom.prepare(DriveEndpoint(rest, resolved.id), resolved.id)
         val room = DeskPrefs.Room(
             key = resolved.id, name = roomName, recipe = "gdrive",
             endpoint = JSONObject().put("folderId", resolved.id),
@@ -783,7 +817,11 @@ private fun askSync(quick: Boolean) {
 }
 
 /** What a line arriving on the instance socket asks this process to do. */
-internal enum class InstanceCommand { SHOW_WINDOW, SYNC_QUICK, SYNC_FULL, PING, STATUS, SHARE }
+internal enum class InstanceCommand { SHOW_WINDOW, SYNC_QUICK, SYNC_FULL, PING, STATUS, SHARE, SYNC_ROOM }
+
+/** eumeter's room banner asked for ONE room: "sync-room <name>". Carried
+ *  on its own, ahead of anything else, without showing the window. */
+internal val roomSyncRequests = MutableStateFlow(0L to "")
 
 /** eumeter's "Share with eusync…" named a room: "share <name>" over the
  *  socket. The window picks it up and lands on that room's share step. */
@@ -819,8 +857,93 @@ internal fun parseInstanceCommand(line: String?): InstanceCommand =
         // "Are you carrying right now?" — answered with a line back.
         "status" -> InstanceCommand.STATUS
         else -> if (line?.trim()?.startsWith("share ") == true) InstanceCommand.SHARE
+        else if (line?.trim()?.startsWith("sync-room ") == true) InstanceCommand.SYNC_ROOM
         else InstanceCommand.SHOW_WINDOW
     }
+
+/**
+ * Does the running instance ANSWER — not merely accept a connection?
+ *
+ * "status" is the one command that replies with a line, so a reply within
+ * the deadline is proof of a live handler; silence past [graceMs] (polled,
+ * so an instance still starting up gets its second or two) means the lock
+ * holder is not home.
+ */
+private fun instanceAnswers(portFile: File, graceMs: Long): Boolean {
+    val deadline = System.currentTimeMillis() + graceMs
+    while (true) {
+        val answered = runCatching {
+            java.net.Socket().use { sock ->
+                sock.soTimeout = 1_500
+                sock.connect(
+                    java.net.InetSocketAddress(
+                        java.net.InetAddress.getLoopbackAddress(),
+                        portFile.readText().trim().toInt(),
+                    ),
+                    500,
+                )
+                sock.getOutputStream().apply { write("status\n".toByteArray()); flush() }
+                sock.getInputStream().bufferedReader().readLine() != null
+            }
+        }.getOrDefault(false)
+        if (answered) return true
+        if (System.currentTimeMillis() >= deadline) return false
+        runCatching { Thread.sleep(300) }
+    }
+}
+
+/** A bare connect = "show me the window" to a live instance. Bounded. */
+private fun tapInstance(portFile: File) {
+    runCatching {
+        java.net.Socket().apply {
+            connect(
+                java.net.InetSocketAddress(
+                    java.net.InetAddress.getLoopbackAddress(),
+                    portFile.readText().trim().toInt(),
+                ),
+                500,
+            )
+        }.close()
+    }
+}
+
+/**
+ * Stop whatever holds the single-instance lock, found by the lock it holds
+ * (its open fds under /proc) — never by grepping command lines. TERM first;
+ * a JVM wedged past its shutdown hooks ignores that, so KILL follows.
+ * Returns true once nothing holds the lock any more.
+ */
+private fun stopLockHolders(lockFile: File): Boolean {
+    val me = ProcessHandle.current().pid()
+    fun holders(): List<Long> {
+        val lock = lockFile.absolutePath
+        return (File("/proc").listFiles() ?: emptyArray()).mapNotNull { dir ->
+            val pid = dir.name.toLongOrNull() ?: return@mapNotNull null
+            if (pid == me) return@mapNotNull null
+            val fds = File(dir, "fd").listFiles() ?: return@mapNotNull null
+            val holds = fds.any { fd ->
+                runCatching { java.nio.file.Files.readSymbolicLink(fd.toPath()).toString() }
+                    .getOrNull() == lock
+            }
+            if (holds) pid else null
+        }
+    }
+    fun signal(sig: String) = holders().forEach { pid ->
+        runCatching { ProcessBuilder("kill", "-$sig", pid.toString()).start().waitFor() }
+    }
+    if (holders().isEmpty()) return true
+    signal("TERM")
+    repeat(10) {
+        runCatching { Thread.sleep(300) }
+        if (holders().isEmpty()) return true
+    }
+    signal("KILL")
+    repeat(10) {
+        runCatching { Thread.sleep(300) }
+        if (holders().isEmpty()) return true
+    }
+    return holders().isEmpty()
+}
 
 fun main(args: Array<String>) {
     // Single instance, whatever launched us — autostart at login, eumeter's
@@ -832,25 +955,32 @@ fun main(args: Array<String>) {
         System.getenv("XDG_CONFIG_HOME") ?: (System.getProperty("user.home") + "/.config"),
         "eusync",
     ).apply { mkdirs() }
-    val lockChannel = java.io.RandomAccessFile(File(configDir, "app.lock"), "rw").channel
-    val instanceLock = runCatching { lockChannel.tryLock() }.getOrNull()
+    // Everything this process prints goes to <config>/eusync.log — the
+    // launchers discard stdio, and a wedge with no log is a guess.
+    Forensics.install(configDir)
+    val lockFile = File(configDir, "app.lock")
+    val lockChannel = java.io.RandomAccessFile(lockFile, "rw").channel
+    var instanceLock = runCatching { lockChannel.tryLock() }.getOrNull()
     val portFile = File(configDir, "instance.port")
     if (instanceLock == null) {
-        // Bounded: tapping a WEDGED first instance must not hang this
-        // launch forever — a dead tap and a prompt exit is the honest
-        // outcome (the lock holder still owns the tray).
-        runCatching {
-            java.net.Socket().apply {
-                connect(
-                    java.net.InetSocketAddress(
-                        java.net.InetAddress.getLoopbackAddress(),
-                        portFile.readText().trim().toInt(),
-                    ),
-                    500,
-                )
-            }.close()
+        // Someone holds the lock. Alive, it gets tapped on the shoulder
+        // and this copy leaves. WEDGED — and a wedged instance is exactly
+        // what a launch runs into after an upgrade over a running tray
+        // (2026-09-13: every thread parked, the JVM not even answering
+        // attach, 22 connects queued on its socket) — a bare connect is
+        // no test at all: the kernel completes the handshake into the
+        // backlog and reports success, the tap "works", this copy exits,
+        // and "eusync does not open" is what the person sees. So the
+        // instance is asked a question that needs an ANSWER, given the
+        // grace a starting instance needs to bring its socket up, and
+        // then stopped and replaced — the same recovery eumeter's Open
+        // button already performs, done here so a plain launch is enough.
+        if (instanceAnswers(portFile, graceMs = 3_000)) {
+            tapInstance(portFile)
+            return
         }
-        return
+        if (!stopLockHolders(lockFile)) return
+        instanceLock = runCatching { lockChannel.tryLock() }.getOrNull() ?: return
     }
     runCatching {
         // THE LISTENER MUST NEVER STOP ACCEPTING. On 2026-09-09 a running
@@ -897,6 +1027,10 @@ fun main(args: Array<String>) {
                             InstanceCommand.SHARE -> {
                                 shareRequests.value = line!!.trim().removePrefix("share ").trim()
                                 showWindowRequests.value += 1
+                            }
+                            InstanceCommand.SYNC_ROOM -> {
+                                val name = line!!.trim().removePrefix("sync-room ").trim()
+                                roomSyncRequests.update { (n, _) -> n + 1 to name }
                             }
                             InstanceCommand.SYNC_QUICK ->
                                 askSync(quick = true)
@@ -1029,6 +1163,27 @@ private fun runApp(args: Array<String>) = application {
     // eumeter's sync button, arriving over the instance socket. It carries
     // WITHOUT showing the window — the press happened in eumeter, and
     // stealing focus to prove it would be the opposite of a convenience.
+    // ONE ROOM, from eumeter's room banner. Only that room is carried —
+    // the record and the other rooms are not touched by this press.
+    val roomSyncRequest by roomSyncRequests.collectAsState()
+    LaunchedEffect(roomSyncRequest) {
+        if (roomSyncRequest.first <= 0L) return@LaunchedEffect
+        val name = roomSyncRequest.second
+        val rooms = DeskPrefs.rooms().filter { it.kind != "main" }
+        val room = rooms.firstOrNull { it.name.equals(name, ignoreCase = true) }
+            ?: rooms.firstOrNull {
+                it.name.substringAfterLast('/').equals(name.substringAfterLast('/'), ignoreCase = true)
+            }
+        if (room == null) {
+            manager.status.value = "no room called \u201C$name\u201D is carried here"
+            return@LaunchedEffect
+        }
+        manager.status.value = "syncing \u201C${room.name}\u201D\u2026"
+        manager.status.value = withContext(Dispatchers.IO) {
+            runCatching { manager.syncRoom(room, quick = true) }
+                .getOrElse { "sync failed: ${it.message}" }
+        }
+    }
     val syncRequest by syncRequests.collectAsState()
     LaunchedEffect(syncRequest) {
         if (syncRequest.first <= 0L) return@LaunchedEffect
@@ -2056,7 +2211,7 @@ private fun EusyncWindow(manager: SyncManager) {
                                 "itself: it only names the room. Drive permissions " +
                                 "decide who gets in — manage them from the phone's " +
                                 "Access card.\n\nWhoever you send it to taps the room " +
-                                "once in Google's own chooser to finish joining; " +
+                                "once in Google's own chooser (under \u201CShared with me\u201D) to finish joining; " +
                                 "Google requires that and an invite can't do it for " +
                                 "them."
                         },
@@ -2788,6 +2943,29 @@ private fun SettingsSection(manager: SyncManager, job: (String, suspend () -> Un
             Column(Modifier.padding(14.dp2p()), verticalArrangement = Arrangement.spacedBy(8.dp2p())) {
                 Text("Google Drive", style = MaterialTheme.typography.titleMedium)
                 val connected = !DeskPrefs.driveRefreshToken.isNullOrBlank()
+                // FACT 4 of the Drive sharing experiment (phone: ShareTest.kt):
+                // does this desktop — a different OAuth client in the same
+                // Google project, same account — inherit a pick made on the
+                // phone? Paste a picked file's id and read it.
+                var testId by remember { mutableStateOf("") }
+                var testSaid by remember { mutableStateOf<String?>(null) }
+                if (connected) {
+                    OutlinedTextField(testId, { testId = it },
+                        label = { Text("Drive sharing test: a file id picked on the phone") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth())
+                    TextButton(onClick = {
+                        val id = testId.trim()
+                        if (id.isNotBlank()) job("reading\u2026") {
+                            testSaid = runCatching {
+                                val text = String(manager.driveRest().download(id), Charsets.UTF_8)
+                                "Reads: \u201C$text\u201D \u2192 FACT 4 (the desktop inherits the phone's pick): YES"
+                            }.getOrElse {
+                                "Failed: ${it.message} \u2192 FACT 4: NO \u2014 each device must pick for itself"
+                            }
+                        }
+                    }) { Text("Read it here") }
+                    testSaid?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.labelSmall) } }
+                }
                 Text(
                     when {
                         connected -> "Connected. eusync sees only the " +

@@ -80,7 +80,7 @@ fun CaptureScopeSelector(
         if (!expanded) return@Column
         Text(
             text  = "Personal record: only your own data — nothing lands in the room. " +
-                "In room: kept only here, session or not. Both: here and in your " +
+                "In room: kept only here. Both: here and in your " +
                 "personal record. At least one place, always.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),

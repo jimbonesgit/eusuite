@@ -83,6 +83,13 @@ interface MetricDao {
     @Query("UPDATE metrics SET isArchived = :archived, updatedAt = :stamp, writerId = :writer WHERE id = :id")
     suspend fun setArchivedRaw(id: Long, archived: Boolean, stamp: Long, writer: String)
 
+    @Query("UPDATE metrics SET name = :name, updatedAt = :stamp, writerId = :writer WHERE id = :id")
+    suspend fun renameRaw(id: Long, name: String, stamp: Long, writer: String)
+
+    /** A stamped rename — travels to the other devices like any edit. */
+    suspend fun rename(id: Long, name: String) =
+        renameRaw(id, name, SyncStamp.now(), SyncStamp.writerId)
+
     suspend fun setArchived(id: Long, archived: Boolean) =
         setArchivedRaw(id, archived, SyncStamp.now(), SyncStamp.writerId)
 }

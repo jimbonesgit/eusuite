@@ -111,7 +111,12 @@ class RoomSync(
             // any "verb + name" template reads as nonsense — "starting your
             // eumeter record". Say what is happening, and name the room only
             // where it fits.
-            com.eumeter.eusync.core.SyncInterrupt.reset()
+            // The interrupt flag is NOT reset here. A run is the worker's
+            // whole pass over every room, and "Stop" means stop THAT: a
+            // reset per room let the next room's sync start fresh a
+            // moment after the person pressed Stop, so the button
+            // appeared to do nothing (Jim). The worker resets it once,
+            // at the start of its pass.
             // EVERY LINE NAMES ITS SUBJECT. The op used to be "checking
             // your record" at the start and then whatever the engine said
             // ("listing rooms/x — 3 folders…") with no subject, so a run
@@ -128,15 +133,23 @@ class RoomSync(
             // that ends on the fast path finishes long before that and never
             // announces a carry it did not do.
             var lastPing = System.currentTimeMillis()
-            val result = syncLocked(room, thorough, changedPath, quick, escalate) { op ->
-                currentOp = "$subject \u2014 $op"
+            val result = syncLocked(room, thorough, changedPath, quick, escalate) { rawOp ->
+                // THE SUBJECT FOLLOWS THE FILE. A record run carries every
+                // room folder under rooms/ too; while it is inside one the
+                // line is headed by that room ("Room “Gym” — pushing recent
+                // changes"), never "Your record" — nothing may read as a
+                // room being part of the record (Jim).
+                val (lineSubject, op) = com.eumeter.eusync.core.ChangeSummary.subjectAndWords(subject, rawOp)
+                currentOp = "$lineSubject \u2014 $op"
                 onProgress(op)
                 // Keep eumeter's line current during a long carry, without
                 // a broadcast per file.
                 val now = System.currentTimeMillis()
                 if (room.kind == "main" && now - lastPing > 2_000) {
                     lastPing = now
-                    reportRunning(context, room.name, op)
+                    // The whole line, subject included, so eumeter's own
+                    // status never reads a room's file as the record's.
+                    reportRunning(context, room.name, "$lineSubject \u2014 $op")
                 }
             }
             // EVERY run is recorded, including the ones that ended on the
@@ -246,6 +259,9 @@ class RoomSync(
         changedPath: String?,
         quick: Boolean,
         escalate: Boolean,
+        /** A quick exchange declined and the periodic tick is escalating:
+         *  the walk is the thing that settles it, so go straight there. */
+        walkNow: Boolean = false,
         onProgress: (String) -> Unit,
     ): MirrorSync.Result {
         require(room.mirrored) { "room has no local mirror" }
@@ -259,7 +275,7 @@ class RoomSync(
         //
         // Fails OPEN: an unreadable or missing list revokes nobody. A
         // corrupt file must never lock every device out of its own record.
-        checkRevoked(room, SafTree(context, root))
+        checkRevoked(room, FixedRooms.tree(room, SafTree(context, root)))
 
         val state = store.loadSyncState(room.key)
         // WHERE THIS RUN'S NEWS BEGINS, per journal: the size each file had
@@ -295,10 +311,10 @@ class RoomSync(
         // is answered here, before the engine is asked, so a missing file
         // simply falls through to the ordinary quick exchange.
         val namedMissing = changedPath != null &&
-            SafTree(context, root).stat(changedPath) == null
+            FixedRooms.tree(room, SafTree(context, root)).stat(changedPath) == null
         if (changedPath != null && !namedMissing) {
             namedPush = MirrorSync(
-                SafTree(context, root), endpoint, onProgress,
+                FixedRooms.tree(room, SafTree(context, root)), endpoint, onProgress,
                 onCheckpoint = { store.saveSyncState(room.key, it) },
             ).syncOnePath(state, changedPath)
             if (namedPush != null) {
@@ -324,14 +340,48 @@ class RoomSync(
                     )
                 }
                 onProgress("that file needs a full check")
-                if (quick) return syncLocked(room, thorough, null, false, escalate, onProgress)
+                if (quick) return syncLocked(room, thorough, null, false, escalate, walkNow = true, onProgress = onProgress)
             }
         }
 
+        // ── The ORDINARY run: carry what changed here, then the quick exchange ──
+        //
+        // This is the run eumeter asks for after every backup — after every
+        // capture, every note closed, every room left. It used to be the
+        // full walk below whenever the fingerprint had been dropped, and
+        // the fingerprint drops every time anything moves; so every
+        // capture ended in minutes of listing cabinet folders that have
+        // not changed since they were imported, with the hand-pressed
+        // quick sync queued behind it (Jim, repeatedly). The walk is now
+        // reserved for what only a walk can do — the first run of a
+        // surface, the night-gated daily backstop, a hand-pressed Full
+        // check, and settling a declined exchange — and the ordinary run
+        // costs one local listing plus a request or two per file that
+        // actually moved.
+        val lastWalk = store.lastFullWalkAt(room.key)
+        val ordinary = !quick && !thorough && !walkNow &&
+            // A surface with no agreements at all has never been walked:
+            // nothing but the walk can bring its far side down.
+            state.keys.any { it != MirrorSync.ROOT_SIG_KEY } &&
+            // The daily walk, when it is owed and the hour is right.
+            !(lastWalk != 0L && com.eumeter.eusync.core.WalkSchedule.due(lastWalk))
+        var localCarry: MirrorSync.Result? = null
+        if (ordinary) {
+            onProgress("sending what changed on this device")
+            localCarry = MirrorSync(
+                FixedRooms.tree(room, SafTree(context, root)), endpoint, onProgress,
+                onCheckpoint = { store.saveSyncState(room.key, it) },
+            ).pushLocalChanges(state)
+            if (localCarry != null) store.saveSyncState(room.key, state)
+        }
+        // A tree that cannot list itself cheaply falls through to the walk,
+        // which reads everything and needs no listing to be trusted.
+        val exchange = quick || localCarry != null
+
         // ── Quick exchange: journals both ways, nothing else ────────────
-        if (quick) {
+        if (exchange) {
             val mirror = MirrorSync(
-                SafTree(context, root), endpoint, onProgress,
+                FixedRooms.tree(room, SafTree(context, root)), endpoint, onProgress,
                 onCheckpoint = { store.saveSyncState(room.key, it) },
             )
             val me = store.writerId
@@ -354,7 +404,7 @@ class RoomSync(
             // ingest. Declined means: nothing pulled here, the walk (or
             // the next pass) carries both ways.
             var ownDeclined = false
-            val tree = SafTree(context, root)
+            val tree = FixedRooms.tree(room, SafTree(context, root))
             val roomPushes = mutableListOf<MirrorSync.Result>()
             if (me != null) {
                 val ownPath = "${com.eumeter.app.domain.sync.Journal.DIR_NAME}/$me.jsonl"
@@ -397,8 +447,13 @@ class RoomSync(
             store.saveSyncState(room.key, state)
             if (ownDeclined) onProgress("this device's journal needs a full check")
             if (pushed != null || got != null) {
-                val pushedCount = (pushed?.pushed ?: 0) + roomPushes.sumOf { it.pushed }
+                val pushedCount = (pushed?.pushed ?: 0) + roomPushes.sumOf { it.pushed } +
+                    (localCarry?.pushed ?: 0)
                 val moved = (got?.pulled ?: 0) > 0 || pushedCount > 0
+                // A file the targeted carry could not settle (moved on
+                // both sides) is owed to the walk, same as a declined
+                // journal: drop the fingerprint so the next walk runs.
+                val leftForWalk = (localCarry?.declined ?: 0) > 0
                 // ONLY invalidate when the folder actually moved. A quiet
                 // quick pass — the overwhelmingly common case, every 15
                 // minutes — must leave the fingerprint standing, or the
@@ -411,20 +466,23 @@ class RoomSync(
                 // tick. Dropping the fingerprint makes the next full pass
                 // actually walk and settle it, instead of skipping on a
                 // "nothing changed" that was never true for this file.
-                if (moved || ownDeclined) store.setSyncSignature(room.key, null)
+                if (moved || ownDeclined || leftForWalk) store.setSyncSignature(room.key, null)
                 return MirrorSync.Result(
                     pulled = got?.pulled ?: 0,
                     pushed = pushedCount,
                     conflicts = 0,
                     deleted = 0,
                     pulledPaths = got?.pulledPaths ?: emptyList(),
-                    pushedPaths = (pushed?.pushedPaths ?: emptyList()) + roomPushes.flatMap { it.pushedPaths },
+                    pushedPaths = (localCarry?.pushedPaths ?: emptyList()) +
+                        (pushed?.pushedPaths ?: emptyList()) + roomPushes.flatMap { it.pushedPaths },
                     skipped = (got?.pulled ?: 0) == 0 && pushedCount == 0,
                     listRequests = (got?.listRequests ?: 0) + (pushed?.listRequests ?: 0) +
-                        roomPushes.sumOf { it.listRequests },
-                    listMs = (got?.listMs ?: 0L) + (pushed?.listMs ?: 0L) + roomPushes.sumOf { it.listMs },
+                        roomPushes.sumOf { it.listRequests } + (localCarry?.listRequests ?: 0),
+                    listMs = (got?.listMs ?: 0L) + (pushed?.listMs ?: 0L) + roomPushes.sumOf { it.listMs } +
+                        (localCarry?.listMs ?: 0L),
                     transferMs = (got?.transferMs ?: 0L) + (pushed?.transferMs ?: 0L) +
-                        roomPushes.sumOf { it.transferMs },
+                        roomPushes.sumOf { it.transferMs } + (localCarry?.transferMs ?: 0L),
+                    declined = (localCarry?.declined ?: 0) + (if (ownDeclined) 1 else 0),
                 )
             }
             if (!escalate) {
@@ -447,7 +505,7 @@ class RoomSync(
         // Hand back last run's signature: when nothing local changed and the
         // remote root looks the same, the whole recursive listing is skipped.
         val result = MirrorSync(
-            SafTree(context, root), endpoint, onProgress,
+            FixedRooms.tree(room, SafTree(context, root)), endpoint, onProgress,
             // Persist agreements AS THEY ARE MADE: a run that dies partway
             // through must not throw away what it already reconciled, or
             // the next run sees those files as never-seen and conflicts
@@ -512,7 +570,7 @@ class RoomSync(
         // moves, so the one run that would clear it never happened, and the
         // copy outlived its usefulness indefinitely (Jim: a count stuck for
         // ages). The scan is cheap and returns immediately on an empty set.
-        runCatching { tidyResolvedConflicts(room, SafTree(context, root), onProgress) }
+        runCatching { tidyResolvedConflicts(room, FixedRooms.tree(room, SafTree(context, root)), onProgress) }
         return result
     }
 

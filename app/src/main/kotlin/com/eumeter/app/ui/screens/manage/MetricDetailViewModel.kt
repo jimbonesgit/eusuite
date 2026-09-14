@@ -31,6 +31,7 @@ class MetricDetailViewModel @Inject constructor(
     private val metricRepository: MetricRepository,
     private val tagRepository   : TagRepository,
     private val metricEntryDao  : MetricEntryDao,
+    private val nameScope       : com.eumeter.app.domain.usecase.MetricNameScopeUseCase,
     surveyRepository            : SurveyRepository,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
@@ -80,9 +81,10 @@ class MetricDetailViewModel @Inject constructor(
             _uiState.value = state.copy(isSaving = true, error = null)
             try {
                 val trimmedName = state.name.trim()
-                val conflicting = metricRepository.getMetricByName(trimmedName)
-                if (conflicting != null && conflicting.id != metricId) {
-                    _uiState.value = _uiState.value.copy(isSaving = false, error = "A metric named \"$trimmedName\" already exists")
+                // Unique within this metric's own record (its room, or the
+                // personal record), not across the whole device.
+                if (nameScope.nameTaken(trimmedName, roomId = nameScope.scopeRoomIdOf(metricId), exceptId = metricId)) {
+                    _uiState.value = _uiState.value.copy(isSaving = false, error = "A metric named \"$trimmedName\" already exists here")
                     return@launch
                 }
                 if (state.inputType == Metric.InputType.REMINDER) {

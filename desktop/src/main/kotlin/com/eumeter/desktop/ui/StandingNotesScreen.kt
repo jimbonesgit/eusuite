@@ -779,31 +779,25 @@ private fun StandingEditor(
     // range, that fold opens — the same thing every outliner does, and the
     // only way "collapsed" can never cost a word.
     androidx.compose.runtime.LaunchedEffect(field.selection, field.text, foldedKeys) {
-        if (foldedKeys.isEmpty()) return@LaunchedEffect
-        val lines = field.text.split("\n")
-        var start = 0
-        val opened = mutableSetOf<String>()
-        for ((i, line) in lines.withIndex()) {
-            val end = start + line.length
-            val key = com.eumeter.ui.note.foldKeyOf(i, line)
-            if (key in foldedKeys) {
-                com.eumeter.ui.note.foldableRangeOf(lines, i)?.let { owned ->
-                    // Original offsets of everything this fold hides.
-                    var s = end + 1
-                    var e = end
-                    for (j in owned) {
-                        e = s + lines.getOrElse(j) { "" }.length
-                        s = e + 1
-                    }
-                    if (field.selection.min <= e && field.selection.max >= end + 1) opened += key
-                }
-            }
-            start = end + 1
-        }
+        val opened = com.eumeter.ui.note.foldsToOpen(
+            field.text, field.selection.min..field.selection.max, foldedKeys,
+        )
         if (opened.isNotEmpty()) {
             foldedKeys = foldedKeys - opened
             com.eumeter.desktop.store.Prefs.setNoteFolds(metric.rowUid, foldedKeys)
         }
+    }
+    // One toggle for the arrow and for Ctrl+. — the shared helper moves the
+    // caret out of what the fold hides, so the fold can actually stay shut.
+    fun toggleFoldAt(lineIdx: Int) {
+        val (keys, sel) = com.eumeter.ui.note.toggleFold(
+            field.text, field.selection.min..field.selection.max, lineIdx, foldedKeys,
+        )
+        if (sel.first != field.selection.min || sel.last != field.selection.max) {
+            field = field.copy(selection = androidx.compose.ui.text.TextRange(sel.first, sel.last))
+        }
+        foldedKeys = keys
+        com.eumeter.desktop.store.Prefs.setNoteFolds(metric.rowUid, foldedKeys)
     }
     val editorFocusRequester = remember(metric.rowUid) { androidx.compose.ui.focus.FocusRequester() }
     val canSave = dirty || buried.isNotEmpty()
@@ -1455,6 +1449,12 @@ private fun StandingEditor(
             Column(
                 Modifier
                     .fillMaxSize()
+                    // A lane for the scrollbar: it overlays the right edge,
+                    // and with the text allowed to run underneath it the
+                    // thumb sat on the last character of a line whenever the
+                    // window was narrow enough for the column to reach the
+                    // edge (Jim). Content stops short of it instead.
+                    .padding(end = 14.dp)
                     .verticalScroll(editorScroll)
                     .pointerInput(Unit) {
                         detectTapGestures { pos ->
@@ -1590,6 +1590,12 @@ private fun StandingEditor(
                         .focusRequester(editorFocus)
                         .onFocusChanged { editorFocused = it.isFocused }
                         .onGloballyPositioned { fieldTopInContent = it.positionInParent().y }
+                        // ROOM TO BREATHE AT THE END (see below) — applied
+                        // HERE, before the pointer handlers, so their
+                        // positions are the text's own coordinates and a
+                        // click's line is the line under the pointer, not
+                        // the one 4dp above it.
+                        .padding(top = 4.dp, bottom = 220.dp)
                         // CTRL+CLICK FOLLOWS A LINK. Plain clicking still
                         // places the caret — this is an editor, and a link
                         // that swallowed ordinary clicks would make its own
@@ -1617,22 +1623,20 @@ private fun StandingEditor(
                                 val lines = field.text.split("\n")
                                 val lineIdx = field.text.take(field.selection.end.coerceIn(0, field.text.length))
                                     .count { it == '\n' }
-                                val lineText = lines.getOrNull(lineIdx)
-                                if (lineText != null &&
-                                    com.eumeter.ui.note.foldableRangeOf(lines, lineIdx) != null
-                                ) {
-                                    val key = com.eumeter.ui.note.foldKeyOf(lineIdx, lineText)
-                                    foldedKeys = if (key in foldedKeys) foldedKeys - key else foldedKeys + key
-                                    com.eumeter.desktop.store.Prefs.setNoteFolds(metric.rowUid, foldedKeys)
-                                }
+                                if (lines.getOrNull(lineIdx) != null) toggleFoldAt(lineIdx)
                                 true
                             } else false
                         }
-                        // FOLD ARROWS. A plain click on the little triangle
-                        // collapses or expands what the line owns. Taken
-                        // before the field sees it, and confined to the
-                        // arrow's own glyph, so clicking the text beside it
-                        // still places the caret.
+                        // FOLD TARGET. Everything LEFT OF THE LINE'S PROSE:
+                        // the arrow, the indent and the bullet or checkbox.
+                        // The first cut confined the click to the two-glyph
+                        // arrow at column 0, and the "whole leading edge" of
+                        // the second cut was still just that arrow, because
+                        // the arrow IS the line's first thing — a sub-bullet
+                        // indented four spaces put the bullet a centimetre
+                        // to the right of where the click had to land, so
+                        // collapsing "did not work at all" (Jim). Clicking
+                        // the prose still places the caret.
                         .pointerInput(Unit) {
                             awaitEachGesture {
                                 val down = awaitFirstDown(
@@ -1640,34 +1644,25 @@ private fun StandingEditor(
                                 )
                                 val rendered = renderedRef.value ?: return@awaitEachGesture
                                 val layout = layoutResult ?: return@awaitEachGesture
-                                // THE WHOLE LEADING EDGE OF THE LINE, not
-                                // the two glyphs of the arrow. The old test
-                                // required the click to land inside "▾ ",
-                                // which getOffsetForPosition only returns
-                                // for a point within about one character
-                                // of the line's start — so the arrow was a
-                                // control that mostly did nothing (Jim:
-                                // "the collapse bullet points thing doesn't
-                                // work"). Now: any click on a foldable
-                                // line's row, left of where its text
-                                // starts, toggles the fold.
+                                val len = layout.layoutInput.text.length
                                 val line = layout.getLineForVerticalPosition(down.position.y)
                                 val fold = rendered.folds.firstOrNull { f ->
-                                    f.transStart < layout.layoutInput.text.length &&
+                                    f.transStart < len &&
                                         layout.getLineForOffset(f.transStart) == line &&
                                         down.position.x <= layout.getHorizontalPosition(
-                                            f.transEnd.coerceAtMost(layout.layoutInput.text.length), true,
-                                        ) + 6f
+                                            rendered.mapping.originalToTransformed(f.origProseStart)
+                                                .coerceIn(0, len),
+                                            true,
+                                        ) + 4f
                                 } ?: return@awaitEachGesture
                                 down.consume()
                                 val up = waitForUpOrCancellation(
                                     androidx.compose.ui.input.pointer.PointerEventPass.Initial,
                                 ) ?: return@awaitEachGesture
                                 up.consume()
-                                foldedKeys = if (fold.folded) foldedKeys - fold.key
-                                else foldedKeys + fold.key
-                                com.eumeter.desktop.store.Prefs
-                                    .setNoteFolds(metric.rowUid, foldedKeys)
+                                val lineIdx = field.text.take(fold.origLineStart.coerceIn(0, field.text.length))
+                                    .count { it == '\n' }
+                                toggleFoldAt(lineIdx)
                             }
                         }
                         .pointerInput(Unit) {
@@ -1694,8 +1689,8 @@ private fun StandingEditor(
                         // last line is pinned against the bottom edge, so writing
                         // at the end of a long note happens in the least
                         // comfortable part of the screen. The phone leaves the
-                        // same gap.
-                        .padding(top = 4.dp, bottom = 220.dp)
+                        // same gap. (The padding itself sits above, ahead of
+                        // the pointer handlers.)
                         .onCommitKey(enabled = canSave, saveStyle = true) { doSave() },
                 )
             }

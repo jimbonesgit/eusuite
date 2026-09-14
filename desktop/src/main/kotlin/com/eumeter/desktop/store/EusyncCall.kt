@@ -244,6 +244,36 @@ object EusyncCall {
         }, "eusync-poke").apply { isDaemon = true; start() }
     }
 
+    /**
+     * ONE ROOM, NOW — the sync button in a room's banner. eusync carries
+     * that room alone, ahead of anything else it has queued, and leaves
+     * the personal record alone. Launches the carrier if it is closed,
+     * exactly as [requestSync] does.
+     */
+    fun requestRoomSync(roomName: String, launch: Boolean = true): Boolean {
+        val line = "sync-room " + roomName.replace('\n', ' ') + "\n"
+        fun sendRoom(): Boolean = runCatching {
+            connect().use { sock ->
+                sock.getOutputStream().apply { write(line.toByteArray()); flush() }
+            }
+            true
+        }.getOrDefault(false)
+        if (sendRoom()) return true
+        if (!launch || !installed()) return false
+        if (!launching.compareAndSet(false, true)) return false
+        try {
+            recoverWedged()
+            if (!launch(hidden = true)) return false
+            repeat(20) {
+                Thread.sleep(250)
+                if (sendRoom()) return true
+            }
+            return false
+        } finally {
+            launching.set(false)
+        }
+    }
+
     fun requestSync(thorough: Boolean, launch: Boolean = true): Boolean {
         if (send(thorough)) return true
         if (!launch) return false

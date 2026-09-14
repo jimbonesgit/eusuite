@@ -38,6 +38,7 @@ class EumeterApplication : Application() {
     @Inject lateinit var repairCabinets: com.eumeter.app.domain.usecase.RepairCabinetsUseCase
     @Inject lateinit var repairRoomSurveyResidue: RepairRoomSurveyResidueUseCase
     @Inject lateinit var repairDuplicateSessions: RepairDuplicateSessionsUseCase
+    @Inject lateinit var repairSuffixedNames: com.eumeter.app.domain.usecase.RepairSuffixedNamesUseCase
     @Inject lateinit var repairOrphanRoomCaptures: RepairOrphanRoomCapturesUseCase
     @Inject lateinit var settings: SettingsDataStore
     @Inject lateinit var metricRepository: MetricRepository
@@ -61,6 +62,11 @@ class EumeterApplication : Application() {
             runCatching { syncDao.maxKnownStamp() }.getOrNull()
                 ?.let { com.eumeter.app.domain.sync.SyncStamp.observe(it) }
         }
+        // Freeze forensics: a main thread that stalls gets its stack written
+        // to filesDir/freeze.log, with the last few UI moments (entering or
+        // leaving a room) beside it — so "leaving a room freezes" becomes a
+        // named frame, not a guess repeated across sessions.
+        FreezeWatch.start(this)
         // Crash forensics: whatever kills the app gets its full stack written
         // to filesDir/crash.log BEFORE the process dies, so "it crashed when I
         // closed the room" becomes a named line of code, not a guess. The
@@ -103,6 +109,9 @@ class EumeterApplication : Application() {
         }
         appScope.launch {
             repairDuplicateSessions()
+            // Names suffixed "·2" only because ANOTHER record on this device
+            // had the name get it back (names are unique per record now).
+            runCatching { repairSuffixedNames() }
         }
         appScope.launch {
             repairOrphanRoomCaptures()

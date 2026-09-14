@@ -1234,7 +1234,8 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                                 store = store,
                                 room = roomRow,
                                 roomStore = room.store,
-                                isShared = com.eumeter.desktop.store.RoomOps.looksShared(store, roomUid),
+                                isShared = com.eumeter.desktop.store.RoomOps.looksShared(store, roomUid) ||
+                                    com.eumeter.desktop.store.EusyncCall.carryOf(roomRow.optString("name")) != null,
                                 onCreateSurvey = { roomSettingsOpen = false; openSurveyBuilder = true; goTo(Tab.SURVEYS) },
                                 onSaved = { roomSettingsOpen = false },
                                 onDismiss = { roomSettingsOpen = false },

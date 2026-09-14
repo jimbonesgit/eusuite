@@ -126,14 +126,20 @@ class HomeAdapter(
         return cfg.toString()
     }
 
-    private fun box(p: JSONObject, roomIdOf: Map<String, Long>): PanelBox = PanelBox(
+    private fun box(p: JSONObject, roomIdOf: Map<String, Long>, metricIdMap: Map<Long, Long> = emptyMap()): PanelBox = PanelBox(
         id = p.optLong("id"),
         gridCol = p.optInt("gridCol"),
         gridRow = p.optInt("gridRow"),
         gridColSpan = p.optInt("gridColSpan", 1).coerceAtLeast(1),
         gridRowSpan = p.optInt("gridRowSpan", 1).coerceAtLeast(1),
         gridPage = p.optInt("gridPage"),
-        displayConfig = remapDoor(p.optString("displayConfig", "{}"), p, roomIdOf),
+        // Doors point at THIS record's room row; compound rules and goal
+        // expressions point at THIS device's metric ids (DisplayConfigIds)
+        // — both are device-local references the writer left in its own
+        // terms.
+        displayConfig = com.eumeter.ui.model.DisplayConfigIds.remap(
+            remapDoor(p.optString("displayConfig", "{}"), p, roomIdOf), metricIdMap,
+        ),
         sortOrder = p.optInt("sortOrder"),
         parentPanelId = p.lngOrNull("parentPanelId"),
         positionInParent = p.optInt("positionInParent"),
@@ -157,9 +163,14 @@ class HomeAdapter(
         val entries = allEntries(idOf)
 
         val roomIdOf = roomIds()
+        // The writer's metric ids → the ids these metrics render under
+        // here, read off the layout's own (metricId, metricUid) pairs.
+        val metricIdMap = com.eumeter.ui.model.DisplayConfigIds.mapOf(
+            layout.optJSONArray("panelMetrics"),
+        ) { uid -> idOf[uid] }
         val boxes = buildList {
             val arr = layout.optJSONArray("panels") ?: return@buildList
-            for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { add(box(it, roomIdOf)) }
+            for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { add(box(it, roomIdOf, metricIdMap)) }
         }
 
         // panelId -> its metrics, in the order the phone placed them.

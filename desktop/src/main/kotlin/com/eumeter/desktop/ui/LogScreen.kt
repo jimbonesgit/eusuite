@@ -270,7 +270,9 @@ private fun BrowseView(
                         Text(room.name, style = MaterialTheme.typography.bodyMedium,
                             color = AmberGlow)
                         Text(
-                            "${room.sessionCount} sessions" +
+                            // No sessions = just a room (the phone's wording).
+                            (if (room.sessionCount == 0) "room"
+                            else "room · ${room.sessionCount} session${if (room.sessionCount == 1) "" else "s"}") +
                                 (room.latestTs?.let { " · latest ${formatAt(it, null)}" } ?: ""),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,

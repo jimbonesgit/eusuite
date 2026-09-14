@@ -265,9 +265,7 @@ class HomeViewModel @Inject constructor(
         // Rooms choose their own discipline: session-required rooms nudge and
         // block; organisation-style rooms record freely (entries simply carry
         // no session link until a session is running).
-        val requires = rooms.value[roomId]?.config?.let { cfg ->
-            runCatching { org.json.JSONObject(cfg).optBoolean("requireSession", true) }.getOrDefault(true)
-        } ?: true
+        val requires = rooms.value[roomId]?.let { roomUsesSessions(it) } ?: true
         if (!requires) return true
         _sessionNudgeRoomId.value = roomId
         return false
@@ -309,6 +307,7 @@ class HomeViewModel @Inject constructor(
     fun setHomeVisible(visible: Boolean) { activeRoomStore.setHomeVisible(visible) }
 
     fun enterRoomView(roomId: Long) {
+        com.eumeter.app.FreezeWatch.note("room-enter $roomId")
         activeRoomStore.enter(roomId)
         // Freshness nudge (SYNC_ENGINE_SPEC.md §10.5): entering a room is a
         // moment other participants' changes matter — same cheap fingerprint
@@ -318,6 +317,7 @@ class HomeViewModel @Inject constructor(
 
     /** System back inside a room: return to the frame it was entered from. */
     fun backRoomView() {
+        com.eumeter.app.FreezeWatch.note("room-back")
         // Leaving a room commits what was recorded in it, whichever way out.
         quickPush.request("room-back")
         activeRoomStore.back()
@@ -328,6 +328,7 @@ class HomeViewModel @Inject constructor(
      *  otherwise — and the eumeter button up top is the pulse, not a way out
      *  (Jim). Commits like any other way of leaving a room. */
     fun homeRoomView() {
+        com.eumeter.app.FreezeWatch.note("room-home")
         quickPush.request("room-home")
         activeRoomStore.exitToHome()
     }
@@ -770,6 +771,7 @@ class HomeViewModel @Inject constructor(
     /** Leave the room VIEW only — the session keeps running (or stays paused).
      *  This is the HOME-button path: straight to the main home. */
     fun exitRoomView() {
+        com.eumeter.app.FreezeWatch.note("room-exit (banner arrow)")
         activeRoomStore.exitToHome()
         onReturnedHome()
     }
@@ -974,6 +976,14 @@ class HomeViewModel @Inject constructor(
         fun roomBannerColor(room: RoomEntity): String? = runCatching {
             JSONObject(room.config).optString("bannerColorHex").takeIf { it.isNotBlank() }
         }.getOrNull()
+
+        /** Does this room use sessions at all? Absent = yes (rooms made
+         *  before sessions became opt-in); new rooms are created with it
+         *  off. Off means NO session UI anywhere — the one accessor every
+         *  screen reads, so no screen can forget the rule. */
+        fun roomUsesSessions(room: RoomEntity): Boolean = runCatching {
+            JSONObject(room.config).optBoolean("requireSession", true)
+        }.getOrDefault(true)
 
         /** Tags go anywhere, on anything — rooms carry theirs in config. */
         fun roomTags(room: RoomEntity): String? = runCatching {

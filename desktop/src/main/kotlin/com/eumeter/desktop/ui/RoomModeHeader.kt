@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -27,6 +28,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.animation.core.animateFloat
+import kotlinx.coroutines.launch
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.eumeter.desktop.model.T
@@ -121,6 +125,7 @@ fun RoomModeHeader(
                 )
                 Text(
                     when {
+                        session == null && !requireSession -> "room"
                         session == null -> "room · no session running"
                         paused -> "session paused · $clock"
                         else -> "session active · $clock"
@@ -128,6 +133,63 @@ fun RoomModeHeader(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+            // SYNC THIS ROOM — the same circular arrows the home header has,
+            // in the same place, but for this room only: eusync carries the
+            // room ahead of anything else it has queued and leaves the
+            // personal record alone. Shown only when eusync carries the room.
+            val carried = remember(roomName, revision) {
+                runCatching { com.eumeter.desktop.store.EusyncCall.carryOf(roomName) != null }
+                    .getOrDefault(false)
+            }
+            if (carried) {
+                var pressedAt by remember { mutableStateOf(0L) }
+                var spinning by remember { mutableStateOf(false) }
+                val syncScope = androidx.compose.runtime.rememberCoroutineScope()
+                val spin = androidx.compose.animation.core.rememberInfiniteTransition(label = "room-sync-spin")
+                val angle by spin.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 360f,
+                    animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                        animation = androidx.compose.animation.core.tween(
+                            1100, easing = androidx.compose.animation.core.LinearEasing,
+                        ),
+                    ),
+                    label = "room-sync-angle",
+                )
+                IconButton(
+                    onClick = {
+                        pressedAt = System.currentTimeMillis()
+                        spinning = true
+                        syncScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                            runCatching { store.save() }
+                            runCatching { store.flushSnapshot() }
+                            val asked = runCatching {
+                                com.eumeter.desktop.store.EusyncCall.requestRoomSync(roomName)
+                            }.getOrDefault(false)
+                            // Spin while eusync reports a carry in flight,
+                            // capped so a wedged carry cannot pin the arrow.
+                            if (asked) {
+                                kotlinx.coroutines.delay(1200)
+                                val deadline = System.currentTimeMillis() + 120_000L
+                                while (System.currentTimeMillis() < deadline &&
+                                    runCatching { com.eumeter.desktop.store.EusyncCall.carrying() }
+                                        .getOrDefault(false)
+                                ) kotlinx.coroutines.delay(500)
+                                runCatching { store.reloadIfChanged() }
+                            }
+                            spinning = false
+                        }
+                    },
+                    modifier = Modifier.size(36.dp).handCursor(),
+                ) {
+                    Icon(
+                        androidx.compose.material.icons.Icons.Outlined.Sync,
+                        contentDescription = "Sync this room",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = if (spinning) Modifier.rotate(angle) else Modifier,
+                    )
+                }
             }
             // The ROOM's settings — the phone's gear in this banner.
             IconButton(onClick = onGear, modifier = Modifier.size(36.dp).handCursor()) {
@@ -138,7 +200,10 @@ fun RoomModeHeader(
                 )
             }
         }
-        Row(
+        // No sessions = no session row at all (the phone's rule). A session
+        // still running from before the switch was turned off keeps its
+        // controls until it ends.
+        if (requireSession || session != null) Row(
             Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -149,8 +214,7 @@ fun RoomModeHeader(
                 }
                 Spacer(Modifier.width(10.dp))
                 Text(
-                    if (requireSession) "Nothing records until you start."
-                    else "Optional here \u2014 entries link to a session only while one runs.",
+                    "Nothing records until you start.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

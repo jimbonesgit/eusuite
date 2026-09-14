@@ -56,6 +56,7 @@ class SyncIngestUseCase @Inject constructor(
     /** Announces a heavy ingest so the UI can stand down (see invoke). */
     private val heavyIngest: IngestBusy,
     private val drawerDao: com.eumeter.app.data.local.dao.DrawerDao,
+    private val panelDao: com.eumeter.app.data.local.dao.PanelDao,
 ) {
 
     data class Result(
@@ -79,7 +80,15 @@ class SyncIngestUseCase @Inject constructor(
     private val sep = Char(0).toString()
     private fun key(vararg parts: Any?) = parts.joinToString(sep) { it?.toString() ?: "null" }
 
-    suspend operator fun invoke(foreign: Map<String, List<JSONObject>>): Result {
+    /**
+     * [scopeRoomUid]: the record these rows come FROM — a room's uid when
+     * ingesting a room folder, null for the personal record. Metric names
+     * are unique within that record only (MetricNameScopeUseCase).
+     */
+    suspend operator fun invoke(
+        foreign: Map<String, List<JSONObject>>,
+        scopeRoomUid: String? = null,
+    ): Result {
         if (foreign.values.all { it.isEmpty() }) {
             return Result(0, 0, 0, emptyList(), emptyList(), 0L)
         }
@@ -92,7 +101,7 @@ class SyncIngestUseCase @Inject constructor(
         val heavy = incoming >= HEAVY_INGEST_ROWS
         if (heavy) heavyIngest.setHeavyIngest(true)
         try {
-            val result = db.withTransaction { applyAll(foreign) }
+            val result = db.withTransaction { applyAll(foreign, scopeRoomUid) }
             if (result.maxForeignStamp > 0) SyncStamp.observe(result.maxForeignStamp)
             return result
         } finally {
@@ -100,7 +109,75 @@ class SyncIngestUseCase @Inject constructor(
         }
     }
 
-    private suspend fun applyAll(foreign: Map<String, List<JSONObject>>): Result {
+    /**
+     * Metric names are UNIQUE PER RECORD — concurrent creators in the SAME
+     * record may collide; a room's metric never collides with a personal
+     * one or another room's. Taken names are kept per scope: the room
+     * whose panels own the metric (a filed note: its drawer's room), or the
+     * personal record (null). An arriving row is judged in the scope it
+     * came from ([fromScope]); an update in the scope its local twin lives
+     * in. A class rather than locals: applyAll sits at the JVM method-size
+     * limit.
+     */
+    private inner class MetricNames(
+        private val metrics: List<com.eumeter.app.data.local.entity.MetricEntity>,
+        rooms: List<com.eumeter.app.data.local.entity.RoomEntity>,
+        drawers: List<com.eumeter.app.data.local.entity.DrawerEntity>,
+        panels: List<com.eumeter.app.data.local.entity.PanelEntity>,
+        panelMetrics: List<com.eumeter.app.data.local.entity.PanelMetricEntity>,
+        private val fromScope: String?,
+    ) {
+        private val metricById = metrics.associateBy { it.id }
+        private val roomOwned: Map<Long, Long> = runCatching {
+            RoomSyncSupport.roomOwned(panels, panelMetrics, metrics, rooms, drawers = drawers)
+        }.getOrDefault(emptyMap())
+        private val roomUidById = rooms.associate { it.id to it.uid }
+        private val takenByScope = HashMap<String?, MutableSet<String>>()
+        // A DELETED metric must not keep a name a live one wants: "Sleep"
+        // re-created on the desktop arrived as "Sleep ·2" under the same
+        // uid, and the two devices kept different names for one metric
+        // forever. The tombstone steps aside instead.
+        private val tombstonedByName = metrics.filter { it.deletedAt != null }
+            .groupBy { it.name.lowercase() }.toMutableMap()
+
+        init { metrics.forEach { takenIn(scopeOfLocal(it.id)) += it.name.lowercase() } }
+
+        fun scopeOfLocal(id: Long): String? = roomOwned[id]?.let { roomUidById[it] }
+        private fun takenIn(scope: String?): MutableSet<String> = takenByScope.getOrPut(scope) { mutableSetOf() }
+        fun claimInserted(name: String) { takenIn(fromScope) += name.lowercase() }
+        fun claimUpdated(id: Long, name: String) { takenIn(scopeOfLocal(id) ?: fromScope) += name.lowercase() }
+
+        suspend fun free(wanted: String, ownId: Long?): String {
+            // An update is judged where its local twin lives; a twin not yet
+            // placed anywhere (it arrived a moment ago through this very
+            // room; interior placement runs after ingest) belongs to the
+            // record the rows came from.
+            val scope = if (ownId != null) (scopeOfLocal(ownId) ?: fromScope) else fromScope
+            val taken = takenIn(scope)
+            val ownName = ownId?.let { metricById[it]?.name?.lowercase() }
+            if (wanted.lowercase() == ownName || wanted.lowercase() !in taken) return wanted
+            val holders = tombstonedByName[wanted.lowercase()]
+            if (holders != null && metrics.none {
+                    it.deletedAt == null && it.name.equals(wanted, true) && scopeOfLocal(it.id) == scope
+                }
+            ) {
+                holders.forEach { gone ->
+                    metricDao.update(gone.copy(name = "${gone.name} (deleted ${gone.uid.take(6)})"))
+                }
+                tombstonedByName.remove(wanted.lowercase())
+                taken -= wanted.lowercase()
+                return wanted
+            }
+            var n = 2
+            while ("$wanted \u00b7$n".lowercase() in taken) n++
+            return "$wanted \u00b7$n"
+        }
+    }
+
+    private suspend fun applyAll(
+        foreign: Map<String, List<JSONObject>>,
+        scopeRoomUid: String?,
+    ): Result {
         // ── Local state, tombstones included ─────────────────────────────
         val pulses = pulseDao.getAllForBackup()
         val notes = noteDao.getAllForBackup()
@@ -218,30 +295,11 @@ class SyncIngestUseCase @Inject constructor(
         val tagById = tagRows.associateBy { it.id }
         val drawerById = drawers.associateBy { it.id }
 
-        // Metric names are UNIQUE — concurrent creators may collide.
-        val takenMetricNames = metrics.map { it.name.lowercase() }.toMutableSet()
-        // ...but a DELETED metric must not keep a name a live one wants:
-        // "Sleep" re-created on the desktop arrived here as "Sleep ·2"
-        // under the same uid, and the two devices kept different names for
-        // one metric forever. The tombstone steps aside instead.
-        val tombstonedByName = metrics.filter { it.deletedAt != null }
-            .groupBy { it.name.lowercase() }.toMutableMap()
-        suspend fun freeMetricName(wanted: String, ownId: Long?): String {
-            val ownName = ownId?.let { metricById[it]?.name?.lowercase() }
-            if (wanted.lowercase() == ownName || wanted.lowercase() !in takenMetricNames) return wanted
-            val holders = tombstonedByName[wanted.lowercase()]
-            if (holders != null && metrics.none { it.deletedAt == null && it.name.equals(wanted, true) }) {
-                holders.forEach { gone ->
-                    metricDao.update(gone.copy(name = "${gone.name} (deleted ${gone.uid.take(6)})"))
-                }
-                tombstonedByName.remove(wanted.lowercase())
-                takenMetricNames -= wanted.lowercase()
-                return wanted
-            }
-            var n = 2
-            while ("$wanted ·$n".lowercase() in takenMetricNames) n++
-            return "$wanted ·$n"
-        }
+        // Metric names are UNIQUE PER RECORD (MetricNames, below).
+        val names = MetricNames(
+            metrics, rooms.filter { it.deletedAt == null }, drawers.filter { it.deletedAt == null },
+            panelDao.getAllPanelsSuspend(), panelDao.getAllPanelMetricsSuspend(), scopeRoomUid,
+        )
 
         val annotationByTarget = annotations.associateBy { it.entryKind to it.entryId }.toMutableMap()
 
@@ -292,8 +350,8 @@ class SyncIngestUseCase @Inject constructor(
                             SyncRowCodec.question(row, req(t, row, "surveyUid", "surveys"), ins.uid),
                         )
                         "metrics" -> {
-                            val name = freeMetricName(row.optString("name"), ownId = null)
-                            takenMetricNames += name.lowercase()
+                            val name = names.free(row.optString("name"), ownId = null)
+                            names.claimInserted(name)
                             metricDao.insert(
                                 SyncRowCodec.metric(row, res("surveys", row, "surveyUid"), name, ins.uid),
                             )
@@ -437,8 +495,8 @@ class SyncIngestUseCase @Inject constructor(
                         "metrics" -> {
                             val old = metricById.getValue(u.localId)
                             syncDao.recordHistory(historyRowFor(old.uid, t, old.toHistoryJson(), "lww-loss"))
-                            val name = freeMetricName(row.optString("name"), ownId = u.localId)
-                            takenMetricNames += name.lowercase()
+                            val name = names.free(row.optString("name"), ownId = u.localId)
+                            names.claimUpdated(u.localId, name)
                             metricDao.updateRaw(
                                 SyncRowCodec.metric(row, res("surveys", row, "surveyUid"), name, u.uid)
                                     .copy(id = u.localId),

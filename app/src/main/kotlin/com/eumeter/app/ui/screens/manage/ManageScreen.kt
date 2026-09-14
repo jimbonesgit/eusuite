@@ -2265,7 +2265,7 @@ internal fun MetricTypeFields(
         )
         Spacer(Modifier.height(4.dp))
         Text(
-            text  = "The room's colour everywhere — its door, its banner, its session strip.",
+            text  = "The room's colour everywhere — its door and its banner.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -2275,14 +2275,14 @@ internal fun MetricTypeFields(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Text("Require a session to record",
+                Text("Use sessions in this room",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface)
                 Text(
                     text  = if (state.roomRequireSession)
-                                "Recording needs a running session; entries link to it — sessions export as units."
+                                "The room has sessions: a Start button in its banner, recording only while one runs, entries linked to it — sessions export as units."
                             else
-                                "Record freely — the room is an organisation space; entries link to a session only while one runs.",
+                                "No sessions at all — the room is a space you record into freely, with nothing to start or end.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                 )
@@ -2293,7 +2293,7 @@ internal fun MetricTypeFields(
             )
         }
         Spacer(Modifier.height(8.dp))
-        Row(
+        if (state.roomRequireSession) Row(
             modifier          = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {

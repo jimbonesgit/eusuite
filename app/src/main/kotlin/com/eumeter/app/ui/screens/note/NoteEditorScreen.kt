@@ -91,6 +91,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
@@ -564,6 +565,7 @@ fun NoteEditorScreen(
             NoteLiveEditor(
                 content         = currentPage.content,
                 pageKey         = selectedIndex,
+                foldKey         = "${metric?.id ?: 0L}:$selectedIndex",
                 showSource      = showSource,
                 onContentChange = viewModel::updateCurrentPage,
                 onFollowWikiLink = followWikiLink,
@@ -754,10 +756,27 @@ fun NoteEditorScreen(
 
 // ── The live editor ───────────────────────────────────────────────────────────
 
+/** Which lines of a note are collapsed — a VIEW state, kept on this device
+ *  only (like the caret), never synced. Same rule as the desktop's Prefs. */
+private object NoteFoldPrefs {
+    private fun prefs(context: android.content.Context) =
+        context.getSharedPreferences("note_folds", android.content.Context.MODE_PRIVATE)
+    fun load(context: android.content.Context, key: String): Set<String> =
+        prefs(context).getString(key, null).orEmpty()
+            .split('\u001f').filter { it.isNotBlank() }.toSet()
+    fun save(context: android.content.Context, key: String, keys: Set<String>) {
+        prefs(context).edit().apply {
+            if (keys.isEmpty()) remove(key) else putString(key, keys.joinToString("\u001f"))
+        }.apply()
+    }
+}
+
 @Composable
 private fun NoteLiveEditor(
     content: String,
     pageKey: Int,
+    /** Identity for this device's fold state: the note's uid and page. */
+    foldKey: String,
     showSource: Boolean,
     onContentChange: (String) -> Unit,
     contentLoaded: Boolean,
@@ -826,8 +845,35 @@ private fun NoteLiveEditor(
     } else null
     val caretRange: IntRange? = fieldValue.selection.let { it.min..it.max }
 
+    // COLLAPSED BULLETS AND HEADINGS — the desktop's folds, on the phone
+    // too (Jim: "on both mobile and desktop"). Restored for this note and
+    // page on this device, saved whenever they change.
+    val foldContext = androidx.compose.ui.platform.LocalContext.current
+    var foldedKeys by remember(foldKey) { mutableStateOf(NoteFoldPrefs.load(foldContext, foldKey)) }
+    // A fold never hides where you are typing: whenever the selection
+    // reaches into a folded range, that fold opens (shared rule).
+    LaunchedEffect(fieldValue.selection, fieldValue.text, foldedKeys) {
+        val opened = com.eumeter.ui.note.foldsToOpen(
+            fieldValue.text, fieldValue.selection.min..fieldValue.selection.max, foldedKeys,
+        )
+        if (opened.isNotEmpty()) {
+            foldedKeys = foldedKeys - opened
+            NoteFoldPrefs.save(foldContext, foldKey, foldedKeys)
+        }
+    }
+    fun toggleFoldAt(lineIdx: Int) {
+        val (keys, sel) = com.eumeter.ui.note.toggleFold(
+            fieldValue.text, fieldValue.selection.min..fieldValue.selection.max, lineIdx, foldedKeys,
+        )
+        if (sel.first != fieldValue.selection.min || sel.last != fieldValue.selection.max) {
+            fieldValue = fieldValue.copy(selection = TextRange(sel.first, sel.last))
+        }
+        foldedKeys = keys
+        NoteFoldPrefs.save(foldContext, foldKey, foldedKeys)
+    }
+
     val renderedRef = remember { RenderedMarkdownRef() }
-    val transformation = remember(showSource, revealRange, caretRange, colors.primary, colors.onSurface, colors.surfaceVariant) {
+    val transformation = remember(showSource, revealRange, caretRange, foldedKeys, colors.primary, colors.onSurface, colors.surfaceVariant) {
         if (showSource) {
             renderedRef.value = null
             MarkdownTransformation(colors.primary, colors.onSurface, colors.surfaceVariant)
@@ -837,6 +883,7 @@ private fun NoteLiveEditor(
                 // The caret itself: a line's bullet or checkbox reveals only
                 // when the caret is IN it, the way Obsidian does it.
                 caretRange = caretRange,
+                foldedKeys = foldedKeys,
             ) { renderedRef.value = it }
         }
     }
@@ -845,6 +892,24 @@ private fun NoteLiveEditor(
     val scrollState = rememberScrollState()
     val editorDensity = androidx.compose.ui.platform.LocalDensity.current
     var editorViewportPx by remember { mutableStateOf(0) }
+    // Where the TEXT BOX sits on screen, and the scrolling column's own
+    // coordinates — so a tap outside the field can be judged against the
+    // text: beside a line, or below the last one.
+    var textBoxInRoot by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    var columnCoords by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
+    /** The fold on [line] whose target (arrow, indent, bullet) covers [x]. */
+    fun foldUnder(layout: TextLayoutResult, rendered: com.eumeter.ui.note.RenderedMarkdown, x: Float, line: Int): com.eumeter.ui.note.FoldHit? {
+        val len = layout.layoutInput.text.length
+        val slack = with(editorDensity) { 12.dp.toPx() }
+        return rendered.folds.firstOrNull { f ->
+            f.transStart < len && layout.getLineForOffset(f.transStart) == line &&
+                x <= layout.getHorizontalPosition(
+                    rendered.mapping.originalToTransformed(f.origProseStart).coerceIn(0, len), true,
+                ) + slack
+        }
+    }
+    fun lineIndexOf(fold: com.eumeter.ui.note.FoldHit): Int =
+        fieldValue.text.take(fold.origLineStart.coerceIn(0, fieldValue.text.length)).count { it == '\n' }
     // Opening a note (or switching pages) starts writing immediately: cursor
     // at the end of the existing text, keyboard up, and the end of the
     // document scrolled into view above the keyboard.
@@ -933,18 +998,50 @@ private fun NoteLiveEditor(
                         openPinActive = false
                     }
                 }
-                // A tap in the empty space AFTER the end of the note (the
-                // field consumes taps on the text itself, so only below-text
-                // taps reach here) means "continue writing": cursor to the
-                // end, keyboard up — never a dead tap.
+                // A TAP OUTSIDE THE FIELD. Only taps the field does not take
+                // reach here — and that is not only "below the note": the
+                // field has 20dp side margins, so a tap beside a line (at a
+                // bullet, at a fold arrow) landed here too, and this used to
+                // send the caret to the END OF THE NOTE for every one of
+                // them (Jim: "tapping near even jumps cursor to bottom").
+                // Now: below the last line = continue writing at the end;
+                // beside a foldable line's leading edge = toggle its fold;
+                // beside any other line = caret on that line, where aimed.
                 .pointerInput(pageKey) {
-                    detectTapGestures {
-                        fieldValue = fieldValue.copy(selection = TextRange(fieldValue.text.length))
+                    detectTapGestures { pos ->
+                        val layout = layoutResult
+                        val box = textBoxInRoot
+                        val coords = columnCoords
+                        if (layout == null || box == null || coords == null) {
+                            fieldValue = fieldValue.copy(selection = TextRange(fieldValue.text.length))
+                            focusRequester.requestFocus()
+                            keyboard?.show()
+                            return@detectTapGestures
+                        }
+                        val root = coords.localToRoot(pos)
+                        val local = androidx.compose.ui.geometry.Offset(root.x - box.left, root.y - box.top)
+                        if (local.y > layout.size.height) {
+                            fieldValue = fieldValue.copy(selection = TextRange(fieldValue.text.length))
+                            focusRequester.requestFocus()
+                            keyboard?.show()
+                            return@detectTapGestures
+                        }
+                        val line = layout.getLineForVerticalPosition(local.y.coerceAtLeast(0f))
+                        renderedRef.value?.let { rendered ->
+                            foldUnder(layout, rendered, local.x, line)?.let { fold ->
+                                toggleFoldAt(lineIndexOf(fold))
+                                return@detectTapGestures
+                            }
+                        }
+                        val t = layout.getOffsetForPosition(local)
+                        val orig = runCatching { renderedRef.value?.mapping?.transformedToOriginal(t) ?: t }
+                            .getOrDefault(t).coerceIn(0, fieldValue.text.length)
+                        fieldValue = fieldValue.copy(selection = TextRange(orig))
                         focusRequester.requestFocus()
                         keyboard?.show()
                     }
                 }
-                .onGloballyPositioned { editorViewportPx = it.size.height }
+                .onGloballyPositioned { editorViewportPx = it.size.height; columnCoords = it }
                 .verticalScroll(scrollState),
         ) {
             Box(Modifier.fillMaxWidth()) {
@@ -959,11 +1056,26 @@ private fun NoteLiveEditor(
                         // Checkbox taps toggle in place instead of moving the
                         // cursor. Intercepted on the Initial pass so the text
                         // field never sees the tap (no cursor jump, no keyboard).
+                        .onGloballyPositioned { textBoxInRoot = it.boundsInRoot() }
                         .pointerInput(Unit) {
                             awaitEachGesture {
                                 val down = awaitFirstDown(pass = PointerEventPass.Initial)
                                 val rendered = renderedRef.value ?: return@awaitEachGesture
                                 val layout = layoutResult ?: return@awaitEachGesture
+                                // A FOLD'S LEADING EDGE WINS: the arrow, the
+                                // indent and the bullet of a foldable line
+                                // collapse or expand what it owns; the prose
+                                // still places the caret.
+                                foldUnder(
+                                    layout, rendered, down.position.x,
+                                    layout.getLineForVerticalPosition(down.position.y),
+                                )?.let { fold ->
+                                    down.consume()
+                                    waitForUpOrCancellation(PointerEventPass.Initial)
+                                        ?.consume() ?: return@awaitEachGesture
+                                    toggleFoldAt(lineIndexOf(fold))
+                                    return@awaitEachGesture
+                                }
                                 val tapped = layout.getOffsetForPosition(down.position)
                                 // A LINK UNDER THE FINGER WINS. There is no
                                 // ctrl+click on a phone, so a tap on a link

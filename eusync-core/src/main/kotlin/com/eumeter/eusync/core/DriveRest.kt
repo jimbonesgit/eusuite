@@ -217,6 +217,16 @@ class DriveRest(
         }
     }
 
+    /** The folder(s) a file sits in — readable for any file the app can see. */
+    fun parentsOf(fileId: String): List<String> {
+        val f = expectJson(
+            request("GET", "$API/files/${enc(fileId)}?fields=${enc("parents")}"),
+            "get parents",
+        )
+        val arr = f.optJSONArray("parents") ?: return emptyList()
+        return (0 until arr.length()).map { arr.getString(it) }
+    }
+
     fun getMeta(fileId: String): RemoteFile {
         val f = expectJson(
             request("GET", "$API/files/${enc(fileId)}?fields=${enc("id,name,mimeType,md5Checksum")}"),

@@ -16,6 +16,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -252,6 +255,8 @@ private fun EusyncApp(store: EusyncStore) {
      *  confirming the folder in Google's chooser, which is what authorises
      *  this app for it. Null whenever no join is mid-flight. */
     var pickerFor by remember { mutableStateOf<PickerJoin?>(null) }
+    /** A pick that left part of the room unseen: what is still needed. */
+    var pickAgain by remember { mutableStateOf<Pair<PickerJoin, List<String>>?>(null) }
 
     fun refresh() {
         rooms = store.rooms()
@@ -274,7 +279,10 @@ private fun EusyncApp(store: EusyncStore) {
         else -> {
             val acct: Account = currentAccount()
                 ?: throw IllegalStateException("Sign in with Google first.")
-            DriveEndpoint(DriveClient(context, acct).rest, room.endpoint.optString("folderId"))
+            FixedRooms.endpoint(
+                store, room,
+                DriveEndpoint(DriveClient(context, acct).rest, room.endpoint.optString("folderId")),
+            )
         }
     }
 
@@ -516,6 +524,8 @@ private fun EusyncApp(store: EusyncStore) {
     // Any sync in this process — a background worker run included — must be
     // VISIBLE: an idle-looking screen refusing a tap reads as broken.
     var bgOp by remember { mutableStateOf("") }
+    /** A hand-pressed Quick sync waiting behind the run in flight. */
+    var quickQueued by remember { mutableStateOf(false) }
     /** Bumped whenever a sync run ends, so the conflict count refreshes. */
     var syncJustFinished by remember { mutableStateOf(0) }
     LaunchedEffect(Unit) {
@@ -586,6 +596,22 @@ private fun EusyncApp(store: EusyncStore) {
     }
 
     /**
+     * ONE surface, by hand: the room's own buttons. Not all-or-nothing —
+     * the other surfaces are left alone, and the worker takes this ahead
+     * of anything queued. Consent is settled here first, as startSync
+     * does, because a worker cannot show Google's screen.
+     */
+    fun syncOneRoom(room: EusyncStore.Room, thorough: Boolean) {
+        val go = { EusyncWorker.syncRoomNow(context, room.key, thorough) }
+        if (room.recipe == "webdav") { go(); return }
+        runJob("Starting sync\u2026", retry = { syncOneRoom(room, thorough) }) {
+            val acct = currentAccount() ?: throw IllegalStateException("Sign in with Google first.")
+            DriveClient(context, acct).warmToken()
+            go()
+        }
+    }
+
+    /**
      * The cheap exchange, on demand. Same work the periodic one does, run
      * because the user asked — typically right after writing something they
      * want on another device now.
@@ -596,12 +622,19 @@ private fun EusyncApp(store: EusyncStore) {
         // their note sat uncarried. The worker queues a hand-asked quick
         // run behind whatever is running (waitIfBusy), so the press
         // always lands; say so while it waits.
+        //
+        // SAID BESIDE THE LIVE LINE, NOT INSTEAD OF IT. This used to take
+        // over the busy line, so from the press until the walk ended the
+        // screen showed one frozen sentence and none of the progress the
+        // run was actually making ("it just freezes with that info until
+        // it's finished" — Jim). The run's own line stays; the queue
+        // note sits under it, with the way to jump the queue.
         if (RoomSync.runningSince != 0L) {
             error = null
-            busy = "Quick sync will run as soon as the current check finishes\u2026"
+            quickQueued = true
             scope.launch {
                 while (RoomSync.runningSince != 0L) kotlinx.coroutines.delay(500)
-                busy = null
+                quickQueued = false
             }
         }
         EusyncWorker.quickSyncNow(context)
@@ -696,6 +729,51 @@ private fun EusyncApp(store: EusyncStore) {
         }
     }
     var connReport by remember { mutableStateOf<String?>(null) }
+    // The Drive sharing EXPERIMENT (ShareTest.kt) — four facts the
+    // fixed-file room design rests on, tested with two phones.
+    var shareTestOpen by remember { mutableStateOf(false) }
+    var shareTestReport by remember { mutableStateOf<String?>(null) }
+    val shareTest = remember { ShareTest(store) }
+    fun shareTestJob(label: String, block: (DriveRest) -> String) {
+        val acct = currentAccount() ?: run { shareTestReport = "Sign in with Google first."; return }
+        runJob(label) { shareTestReport = block(DriveClient(context, acct).rest) }
+    }
+    val shareTestPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult(),
+    ) { activityResult ->
+        val ids = DrivePicker.pickedIdsFrom(context, activityResult.data)
+        if (ids.isEmpty()) { shareTestReport = "The chooser returned nothing (cancelled, or no pick)."; return@rememberLauncherForActivityResult }
+        shareTestJob("Running the joiner side\u2026") { rest ->
+            shareTest.runJoinerAfterPick(rest, ids) { busy = it }
+        }
+    }
+    if (shareTestOpen) {
+        ShareTestDialog(
+            report = shareTestReport,
+            busy = busy,
+            onRunHost = { email ->
+                val main = rooms.firstOrNull { it.kind == "main" && it.recipe == "gdrive" }
+                if (main == null) shareTestReport = "The host side needs your record carried on Drive."
+                else shareTestJob("Running the host side\u2026") { rest ->
+                    shareTest.runHost(rest, main.endpoint.optString("folderId"), email) { busy = it }
+                }
+            },
+            onRunJoiner = {
+                ensureSignedIn {
+                    DrivePicker.authorize(context, multiple = true)
+                        .addOnSuccessListener { result ->
+                            val intent = result.pendingIntent
+                            if (result.hasResolution() && intent != null) {
+                                shareTestPicker.launch(IntentSenderRequest.Builder(intent.intentSender).build())
+                            } else shareTestReport = "Google returned without showing the chooser."
+                        }
+                        .addOnFailureListener { e -> shareTestReport = "Couldn't open the chooser: ${e.message}" }
+                }
+            },
+            onCleanup = { shareTestJob("Deleting the test folder\u2026") { shareTest.cleanup(it) } },
+            onDismiss = { shareTestOpen = false },
+        )
+    }
     fun runConnCheck() {
         runJob("checking connection…") {
             val sb = StringBuilder()
@@ -881,8 +959,10 @@ private fun EusyncApp(store: EusyncStore) {
             "eusync couldn't open that room. On Google Drive, being given " +
                 "access isn't enough on its own — you also have to point " +
                 "eusync at the folder once, in Google's own chooser, and " +
-                "that step is what lets it read the room. Try joining again " +
-                "and pick the room folder when Google asks.\n\n" +
+                "that step is what lets it read the room. Try joining again; " +
+                "when the chooser opens, look under “Shared with me” (not " +
+                "your own Drive), tap the folder named after the room once, " +
+                "then Select.\n\n" +
                 "If you picked a folder already, check it was the room " +
                 "itself (the host can tell you its name), and that the host " +
                 "has actually shared it with this Google account."
@@ -935,14 +1015,38 @@ private fun EusyncApp(store: EusyncStore) {
                     // what looks like an empty folder. A host's room always
                     // carries journal/ once it has synced even once; nothing
                     // at all here means the grant didn't really land.
-                    val entries = runCatching { client.listChildren(folderId) }
-                        .getOrElse { e -> throw IllegalStateException(driveJoinBlocked(e), e) }
+                    // TRIED MORE THAN ONCE: the pick's grant can take a
+                    // moment to reach the listing endpoint, and one empty
+                    // answer a second after the chooser closed was being
+                    // read as final.
+                    var entries: List<DriveRest.RemoteFile> = emptyList()
+                    for (attempt in 0 until 4) {
+                        entries = runCatching { client.listChildren(folderId) }
+                            .getOrElse { e -> throw IllegalStateException(driveJoinBlocked(e), e) }
+                        if (entries.isNotEmpty()) break
+                        busy = "Waiting for Google to let eusync see inside “$name”…"
+                        Thread.sleep(2_500)
+                    }
                     if (entries.isEmpty()) {
+                        // SAY WHAT WAS SEEN, not a guess. The folder itself
+                        // answered (name, id) — so the pick landed and the
+                        // account is in — yet its listing came back empty
+                        // four times. The permission eusync holds covers
+                        // files it created or the user picked, and picking
+                        // the folder does not necessarily cover files the
+                        // HOST's device put inside it. That is a limit of
+                        // the Drive permission model, not of the invite.
                         throw IllegalStateException(
-                            "“$name” opened, but eusync can't see anything inside it. " +
-                                "That usually means the host hasn't synced the room " +
-                                "yet — ask them to open eusync once — or that the " +
-                                "folder you chose isn't the room itself.",
+                            "Google let eusync open “${meta.name}” (the pick worked, " +
+                                "and this account is in) but shows nothing inside it, " +
+                                "after four tries over ten seconds.\n\n" +
+                                "If the host has never synced this room, that is why — " +
+                                "ask them to press Quick sync in eusync, then join again.\n\n" +
+                                "If they have, this is Google's permission model: eusync " +
+                                "asks only for files you pick or it creates, and picking " +
+                                "the folder may not cover files the host's device put in " +
+                                "it. Tell whoever gave you eusync; the join is not " +
+                                "something you can fix from here.",
                         )
                     }
                     EusyncStore.Room(
@@ -957,6 +1061,7 @@ private fun EusyncApp(store: EusyncStore) {
                 }
             }
             store.putRoom(room)
+            com.eumeter.eusync.core.SyncInterrupt.reset()
             val result = RoomSync(context, endpointFor(room), store).sync(room)
             store.putRoom(
                 room.copy(lastSyncAt = System.currentTimeMillis(), lastSyncNote = result.note()),
@@ -974,6 +1079,44 @@ private fun EusyncApp(store: EusyncStore) {
      * us — it would hand over a real folder that simply isn't the room, and
      * the join would "work".
      */
+    /**
+     * AFTER THE PICK: is everything the room needs now visible? A Drive room
+     * is a fixed set of host-made files (FixedRoom.kt); the joiner has to
+     * pick data.json, revoked.json, the journal folder AND every file in it.
+     * Whatever is still unseen is named, and the chooser offered again —
+     * picks accumulate, so a second round only needs what was missed.
+     */
+    fun verifyPicks(pending: PickerJoin, ids: List<String>) {
+        val folderId = pending.payload.folderId
+        runJob("Checking what the pick let eusync see…") {
+            val acct = currentAccount() ?: throw IllegalStateException("Sign in with Google first.")
+            val rest = DriveClient(context, acct).rest
+            // Every pick must belong to the invited room (itself, or one
+            // level down) — the one mistake Drive cannot catch for us.
+            if (folderId != null) {
+                for (id in ids) {
+                    if (id == folderId) continue
+                    val parents = runCatching { rest.parentsOf(id) }.getOrDefault(emptyList())
+                    val ok = folderId in parents || parents.any { p ->
+                        runCatching { rest.parentsOf(p) }.getOrDefault(emptyList()).contains(folderId)
+                    }
+                    if (!ok) throw IllegalStateException(
+                        "One of the files you picked isn't in the room from the invite. Choose " +
+                            "the folder the host shared — it is usually called " +
+                            "\u201C${pending.payload.name.ifBlank { "the room's name" }}\u201D — and pick inside it.",
+                    )
+                }
+            }
+            val root = folderId ?: ids.first()
+            val missing = com.eumeter.eusync.core.FixedRoom.missing(DriveEndpoint(rest, root), root)
+            if (missing.isEmpty()) {
+                joinRoomNow(pending.payload.copy(folderId = root), pending.yourName)
+            } else {
+                pickAgain = pending to missing
+            }
+        }
+    }
+
     fun finishPickedJoin(pending: PickerJoin, picked: DrivePicker.Picked) {
         if (!DrivePicker.matches(pending.payload.folderId, picked.folderId)) {
             error = "That isn't the room in the invite. Choose the folder the " +
@@ -1005,13 +1148,51 @@ private fun EusyncApp(store: EusyncStore) {
         val pending = pickerFor
         pickerFor = null
         if (pending == null) return@rememberLauncherForActivityResult
-        val picked = DrivePicker.pickedFrom(context, activityResult.data)
-        if (picked == null) {
+        val ids = DrivePicker.pickedIdsFrom(context, activityResult.data)
+        if (ids.isEmpty()) {
             // No ids came back: either the user chose nothing, or they were
             // sent to the account/consent step and never reached the picker.
             return@rememberLauncherForActivityResult
         }
-        finishPickedJoin(pending, picked)
+        verifyPicks(pending, ids)
+    }
+
+    pickAgain?.let { (pending, missing) ->
+        AlertDialog(
+            onDismissRequest = { pickAgain = null },
+            title = { Text("Nearly there") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "eusync can now see part of \u201C${pending.payload.name.ifBlank { "the room" }}\u201D. " +
+                            "Still needed:",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    missing.forEach { Text("\u2022 $it", style = MaterialTheme.typography.bodySmall) }
+                    Hint(
+                        "In the chooser, open the room folder under \u201CShared with me\u201D. Select the " +
+                            "\u201Cjournal\u201D folder itself (tap once, don't open it) together with " +
+                            "data.json and revoked.json. Then open \u201Cjournal\u201D and select every file " +
+                            "in it. What you picked before stays picked.",
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pickAgain = null
+                    pickerFor = pending
+                    DrivePicker.authorize(context, multiple = true)
+                        .addOnSuccessListener { result ->
+                            val intent = result.pendingIntent
+                            if (result.hasResolution() && intent != null) {
+                                pickerLauncher.launch(IntentSenderRequest.Builder(intent.intentSender).build())
+                            } else { pickerFor = null; error = "Google returned without showing the folder chooser." }
+                        }
+                        .addOnFailureListener { e -> pickerFor = null; error = "Couldn't open Google's folder chooser (${e.message})." }
+                }) { Text("Pick again") }
+            },
+            dismissButton = { TextButton(onClick = { pickAgain = null }) { Text("Cancel") } },
+        )
     }
 
     /**
@@ -1038,7 +1219,7 @@ private fun EusyncApp(store: EusyncStore) {
                     // the picker together, so there is no token to fetch
                     // first and no dialog of ours to keep out of its way.
                     pickerFor = PickerJoin(payload, yourName)
-                    DrivePicker.authorize(context)
+                    DrivePicker.authorize(context, multiple = true)
                         .addOnSuccessListener { result ->
                             val intent = result.pendingIntent
                             if (result.hasResolution() && intent != null) {
@@ -1160,6 +1341,7 @@ private fun EusyncApp(store: EusyncStore) {
                     busy = "Putting “$roomName” on Drive first…"
                     val rel = "rooms/" + segments.joinToString("/rooms/") { sanitizeDirName(it) }
                     runCatching {
+                        com.eumeter.eusync.core.SyncInterrupt.reset()
                         RoomSync(context, DriveEndpoint(client.rest, recordId), store)
                             .sync(main, changedPath = "$rel/data.json", waitIfBusy = true)
                     }
@@ -1169,6 +1351,11 @@ private fun EusyncApp(store: EusyncStore) {
                     "“$roomName” hasn't reached Drive yet. Run a Full check on your " +
                         "record, then share it again.",
                 )
+                // EVERY FILE A JOINER WILL EVER NEED, made now by the host
+                // (FixedRoom.kt): revoked.json, the journal folder, and the
+                // empty journal slots joiners write into.
+                busy = "Preparing “$roomName” for joiners…"
+                com.eumeter.eusync.core.FixedRoom.prepare(DriveEndpoint(client.rest, onDrive.id), onDrive.id)
                 val room = EusyncStore.Room(
                     key = onDrive.id,
                     name = roomName,
@@ -1414,7 +1601,9 @@ private fun EusyncApp(store: EusyncStore) {
                 sendRoomIdentity(updated)
             },
             onBack = { openRoomKey = null; pendingInviteKey = null },
-            onSync = { syncRoom(openRoom) },
+            onQuickSync = { syncOneRoom(openRoom, thorough = false) },
+            onFullCheck = { syncOneRoom(openRoom, thorough = true) },
+            syncLog = { store.syncLog() },
             onRemove = { store.removeRoom(openRoom.key); openRoomKey = null; refresh() },
             onShowDoor = {
                 roomUidOf(openRoom)?.let { uid ->
@@ -1447,6 +1636,9 @@ private fun EusyncApp(store: EusyncStore) {
         HomeScreen(
             rooms = rooms,
             busy = busy ?: bgOp.takeIf { it.isNotBlank() },
+            queuedNote = if (quickQueued && RoomSync.runningSince != 0L) {
+                "Quick sync will run as soon as this finishes \u2014 Stop lets it through now."
+            } else null,
             error = error,
             accountName = if (account != null) store.accountName else null,
             folderConnected = baseFolder != null,
@@ -1528,6 +1720,7 @@ private fun EusyncApp(store: EusyncStore) {
             onSyncAll = { syncAll() },
             onChangeBaseFolder = { launchFolderPicker() },
             onConnCheck = { runConnCheck() },
+            onShareTest = { shareTestOpen = true },
             onSwitchAccount = { switchAccount() },
             onHostWebDav = { name, url, user, secret, yourName ->
                 ensureFolder {
@@ -1805,10 +1998,14 @@ private fun WelcomeScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HomeScreen(
     rooms: List<EusyncStore.Room>,
     busy: String?,
+    /** A hand-pressed Quick sync waiting behind the run in flight — shown
+     *  UNDER the live line, never instead of it. */
+    queuedNote: String? = null,
     error: String?,
     accountName: String?,
     folderConnected: Boolean,
@@ -1848,6 +2045,8 @@ private fun HomeScreen(
     onChangeBaseFolder: () -> Unit,
     onSwitchAccount: () -> Unit,
     onConnCheck: () -> Unit,
+    /** The Drive sharing experiment — see ShareTest.kt. */
+    onShareTest: () -> Unit = {},
     /** How many files are waiting on a decision, as of the last scan. A
      *  conflict nobody can see is a conflict nobody resolves. */
     conflictsWaiting: Int,
@@ -1886,7 +2085,6 @@ private fun HomeScreen(
         if (openNames) { showIdentity = true; onOpenNamesHandled() }
     }
     var showSyncLog by remember { mutableStateOf(false) }
-    var openEvent by remember { mutableStateOf<EusyncStore.SyncEvent?>(null) }
     var confirmStopCarry by remember { mutableStateOf(false) }
 
     val mainEntry = rooms.firstOrNull { it.kind == "main" }
@@ -1946,7 +2144,7 @@ private fun HomeScreen(
             }
         }
 
-        StatusLines(busy, error)
+        StatusLines(busy, error, queuedNote)
 
         // ── Android is holding eusync back ───────────────────────────────
         //
@@ -2255,37 +2453,28 @@ private fun HomeScreen(
 
         run {
             Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = { showSyncLog = true }) {
-                    Text("Sync history", style = MaterialTheme.typography.labelSmall,
-                        color = EuColors.OnSurfaceMuted)
-                }
+            // ONE FLOWING ROW, not two fixed ones. Four text buttons never
+            // fitted a phone's width: the Row squeezed each button, its
+            // label wrapped inside the button and words broke in half
+            // ("Change eumeter / folder", "Connec / tion"). A FlowRow moves
+            // whole buttons onto the next line instead, and each label is
+            // held to one unbroken line so a button is always readable.
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                FootLink("Sync history") { showSyncLog = true }
                 // Same place, same words as the desktop window's bottom row.
-                TextButton(onClick = onOpenConflicts) {
-                    Text(
-                        "Conflicts" + (if (conflictsWaiting > 0) " ($conflictsWaiting)" else ""),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (conflictsWaiting > 0) EuColors.GoldBright else EuColors.OnSurfaceMuted,
-                    )
-                }
-                TextButton(onClick = { showIdentity = true }) {
-                    Text("Names & identity", style = MaterialTheme.typography.labelSmall,
-                        color = EuColors.OnSurfaceMuted)
-                }
-                TextButton(onClick = onChangeBaseFolder) {
-                    Text("Change eumeter folder", style = MaterialTheme.typography.labelSmall,
-                        color = EuColors.OnSurfaceMuted)
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = onSwitchAccount) {
-                    Text("Switch Google account", style = MaterialTheme.typography.labelSmall,
-                        color = EuColors.OnSurfaceMuted)
-                }
-                TextButton(onClick = onConnCheck) {
-                    Text("Connection check", style = MaterialTheme.typography.labelSmall,
-                        color = EuColors.OnSurfaceMuted)
-                }
+                FootLink(
+                    "Conflicts" + (if (conflictsWaiting > 0) " ($conflictsWaiting)" else ""),
+                    color = if (conflictsWaiting > 0) EuColors.GoldBright else EuColors.OnSurfaceMuted,
+                    onClick = onOpenConflicts,
+                )
+                FootLink("Names & identity") { showIdentity = true }
+                FootLink("Change eumeter folder", onClick = onChangeBaseFolder)
+                FootLink("Switch Google account", onClick = onSwitchAccount)
+                FootLink("Connection check", onClick = onConnCheck)
+                FootLink("Drive sharing test", onClick = onShareTest)
             }
         }
     }
@@ -2495,14 +2684,72 @@ private fun HomeScreen(
             },
         )
     }
-    // EVERY run, not just the last: a success must never erase the failure
-    // before it, and the user has to be able to catch up on what happened.
-    if (showSyncLog) {
+    if (showSyncLog) SyncHistoryDialogs(events = syncLog(), onDismiss = { showSyncLog = false })
+
+    if (showIdentity) {
+        var userDraft by remember { mutableStateOf(defaultYourName) }
+        var deviceDraft by remember { mutableStateOf(deviceNameValue) }
         AlertDialog(
-            onDismissRequest = { showSyncLog = false },
-            title = { Text("Sync history") },
+            onDismissRequest = { showIdentity = false },
+            title = { Text("Names & identity") },
             text = {
-                val events = syncLog()
+                Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                    Hint(
+                        "Names live here in eusync — eumeter itself stays " +
+                            "nameless. The default name is what rooms suggest; " +
+                            "every room can override it with its own.",
+                    )
+                    OutlinedTextField(
+                        value = userDraft,
+                        onValueChange = { userDraft = it },
+                        label = { Text("Your name (default for rooms)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = deviceDraft,
+                        onValueChange = { deviceDraft = it },
+                        label = { Text("Device name (shown on your other devices)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onSaveIdentity(userDraft, deviceDraft)
+                    showIdentity = false
+                }) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showIdentity = false }) { Text("Cancel") }
+            },
+        )
+    }
+}
+
+
+/**
+ * EVERY run, not just the last: a success must never erase the failure
+ * before it, and the user has to be able to catch up on what happened.
+ * One composable for the home screen (every surface) and a room's own
+ * screen (that room only) — the same history, the same words.
+ */
+@Composable
+internal fun SyncHistoryDialogs(
+    events: List<EusyncStore.SyncEvent>,
+    onDismiss: () -> Unit,
+    title: String = "Sync history",
+) {
+    var openEvent by remember { mutableStateOf<EusyncStore.SyncEvent?>(null) }
+    run {
+        AlertDialog(
+            onDismissRequest = { onDismiss() },
+            title = { Text(title) },
+            text = {
                 if (events.isEmpty()) {
                     Hint("Nothing carried yet.")
                 } else {
@@ -2581,7 +2828,7 @@ private fun HomeScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showSyncLog = false }) { Text("Close") }
+                TextButton(onClick = { onDismiss() }) { Text("Close") }
             },
         )
     }
@@ -2757,53 +3004,19 @@ private fun HomeScreen(
         )
     }
 
-    if (showIdentity) {
-        var userDraft by remember { mutableStateOf(defaultYourName) }
-        var deviceDraft by remember { mutableStateOf(deviceNameValue) }
-        AlertDialog(
-            onDismissRequest = { showIdentity = false },
-            title = { Text("Names & identity") },
-            text = {
-                Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                    Hint(
-                        "Names live here in eusync — eumeter itself stays " +
-                            "nameless. The default name is what rooms suggest; " +
-                            "every room can override it with its own.",
-                    )
-                    OutlinedTextField(
-                        value = userDraft,
-                        onValueChange = { userDraft = it },
-                        label = { Text("Your name (default for rooms)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = deviceDraft,
-                        onValueChange = { deviceDraft = it },
-                        label = { Text("Device name (shown on your other devices)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    onSaveIdentity(userDraft, deviceDraft)
-                    showIdentity = false
-                }) { Text("Save") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showIdentity = false }) { Text("Cancel") }
-            },
-        )
+}
+
+/** One footer link — a single unbroken line, so a button is always readable. */
+@Composable
+private fun FootLink(label: String, color: Color = EuColors.OnSurfaceMuted, onClick: () -> Unit) {
+    TextButton(onClick = onClick) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = color,
+            maxLines = 1, softWrap = false)
     }
 }
 
 @Composable
-internal fun StatusLines(busy: String?, error: String?) {
+internal fun StatusLines(busy: String?, error: String?, queuedNote: String? = null) {
     busy?.let {
         Row(verticalAlignment = Alignment.CenterVertically) {
             CircularProgressIndicator(Modifier.size(16.dp))
@@ -2823,6 +3036,7 @@ internal fun StatusLines(busy: String?, error: String?) {
             }
         }
     }
+    queuedNote?.let { Hint(it) }
     error?.let {
         // NEUTRAL, AND COPYABLE. Red on near-black read as an alarm for
         // what is usually "no network right now" (Jim: "looks terribly
@@ -2838,6 +3052,7 @@ internal fun StatusLines(busy: String?, error: String?) {
 
 // ── Room screen ──────────────────────────────────────────────────────────
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RoomScreen(
     room: EusyncStore.Room,
@@ -2852,7 +3067,11 @@ private fun RoomScreen(
     defaultYourName: String,
     onSetYourName: (String) -> Unit,
     onBack: () -> Unit,
-    onSync: () -> Unit,
+    /** THIS ROOM ONLY, both speeds — never the whole record. */
+    onQuickSync: () -> Unit,
+    onFullCheck: () -> Unit,
+    /** Every run this device has made; the screen shows this room's. */
+    syncLog: () -> List<EusyncStore.SyncEvent>,
     onRemove: () -> Unit,
     onShowDoor: () -> Unit,
     onLeaveRoom: () -> Unit,
@@ -2915,22 +3134,25 @@ private fun RoomScreen(
         // ── Carrying ──────────────────────────────────────────────────────
         SectionCard {
             if (room.mirrored) {
+                // TWO SPEEDS, FOR THIS SURFACE ONLY. "Sync now" used to run
+                // the whole record, every room included, so pressing it on
+                // a room someone was waiting on queued that room behind the
+                // personal record's walk. Both buttons here carry this room
+                // and nothing else, ahead of anything else eusync has
+                // queued — the same pair the desktop window offers per room.
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = onSync) { Text("Sync now") }
-                    TextButton(onClick = {
-                        context.packageManager
-                            .getLaunchIntentForPackage("com.eumeter.app")
-                            ?.let { context.startActivity(it) }
-                    }) { Text("Open eumeter") }
+                    Button(onClick = onQuickSync) { Text("Quick sync") }
+                    TextButton(onClick = onFullCheck) { Text("Full check") }
                 }
                 if (room.lastSyncNote.isNotBlank()) Hint("Last sync: ${room.lastSyncNote}")
                 Hint(
                     if (room.kind == "main") {
-                        "This is your whole eumeter record: every sync carries " +
-                            "your latest saves up and other devices' changes back."
+                        "Quick sync carries your recent changes both ways in " +
+                            "seconds. A full check compares every file in the record."
                     } else {
-                        "The room lives inside your eumeter folder \u2014 it shows up in " +
-                            "eumeter by itself after its next sync."
+                        "Quick sync carries this room's recent changes both ways " +
+                            "in seconds \u2014 only this room, whatever else is queued. " +
+                            "A full check compares every file in the room."
                     },
                 )
                 if (room.kind != "main") {
@@ -3014,6 +3236,42 @@ private fun RoomScreen(
         // story at all — it is the most personal thing in the system.
         if (room.kind != "main" && room.hosting && room.recipe == "gdrive") {
             DriveAccessCard(room, runJob, driveClient)
+            // THE FIXED FILE SET (FixedRoom.kt): every file a joiner will
+            // ever need, made by the host. Sharing makes them; this makes
+            // them for a room shared before slots existed, and adds more
+            // when a room fills up — joiners then pick the new ones.
+            var slotsSaid by remember(room.key) { mutableStateOf<String?>(null) }
+            SectionCard {
+                Text("Joiners' files", style = MaterialTheme.typography.titleMedium)
+                Hint(
+                    "On Drive, a joiner can only read files you made. Each device that " +
+                        "joins writes into one of the journal slots this room carries " +
+                        "(six to begin with). If a room fills up, add more — anyone " +
+                        "already in picks the new files once in Google's chooser.",
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = {
+                        runJob("Preparing the room's files…", {}) {
+                            val client = driveClient() ?: throw IllegalStateException("Sign in with Google first.")
+                            val made = com.eumeter.eusync.core.FixedRoom.prepare(
+                                DriveEndpoint(client.rest, room.key), room.key,
+                            )
+                            slotsSaid = if (made.isEmpty()) "Everything a joiner needs is already there."
+                            else "Made: " + made.joinToString()
+                        }
+                    }) { Text("Check / prepare", style = MaterialTheme.typography.labelSmall) }
+                    TextButton(onClick = {
+                        runJob("Adding journal slots…", {}) {
+                            val client = driveClient() ?: throw IllegalStateException("Sign in with Google first.")
+                            val made = com.eumeter.eusync.core.FixedRoom.addSlots(
+                                DriveEndpoint(client.rest, room.key), room.key, 3,
+                            )
+                            slotsSaid = "Added " + made.joinToString() + " — joiners pick them once to use them."
+                        }
+                    }) { Text("Add 3 slots", style = MaterialTheme.typography.labelSmall) }
+                }
+                slotsSaid?.let { Hint(it) }
+            }
         }
         if (room.recipe == "webdav") {
             var showEdit by remember(room.key) { mutableStateOf(false) }
@@ -3111,10 +3369,11 @@ private fun RoomScreen(
                                 "the invite window (in Access, above) is OPEN, or if " +
                                 "you invited them by email. Close the window once " +
                                 "everyone is in — members already in keep their " +
-                                "access.\n\nOn Drive, whoever you send this to taps " +
-                                "the room once in Google's own chooser to finish " +
-                                "joining — Google requires that, and it is the only " +
-                                "step an invite can't do for them."
+                                "access.\n\nOn Drive, whoever you send this to picks " +
+                                "the room's files once in Google's own chooser to finish " +
+                                "joining — under “Shared with me”, since it lives in " +
+                                "your Drive, not theirs. Google requires that, and it " +
+                                "is the only step an invite can't do for them."
                         } else {
                             "This code doesn't expire and it CARRIES access to the " +
                                 "room — treat it like a key, not a link. Send it " +
@@ -3171,6 +3430,36 @@ private fun RoomScreen(
                     else -> "Stop carrying (keep room)"
                 },
                 color = MaterialTheme.colorScheme.error,
+            )
+        }
+
+        // THIS ROOM'S OWN FOOTER — its history and its conflicts, where the
+        // home screen keeps the record's. A room's screen used to send you
+        // back to the home screen's all-surfaces history to find out what
+        // the room did; now the room stands on its own.
+        var showSyncLog by remember(room.key) { mutableStateOf(false) }
+        Spacer(Modifier.height(6.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            FootLink("Sync history") { showSyncLog = true }
+            FootLink(
+                "Conflicts" + (if (conflictPaths.isNotEmpty()) " (${conflictPaths.size})" else ""),
+                color = if (conflictPaths.isNotEmpty()) EuColors.GoldBright else EuColors.OnSurfaceMuted,
+                onClick = onOpenConflicts,
+            )
+            FootLink("Open eumeter") {
+                context.packageManager
+                    .getLaunchIntentForPackage("com.eumeter.app")
+                    ?.let { context.startActivity(it) }
+            }
+        }
+        if (showSyncLog) {
+            SyncHistoryDialogs(
+                events = syncLog().filter { it.room == room.name },
+                title = "Sync history \u2014 ${room.name}",
+                onDismiss = { showSyncLog = false },
             )
         }
     }
@@ -3323,9 +3612,13 @@ private fun JoinDialog(
                 // Drive join ends with Google asking the user to tap the
                 // room; unannounced, that read as the invite not working.
                 Hint(
-                    "If the room is on Google Drive, the last step is tapping it " +
-                        "once in Google's own chooser — that's what lets eusync read " +
-                        "it, and an invite can't do it for you.",
+                    "If the room is on Google Drive, the last step is Google's own " +
+                        "file chooser. It opens on YOUR Drive, and the room isn't " +
+                        "there — open “Shared with me”, then the room's folder. Select " +
+                        "data.json, revoked.json and the “journal” folder (tap once, " +
+                        "don't open it), then open “journal” and select every file in " +
+                        "it. Those picks are what let eusync read the room; an invite " +
+                        "can't do it for you, and eusync tells you if anything is missed.",
                 )
                 // SCAN — the other half of the QR the host is showing.
                 // Google's scanner activity does the camera work, so eusync

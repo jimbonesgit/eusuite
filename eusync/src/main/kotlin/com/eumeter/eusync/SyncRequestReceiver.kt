@@ -48,6 +48,21 @@ class SyncRequestReceiver : BroadcastReceiver() {
         // exactly that instead of walking the record to rediscover it.
         val changed = intent.getStringExtra("changed_path")?.takeIf { it.isNotBlank() }
         val quick = intent.getBooleanExtra("quick", false)
+        // ONE ROOM, by name — the sync button in eumeter's room banner.
+        // Only that room is carried, ahead of everything else queued; the
+        // personal record is not touched by this press.
+        intent.getStringExtra("room_name")?.takeIf { it.isNotBlank() }?.let { name ->
+            val store = EusyncStore.get(context)
+            val rooms = store.rooms().filter { it.kind != "main" && it.mirrored }
+            val room = rooms.firstOrNull { it.name.equals(name, ignoreCase = true) }
+                ?: rooms.firstOrNull {
+                    it.name.substringAfterLast('/').equals(name.substringAfterLast('/'), ignoreCase = true)
+                }
+            if (room != null) {
+                EusyncWorker.syncRoomNow(context.applicationContext, room.key, thorough = !quick)
+                return
+            }
+        }
         when {
             // A named file AND quick: eumeter just wrote one journal and
             // wants the round trip. Carry that file, then take everyone

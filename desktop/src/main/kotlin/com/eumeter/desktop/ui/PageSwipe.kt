@@ -18,6 +18,8 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlin.math.abs
+import kotlin.math.sign
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Sideways scrolling flips home pages — the desktop's answer to a swipe.
@@ -63,6 +65,69 @@ private const val WHEEL_NOTCH = 1f
 private const val SCROLL_LEFT_BUTTON = 4
 private const val SCROLL_RIGHT_BUTTON = 5
 
+/**
+ * ONE PUSH, ONE PAGE.
+ *
+ * The presses above come in bursts — a push is many presses, not one, and
+ * on this hardware not even all in one direction. The original code
+ * flipped on every press and yet turned roughly one page per push, by
+ * accident: the flip lambda read the CURRENT page from the composition,
+ * so every press in the same frame computed the same target and the burst
+ * collapsed into one flip; only a push long enough to span several frames
+ * turned two or more ("possible to go one page at a time but easily did
+ * two or more" — Jim). A cooldown between flips (2026-09-13, first
+ * attempt) made it far worse: it spread the flips OUT in time so each one
+ * landed on a fresh page, and a human-length push went to the end every
+ * time.
+ *
+ * So a push is treated as the unit. Its first presses are tallied for a
+ * few milliseconds and the net direction turns ONE page (first press
+ * breaks a tie); everything after that is the same push and is ignored
+ * until the presses stop for [BURST_GAP_MS]. Two pages means two pushes.
+ */
+private const val VOTE_WINDOW_MS = 60L
+private const val BURST_GAP_MS = 250L
+
+internal class PressVote(private val clock: () -> Long = System::currentTimeMillis) {
+    private var net = 0
+    private var first = 0
+    private var openedAt = 0L
+    private var lastPressAt = Long.MIN_VALUE / 2
+    private var decided = false
+
+    /** A vote is collecting and needs deciding when its window closes. */
+    val open: Boolean get() = openedAt != 0L && !decided
+
+    /** Milliseconds until the open window closes (0 when overdue). */
+    fun remainingMs(): Long = (openedAt + VOTE_WINDOW_MS - clock()).coerceAtLeast(0L)
+
+    /**
+     * Feed one press (+1 right, -1 left). Returns the page step to take
+     * when this press closes the vote, else 0.
+     */
+    fun press(dir: Int): Int {
+        val now = clock()
+        if (now - lastPressAt >= BURST_GAP_MS) {
+            // The presses stopped long enough: this is a new push.
+            openedAt = now
+            net = 0
+            first = dir
+            decided = false
+        }
+        lastPressAt = now
+        if (decided) return 0
+        net += dir
+        return if (now - openedAt >= VOTE_WINDOW_MS) decide() else 0
+    }
+
+    /** Close the vote: the net direction, the first press on a tie. */
+    fun decide(): Int {
+        if (decided || openedAt == 0L) return 0
+        decided = true
+        return if (net != 0) net.sign else first
+    }
+}
+
 /** Accumulated horizontal travel between flips. */
 private class SwipeTravel {
     private var travel = 0f
@@ -93,6 +158,7 @@ fun Modifier.pageSwipe(
     // Survives recomposition: a per-lambda accumulator would reset mid-push
     // and never reach the threshold on a trackpad.
     val travel = remember { SwipeTravel() }
+    val vote = remember { PressVote() }
 
     // A plain awaitPointerEventScope loop, NOT awaitEachGesture: a scroll
     // never produces a pointer-down, so gating on awaitFirstDown would sit
@@ -100,7 +166,20 @@ fun Modifier.pageSwipe(
     this.pointerInput(Unit) {
         awaitPointerEventScope {
             while (true) {
-                val event = awaitPointerEvent(PointerEventPass.Initial)
+                // While a vote is open, wait no longer than the window: a
+                // push that has already ended must still be decided.
+                val event = if (vote.open) {
+                    withTimeoutOrNull(vote.remainingMs().coerceAtLeast(1L)) {
+                        awaitPointerEvent(PointerEventPass.Initial)
+                    }
+                } else {
+                    awaitPointerEvent(PointerEventPass.Initial)
+                }
+                if (event == null) {
+                    val step = vote.decide()
+                    if (step != 0) flip(step)
+                    continue
+                }
 
                 // A two-finger sideways swipe is not a scroll event at all
                 // here — it is a button press (see the constants below), so
@@ -113,7 +192,8 @@ fun Modifier.pageSwipe(
                 val nativeButton = (event.nativeEvent as? java.awt.event.MouseEvent)?.button
                 if (nativeButton == SCROLL_LEFT_BUTTON || nativeButton == SCROLL_RIGHT_BUTTON) {
                     if (event.type == PointerEventType.Press) {
-                        flip(if (nativeButton == SCROLL_RIGHT_BUTTON) 1 else -1)
+                        val step = vote.press(if (nativeButton == SCROLL_RIGHT_BUTTON) 1 else -1)
+                        if (step != 0) flip(step)
                     }
                     event.changes.forEach { it.consume() }
                     continue

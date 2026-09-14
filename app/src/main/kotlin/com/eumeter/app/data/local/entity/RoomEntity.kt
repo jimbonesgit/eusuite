@@ -13,6 +13,15 @@ import androidx.room.PrimaryKey
  * open-ended — users decide what a room means.
  *
  * [config] JSON keys (all optional, user-configurable):
+ *  - "requireSession": does this room use sessions at all? ABSENT = true
+ *    (rooms made before sessions became opt-in); new rooms are created with
+ *    false. False = no session UI anywhere, no sessions/ folder in the
+ *    room's backup, no start survey. Read through
+ *    HomeViewModel.roomUsesSessions — never another inline optBoolean.
+ *  - "sessionCleanSlate": a new session resets every metric in the room.
+ *  - "startSurveyId": survey asked when a session begins (sessions only).
+ *  - "captureScope": per capture kind — "super" | "room" | "both".
+ *  - "personalRecord": an unshared room also woven into the main record.
  *  - "bannerColorHex": banner/indicator colour while inside or session active
  *  - "prompts": array of start prompts shown when a session begins. A prompt
  *    of the form "label: opt1|opt2|opt3" renders as a forced choice; anything

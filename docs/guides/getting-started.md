@@ -67,7 +67,7 @@ Rooms are made in **eumeter**, not eusync, and only from the home screen.
 1. Tap **+** in the home header → **New room**.
 2. Give it a **Name**. That name becomes a real folder, so keep it simple —
    letters and spaces, nothing exotic.
-3. Decide how the room behaves with **Require a session to record** on the
+3. Decide how the room behaves with **Use sessions in this room** on the
    same form:
    - **Off** (the default) — record freely; the room is an organisation
      space, and entries link to a session only while one happens to be
@@ -94,9 +94,9 @@ reason to make one.
 
 Then open **eusync** and press **Quick sync** once.
 
-The room has to reach Drive before it can be shared. Skip this and the next
-step tells you so: *"isn't on Drive yet — sync your record once, then
-share."*
+The room has to reach Drive before it can be shared. If you skip this,
+sharing waits for it — the screen says *"Putting … on Drive first"* — so
+pressing the button first only makes the next part instant.
 
 ---
 
@@ -144,7 +144,8 @@ containing:
 - what this is,
 - the invite code (what the joiner pastes into eusync),
 - a Google Drive link to the room,
-- a line warning them that Google will ask them to tap the room once.
+- a line warning them that Google will ask them to pick the room under
+  *Shared with me*.
 
 **Copy invite** puts the same message on the clipboard if you'd rather paste
 it somewhere yourself. If you're sitting together, the joiner can just scan
@@ -167,7 +168,9 @@ eusync's home screen and confirm it with the host.
 1. Open **eusync** → **Join a room**.
 2. Paste the invite into the **Invite** field. Paste the whole message the
    host sent — eusync finds the code inside it. Just the code line works
-   too, as does a plain Google Drive folder link on its own.
+   too, as does a plain Google Drive folder link on its own. (If the message
+   leads with a link that opens eusync, tapping it lands here with the invite
+   already filled in.)
 
    **Scan the host's QR** works instead if you're sitting together, and
    saves the copy-paste entirely; it uses the system scanner, so eusync
@@ -175,21 +178,33 @@ eusync's home screen and confirm it with the host.
 3. Set **Your name in this room**.
 4. Tap **Join**.
 
-### Then Google asks you to tap the room
+### Then Google asks you to pick the room's files
 
-This is the part that surprises people, so here it is in advance.
+You are picking *files*, not the room: Google grants eusync access one
+file at a time, and picking a folder on its own grants nothing inside it.
+Every file in a shared room is made by the host — the record
+(`data.json`), `revoked.json`, and a `journal` folder holding the host's
+journal and six empty slots that joining devices write into.
 
-A window opens titled **Choose the room folder**, showing Google's own
-folder chooser with the room already in view. **Tap the room, once.**
+Google's chooser opens **on *your* Drive, so the room is not on the first
+screen** — it lives in the host's Drive, under *Shared with me*.
 
-That tap is the join. It isn't eusync being cautious or an extra
-confirmation — Google will not let eusync read a folder somebody else's
-phone created until you have pointed at it yourself, and no invite link can
-do that step on your behalf. Once done, it's done permanently; you will
-never see this screen again for this room.
+1. Open **Shared with me** (a tab, or the **☰** menu), or search for the
+   room's name.
+2. Open the folder **named after the room**. Inside: `data.json`,
+   `revoked.json` and a `journal` folder.
+3. **Select all three** — tap each once so it highlights. Tap the `journal`
+   folder once; don't open it yet.
+4. **Open `journal`** and select **every file in it**, then tap **Select**.
 
-If you tap the wrong folder, eusync says so and names the room you should
-have tapped. Just start the join again.
+eusync checks the pick. If part of the room is still unseen, a **Nearly
+there** screen names what is missing and offers the chooser again; earlier
+picks stay picked. Once complete, it's complete for good.
+
+If you shared a room with a build older than 13 September 2026, the host
+taps **Check / prepare** under **Joiners' files** on the room's page in
+eusync first. A Drive room carries everything you type, tap or tick, but
+not audio recordings made inside it.
 
 ### You're in
 
@@ -231,14 +246,16 @@ buttons only ever hurry it along.
 
 | What you see | What it is |
 |---|---|
-| Joiner: Google's chooser opens, but the room isn't in it | The host's email invite hasn't landed on this account. Check the address next to **Signed in:** matches what the host typed under **Invite by email**. |
+| Joiner: Google's chooser opens, but the room isn't in it | Almost always: you are looking at your own Drive. Switch to **Shared with me** (tab or ☰ menu), or search the room's name. If it isn't there either, the host's email invite hasn't landed on this account — check the address next to **Signed in:** matches what the host typed under **Invite by email**. |
+| Joiner: The chooser shows a list of files, not folders | You tapped *into* the room. That's fine — tap **Select** to choose the folder you're in, or go up one level and select it from outside. |
+| Joiner: "Google returned without showing the folder chooser" | The chooser was dismissed before anything was picked. Start the join again; the pick has to happen once. |
 | Joiner: "That doesn't look like an invite." | Nothing recognisable got pasted — the code went missing somewhere between the two phones. Ask the host to send it again, or scan their QR instead. |
-| Joiner: "That isn't the room in the invite" | A different folder got tapped. The message names the right one — start the join again. |
+| Joiner: "That isn't the room in the invite" | A different folder got picked. The message names the right one — start the join again and look under **Shared with me**. |
 | Joiner: "Drive picker isn't set up" | This build of eusync was made without the Picker API key. Not fixable on the phone; whoever built it has to add it (see the developer notes below). |
-| Joiner: "eusync couldn't open that room" | The room is there; this phone hasn't been let in yet. Try the join again and tap the room when Google asks. If you already did, check the host actually invited **this** Google account. |
+| Joiner: "eusync couldn't open that room" | The room is there; this phone hasn't been let in yet. Try the join again and pick the room under **Shared with me** when Google asks. If you already did, check the host actually invited **this** Google account. |
 | Joiner: "opened, but eusync can't see anything inside it" | The host hasn't synced the room yet. Ask them to open eusync and press **Quick sync**, then join again. |
 | Joiner: "This room lives on Google Drive — sign in first" | Sign in with the account the host invited, not a different one. |
-| Host: "isn't on Drive yet" when sharing | The room hasn't reached Drive. Run **Quick sync** once, then share. |
+| Host: "hasn't reached Drive yet" when sharing | eusync waited for it and carried it, and it still isn't there. Run **Full check** once, then share again. |
 | Host: no rooms listed under **Share a room** | Either there are no unshared rooms, or the room hasn't synced. Make it in eumeter, sync, then look again. |
 | The room's door vanished from home | Room page in eusync → **Show door on home**. |
 | "Unable to resolve host" | Not DNS — the network path is blocked. Try another network; **Connection check** in eusync's menu says what it found. |

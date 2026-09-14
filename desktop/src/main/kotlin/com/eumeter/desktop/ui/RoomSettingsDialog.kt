@@ -95,7 +95,7 @@ private fun CaptureScopeSelector(
         if (!expanded) return@Column
         Text(
             text  = "Personal record: only your own data — nothing lands in the room. " +
-                "In room: kept only here, session or not. Both: here and in your " +
+                "In room: kept only here. Both: here and in your " +
                 "personal record. At least one place, always.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
@@ -262,7 +262,7 @@ internal fun RoomSettingsDialog(
                 )
                 if (room == null) {
                     Text(
-                        text  = "The room's colour everywhere — its door, its banner, its session strip.",
+                        text  = "The room's colour everywhere — its door and its banner.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -329,13 +329,49 @@ internal fun RoomSettingsDialog(
                 // do, and on a NEW room it sits behind "Add…" until asked for.
                 var showSurvey by remember(uid) { mutableStateOf(room != null) }
                 var showTags by remember(uid) { mutableStateOf(room != null) }
-                if (!requireSession) {
-                    Text(
-                        text  = "Start surveys are asked when a session begins — switch on “Require a session to record” below to use one.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                    )
-                } else if (!showSurvey && startSurveyId == null) {
+                CaptureScopeSelector(
+                    scopes   = captureScopes,
+                    onChange = { kind, scope -> captureScopes = captureScopes + (kind to scope) },
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Use sessions in this room",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface)
+                        Text(
+                            text  = if (requireSession)
+                                        "The room has sessions: a Start button in its banner, recording only while one runs, entries linked to it — sessions export as units."
+                                    else
+                                        "No sessions at all — the room is a space you record into freely, with nothing to start or end.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                        )
+                    }
+                    Switch(checked = requireSession, onCheckedChange = { requireSession = it })
+                }
+                Spacer(Modifier.height(8.dp))
+                if (requireSession) Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("New session starts clean",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface)
+                        Text(
+                            text  = if (sessionCleanSlate)
+                                        "Starting a session clears every metric in the room — a blank slate, even for never-resetting metrics. Past data stays."
+                                    else
+                                        "Metrics carry their state from one session into the next.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                        )
+                    }
+                    Switch(checked = sessionCleanSlate, onCheckedChange = { sessionCleanSlate = it })
+                }
+                // ── Start survey — BELOW the sessions switch, because it is a
+                // consequence of sessions: asked when one begins, so without
+                // sessions it is not shown at all (the phone's rule).
+                if (requireSession) {
+                if (!showSurvey && startSurveyId == null) {
                     TextButton(onClick = { showSurvey = true }) { Text("Add a start survey…") }
                 } else {
                 Text(
@@ -375,43 +411,6 @@ internal fun RoomSettingsDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 }
-                CaptureScopeSelector(
-                    scopes   = captureScopes,
-                    onChange = { kind, scope -> captureScopes = captureScopes + (kind to scope) },
-                )
-                Spacer(Modifier.height(8.dp))
-                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Require a session to record",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface)
-                        Text(
-                            text  = if (requireSession)
-                                        "Recording needs a running session; entries link to it."
-                                    else
-                                        "Record freely — entries link to a session only while one runs.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                        )
-                    }
-                    Switch(checked = requireSession, onCheckedChange = { requireSession = it })
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("New session starts clean",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface)
-                        Text(
-                            text  = if (sessionCleanSlate)
-                                        "Starting a session clears every metric in the room — a blank slate, even for never-resetting metrics. Past data stays."
-                                    else
-                                        "Metrics carry their state from one session into the next.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                        )
-                    }
-                    Switch(checked = sessionCleanSlate, onCheckedChange = { sessionCleanSlate = it })
                 }
                 Spacer(Modifier.height(8.dp))
                 if (!isShared) {
@@ -491,7 +490,7 @@ internal fun RoomSettingsDialog(
                     }
                     if (showDeleteConfirm) {
                         Text(
-                            text  = "Delete this room? Its sessions stay in your data; the room, its door and its layout are removed. Tap Delete again to confirm.",
+                            text  = "Delete this room? What you recorded in it stays in your data; the room, its door and its layout are removed. Tap Delete again to confirm.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                         )

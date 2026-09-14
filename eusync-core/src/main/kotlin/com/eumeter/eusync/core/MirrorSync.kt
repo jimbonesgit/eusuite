@@ -160,6 +160,9 @@ class MirrorSync(
         val listRequests: Int = 0,
         /** How long moving actual bytes took. */
         val transferMs: Long = 0L,
+        /** Files a targeted pass could not settle on its own (moved on
+         *  both sides, an unreachable folder) — owed to the next walk. */
+        val declined: Int = 0,
     ) {
         fun note(): String = SyncNote.summarise(
             pulled = pulled, pushed = pushed, conflicts = conflicts, deleted = deleted,
@@ -402,6 +405,156 @@ class MirrorSync(
             pushedPaths = listOf(path),
             listMs = listMs, listRequests = requests,
             transferMs = System.currentTimeMillis() - t1,
+        )
+    }
+
+    /**
+     * CARRY WHAT CHANGED HERE, without walking anything.
+     *
+     * The ordinary run — eumeter has just finished writing its record and
+     * poked us — used to be a full reconciliation: one listing request per
+     * remote folder, sequentially, over a record whose cabinets hold
+     * hundreds of folders that have not changed since the day they were
+     * imported. Every capture on the phone therefore ended in minutes of
+     * "listing cabinets/… — 412 folders so far", and a hand-pressed quick
+     * sync queued behind it ("every time I do anything it's listing every
+     * file for minutes, in folders that have literally never changed since
+     * import" — Jim).
+     *
+     * The record already knows what changed: the local listing that
+     * [localSignature] takes anyway ([LocalTree.statAll], one pass, no
+     * network) shows every file whose size or mtime moved since its
+     * agreement. Only THOSE are read, hashed and sent, each resolving just
+     * the folders on its own path — a handful of requests, cached across
+     * files, against a walk of the tree. A record where data.json and one
+     * journal moved costs three requests, whatever the cabinets hold.
+     *
+     * What it deliberately does NOT do, and leaves to the nightly walk
+     * (WalkSchedule) and the hand-pressed Full check:
+     *  - pull anything but journals (the quick exchange that follows this
+     *    pass does those) — a note edited on another device arrives with
+     *    the walk;
+     *  - propagate deletions in either direction: a SAF listing that
+     *    flakes empty would read as "everything deleted", and the walk's
+     *    own deletion rules already need an unchanged far side;
+     *  - resolve a file that moved on BOTH sides — declined here, exactly
+     *    as [syncOnePath] declines, so the walk can keep both versions.
+     *
+     * Generated cabinet projections are never pushed, the walk's rule.
+     *
+     * Returns null when the tree cannot list itself cheaply, so the caller
+     * falls back to the walk rather than guessing.
+     */
+    fun pushLocalChanges(
+        state: MutableMap<String, FileState>,
+    ): Result? {
+        val stats = local.statAll() ?: return null
+        // A stat that still matches its agreement is settled. Anything
+        // else — no agreement, no stat recorded (a file some run wrote),
+        // a stat that moved — is read and hashed, exactly as the walk
+        // would.
+        val candidates = stats.keys.filter { path ->
+            val k = state[path]
+            k == null || k.localStat.isEmpty() || k.localStat != stats[path]
+        }.filterNot { ConflictSet.isCabinetNote(it) }.sorted()
+        if (candidates.isEmpty()) return Result(0, 0, 0, 0, skipped = true)
+
+        var requests = 0
+        var listMs = 0L
+        var transferMs = 0L
+        var pushed = 0
+        var declined = 0
+        val pushedPaths = mutableListOf<String>()
+        // One listing per folder touched, however many files live in it.
+        val listings = HashMap<String, MutableList<Endpoint.Entry>>()
+        val dirRefs = HashMap<String, String>().apply { put("", endpoint.rootRef) }
+        fun listing(ref: String): MutableList<Endpoint.Entry>? = listings[ref] ?: run {
+            requests++
+            val a = System.currentTimeMillis()
+            val r = runCatching { endpoint.list(ref) }.getOrNull()
+            listMs += System.currentTimeMillis() - a
+            r?.toMutableList()?.also { listings[ref] = it }
+        }
+        fun dirRefFor(path: String): String? {
+            var prefix = ""
+            var ref = endpoint.rootRef
+            for (segment in path.split('/').dropLast(1)) {
+                prefix = if (prefix.isEmpty()) segment else "$prefix/$segment"
+                ref = dirRefs[prefix] ?: run {
+                    val here = listing(ref) ?: return null
+                    val found = here.firstOrNull { it.isDir && it.name == segment }?.ref
+                        ?: runCatching { endpoint.createDir(ref, segment) }.getOrNull()
+                            ?.also { here += Endpoint.Entry(it, segment, true, null) }
+                        ?: return null
+                    dirRefs[prefix] = found
+                    found
+                }
+            }
+            return ref
+        }
+
+        for (path in candidates) {
+            SyncInterrupt.check()
+            // STAT BEFORE READ, from the one listing pass — the rule
+            // syncOnePath states. An append landing between the listing
+            // and this read costs one extra read next run, never a
+            // missed one.
+            val statBefore = stats[path] ?: ""
+            // Unreadable right now (mid-write, a provider hiccup): the
+            // agreement stands and the next run reads it again.
+            val bytes = local.read(path) ?: continue
+            val md5 = Digest.md5(bytes)
+            val known = state[path]
+            if (known != null && known.localMd5 == md5) {
+                // Same bytes, stale stat: fill the stat in so the file is
+                // never opened again — the blank a pull leaves behind
+                // otherwise costs a read on every run, forever.
+                state[path] = known.copy(localStat = statBefore)
+                continue
+            }
+            val dirRef = dirRefFor(path) ?: run { declined++; null } ?: continue
+            val name = path.substringAfterLast('/')
+            val siblings = listing(dirRef) ?: run { declined++; null } ?: continue
+            val existing = siblings.firstOrNull { !it.isDir && it.name == name }
+            onProgress("sending $path")
+            val a = System.currentTimeMillis()
+            val ref: String
+            val sig: String?
+            if (existing == null) {
+                val created = runCatching { endpoint.uploadNew(dirRef, name, bytes) }.getOrNull()
+                    ?: run { declined++; null } ?: continue
+                ref = created.first
+                sig = created.second
+                siblings += Endpoint.Entry(ref, name, false, sig)
+            } else if (existing.sig != null && existing.sig == md5) {
+                // Already there with these bytes — agreement, not a push.
+                state[path] = FileState(existing.ref, existing.sig, md5, localStat = statBefore)
+                continue
+            } else if (known == null || existing.sig != known.remoteSig) {
+                // Moved on the far side too (or never agreed and already
+                // present there): the walk keeps both. Never clobbered here.
+                declined++
+                continue
+            } else {
+                ref = existing.ref
+                val updated = runCatching { endpoint.uploadUpdate(existing.ref, bytes) }
+                if (updated.isFailure) { declined++; continue }
+                sig = updated.getOrNull()
+            }
+            transferMs += System.currentTimeMillis() - a
+            state[path] = FileState(ref, sig ?: "", md5, localStat = statBefore)
+            pushed++
+            pushedPaths += path
+            checkpoint(state)
+        }
+        checkpoint(state, force = true)
+        if (declined > 0) onProgress("$declined file${if (declined == 1) "" else "s"} left for the full check")
+        return Result(
+            pulled = 0, pushed = pushed, conflicts = 0, deleted = 0,
+            pushedPaths = pushedPaths.toList(),
+            skipped = pushed == 0,
+            listMs = listMs, listRequests = requests, transferMs = transferMs,
+            declined = declined,
         )
     }
 

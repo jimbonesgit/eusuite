@@ -80,6 +80,74 @@ object ChangeSummary {
      * standing note's file IS its identity, so saying so is honest and
      * useful, where guessing at contents would not be.
      */
+    /**
+     * The room a path in the RECORD belongs to, as a path ("A/B" for a
+     * nested room), or null at the top level. The record's mirror holds
+     * every room's folder under rooms/, so a record run legitimately
+     * carries room files — and must say so, or "Your record — pushing
+     * rooms/Gym/…" reads as the record and a shared room being confused.
+     */
+    fun roomOfPath(path: String): String? {
+        if (!path.startsWith("rooms/")) return null
+        val segs = path.split('/')
+        val names = mutableListOf<String>()
+        var i = 0
+        while (i + 1 < segs.size && segs[i] == "rooms") {
+            names += segs[i + 1]
+            i += 2
+        }
+        return names.takeIf { it.isNotEmpty() }?.joinToString("/")
+    }
+
+    /**
+     * THE SUBJECT FOLLOWS THE FILE. A run over the record carries every
+     * room folder under rooms/ too, and a line headed "Your record" while
+     * the engine is inside a room implied the room was part of the record
+     * — the one thing the separation must never read as, whatever the
+     * carry does (Jim). So the line's subject is whatever the path
+     * belongs to: "Room “Gym” — pushing recent changes" inside a room,
+     * "Your record — pushing the record" at the top level, and
+     * [runSubject] for lines that name no path at all.
+     */
+    fun progressLine(runSubject: String, op: String): String {
+        val (subject, words) = subjectAndWords(runSubject, op)
+        return "$subject \u2014 $words"
+    }
+
+    /** The subject a progress line belongs to, and the line in the
+     *  user's words. */
+    fun subjectAndWords(runSubject: String, op: String): Pair<String, String> {
+        // The path token, wherever it sits in the line: "pushing <p>",
+        // "listing <p> — 3 folders", "<p> moved on both sides",
+        // "could not read <p> — left for the next run".
+        val token = op.split(' ').firstOrNull { it.startsWith("rooms/") && it.contains('/') }
+        val room = token?.let { roomOfPath(it) }
+        if (room == null) return runSubject to describeProgress(op)
+        val prefix = room.split('/').joinToString("/") { "rooms/$it" }
+        val rel = token.removePrefix(prefix).trimStart('/')
+        val subject = "Room \u201C$room\u201D"
+        val words = when {
+            op.startsWith("listing ") ->
+                op.replaceFirst(token, rel.ifEmpty { "the folder" })
+            rel.isEmpty() -> op.replaceFirst(token, "the folder")
+            else -> describeProgress(op.replaceFirst(token, rel))
+        }
+        return subject to words
+    }
+
+    /**
+     * A progress line from the engine ("pushing standing-notes/x.md") in
+     * the user's words ("pushing standing note “x”"). Lines that name no
+     * path pass through unchanged.
+     */
+    fun describeProgress(op: String): String {
+        val verb = listOf("pushing ", "pulling ", "sending ").firstOrNull { op.startsWith(it) }
+            ?: return op
+        val path = op.removePrefix(verb)
+        if (path.contains(' ') || path.isBlank()) return op
+        return verb + describePath(path)
+    }
+
     fun describePath(path: String): String {
         val name = path.substringAfterLast('/')
         val dir = path.substringBeforeLast('/', "")

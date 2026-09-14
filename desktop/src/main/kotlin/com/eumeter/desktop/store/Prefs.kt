@@ -268,6 +268,17 @@ object Prefs {
         store(p)
     }
 
+    /** Was the window maximised when last seen? Kept apart from the size:
+     *  a maximised window reports the whole screen as its size, and
+     *  recording THAT would reopen an un-maximised window the size of the
+     *  screen, which is neither of the two states the user left it in. */
+    fun windowMaximized(): Boolean = load().getProperty("windowMaximized") == "true"
+    fun setWindowMaximized(on: Boolean) {
+        val p = load()
+        p.setProperty("windowMaximized", on.toString())
+        store(p)
+    }
+
     /** The open workspace tabs as they stood at close — see App.kt. */
     fun workspacesJson(): String? = load().getProperty("workspaces")?.takeIf { it.isNotBlank() }
     fun setWorkspacesJson(json: String) {

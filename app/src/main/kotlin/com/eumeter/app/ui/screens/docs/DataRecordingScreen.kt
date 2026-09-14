@@ -132,7 +132,9 @@ private val SECTIONS = listOf(
     ),
     DocSection(
         "Rooms & sessions",
-        "Entering a room records nothing. An explicit session start creates a session row: " +
+        "A room is a separate space with its own panels and its own record; entering it records nothing. " +
+        "SESSIONS ARE OPTIONAL, per room, and OFF for a new room: without them a room has no Start button, " +
+        "no session row, nothing to end — you simply record in it. With them on, an explicit session start creates a session row: " +
         "start time, end time, accumulated pause, and your start-survey answers linked by id. " +
         "By default a new session is a BLANK SLATE: starting one writes a reset row for every metric " +
         "in the room — even never-resetting ones — so each session stands alone (room settings: " +
@@ -159,10 +161,10 @@ private val SECTIONS = listOf(
         "its entries, notes and lifecycle stay out of the general timeline, browse lists and grid. " +
         "A room is a self-contained sub-app whose folder MIRRORS the base layout: " +
         "data.json in the exact schema of the main store, filtered to the room (take the folder " +
-        "and you have the room); sessions/ with ONE readable file per session (its entries and " +
+        "and you have the room); sessions/ ONLY for a room that uses sessions — ONE readable file per session (its entries and " +
         "captures inline — navigate by session) plus outside-sessions.md; quick-notes/ with one " +
-        "file per session-kept note in exactly the base format; cabinets/, exports/, and " +
-        "audio/ for session-linked recordings. Nothing of a room blends into the general " +
+        "file per room-kept note in exactly the base format; cabinets/, exports/, and " +
+        "audio/ for room-kept recordings. Nothing of a room blends into the general " +
         "folders, and nothing about it is organized differently from the base level. The room's " +
         "folder is the room's OWN complete machine record — the main data.json holds only your " +
         "general data (plus your room definitions), so a room can be shared, moved, or archived " +
@@ -195,7 +197,7 @@ private val SECTIONS = listOf(
         "where file dates are not; existing files were renamed in place, keeping sync identity). " +
         "quick-notes/_all-quick-notes.md holds every loose note in one parseable document, newest " +
         "first — per-note files remain. " +
-        "rooms/<name>/ (the room's own sessions.md, cabinets, exports and audio), and readable exports. " +
+        "rooms/<name>/ (the room's own data.json, notes, cabinets, exports and audio), and readable exports. " +
         "Metric configuration (schedules, presets, goals, colours) travels inside each metric's config field in data.json.",
     ),
 )

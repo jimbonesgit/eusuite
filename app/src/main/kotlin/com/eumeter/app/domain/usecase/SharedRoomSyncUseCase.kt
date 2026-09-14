@@ -229,7 +229,9 @@ class SharedRoomSyncUseCase @Inject constructor(
         val acceptedMetricUids = guarded.accepted["metrics"].orEmpty()
             .mapNotNull { MergeCore.uidOf(it) }.toSet()
 
-        val r = runCatching { syncIngest(guarded.accepted) }.getOrNull()
+        // Names are judged within THIS room's record, never against the
+        // personal record or other rooms.
+        val r = runCatching { syncIngest(guarded.accepted, scopeRoomUid = roomUid) }.getOrNull()
             ?: return RoomIngestResult(0, guarded.rejected, 0, false, "ingest failed")
 
         if (r.newRoomIds.isNotEmpty()) runCatching { repairMissingDoors(r.newRoomIds) }

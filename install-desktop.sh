@@ -17,7 +17,28 @@ java -cp gradle/wrapper/gradle-wrapper.jar org.gradle.wrapper.GradleWrapperMain 
 EUMETER_DEB=$(ls desktop/build/compose/binaries/main/deb/*.deb)
 EUSYNC_DEB=$(ls eusync-desktop/build/compose/binaries/main/deb/*.deb)
 
+# STOP THE RUNNING COPIES FIRST. Installing over a running JVM swaps the
+# jars underneath it; its next class load throws, and the tray sits there
+# "carrying" nothing for hours (2026-09-13 and again 2026-09-14). Leaving
+# "quit and relaunch" to the person was the bug. Both apps are stopped
+# here, and eusync is brought back hidden in the tray once the new build
+# is on disk; eumeter is relaunched only if it was running.
+EUMETER_WAS_RUNNING=0
+pgrep -f '^/opt/eumeter/bin/eumeter' >/dev/null && EUMETER_WAS_RUNNING=1
+pkill -f '^/opt/eumeter/bin/eumeter' 2>/dev/null || true
+pkill -f '^/opt/eusync/bin/eusync' 2>/dev/null || true
+for _ in $(seq 1 20); do
+  pgrep -f '^/opt/(eumeter|eusync)/bin/' >/dev/null || break
+  sleep 0.5
+done
+pkill -9 -f '^/opt/(eumeter|eusync)/bin/' 2>/dev/null || true
+
 sudo dpkg -i "$EUMETER_DEB" "$EUSYNC_DEB"
 
 echo "installed: $(basename "$EUMETER_DEB") + $(basename "$EUSYNC_DEB")"
-echo "(if an app was already running, quit and relaunch it to get the new build)"
+nohup /opt/eusync/bin/eusync --hidden >/dev/null 2>&1 &
+echo "eusync relaunched in the tray"
+if [ "$EUMETER_WAS_RUNNING" = 1 ]; then
+  nohup /opt/eumeter/bin/eumeter >/dev/null 2>&1 &
+  echo "eumeter relaunched"
+fi

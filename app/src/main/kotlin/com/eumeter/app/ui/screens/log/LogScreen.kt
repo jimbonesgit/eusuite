@@ -2063,7 +2063,10 @@ private fun BrowseView(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text  = "room · ${room.sessionCount} session${if (room.sessionCount == 1) "" else "s"}",
+                                // No sessions = just a room. "0 sessions" forced the
+                                // idea of sessions onto rooms that don't use them.
+                                text  = if (room.sessionCount == 0) "room"
+                                        else "room · ${room.sessionCount} session${if (room.sessionCount == 1) "" else "s"}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

@@ -246,7 +246,7 @@ fun RoomDetailScreen(
                 )
             }
         }
-        if (data.captureCount > 0) {
+        if (data.captureCount > 0 && data.sessions.isNotEmpty()) {
             Text(
                 text  = "${data.captureCount} capture(s) — pulses, notes, hues and audio live inside their session's record.",
                 style = MaterialTheme.typography.labelSmall,
@@ -323,7 +323,8 @@ fun RoomDetailScreen(
             color = MaterialTheme.colorScheme.onSurface,
         )
         Text(
-            text  = "Each opens its full data view: every session and all outside time together.",
+            text  = if (data.sessions.isEmpty()) "Each opens its full data view."
+                    else "Each opens its full data view: every session and all outside time together.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

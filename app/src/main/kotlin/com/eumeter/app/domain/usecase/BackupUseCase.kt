@@ -3071,7 +3071,15 @@ class BackupUseCase @Inject constructor(
                             recorderSuffix(a.writerId))
                     }
                 }
-                if (outside.isNotEmpty() || looseCapLines.isNotEmpty()) {
+                // SESSIONS ARE OPT-IN PER ROOM. A room without them has no
+                // "outside sessions" — everything is outside sessions, and
+                // describing a room's whole life relative to a feature it
+                // does not use forced sessions on it by another name
+                // (Jim: "rooms without sessions still had session.md").
+                // Its record is data.json; its notes are quick-notes/ and
+                // standing-notes/, exactly like the base level.
+                val roomUsesSessions = roomUsesSessions(room)
+                if (roomUsesSessions && (outside.isNotEmpty() || looseCapLines.isNotEmpty())) {
                     expected["outside-sessions.md"] = buildString {
                         appendLine("# ${room.name} \u2014 outside sessions")
                         appendLine()
@@ -3089,19 +3097,16 @@ class BackupUseCase @Inject constructor(
                     }
                 }
                 val sessionsDirExists = namesOf(roomDirFiles)["sessions"]?.isNotEmpty() == true
-                if (expected.isNotEmpty() || sessionsDirExists) {
-                    val sessionsDir = roomSubDir(room.id, "sessions")
-                    if (sessionsDir != null) {
-                        pruneProjections(sessionsDir, expected.keys)
-                        val listing = sessionsDir.listFiles()
-                        expected.forEach { (name, content) ->
-                            if (writeTextFile(cr, sessionsDir, name, content, listing = listing,
-                                    dirName = "rooms/$label/sessions", disposable = true)
-                            ) {
-                                filesWritten++
-                                changedPaths += "rooms/$label/sessions/$name"
-                            }
-                        }
+                if (!roomUsesSessions && expected.isEmpty()) {
+                    // No sessions in this room, ever: no sessions/ folder at
+                    // all — and one written before the switch existed is
+                    // cleared away, not left as a fossil.
+                    if (sessionsDirExists) deleteDirs(namesOf(roomDirFiles)["sessions"])
+                } else if (expected.isNotEmpty() || sessionsDirExists) {
+                    roomSubDir(room.id, "sessions")?.let { sessionsDir ->
+                        val written = writeSessionsDir(cr, sessionsDir, label, expected)
+                        filesWritten += written.size
+                        changedPaths += written
                     }
                 }
 
@@ -3304,6 +3309,39 @@ class BackupUseCase @Inject constructor(
     // normalization live in [MergeCore] (domain/sync) — pure, JVM-tested, and
     // shared with the coming sync-engine ingestion. This class keeps only the
     // SAF/provider I/O around them.
+
+    /** A room's sessions/ projections: prune what no longer belongs, write
+     *  what does. Returns the relative paths actually written. (A member,
+     *  not inline: performBackup sits at the JVM method-size limit.) */
+    private fun writeSessionsDir(
+        cr: android.content.ContentResolver,
+        sessionsDir: DocumentFile,
+        label: String,
+        expected: Map<String, String>,
+    ): List<String> {
+        pruneProjections(sessionsDir, expected.keys)
+        val listing = sessionsDir.listFiles()
+        return expected.mapNotNull { (name, content) ->
+            if (writeTextFile(cr, sessionsDir, name, content, listing = listing,
+                    dirName = "rooms/$label/sessions", disposable = true)
+            ) "rooms/$label/sessions/$name" else null
+        }
+    }
+
+    /** Sessions are opt-in per room (`requireSession`; absent = on). */
+    private fun roomUsesSessions(room: com.eumeter.app.data.local.entity.RoomEntity): Boolean =
+        runCatching { org.json.JSONObject(room.config).optBoolean("requireSession", true) }
+            .getOrDefault(true)
+
+    /** Remove whole folders (children first — not every provider recurses). */
+    private fun deleteDirs(dirs: List<DocumentFile>?) {
+        dirs?.forEach { d ->
+            runCatching {
+                d.listFiles().forEach { runCatching { it.delete() } }
+                d.delete()
+            }
+        }
+    }
 
     /**
      * Writes [content] to [filename] in [dir] — idempotently. Returns true if

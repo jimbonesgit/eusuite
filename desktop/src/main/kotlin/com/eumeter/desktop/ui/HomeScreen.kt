@@ -1030,7 +1030,10 @@ fun LayoutGridScreen(
                     } else {
                         val roomName = roomRow.optString("name").ifBlank { "room" }
                         val rs = remember(roomUid) { onResolveRoomStore(roomUid, roomName) }
-                        val shared = remember(roomUid) { com.eumeter.desktop.store.RoomOps.looksShared(contentStore, roomUid) }
+                        val shared = remember(roomUid) {
+                            com.eumeter.desktop.store.RoomOps.looksShared(contentStore, roomUid) ||
+                                com.eumeter.desktop.store.EusyncCall.carryOf(roomName) != null
+                        }
                         RoomSettingsDialog(
                             store = store,
                             room = roomRow,
