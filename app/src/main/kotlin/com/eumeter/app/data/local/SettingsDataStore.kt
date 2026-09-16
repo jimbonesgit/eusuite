@@ -57,7 +57,8 @@ class SettingsDataStore @Inject constructor(
     private val followedLayoutSigsKey = stringPreferencesKey("followed_layout_sigs")
 
     val followLayouts: Flow<Boolean> = context.dataStore.data
-        .map { prefs -> prefs[followLayoutsKey] ?: false }
+        // ON unless turned off (James, 2026-09-15): appearance follows wherever the change came from.
+        .map { prefs -> prefs[followLayoutsKey] ?: true }
 
     suspend fun setFollowLayouts(on: Boolean) {
         context.dataStore.edit { it[followLayoutsKey] = on }
@@ -216,12 +217,52 @@ class SettingsDataStore @Inject constructor(
     // metrics' custom anchors live in their own "By period" view.
 
     private val weekStartDayKey = stringPreferencesKey("week_start_day")
+    private val weekStartDayStampKey = longPreferencesKey("week_start_day_updated_at")
 
     val weekStartDay: Flow<String> = context.dataStore.data
         .map { prefs -> prefs[weekStartDayKey] ?: "MON" }
 
+    /** When the person last chose the week start here — the row's updatedAt in the record. */
+    val weekStartDayUpdatedAt: Flow<Long> = context.dataStore.data
+        .map { prefs -> prefs[weekStartDayStampKey] ?: 0L }
+
     suspend fun setWeekStartDay(day: String) {
-        context.dataStore.edit { it[weekStartDayKey] = day }
+        context.dataStore.edit {
+            it[weekStartDayKey] = day
+            it[weekStartDayStampKey] = com.eumeter.app.domain.sync.SyncStamp.now()
+        }
+    }
+
+    // ── Record-wide settings (SYNC_ENGINE_SPEC.md — "settings") ──────────
+    // Day change time and week start are THE RECORD'S calendar, not this
+    // device's: they travel in data.json's `settings` array, one row per
+    // key, last writer wins by updatedAt. This device's copy is a mirror
+    // with a stamp: an arriving row applies only when it is newer than the
+    // choice made here, so a stale row can never undo a fresh one.
+    val RECORD_SETTING_KEYS = listOf("dayChangeTime", "weekStartDay")
+
+    /** Apply a synced settings row. Returns true when the value changed. */
+    suspend fun applySyncedSetting(key: String, value: String, at: Long): Boolean {
+        val (valueKey, stampKey) = when (key) {
+            "dayChangeTime" -> dayChangeTimeKey to dayChangeTimeStampKey
+            "weekStartDay" -> weekStartDayKey to weekStartDayStampKey
+            else -> return false
+        }
+        val valid = when (key) {
+            "dayChangeTime" -> Regex("\\d{1,2}:\\d{2}").matches(value)
+            else -> value in listOf("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
+        }
+        if (!valid) return false
+        var applied = false
+        context.dataStore.edit { p ->
+            val cur = p[stampKey] ?: 0L
+            if (at > cur) {
+                applied = p[valueKey] != value
+                p[valueKey] = value
+                p[stampKey] = at
+            }
+        }
+        return applied
     }
 
     // ── Active time runs (timers/stopwatches) ─────────────────────────────
@@ -521,12 +562,20 @@ class SettingsDataStore @Inject constructor(
     // edit screens so users understand why periods reset when they do.
 
     private val dayChangeTimeKey = stringPreferencesKey("day_change_time")
+    private val dayChangeTimeStampKey = longPreferencesKey("day_change_time_updated_at")
 
     val dayChangeTime: Flow<String> = context.dataStore.data
         .map { prefs -> prefs[dayChangeTimeKey] ?: "04:00" }
 
+    /** When the person last chose the day change time here — the row's updatedAt in the record. */
+    val dayChangeTimeUpdatedAt: Flow<Long> = context.dataStore.data
+        .map { prefs -> prefs[dayChangeTimeStampKey] ?: 0L }
+
     suspend fun setDayChangeTime(time: String) {
-        context.dataStore.edit { it[dayChangeTimeKey] = time }
+        context.dataStore.edit {
+            it[dayChangeTimeKey] = time
+            it[dayChangeTimeStampKey] = com.eumeter.app.domain.sync.SyncStamp.now()
+        }
     }
 
     // ── Cabinet classic view ──────────────────────────────────────────────
@@ -562,6 +611,57 @@ class SettingsDataStore @Inject constructor(
     suspend fun markCabinetOpened(key: String) {
         context.dataStore.edit {
             it[cabinetOpenedKey] = com.eumeter.ui.cabinet.OpenedLedger.withOpened(it[cabinetOpenedKey], key)
+        }
+    }
+
+    // ── Filing: home is the top of the tree (FILING_CABINET_SPEC.md §16) ──
+
+    /** The one-time lift of the legacy default cabinet's root notes to home — run once per device. */
+    private val cabinetHomeTransitionKey = booleanPreferencesKey("cabinet_home_transition_done")
+
+    val cabinetHomeTransitionDone: Flow<Boolean> = context.dataStore.data
+        .map { prefs -> prefs[cabinetHomeTransitionKey] ?: false }
+
+    suspend fun setCabinetHomeTransitionDone() {
+        context.dataStore.edit { it[cabinetHomeTransitionKey] = true }
+    }
+
+    /**
+     * Where a loose note starts, for the GENERAL record: a FilingKeys key —
+     * "unsorted" (default), "home", or "drawer:<uid>". Device-local; a
+     * room's loose notes always start in that room's Unsorted.
+     */
+    private val newNotesGoToKey = stringPreferencesKey("new_notes_go_to")
+
+    val newNotesGoTo: Flow<String> = context.dataStore.data
+        .map { prefs -> prefs[newNotesGoToKey] ?: com.eumeter.ui.cabinet.FilingKeys.UNSORTED }
+
+    suspend fun setNewNotesGoTo(key: String) {
+        context.dataStore.edit { it[newNotesGoToKey] = key }
+    }
+
+    /** JSON ledger of File-in destination key → when last used here; the picker lifts the newest to the top. */
+    private val filingRecentsKey = stringPreferencesKey("filing_recents")
+
+    val filingRecents: Flow<String?> = context.dataStore.data
+        .map { prefs -> prefs[filingRecentsKey] }
+
+    suspend fun markFiledTo(key: String) {
+        context.dataStore.edit {
+            it[filingRecentsKey] = com.eumeter.ui.cabinet.FilingRecents.withUsed(it[filingRecentsKey], key)
+        }
+    }
+
+    // ── Theme colour ─────────────────────────────────────────────────────
+    /** The app's accent, a hex like a metric colour; null = the standard amber. */
+    private val themeColorKey = stringPreferencesKey("theme_color_hex")
+
+    val themeColorHex: Flow<String?> = context.dataStore.data
+        .map { prefs -> prefs[themeColorKey]?.takeIf { it.isNotBlank() } }
+
+    suspend fun setThemeColorHex(hex: String?) {
+        context.dataStore.edit {
+            if (hex.isNullOrBlank()) it.remove(themeColorKey) else it[themeColorKey] = hex
         }
     }
 }

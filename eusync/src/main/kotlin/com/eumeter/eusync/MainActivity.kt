@@ -205,7 +205,7 @@ internal data class PickerJoin(
     val yourName: String,
 )
 
-private fun sanitizeDirName(name: String): String = name
+internal fun sanitizeDirName(name: String): String = name
     .replace(Regex("[\\\\/:*?\"<>|]"), " ")
     .replace(Regex("\\s+"), " ").trim()
     .ifBlank { "room" }
@@ -601,14 +601,35 @@ private fun EusyncApp(store: EusyncStore) {
      * of anything queued. Consent is settled here first, as startSync
      * does, because a worker cannot show Google's screen.
      */
-    fun syncOneRoom(room: EusyncStore.Room, thorough: Boolean) {
-        val go = { EusyncWorker.syncRoomNow(context, room.key, thorough) }
+    fun syncOneRoom(room: EusyncStore.Room, thorough: Boolean, scope: String? = null) {
+        val go = { EusyncWorker.syncRoomNow(context, room.key, thorough, scope = scope) }
         if (room.recipe == "webdav") { go(); return }
-        runJob("Starting sync\u2026", retry = { syncOneRoom(room, thorough) }) {
+        runJob("Starting sync\u2026", retry = { syncOneRoom(room, thorough, scope) }) {
             val acct = currentAccount() ?: throw IllegalStateException("Sign in with Google first.")
             DriveClient(context, acct).warmToken()
             go()
         }
+    }
+
+    /**
+     * ONE SHARED ROOM, NOW — whichever way it is shared. A room with its
+     * own mirror runs on its own. A room shared IN PLACE lives as a folder
+     * inside the record's Drive folder, so "sync this room" is the
+     * record's mirror scoped to that folder (rooms/<path>) — the other
+     * people in the room get it in seconds, and nothing else of the
+     * record is touched by the press (Jim: even a room inside the
+     * record folder wants its own button, to be sure it reached the
+     * partners).
+     */
+    fun syncSharedRoom(room: EusyncStore.Room, thorough: Boolean) {
+        if (room.kind == "main") { syncOneRoom(room, thorough); return }
+        if (room.mirrored) { syncOneRoom(room, thorough); return }
+        val main = rooms.firstOrNull { it.kind == "main" && it.mirrored } ?: run {
+            error = "\u201C${room.name}\u201D is shared in place — it travels with your record, " +
+                "which eusync is not carrying yet."
+            return
+        }
+        syncOneRoom(main, thorough, scope = recordRoomScope(room.name))
     }
 
     /**
@@ -1601,8 +1622,10 @@ private fun EusyncApp(store: EusyncStore) {
                 sendRoomIdentity(updated)
             },
             onBack = { openRoomKey = null; pendingInviteKey = null },
-            onQuickSync = { syncOneRoom(openRoom, thorough = false) },
-            onFullCheck = { syncOneRoom(openRoom, thorough = true) },
+            // THIS ROOM ONLY, however it is shared — a room shared in place
+            // goes through the record's mirror scoped to its folder.
+            onQuickSync = { syncSharedRoom(openRoom, thorough = false) },
+            onFullCheck = { syncSharedRoom(openRoom, thorough = true) },
             syncLog = { store.syncLog() },
             onRemove = { store.removeRoom(openRoom.key); openRoomKey = null; refresh() },
             onShowDoor = {
@@ -1662,8 +1685,12 @@ private fun EusyncApp(store: EusyncStore) {
             isRoomPersonal = { roomIsInPersonalRecord(it) },
             syncLog = { store.syncLog() },
             onSetupRecord = { startRecordSetup() },
-            onSyncRecord = { rooms.firstOrNull { it.kind == "main" }?.let { syncRoom(it) } },
-            onQuickSync = { quickSync() },
+            // THE RECORD'S OWN BUTTONS RUN THE RECORD, not every surface —
+            // each room has its own on its screen and in its row; "Sync all"
+            // below is the everything button (Jim: separately).
+            onSyncRecord = { rooms.firstOrNull { it.kind == "main" }?.let { syncOneRoom(it, thorough = true) } },
+            onQuickSync = { rooms.firstOrNull { it.kind == "main" }?.let { syncOneRoom(it, thorough = false) } },
+            onSyncRoom = { room, thorough -> syncSharedRoom(room, thorough) },
             onStopCarryRecord = {
                 rooms.firstOrNull { it.kind == "main" }?.let {
                     store.removeRoom(it.key)
@@ -2023,8 +2050,12 @@ private fun HomeScreen(
     syncLog: () -> List<EusyncStore.SyncEvent>,
     onSetupRecord: () -> Unit,
     onSyncRecord: () -> Unit,
-    /** Journals only — fast, and safe to press often. */
+    /** Journals only — fast, and safe to press often. The record alone. */
     onQuickSync: () -> Unit,
+    /** One room's quick exchange, from its row. */
+    /** This room alone, at either speed — mirrored or shared in place. */
+    onSyncRoom: (EusyncStore.Room, thorough: Boolean) -> Unit,
+    /** A room folder INSIDE the record (path "A/B"): that folder alone, quick or full. */
     onStopCarryRecord: () -> Unit,
     onChangeCarrier: () -> Unit,
     /** Nothing runs on its own while paused; the buttons still work. */
@@ -2136,6 +2167,11 @@ private fun HomeScreen(
             Column {
                 Text("eusync", style = MaterialTheme.typography.titleLarge,
                     color = EuColors.GoldBright)
+                Text(
+                    "build ${com.eumeter.eusync.BuildConfig.BUILD_TIME}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = EuColors.OnSurfaceMuted,
+                )
                 Text(
                     "all of eumeter's sync and backup",
                     style = MaterialTheme.typography.labelSmall,
@@ -2416,6 +2452,20 @@ private fun HomeScreen(
                     Chip(if (room.hosting) "hosting" else "joined", emphasized = true)
                 }
                 if (room.lastSyncNote.isNotBlank()) Hint(room.lastSyncNote)
+                // THIS ROOM ALONE, both speeds — every shared room, however
+                // it is shared. A room shared in place is carried through
+                // the record's mirror, scoped to its own folder; it needs
+                // the record carried here to have anywhere to go.
+                if (room.mirrored || mainEntry?.mirrored == true) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(onClick = { onSyncRoom(room, false) }) {
+                            Text("Quick sync", style = MaterialTheme.typography.labelSmall)
+                        }
+                        TextButton(onClick = { onSyncRoom(room, true) }) {
+                            Text("Full check", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -3133,39 +3183,43 @@ private fun RoomScreen(
 
         // ── Carrying ──────────────────────────────────────────────────────
         SectionCard {
-            if (room.mirrored) {
-                // TWO SPEEDS, FOR THIS SURFACE ONLY. "Sync now" used to run
-                // the whole record, every room included, so pressing it on
-                // a room someone was waiting on queued that room behind the
-                // personal record's walk. Both buttons here carry this room
-                // and nothing else, ahead of anything else eusync has
-                // queued — the same pair the desktop window offers per room.
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = onQuickSync) { Text("Quick sync") }
-                    TextButton(onClick = onFullCheck) { Text("Full check") }
-                }
-                if (room.lastSyncNote.isNotBlank()) Hint("Last sync: ${room.lastSyncNote}")
-                Hint(
-                    if (room.kind == "main") {
+            // TWO SPEEDS, FOR THIS SURFACE ONLY — on EVERY room's screen,
+            // shared in place included (Jim: everything about the room
+            // belongs right here, not only on the home list). "Sync now"
+            // used to run the whole record, every room included, so
+            // pressing it on a room someone was waiting on queued that
+            // room behind the personal record's walk. Both buttons carry
+            // this room and nothing else, ahead of anything else eusync
+            // has queued — the same pair the desktop window offers per
+            // room. A room shared in place is carried through the record's
+            // mirror scoped to its own folder.
+            if (!room.mirrored) Text("Shared in place", style = MaterialTheme.typography.bodyMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onQuickSync) { Text("Quick sync") }
+                TextButton(onClick = onFullCheck) { Text("Full check") }
+            }
+            if (room.lastSyncNote.isNotBlank()) Hint("Last sync: ${room.lastSyncNote}")
+            Hint(
+                when {
+                    room.kind == "main" ->
                         "Quick sync carries your recent changes both ways in " +
                             "seconds. A full check compares every file in the record."
-                    } else {
+                    !room.mirrored ->
+                        "This room lives in the same Drive folder your record is " +
+                            "carried to; nothing is copied. Quick sync carries this " +
+                            "room's folder both ways in seconds \u2014 only this room, " +
+                            "whatever else is queued \u2014 so the people in it get " +
+                            "your changes now. A full check compares every file in " +
+                            "the room."
+                    else ->
                         "Quick sync carries this room's recent changes both ways " +
                             "in seconds \u2014 only this room, whatever else is queued. " +
                             "A full check compares every file in the room."
-                    },
-                )
-                if (room.kind != "main") {
-                    TextButton(onClick = onShowDoor) { Text("Show door on home") }
-                    Hint("Removed the door by accident? That button brings it back.")
-                }
-            } else {
-                Text("Shared in place", style = MaterialTheme.typography.bodyMedium)
-                Hint(
-                    "This is the same Drive folder your eumeter backup already writes — " +
-                        "nothing is copied and nothing else syncs; eusync only " +
-                        "manages who can reach it.",
-                )
+                },
+            )
+            if (room.kind != "main") {
+                TextButton(onClick = onShowDoor) { Text("Show door on home") }
+                Hint("Removed the door by accident? That button brings it back.")
             }
         }
 

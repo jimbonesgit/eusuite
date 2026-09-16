@@ -76,6 +76,8 @@ fun MetricsScreen(
     /** A panel elsewhere asked for this metric's history. */
     initialDataUid: String? = null,
     onConsumedInitial: () -> Unit = {},
+    /** The Log narrowed to one metric — the data view's "Timeline" button. */
+    onOpenTimeline: (metricUid: String) -> Unit = {},
     /**
      * How to leave the sub-screen this is currently showing, or null when
      * it is showing its own list. The app's back button uses it, so back
@@ -140,7 +142,7 @@ fun MetricsScreen(
     }
 
     dataUid?.let { uid ->
-        MetricDataScreen(store, uid) { dataUid = null }
+        MetricDataScreen(store, uid, onBack = { dataUid = null }, onOpenTimeline = onOpenTimeline)
         return
     }
     reminderUid?.let { uid ->

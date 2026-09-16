@@ -47,10 +47,13 @@ private val LightColorScheme = lightColorScheme(
 @Composable
 fun EumeterTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    /** The chosen theme colour (Settings › Appearance); null = the standard amber. */
+    accentHex: String? = null,
     content: @Composable () -> Unit,
 ) {
+    val base = if (darkTheme) DarkColorScheme else LightColorScheme
     MaterialTheme(
-        colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme,
+        colorScheme = com.eumeter.ui.theme.withAccent(base, accentHex),
         typography  = EumeterTypography,
         shapes      = EumeterShapes,
     ) {

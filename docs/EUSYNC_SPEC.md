@@ -203,3 +203,28 @@ The folder IS the record, so rooms are movable: host points eusync at a
 new endpoint, re-QRs, done — nothing about the data changes. A dead endpoint
 loses nothing: every participant's device holds the room, and any of them
 can re-host.
+
+## 9. Conflict copies stay local; walks are rationed (2026-09-16)
+
+**Conflict copies never travel.** `x.conflict-N.ext` is one device's record
+of a version it could not merge, written beside the file at the moment of
+the clash — a question for that device's Conflicts screen. Carried like a
+file it reached every device and outlived its resolution (resolve here,
+still listed there; wipe a state, pulled straight back). The engine now
+never pushes or pulls a conflict-named path (walk and quick push alike), and
+a copy already sitting on an endpoint is deleted on the next walk — it
+duplicates a version the device that made it still holds or chose to drop.
+`data.conflict-N.json` copies are still merged locally by each eumeter and
+then deleted (the desktop store now deletes the copies it consumed, as the
+phone always did).
+
+**Walks are rationed on the phone.** A declined quick exchange, a named file
+that cannot be carried alone, and the daily backstop all asked for the full
+walk; a walk that died partway settled nothing and was asked for again on
+the next 15-minute tick. `EusyncStore.lastWalkAttemptAt` records every
+attempt; `RoomSync.WALK_RETRY_MS` (6 h) is the shortest interval between
+attempts. Hand-pressed Full check is never throttled. The daily cadence
+(`WalkSchedule`) is unchanged.
+
+**The phone's conflict notice list** is rebuilt from the folder on every run,
+including when the folder holds no conflict copy at all.

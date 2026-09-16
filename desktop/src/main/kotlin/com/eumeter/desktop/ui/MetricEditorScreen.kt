@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.MeetingRoom
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -449,6 +450,13 @@ private fun MetricTypeFields(
     onCreateSurvey: (() -> Unit)?,
 ) {
     fun up(block: MetricForm.() -> MetricForm) = on(form.block())
+    // The room's colour, for every picker below, when this store IS a room.
+    val roomHex = remember(store.roomUid) {
+        if (!store.roomMode) null else store.rows(com.eumeter.desktop.model.T.ROOMS)
+            .firstOrNull { it.optString("uid") == store.roomUid }
+            ?.let { runCatching { org.json.JSONObject(it.optString("config").ifBlank { "{}" }).optString("bannerColorHex") }.getOrDefault("") }
+            ?.takeIf { it.isNotBlank() }
+    }
 
     when (form.inputType) {
         PanelInputType.NUMERIC, PanelInputType.INTEGER -> {
@@ -1075,6 +1083,7 @@ private fun MetricTypeFields(
         ColourPickerRow(
             selectedHex = form.completeColorHex.ifBlank { null },
             onSelectHex = { hex -> up { copy(completeColorHex = hex ?: "") } },
+            roomHex     = roomHex,
         )
         return
     }
@@ -1170,6 +1179,7 @@ private fun MetricTypeFields(
     ColourPickerRow(
         selectedHex = form.completeColorHex.ifBlank { null },
         onSelectHex = { hex -> up { copy(completeColorHex = hex ?: "") } },
+        roomHex     = roomHex,
     )
     Spacer(Modifier.height(8.dp))
 
@@ -1192,6 +1202,7 @@ private fun MetricTypeFields(
         ColourPickerRow(
             selectedHex = form.incompleteColorHex.ifBlank { null },
             onSelectHex = { hex -> up { copy(incompleteColorHex = hex ?: "") } },
+            roomHex     = roomHex,
         )
         Spacer(Modifier.height(8.dp))
     }
@@ -1765,7 +1776,7 @@ private fun PeriodResetSubFields(form: MetricForm, on: (MetricForm) -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Text(
-            "Day change time (global): ${com.eumeter.desktop.store.Prefs.dayChangeTime()} — change in Settings",
+            "Day change time (global): ${com.eumeter.desktop.store.RecordSettings.dayChangeTime(null)} — change in Settings",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
         )
@@ -2041,12 +2052,40 @@ private val METRIC_COLOUR_PRESETS: List<String?> = COLOUR_PRESETS
 internal fun ColourPickerRow(
     selectedHex: String?,
     onSelectHex: (String?) -> Unit,
+    /** THE ROOM'S OWN COLOUR, first among the presets whenever the thing
+     *  being coloured lives in a room (Jim: always an option there). */
+    roomHex: String? = null,
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier              = Modifier.fillMaxWidth(),
         ) {
+            roomHex?.takeIf { it.isNotBlank() }?.let { hex ->
+                val isSelected = hex.equals(selectedHex, ignoreCase = true)
+                val bg = parseColorOrDefault(hex, MaterialTheme.colorScheme.surfaceVariant)
+                Box(
+                    modifier = Modifier
+                        .padding(vertical = 4.dp)
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(bg)
+                        .border(
+                            width = if (isSelected) 2.dp else 1.dp,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            shape = CircleShape,
+                        )
+                        .clickable { onSelectHex(hex) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        if (isSelected) Icons.Outlined.Check else Icons.Outlined.MeetingRoom,
+                        contentDescription = "The room's colour",
+                        modifier = Modifier.size(16.dp),
+                        tint = com.eumeter.ui.util.contrastingContentColor(bg),
+                    )
+                }
+            }
             METRIC_COLOUR_PRESETS.forEach { hex ->
                 val isSelected = hex == selectedHex
                 val bg = parseColorOrDefault(hex, MaterialTheme.colorScheme.surfaceVariant)

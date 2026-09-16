@@ -32,6 +32,7 @@ import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
@@ -135,6 +136,7 @@ class TodoEditorViewModel @Inject constructor(
     private val logMetricEntry: LogMetricEntryUseCase,
     private val quickPush: com.eumeter.app.domain.usecase.QuickPushUseCase,
     private val addWindowUseCase: com.eumeter.app.domain.usecase.AddWindowUseCase,
+    private val fileNote: com.eumeter.app.domain.usecase.FileNoteUseCase,
     ingestBusy: com.eumeter.app.domain.usecase.IngestBusy,
 ) : ViewModel() {
 
@@ -149,6 +151,24 @@ class TodoEditorViewModel @Inject constructor(
     fun closeAddWindow() { _windowDestinations.value = null }
     fun addWindow(key: String, onDone: (Boolean) -> Unit) {
         viewModelScope.launch { onDone(addWindowUseCase.add(metricId, key)); _windowDestinations.value = null }
+    }
+
+    // ── Filing (FILING_CABINET_SPEC.md §16) — the note editor's chip, here too.
+    private val _filing = MutableStateFlow<com.eumeter.app.domain.usecase.FileNoteUseCase.FilingLabel?>(null)
+    val filing: StateFlow<com.eumeter.app.domain.usecase.FileNoteUseCase.FilingLabel?> = _filing.asStateFlow()
+    private val _fileDestinations = MutableStateFlow<List<com.eumeter.ui.cabinet.WindowDestination>?>(null)
+    val fileDestinations: StateFlow<List<com.eumeter.ui.cabinet.WindowDestination>?> = _fileDestinations.asStateFlow()
+    fun openFileIn() { viewModelScope.launch { _fileDestinations.value = fileNote.destinations(metricId) } }
+    fun closeFileIn() { _fileDestinations.value = null }
+    fun fileAt(key: String, newDrawerName: String? = null, onDone: (String?) -> Unit) {
+        viewModelScope.launch {
+            val where = fileNote.fileAt(metricId, key, newDrawerName)
+            _fileDestinations.value = null
+            _metric.value = metricRepository.getMetricById(metricId)
+            _filing.value = fileNote.label(metricId)
+            _filing.value = fileNote.label(metricId)
+            onDone(where)
+        }
     }
 
     /** Leaving the list commits the ticks you just made — queued on the
@@ -483,6 +503,35 @@ fun TodoEditorScreen(
                         imageVector        = Icons.Outlined.OpenInNew,
                         contentDescription = "Add a window",
                         tint               = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                // FILE IN… — the note editor's icon, here too; only when asked.
+                val filing by viewModel.filing.collectAsStateWithLifecycle()
+                val fileDests by viewModel.fileDestinations.collectAsStateWithLifecycle()
+                val fileCtx = androidx.compose.ui.platform.LocalContext.current
+                fileDests?.let { dests ->
+                    val toast = { where: String? ->
+                        android.widget.Toast.makeText(
+                            fileCtx, if (where != null) "Filed in $where" else "Couldn't file the list",
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                    com.eumeter.ui.cabinet.WindowDestinationDialog(
+                        title = "File in\u2026",
+                        destinations = dests,
+                        blurb = "Now in ${filing?.text ?: "Home"}. Its panel moves with it; any windows stay where they are.",
+                        newDrawerHint = "name a drawer to make",
+                        onPick = { d -> viewModel.fileAt(d.key) { toast(it) } },
+                        onPickNewDrawer = { parent, name -> viewModel.fileAt(parent.key, name) { toast(it) } },
+                        onDismiss = { viewModel.closeFileIn() },
+                    )
+                }
+                IconButton(onClick = { viewModel.openFileIn() }) {
+                    Icon(
+                        imageVector        = Icons.Outlined.FolderOpen,
+                        contentDescription = "File in\u2026",
+                        tint               = if (filing?.loose == true) MaterialTheme.colorScheme.tertiary
+                                             else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 IconButton(onClick = { viewModel.loadHistory(); showHistory = true }) {

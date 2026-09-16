@@ -21,8 +21,8 @@ EUSYNC_DEB=$(ls eusync-desktop/build/compose/binaries/main/deb/*.deb)
 # jars underneath it; its next class load throws, and the tray sits there
 # "carrying" nothing for hours (2026-09-13 and again 2026-09-14). Leaving
 # "quit and relaunch" to the person was the bug. Both apps are stopped
-# here, and eusync is brought back hidden in the tray once the new build
-# is on disk; eumeter is relaunched only if it was running.
+# here; eumeter is relaunched only if it was running, and eusync is left
+# for the person to start (see below).
 EUMETER_WAS_RUNNING=0
 pgrep -f '^/opt/eumeter/bin/eumeter' >/dev/null && EUMETER_WAS_RUNNING=1
 pkill -f '^/opt/eumeter/bin/eumeter' 2>/dev/null || true
@@ -36,8 +36,11 @@ pkill -9 -f '^/opt/(eumeter|eusync)/bin/' 2>/dev/null || true
 sudo dpkg -i "$EUMETER_DEB" "$EUSYNC_DEB"
 
 echo "installed: $(basename "$EUMETER_DEB") + $(basename "$EUSYNC_DEB")"
-nohup /opt/eusync/bin/eusync --hidden >/dev/null 2>&1 &
-echo "eusync relaunched in the tray"
+# eusync is NOT relaunched by the installer (Jim, 2026-09-15): a carrier
+# that starts itself on install is one surprise too many. Start it from
+# the menu when you are ready; it was stopped above only so the jars
+# could be swapped safely.
+echo "eusync was stopped for the install — start it from the menu when ready"
 if [ "$EUMETER_WAS_RUNNING" = 1 ]; then
   nohup /opt/eumeter/bin/eumeter >/dev/null 2>&1 &
   echo "eumeter relaunched"

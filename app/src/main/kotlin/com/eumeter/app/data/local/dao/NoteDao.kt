@@ -53,6 +53,11 @@ interface NoteDao {
     @Query("SELECT * FROM notes ORDER BY timestamp DESC")
     suspend fun getAllForBackup(): List<NoteEntity>
 
+    /** Rows stamped after [stamp] — edits AND tombstones (a delete restamps).
+     *  The quick push's query: what changed, never the whole table. */
+    @Query("SELECT * FROM notes WHERE updatedAt > :stamp ORDER BY timestamp DESC")
+    suspend fun newerThan(stamp: Long): List<NoteEntity>
+
     @Query("UPDATE notes SET deletedAt = :now, updatedAt = :stamp, writerId = :writer WHERE id = :id")
     suspend fun deleteByIdRaw(id: Long, now: Long, stamp: Long, writer: String)
 

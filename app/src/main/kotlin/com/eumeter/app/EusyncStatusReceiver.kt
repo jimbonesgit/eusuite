@@ -35,6 +35,9 @@ class EusyncStatusReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val running = intent.getBooleanExtra("running", false)
         val ingestOnly = intent.getBooleanExtra("ingest_only", false)
+        com.eumeter.app.FreezeWatch.note(
+            "eusync status running=$running pulled=${intent.getIntExtra("pulled", 0)} ingestOnly=$ingestOnly",
+        )
         if (!ingestOnly) {
             val editor = context.getSharedPreferences("eusync_status", Context.MODE_PRIVATE)
                 .edit()
@@ -50,6 +53,9 @@ class EusyncStatusReceiver : BroadcastReceiver() {
             if (!running) {
                 val ok = intent.getBooleanExtra("ok", true)
                 editor.putBoolean("ok", ok)
+                // A WAIT, not a failure: eusync found no usable network and
+                // ran nothing. Settings says "waiting", never "couldn't".
+                editor.putBoolean("waiting", intent.getBooleanExtra("waiting", false))
                 // The last SUCCESSFUL carry, separately: revival keys off
                 // "how long since something was carried", and a run that
                 // failed every 15 minutes kept that stamp fresh — so the

@@ -162,6 +162,11 @@ interface SurveyDao {
     @Query("SELECT * FROM answers")
     suspend fun getAllAnswers(): List<AnswerEntity>
 
+    /** Rows stamped after [stamp] — edits AND tombstones (a delete restamps).
+     *  The quick push's query: what changed, never the whole table. */
+    @Query("SELECT * FROM answers WHERE updatedAt > :stamp")
+    suspend fun answersNewerThan(stamp: Long): List<AnswerEntity>
+
     @Query("UPDATE survey_responses SET deletedAt = :now, updatedAt = :stamp, writerId = :writer WHERE id = :id")
     suspend fun deleteResponseRaw(id: Long, now: Long, stamp: Long, writer: String)
 

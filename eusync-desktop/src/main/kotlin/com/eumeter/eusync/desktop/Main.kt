@@ -272,10 +272,18 @@ class SyncManager {
         if (cleared > 0) DeskPrefs.setSyncSignature(room.key, null)
     }
 
-    fun syncRoom(room: DeskPrefs.Room, thorough: Boolean = false, quick: Boolean = false): String = synchronized(syncLock) {
-        // Shared-in-place rooms have no local mirror — eumeter's own backup
-        // keeps them fresh; a mirror run against "" would write into the
-        // process's working directory.
+    fun syncRoom(
+        room: DeskPrefs.Room, thorough: Boolean = false, quick: Boolean = false,
+        /** ONE SUBTREE of this mirror (`rooms/Gym`) — a room shared in place
+         *  gets its own buttons this way (MirrorSync.scope). A scoped run is
+         *  partial: it never records a whole-run signature or a full-walk
+         *  stamp, and it walks the subtree rather than exchanging journals. */
+        scope: String? = null,
+    ): String = synchronized(syncLock) {
+        // Shared-in-place rooms have no local mirror of their own — they are
+        // carried through the record's mirror, scoped (syncSharedRoom); a
+        // mirror run against "" would write into the process's working
+        // directory.
         if (room.localDir.isBlank()) return "shared in place"
         // REVOKED? The phone stood down when its record said so; the desktop
         // only ever WROTE the list and never read it — a removed laptop kept
@@ -325,7 +333,7 @@ class SyncManager {
         // root has not moved skips the recursive listing entirely.
         // ── The QUICK pass first, when asked and no full walk is due ────
         val quickResult =
-            if (quick && !thorough &&
+            if (scope == null && quick && !thorough &&
                 !com.eumeter.eusync.core.WalkSchedule.due(DeskPrefs.lastFullWalkAt(room.key))
             ) {
                 runCatching { quickExchange(room, state) }.getOrNull()
@@ -333,8 +341,10 @@ class SyncManager {
             } else null
         // A FULL CHECK EXCHANGES JOURNALS FIRST (same rule as the phone):
         // what was just written goes in seconds; the walk over a big
-        // record follows at its own pace. Best effort.
-        if (quickResult == null) {
+        // record follows at its own pace. Best effort. A scoped run walks
+        // its one small subtree instead — the whole record's journals are
+        // exactly what the press said to leave alone.
+        if (quickResult == null && scope == null) {
             progress("sending and fetching recent changes first")
             runCatching { quickExchange(room, state) }
                 .onSuccess { DeskPrefs.saveSyncState(room.key, state) }
@@ -345,6 +355,7 @@ class SyncManager {
                 FileTree(File(room.localDir)), endpointFor(room),
                 onProgress = progress,
                 onCheckpoint = { DeskPrefs.saveSyncState(room.key, it) },
+                scope = scope,
             ).sync(
                 state,
                 // Same backstop as the phone — and NIGHT-GATED the same
@@ -353,7 +364,7 @@ class SyncManager {
                 // is exactly what a hand-asked quick sync gets stuck behind.
                 // Hand-asked thorough still walks NOW, and a badly overdue
                 // walk runs whatever the hour.
-                priorSignature = if (thorough) null else {
+                priorSignature = if (thorough || scope != null) null else {
                     DeskPrefs.syncSignature(room.key)?.takeIf {
                         !com.eumeter.eusync.core.WalkSchedule
                             .due(DeskPrefs.lastFullWalkAt(room.key))
@@ -381,7 +392,12 @@ class SyncManager {
             throw e
         }
         DeskPrefs.saveSyncState(room.key, state)
-        result.signature?.let { DeskPrefs.setSyncSignature(room.key, it) }
+        // A SCOPED run saw one subtree: it can vouch for nothing about the
+        // whole mirror (same rule as the phone) — no signature, no walk
+        // stamp, and any earlier whole-run signature is dropped since the
+        // subtree may have changed under it.
+        if (scope == null) result.signature?.let { DeskPrefs.setSyncSignature(room.key, it) }
+        else if (!result.skipped) DeskPrefs.setSyncSignature(room.key, null)
         // SWEEP WHAT RESOLVED ITSELF. The phone has done this since the
         // beginning (RoomSync.tidyResolvedConflicts); the desktop never did,
         // so a journal conflict copy or a byte-identical duplicate sat in the
@@ -395,7 +411,7 @@ class SyncManager {
             .onFailure { DeskPrefs.addSyncEvent(room.name, ok = true, note = "conflict sweep: ${it.message}") }
         // A quick exchange is NOT a full walk — it must never satisfy the
         // daily reconciliation backstop.
-        if (quickResult == null && !result.skipped) {
+        if (quickResult == null && scope == null && !result.skipped) {
             DeskPrefs.setLastFullWalkAt(room.key, System.currentTimeMillis())
         }
         // WHAT actually moved, not just which files. Read after the transfer,
@@ -446,6 +462,32 @@ class SyncManager {
         } finally {
             carryDepth.decrementAndGet()
         }
+    }
+
+    /**
+     * ONE SHARED ROOM, NOW — whichever way it is shared. A room with its
+     * own mirror runs on its own. A room shared IN PLACE lives as a folder
+     * inside the record's Drive folder, so "sync this room" is the
+     * record's mirror scoped to that folder (rooms/<path>): the other
+     * people in the room get it in seconds, and nothing else of the
+     * record is touched by the press (Jim: even a room inside the
+     * record folder wants its own button, to be sure it reached the
+     * partners).
+     */
+    fun syncSharedRoom(room: DeskPrefs.Room, thorough: Boolean = false): String {
+        if (room.kind == "main" || room.localDir.isNotBlank()) {
+            return syncRoom(room, thorough = thorough, quick = !thorough)
+        }
+        val main = DeskPrefs.rooms().firstOrNull { it.kind == "main" && it.localDir.isNotBlank() }
+            ?: return "\u201C${room.name}\u201D is shared in place \u2014 it travels with your record, " +
+                "which eusync is not carrying here yet"
+        val note = syncRoom(main, thorough = thorough, scope = recordRoomScope(room.name))
+        // Say so on THAT room's row, not only the record's.
+        DeskPrefs.rooms().firstOrNull { it.key == room.key }?.let {
+            DeskPrefs.putRoom(it.copy(lastSyncNote = note, lastSyncAt = System.currentTimeMillis()))
+        }
+        refresh()
+        return note
     }
 
     /** Owns the tray state: amber while carrying, red if ANY surface failed
@@ -817,7 +859,10 @@ private fun askSync(quick: Boolean) {
 }
 
 /** What a line arriving on the instance socket asks this process to do. */
-internal enum class InstanceCommand { SHOW_WINDOW, SYNC_QUICK, SYNC_FULL, PING, STATUS, SHARE, SYNC_ROOM }
+internal enum class InstanceCommand { SHOW_WINDOW, SYNC_QUICK, SYNC_FULL, PING, STATUS, SHARE, SYNC_ROOM, SYNC_RECORD, SYNC_RECORD_FULL }
+
+/** eumeter's home arrow: the record alone, (nth request, quick?). */
+internal val recordSyncRequests = MutableStateFlow(0L to true)
 
 /** eumeter's room banner asked for ONE room: "sync-room <name>". Carried
  *  on its own, ahead of anything else, without showing the window. */
@@ -848,6 +893,8 @@ internal fun parseInstanceCommand(line: String?): InstanceCommand =
     when (line?.trim()) {
         "sync-quick" -> InstanceCommand.SYNC_QUICK
         "sync-full" -> InstanceCommand.SYNC_FULL
+        "sync-record" -> InstanceCommand.SYNC_RECORD
+        "sync-record-full" -> InstanceCommand.SYNC_RECORD_FULL
         // "Are you alive?" — answered by the connect having succeeded at
         // all. It must do NOTHING visible: eumeter asks it at startup to
         // decide whether to launch the tray, and an aliveness check that
@@ -1032,6 +1079,10 @@ fun main(args: Array<String>) {
                                 val name = line!!.trim().removePrefix("sync-room ").trim()
                                 roomSyncRequests.update { (n, _) -> n + 1 to name }
                             }
+                            InstanceCommand.SYNC_RECORD ->
+                                recordSyncRequests.update { (n, _) -> n + 1 to true }
+                            InstanceCommand.SYNC_RECORD_FULL ->
+                                recordSyncRequests.update { (n, _) -> n + 1 to false }
                             InstanceCommand.SYNC_QUICK ->
                                 askSync(quick = true)
                             InstanceCommand.SYNC_FULL ->
@@ -1054,6 +1105,24 @@ fun main(args: Array<String>) {
                 }, "eusync-command").apply { isDaemon = true; start() }
             }
         }.apply { isDaemon = true; name = "eusync-commands"; start() }
+    }
+
+    // AUTOSTARTED? THEN WAIT FOR THE TRAY TO EXIST BEFORE STANDING IN IT.
+    //
+    // --hidden is what the login autostart entry (and eumeter's companion
+    // launch) pass, and login is the one moment the shell's appindicator
+    // extension may not yet be on the bus. Creating the indicator before it
+    // is leaves the dead twin icon described in TrayHost. The wait happens
+    // here, after the instance socket is up — so a second launch during it
+    // still gets its "status" answer and taps this one instead of killing
+    // it — and before application{} does any AWT work. Bounded: a desktop
+    // with no tray host at all proceeds as it always did.
+    if ("--hidden" in args) {
+        val t0 = System.currentTimeMillis()
+        val ready = TrayHost.await(maxMs = 90_000L)
+        val waited = System.currentTimeMillis() - t0
+        if (!ready) Forensics.note("no StatusNotifier host after ${waited}ms — creating the tray anyway")
+        else if (waited > 1_000L) Forensics.note("waited ${waited}ms for the StatusNotifier host")
     }
 
     runApp(args)
@@ -1180,7 +1249,20 @@ private fun runApp(args: Array<String>) = application {
         }
         manager.status.value = "syncing \u201C${room.name}\u201D\u2026"
         manager.status.value = withContext(Dispatchers.IO) {
-            runCatching { manager.syncRoom(room, quick = true) }
+            runCatching { manager.syncSharedRoom(room, thorough = false) }
+                .getOrElse { "sync failed: ${it.message}" }
+        }
+    }
+    // THE RECORD ALONE, from eumeter's home arrow.
+    val recordSyncRequest by recordSyncRequests.collectAsState()
+    LaunchedEffect(recordSyncRequest) {
+        if (recordSyncRequest.first <= 0L) return@LaunchedEffect
+        val main = DeskPrefs.rooms().firstOrNull { it.kind == "main" && it.localDir.isNotBlank() }
+        if (main == null) { manager.status.value = "your record isn't carried yet"; return@LaunchedEffect }
+        val quick = recordSyncRequest.second
+        manager.status.value = if (quick) "syncing your record\u2026" else "full check of your record\u2026"
+        manager.status.value = withContext(Dispatchers.IO) {
+            runCatching { manager.syncRoom(main, thorough = !quick, quick = quick) }
                 .getOrElse { "sync failed: ${it.message}" }
         }
     }
@@ -1365,6 +1447,11 @@ private fun runApp(args: Array<String>) = application {
     val dorkTray = remember {
         // Any failure — no SNI host, missing native, packaging gap — lands on
         // the AWT fallback below instead of crashing at startup.
+        //
+        // At an autostart launch main() has already waited for the shell's
+        // StatusNotifier host (TrayHost): libappindicator created into a
+        // bus with no watcher falls back to a legacy GtkStatusIcon and the
+        // shell keeps that dead icon beside the real one all session.
         runCatching {
             // ASK FOR THE NATIVE MENU, EXPLICITLY.
             //
@@ -2330,10 +2417,12 @@ private fun MainView(
     }
 
     // Count them on the way in, and again whenever the rooms change (which
-    // is what a finished sync looks like from here). Cheap — a folder walk,
-    // no network — and it is the difference between the banner being
-    // informative and being decorative.
-    LaunchedEffect(rooms) { rescanConflicts() }
+    // is what a finished sync looks like from here) or a run settles back
+    // to idle — a walk now tidies copies as it goes, and the list must show
+    // the folder as it is afterwards, not as it was on the way in. Cheap —
+    // a folder walk, no network — and it is the difference between the
+    // banner being informative and being decorative.
+    LaunchedEffect(rooms, kind) { if (kind != TrayKind.SYNCING) rescanConflicts() }
 
     // ── Devices ──────────────────────────────────────────────────────────
     // Read from the MAIN record's folder. Shared rooms hold OTHER people's
@@ -2843,18 +2932,20 @@ private fun RoomCard(
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp2p())) {
-                if (room.localDir.isNotBlank()) {
-                    // TWO SPEEDS, the same pair as the tray and the phone:
-                    // "get my change across" and "compare everything". The
-                    // window only offering a nameless "Sync now" while the
-                    // tray offered both was the two surfaces disagreeing
-                    // about what this app can do.
+                // TWO SPEEDS, the same pair as the tray and the phone:
+                // "get my change across" and "compare everything". The
+                // window only offering a nameless "Sync now" while the
+                // tray offered both was the two surfaces disagreeing
+                // about what this app can do. EVERY shared room has them,
+                // shared in place included — that one is carried through
+                // the record's mirror, scoped to its folder.
+                if (room.localDir.isNotBlank() || room.kind != "main") {
                     TextButton(onClick = {
-                        job("quick sync ${room.name}…") { manager.syncRoom(room, quick = true) }
+                        job("quick sync ${room.name}…") { manager.syncSharedRoom(room, thorough = false) }
                     }) { Text("Quick sync") }
                     TextButton(onClick = {
                         job("full check ${room.name}…") {
-                            manager.syncRoom(room, thorough = true)
+                            manager.syncSharedRoom(room, thorough = true)
                         }
                     }) { Text("Full check") }
                 }
@@ -3441,3 +3532,10 @@ private fun HostDialog(
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
+
+/** `rooms/A/rooms/B` for a room path "A/B" — the record folder's own
+ *  nesting, with the same name cleaning the mirror uses. */
+internal fun recordRoomScope(roomPath: String): String =
+    "rooms/" + roomPath.split('/').filter { it.isNotBlank() }.joinToString("/rooms/") {
+        it.replace(Regex("[\\/:*?\"<>|]"), " ").replace(Regex("\\s+"), " ").trim().ifBlank { "room" }
+    }

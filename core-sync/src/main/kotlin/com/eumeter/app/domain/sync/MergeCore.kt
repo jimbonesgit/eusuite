@@ -79,6 +79,14 @@ object MergeCore {
         // same room differently. Same rule as [layouts]: offered, never
         // auto-applied; adopting is a one-time copy and grids then diverge.
         "roomLayouts"          to listOf("writerId", "roomUid"),
+        // RECORD-WIDE SETTINGS (SYNC_ENGINE_SPEC.md — "settings"): the
+        // calendar every device must agree on — day change time, week
+        // start. One row per key (uid = key), LWW by updatedAt, exactly the
+        // writers registry's shape. Main record only; never a DB table —
+        // each app harvests the rows into its own preferences and writes
+        // its current values back stamped with when the person last chose
+        // them, so an old copy can never outvote a newer choice.
+        "settings"             to listOf("key"),
     )
 
     /** A row's sync identity, when it carries one (stage-1+ rows). */

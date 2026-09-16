@@ -11,6 +11,7 @@ import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Density
 import kotlinx.coroutines.withTimeout
@@ -60,9 +61,12 @@ fun Modifier.panelGestures(
         // consumed to the end so nothing else can interpret it. Touch has
         // no secondary button, so the mobile feel is untouched by
         // construction.
-        if (currentEvent.buttons.isSecondaryPressed) {
+        // The middle button is the same shape of thing: one meaning ("open
+        // aside"), decided at the press, consumed to the end.
+        val aside = currentEvent.buttons.isTertiaryPressed
+        if (currentEvent.buttons.isSecondaryPressed || aside) {
             down.consume()
-            onEvent(PanelGestureEvent.EditMode)
+            onEvent(if (aside) PanelGestureEvent.AltOpen else PanelGestureEvent.EditMode)
             while (true) {
                 val ev = awaitPointerEvent()
                 val ch = ev.changes.firstOrNull { it.id == down.id } ?: continue

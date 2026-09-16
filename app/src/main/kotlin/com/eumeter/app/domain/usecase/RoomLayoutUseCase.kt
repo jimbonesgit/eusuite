@@ -197,13 +197,16 @@ class RoomLayoutUseCase @Inject constructor(
      * read as fresh news and adopt back, forever.
      */
     suspend fun followNewest(): Int {
-        if (!settings.followLayouts.first()) return 0
         val known = settings.knownWriters.first()
         val sigs = runCatching { JSONObject(settings.followedLayoutSigs.first()) }.getOrDefault(JSONObject())
         val ownStamp = settings.layoutSnapshotStamp.first()
         var adopted = 0
+        // FOLLOWING IS THE DEFAULT (Jim, 2026-09-15): the home screen by
+        // the Settings switch, each room by its own "followLayout" in room
+        // settings (absent = on) — the same look wherever the change came from.
+        val homeFollows = settings.followLayouts.first()
         // Home.
-        homeOffersFor(known).firstOrNull { it.isOwnDevice }?.let { offer ->
+        if (homeFollows) homeOffersFor(known).firstOrNull { it.isOwnDevice }?.let { offer ->
             val sig = com.eumeter.app.domain.sync.LayoutFingerprint.of(offer.raw())
             if (offer.updatedAt > ownStamp && sig != sigs.optString("home")) {
                 adoptHome(offer)
@@ -213,7 +216,12 @@ class RoomLayoutUseCase @Inject constructor(
         }
         // Rooms.
         for (room in roomDao.getAllRoomsForBackup().filter { it.deletedAt == null }) {
-            val offer = offersFor(room.id, known).firstOrNull { it.isOwnDevice } ?: continue
+            val follows = runCatching { JSONObject(room.config).optBoolean("followLayout", true) }.getOrDefault(true)
+            if (!follows) continue
+            // ANY PARTICIPANT, newest first (offers are sorted so) — not just
+            // your own devices: a shared room looks the same for everyone in
+            // it, wherever the change came from (Jim).
+            val offer = offersFor(room.id, known).firstOrNull() ?: continue
             val sig = com.eumeter.app.domain.sync.LayoutFingerprint.of(offer.raw())
             if (sig == sigs.optString(room.uid)) continue
             // Own room arrangement's stamp: the freshest row of ours, if any.

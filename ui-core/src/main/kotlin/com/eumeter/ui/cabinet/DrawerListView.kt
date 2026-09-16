@@ -1,6 +1,8 @@
 package com.eumeter.ui.cabinet
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -11,12 +13,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -93,6 +101,15 @@ fun sortDrawerItems(items: List<DrawerListItem>, sort: DrawerSort, ascending: Bo
  * becomes a row of sort chips. Shared by both platforms; the host builds
  * the items, remembers the sort, and handles taps.
  */
+/**
+ * One thing a row's menu can do. The platforms supply the list per row
+ * ([DrawerListView.actionsFor]); the list draws the menu, so long-press
+ * (touch) and right-click (mouse) open the same menu in the same place
+ * on both. [destructive] draws in the error colour.
+ */
+data class RowAction(val label: String, val destructive: Boolean = false, val onPick: () -> Unit)
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun DrawerListView(
     items: List<DrawerListItem>,
@@ -101,8 +118,13 @@ fun DrawerListView(
     sort: DrawerSort = DrawerSort.NAME,
     ascending: Boolean = true,
     onSortChange: (DrawerSort, Boolean) -> Unit = { _, _ -> },
+    /** The row's menu (long-press / right-click): Open, Rename, Move, Delete… Null = no menu. */
+    actionsFor: ((DrawerListItem) -> List<RowAction>)? = null,
+    /** Middle-click: open aside (a new tab on the desktop). Null = nothing. */
+    onAltOpen: ((DrawerListItem) -> Unit)? = null,
 ) {
     val sorted = remember(items, sort, ascending) { sortDrawerItems(items, sort, ascending) }
+    var menuFor by remember { mutableStateOf<String?>(null) }
     fun pick(column: DrawerSort) {
         // Clicking the active column flips its direction; a new column
         // starts the way a file manager does — names A→Z, dates newest first.
@@ -127,11 +149,24 @@ fun DrawerListView(
                 )
             }
             sorted.forEach { item ->
+                Box(Modifier.fillMaxWidth()) {
+                RowMenu(
+                    expanded = menuFor == item.key,
+                    actions = actionsFor?.invoke(item).orEmpty(),
+                    onDismiss = { menuFor = null },
+                )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onOpen(item) }
+                        .mouseButtons(
+                            onSecondary = actionsFor?.let { { menuFor = item.key } },
+                            onTertiary = onAltOpen?.let { { it(item) } },
+                        )
+                        .combinedClickable(
+                            onClick = { onOpen(item) },
+                            onLongClick = actionsFor?.let { { menuFor = item.key } },
+                        )
                         .padding(horizontal = 8.dp, vertical = 10.dp),
                 ) {
                     Text(
@@ -167,8 +202,28 @@ fun DrawerListView(
                         }
                     }
                 }
+                }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
             }
+        }
+    }
+}
+
+/** The row's menu, anchored at the row's start — the same DropdownMenu on both platforms. */
+@Composable
+internal fun RowMenu(expanded: Boolean, actions: List<RowAction>, onDismiss: () -> Unit) {
+    if (actions.isEmpty()) return
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        actions.forEach { a ->
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        a.label,
+                        color = if (a.destructive) MaterialTheme.colorScheme.error else Color.Unspecified,
+                    )
+                },
+                onClick = { onDismiss(); a.onPick() },
+            )
         }
     }
 }
@@ -240,7 +295,7 @@ private fun SortChips(sort: DrawerSort, ascending: Boolean, onPick: (DrawerSort)
     }
 }
 
-private fun glyphFor(kind: DrawerListItem.Kind): String = when (kind) {
+internal fun glyphFor(kind: DrawerListItem.Kind): String = when (kind) {
     DrawerListItem.Kind.CABINET -> "▣"
     DrawerListItem.Kind.DRAWER -> "▭"
     DrawerListItem.Kind.NOTE -> "≡"

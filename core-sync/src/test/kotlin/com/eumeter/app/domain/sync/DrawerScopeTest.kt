@@ -112,4 +112,22 @@ class DrawerScopeTest {
         assertFalse(a == SyncStamp.defaultCabinetUid("room-2"))
         assertFalse(a == SyncStamp.HOME_CABINET_UID)
     }
+
+    @Test fun `unsorted cabinet uids converge, differ per record, and never collide with legacy defaults`() {
+        val a = SyncStamp.unsortedCabinetUid("room-1")
+        assertEquals(a, SyncStamp.unsortedCabinetUid("room-1"))
+        assertEquals(32, a.length)
+        assertEquals(32, SyncStamp.HOME_UNSORTED_UID.length)
+        assertFalse(a == SyncStamp.unsortedCabinetUid("room-2"))
+        assertFalse(a == SyncStamp.defaultCabinetUid("room-1"))
+        assertFalse(SyncStamp.HOME_UNSORTED_UID == SyncStamp.HOME_CABINET_UID)
+        assertEquals(SyncStamp.HOME_UNSORTED_UID, SyncStamp.unsortedUidFor(null))
+        assertEquals(SyncStamp.HOME_UNSORTED_UID, SyncStamp.unsortedUidFor(""))
+        assertEquals(a, SyncStamp.unsortedUidFor("room-1"))
+        assertTrue(SyncStamp.isUnsortedUid(a, "room-1"))
+        assertFalse(SyncStamp.isUnsortedUid(a, null))
+        assertTrue(SyncStamp.isLegacyDefaultUid(SyncStamp.HOME_CABINET_UID, null))
+        assertTrue(SyncStamp.isLegacyDefaultUid(SyncStamp.defaultCabinetUid("room-1"), "room-1"))
+        assertFalse(SyncStamp.isLegacyDefaultUid(a, "room-1"))
+    }
 }

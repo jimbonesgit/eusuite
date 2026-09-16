@@ -309,10 +309,11 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val isDark by settings.isDarkTheme.collectAsState(initial = true)
+            val accentHex by settings.themeColorHex.collectAsState(initial = null)
             // initial=true so an already-onboarded user never sees a flash of
             // the tutorial while DataStore loads.
             val tutorialSeen by settings.tutorialSeen.collectAsState(initial = true)
-            EumeterTheme(darkTheme = isDark) {
+            EumeterTheme(darkTheme = isDark, accentHex = accentHex) {
                 EumeterRoot(
                     pendingSurveyId  = pendingSurveyId,
                     onSurveyConsumed = { pendingSurveyId.value = null },

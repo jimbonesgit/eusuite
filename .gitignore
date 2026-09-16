@@ -47,3 +47,9 @@ eusync-desktop/src/main/resources/drive-client.properties
 
 # Google Picker API key (Drive room joining) — never commit
 drive-picker.properties
+
+# Java heap dumps
+*.hprof
+
+# Java heap dumps
+*.hprof

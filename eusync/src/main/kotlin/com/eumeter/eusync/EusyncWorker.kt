@@ -87,6 +87,9 @@ class EusyncWorker(
         // ONE ROOM ONLY, when asked for one (the room's own sync button in
         // eusync or in eumeter). Everything else is left alone this run.
         val onlyRoom = inputData.getString(KEY_ROOM)?.takeIf { it.isNotBlank() }
+        // ONE SUBTREE of that room's mirror (`rooms/Gym`): a room that is a
+        // folder inside the record, synced by its own buttons.
+        val scope = inputData.getString(KEY_SCOPE)?.takeIf { it.isNotBlank() }
         // "Stop" stops THIS PASS — every room of it. The flag is reset here,
         // once, and never per room: reset inside each room's sync let the
         // next room start fresh a moment after the press, so Stop looked
@@ -121,10 +124,21 @@ class EusyncWorker(
         // waiting instead: the OS re-runs this work the moment a usable
         // network appears, and costs nothing at all until it does.
         Net.problem(applicationContext, background = true)?.let { why ->
-            if (store.rooms().any { it.mirrored && it.kind == "main" }) {
+            store.rooms().firstOrNull { it.mirrored && it.kind == "main" }?.let { main ->
+                // SAID IN BOTH PLACES. This told eumeter and wrote nothing
+                // here, so eumeter's settings read "couldn't carry it — no
+                // connection" while eusync's own history showed no such
+                // run (Jim). It is not a failure — no run happened — so
+                // it goes in as a quiet wait that folds with the next one,
+                // and eumeter is told it is a wait, not a failed carry.
+                store.addSyncEvent(
+                    main.name, ok = true, skipped = true,
+                    note = "waiting for the network — $why; nothing carried",
+                )
                 reportToEumeter(
                     applicationContext, false,
                     "waiting to sync — $why (carries itself when the network is back)",
+                    waiting = true,
                 )
             }
             return Result.success()
@@ -201,6 +215,7 @@ class EusyncWorker(
                 val who = rev.byName.takeIf { it.isNotBlank() }?.let { " by $it" } ?: ""
                 val why = "stopped syncing — this device was removed$who"
                 store.putRoom(room.copy(lastSyncNote = why))
+                store.addSyncEvent(room.name, ok = false, note = why)
                 reportToEumeter(
                     applicationContext, false,
                     if (room.kind == "main") why else "${room.name}: $why",
@@ -222,6 +237,8 @@ class EusyncWorker(
                     )
                 }
                 store.putRoom(room.copy(lastSyncNote = "failed: not signed in"))
+                // The history must say what eumeter is told (Jim).
+                store.addSyncEvent(room.name, ok = false, note = "not signed in — open eusync once to reconnect the account")
                 // Same class of problem as a consent bounce, same answer: it
                 // will never clear on its own, so say so once rather than
                 // retry in silence forever.
@@ -253,7 +270,7 @@ class EusyncWorker(
                 if (thorough && !quick && changedPath == null) {
                     runCatching {
                         RoomSync(applicationContext, endpoint, store, background = true)
-                            .sync(room, quick = true, waitIfBusy = !isPeriodic(), escalate = false)
+                            .sync(room, quick = true, waitIfBusy = !isPeriodic(), escalate = false, scope = scope)
                     }
                     com.eumeter.eusync.core.SyncInterrupt.check()
                 }
@@ -267,6 +284,7 @@ class EusyncWorker(
                         // declined quick exchange into a full pass — the
                         // quick button and eumeter's pokes stay quick.
                         escalate = isPeriodic(),
+                        scope = scope,
                     )
                 store.putRoom(
                     room.copy(
@@ -274,6 +292,17 @@ class EusyncWorker(
                         lastSyncNote = result.note(),
                     ),
                 )
+                // A SCOPED run of the record was a shared-in-place room's
+                // own sync: say so on THAT room's row, not only the
+                // record's, so its card reads "last carried" like any
+                // other shared room's.
+                if (scope != null && room.kind == "main") {
+                    store.rooms()
+                        .filter { it.kind != "main" && !it.mirrored && recordRoomScope(it.name) == scope }
+                        .forEach {
+                            store.putRoom(it.copy(lastSyncAt = System.currentTimeMillis(), lastSyncNote = result.note()))
+                        }
+                }
                 anySucceeded = true
             }.onFailure { e ->
                 // Colliding with a running sync is normal — skip quietly.
@@ -374,6 +403,7 @@ class EusyncWorker(
         }
         if (prefs.getBoolean("staleWarned", false)) return@runCatching
         prefs.edit().putBoolean("staleWarned", true).apply()
+        store.addSyncEvent(main.name, ok = false, note = "nothing has synced for $days days")
         reportToEumeter(
             applicationContext, false,
             "nothing has synced for $days days — open eusync to check",
@@ -520,6 +550,7 @@ class EusyncWorker(
 
         /** Sync ONE room (its store key) and nothing else this run. */
         const val KEY_ROOM = "room"
+        const val KEY_SCOPE = "scope"
 
         /** Journals only, both ways — cheap enough to run often. */
         const val KEY_QUICK = "quick"
@@ -723,18 +754,30 @@ class EusyncWorker(
          * immediately, which is what "priority" means here without
          * killing a transfer mid-file.
          */
-        fun syncRoomNow(context: Context, roomKey: String, thorough: Boolean = false) {
+        fun syncRoomNow(
+            context: Context,
+            roomKey: String,
+            thorough: Boolean = false,
+            /** One file eumeter just wrote and named — carried first. */
+            changedPath: String? = null,
+            /** One subtree of the room's mirror (`rooms/Gym`) — see MirrorSync.scope. */
+            scope: String? = null,
+        ) {
             WorkManager.getInstance(context).enqueueUniqueWork(
-                "eusync-room-$roomKey",
-                ExistingWorkPolicy.REPLACE,
+                "eusync-room-$roomKey" + (scope?.let { ":$it" } ?: ""),
+                // A press queues behind one still going rather than
+                // cancelling it: the earlier press's file must still land.
+                ExistingWorkPolicy.APPEND_OR_REPLACE,
                 OneTimeWorkRequestBuilder<EusyncWorker>()
                     .setConstraints(NET)
                     .gentleRetry()
                     .setInputData(
                         androidx.work.Data.Builder()
                             .putString(KEY_ROOM, roomKey)
+                            .putString(KEY_SCOPE, scope ?: "")
                             .putBoolean(KEY_QUICK, !thorough)
                             .putBoolean(KEY_THOROUGH, thorough)
+                            .putString(KEY_CHANGED_PATH, changedPath ?: "")
                             .build(),
                     )
                     .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)

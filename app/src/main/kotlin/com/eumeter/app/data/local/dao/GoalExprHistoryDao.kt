@@ -24,6 +24,11 @@ interface GoalExprHistoryDao {
     @Query("SELECT * FROM metric_goal_expr_history ORDER BY id")
     suspend fun getAllMetricHistoryForBackup(): List<MetricGoalExprHistoryEntity>
 
+    /** Rows stamped after [stamp] — edits AND tombstones (a delete restamps).
+     *  The quick push's query: what changed, never the whole table. */
+    @Query("SELECT * FROM metric_goal_expr_history WHERE updatedAt > :stamp ORDER BY id")
+    suspend fun metricHistoryNewerThan(stamp: Long): List<MetricGoalExprHistoryEntity>
+
     @Query("SELECT * FROM panel_goal_expr_history ORDER BY id")
     suspend fun getAllPanelHistoryForBackup(): List<PanelGoalExprHistoryEntity>
 

@@ -528,3 +528,26 @@ stage 2's generic ingestion as a special case.
 | 4 | Foreign new metrics on home (§7) | **no silent placement** (room interiors auto-place) |
 | 5 | uid scheme | **128-bit random hex-32** (UUIDv4-equivalent, no ordering semantics) |
 | 6 | Losing-version surfacing (§4) | **minimal history NOW** (§4a: `sync_history` table + report count in stage 1/2; dedicated UI stage 3) — per Jim: "some basic form of history seems worthwhile already … lay out where it can go" |
+
+## Record-wide settings — the `settings` array (2026-09-16)
+
+Day change time and week start are the RECORD's calendar, not a device's:
+every by-day / by-week view on every device must split at the same places.
+They travel in `data.json` as a `settings` array — one row per key,
+`uid = key`, `{ key, value, updatedAt, writerId }` — merged by
+`MERGE_IDENTITY["settings"] = ["key"]` with the newer `updatedAt` winning,
+the writers registry's shape. Main record only (never in a room folder).
+Not a DB table on either side:
+
+- **Phone** keeps each value in DataStore with a stamp of when the person
+  chose it (`dayChangeTimeUpdatedAt`, `weekStartDayUpdatedAt`; 0 = never
+  chosen here). `BackupUseCase.settingsRows()` exports them stamped;
+  `harvestRecordSettings` reads every copy's and every journal's rows on
+  ingest and applies a row only when newer than the local choice.
+- **Desktop** loads/journals/snapshots the array like `layouts`
+  (`TABLE_KEYS`); `RecordSettings` reads the row (falling back to the Prefs
+  mirror) and writes it on change (`newRow`/`editRow` stamp it). Settings
+  offers "Week starts on" exactly as the phone does.
+
+Keys: `dayChangeTime` ("HH:mm"), `weekStartDay` ("MON".."SUN"). A device
+that never chose a value exports stamp 0 and so never outvotes one that did.

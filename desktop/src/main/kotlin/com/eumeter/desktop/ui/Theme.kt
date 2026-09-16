@@ -239,10 +239,21 @@ private object EumeterContextMenuRepresentation : ContextMenuRepresentation {
     }
 }
 
+/** The chosen theme colour, live: Settings writes it, the theme reads it. */
+object ThemeAccent {
+    private val state = androidx.compose.runtime.mutableStateOf(com.eumeter.desktop.store.Prefs.themeColorHex())
+    var hex: String?
+        get() = state.value
+        set(v) { state.value = v }
+}
+
 @Composable
 fun EumeterTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = EumeterColors,
+        // Home treated exactly as a room in the chosen colour would be,
+        // except the top bar (surface tones, never the accent) — shared
+        // rule with the phone (ui-core withAccent).
+        colorScheme = com.eumeter.ui.theme.withAccent(EumeterColors, ThemeAccent.hex),
         typography = EumeterTypography,
         shapes = EumeterShapes,
     ) {

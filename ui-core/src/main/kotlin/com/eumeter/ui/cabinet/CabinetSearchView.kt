@@ -1,0 +1,196 @@
+package com.eumeter.ui.cabinet
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+
+/**
+ * THE SEARCH FIELD under a drawer's breadcrumb — one line, focused as it
+ * appears, Escape/✕ closes it. Shared, so the two platforms cannot drift.
+ */
+@Composable
+fun CabinetSearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onClose: () -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    OutlinedTextField(
+        value = query,
+        onValueChange = onQueryChange,
+        singleLine = true,
+        placeholder = { Text(placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        trailingIcon = {
+            IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, contentDescription = "Close search") }
+        },
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = {}),
+        textStyle = MaterialTheme.typography.bodyLarge,
+        modifier = modifier.fillMaxWidth().focusRequester(focus),
+    )
+}
+
+/** A note this device opened lately — the "now where was that note" list. */
+data class RecentNote(
+    val key: String,
+    val name: String,
+    /** "Work › Invoices", or "Home". */
+    val place: String,
+    val openedAt: Long,
+) {
+    fun asItem() = DrawerListItem(key = key, kind = DrawerListItem.Kind.NOTE, name = name, detail = place, openedAt = openedAt)
+}
+
+/**
+ * The results, in the order Jim asked for: everything whose NAME
+ * matched first, then the notes whose TEXT did, each with the passage.
+ * With an empty query the recently opened notes stand in — the search
+ * box is where a person looks for "that note I just had open".
+ */
+@Composable
+fun CabinetSearchResults(
+    result: CabinetSearchResult,
+    recent: List<RecentNote>,
+    onOpen: (DrawerListItem) -> Unit,
+    modifier: Modifier = Modifier,
+    actionsFor: ((DrawerListItem) -> List<RowAction>)? = null,
+    onAltOpen: ((DrawerListItem) -> Unit)? = null,
+) {
+    var menuFor by remember { mutableStateOf<String?>(null) }
+    Column(modifier.fillMaxWidth()) {
+        if (result.query.isBlank()) {
+            SectionHead(if (recent.isEmpty()) "Nothing opened here yet" else "Recently opened")
+            recent.forEach { r ->
+                ResultRow(r.asItem(), r.place, null, menuFor == r.key, { menuFor = it }, onOpen, actionsFor, onAltOpen)
+            }
+            return@Column
+        }
+        if (result.isEmpty) {
+            SectionHead("Nothing matches “${result.query}”")
+            return@Column
+        }
+        if (result.byName.isNotEmpty()) {
+            SectionHead("By name · ${result.byName.size}")
+            result.byName.forEach { hit ->
+                val item = hit.entry.asItem()
+                ResultRow(item, hit.entry.place, null, menuFor == item.key, { menuFor = it }, onOpen, actionsFor, onAltOpen)
+            }
+        }
+        if (result.inText.isNotEmpty()) {
+            SectionHead("In the text · ${result.inText.size}")
+            result.inText.forEach { hit ->
+                val item = hit.entry.asItem()
+                ResultRow(item, hit.entry.place, hit.snippet, menuFor == item.key, { menuFor = it }, onOpen, actionsFor, onAltOpen)
+            }
+        }
+    }
+}
+
+fun SearchEntry.asItem() = DrawerListItem(key = key, kind = kind, name = name, detail = place, modifiedAt = modifiedAt)
+
+@Composable
+private fun SectionHead(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 8.dp, top = 12.dp, bottom = 4.dp),
+    )
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ResultRow(
+    item: DrawerListItem,
+    place: String,
+    snippet: String?,
+    menuOpen: Boolean,
+    setMenu: (String?) -> Unit,
+    onOpen: (DrawerListItem) -> Unit,
+    actionsFor: ((DrawerListItem) -> List<RowAction>)?,
+    onAltOpen: ((DrawerListItem) -> Unit)?,
+) {
+    Box(Modifier.fillMaxWidth()) {
+        RowMenu(expanded = menuOpen, actions = actionsFor?.invoke(item).orEmpty(), onDismiss = { setMenu(null) })
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .mouseButtons(
+                    onSecondary = actionsFor?.let { { setMenu(item.key) } },
+                    onTertiary = onAltOpen?.let { { it(item) } },
+                )
+                .combinedClickable(
+                    onClick = { onOpen(item) },
+                    onLongClick = actionsFor?.let { { setMenu(item.key) } },
+                )
+                .padding(horizontal = 8.dp, vertical = 10.dp),
+        ) {
+            Text(
+                text = glyphFor(item.kind),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(item.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val second = snippet ?: place.takeIf { it.isNotBlank() }
+                if (second != null) {
+                    Text(
+                        second,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = if (snippet != null) 2 else 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (snippet != null && place.isNotBlank()) {
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    place,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.width(120.dp),
+                )
+            }
+        }
+    }
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+}

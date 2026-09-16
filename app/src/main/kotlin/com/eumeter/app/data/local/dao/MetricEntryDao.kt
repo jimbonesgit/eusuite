@@ -62,9 +62,46 @@ interface MetricEntryDao {
     @Query("SELECT * FROM metric_entries WHERE deletedAt IS NULL ORDER BY timestamp DESC")
     fun observeAll(): Flow<List<MetricEntryEntity>>
 
+    /**
+     * THE HOME PIPELINE'S VIEW OF THE TABLE. Every live row, but without the
+     * writing: a standing note or to-do keeps every version it was ever
+     * saved as, each a full copy of the text, and [observeAll] hauled all of
+     * them through the heap on EVERY entry write — a 12 MB record's worth of
+     * strings rebuilt each time a box was ticked, right as the home grid
+     * recomposed (the freeze on leaving a room). The home needs the numbers,
+     * flags and times of every row, and the TEXT of only the newest row per
+     * metric ([getByIds] fetches those few afterwards). Short text values of
+     * choice/text metrics stay: goals count them.
+     */
+    @Query(
+        """
+        SELECT e.id, e.metricId, e.timestamp, e.valueNumeric, e.valueInt, e.valueBool,
+               CASE WHEN m.inputType IN ('NOTE', 'TODO') THEN NULL ELSE e.valueText END AS valueText,
+               e.isSummary, e.isReset, e.isBackfill, e.sessionId
+        FROM metric_entries e
+        JOIN metrics m ON m.id = e.metricId
+        WHERE e.deletedAt IS NULL
+        ORDER BY e.timestamp DESC
+        """
+    )
+    fun observeAllLite(): Flow<List<com.eumeter.app.data.local.entity.MetricEntryLite>>
+
+    /** Full rows for a handful of ids — the newest row of each metric, after [observeAllLite]. */
+    @Query("SELECT * FROM metric_entries WHERE id IN (:ids)")
+    suspend fun getByIds(ids: List<Long>): List<MetricEntryEntity>
+
+    /** A cheap "something changed" signal: re-emits on any write, carries no rows. */
+    @Query("SELECT MAX(updatedAt) FROM metric_entries")
+    fun observeLastChange(): Flow<Long?>
+
     /** Includes soft-deleted rows — backup export only. */
     @Query("SELECT * FROM metric_entries ORDER BY timestamp DESC")
     suspend fun getAllForBackup(): List<MetricEntryEntity>
+
+    /** Rows stamped after [stamp] — edits AND tombstones (a delete restamps).
+     *  The quick push's query: what changed, never the whole table. */
+    @Query("SELECT * FROM metric_entries WHERE updatedAt > :stamp ORDER BY timestamp DESC")
+    suspend fun newerThan(stamp: Long): List<MetricEntryEntity>
 
     @Query("SELECT * FROM metric_entries WHERE id = :id")
     suspend fun getById(id: Long): MetricEntryEntity?
@@ -95,6 +132,27 @@ interface MetricEntryDao {
     // nondeterministically. Same-timestamp ties now break toward the row
     // written later.
     suspend fun getLatestForMetric(metricId: Long): MetricEntryEntity?
+
+    /**
+     * The newest live row of EACH metric in [ids], in one query — what a
+     * cabinet search reads to look inside every note under a drawer
+     * (FILING_CABINET_SPEC.md "Next: search"). Same tie-break as
+     * [getLatestForMetric]. Callers chunk [ids] under SQLite's variable cap.
+     */
+    @Query(
+        """
+        SELECT * FROM metric_entries e
+        WHERE e.metricId IN (:ids)
+          AND e.deletedAt IS NULL
+          AND e.id = (
+            SELECT id FROM metric_entries
+            WHERE metricId = e.metricId AND deletedAt IS NULL
+            ORDER BY timestamp DESC, id DESC
+            LIMIT 1
+          )
+        """
+    )
+    suspend fun getLatestForMetrics(ids: List<Long>): List<MetricEntryEntity>
 
     @Query(
         """

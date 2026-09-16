@@ -503,6 +503,7 @@ private fun NumericOrIntegerContent(
                 if (pressCue) pressed = event is PanelGestureEvent.Down
                 when (event) {
                     is PanelGestureEvent.Down -> Unit  // press cue handled above
+                    is PanelGestureEvent.AltOpen -> Unit  // "open aside" means nothing for a value panel
                     is PanelGestureEvent.Tap -> {
                         if (enableTimer) onTimerTap()
                         else when (entryMethod) {

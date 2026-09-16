@@ -137,6 +137,9 @@ fun NotePanelContent(
 
     // The editor GROWS out of this panel — record where it sits on screen.
     val panelOrigin = remember { com.eumeter.ui.PanelOrigin() }
+    // Middle-click: the host decides what "aside" means (a new tab on the
+    // desktop); with nothing injected the press is simply consumed.
+    val altOpen = com.eumeter.ui.cabinet.LocalAltOpen.current
     Surface(
         shape    = MaterialTheme.shapes.medium,
         color    = surfaceColor,
@@ -148,6 +151,7 @@ fun NotePanelContent(
                     is PanelGestureEvent.Tap      -> { panelOrigin.capture(); onOpenNote() }
                     is PanelGestureEvent.EditMode -> onLongPress()
                     is PanelGestureEvent.DoubleTap -> onViewData()
+                    is PanelGestureEvent.AltOpen  -> altOpen?.invoke(com.eumeter.ui.cabinet.AltOpenTarget.Note(metric.id))
                     else                          -> Unit
                 }
             },
@@ -252,15 +256,26 @@ private sealed interface PreviewLine {
 }
 
 /**
- * The full document, one rendered row per non-blank line, in document order —
- * bullets get bullets, checkboxes get boxes, **bold** is bold. The tile
- * scrolls, so nothing needs to be sampled or capped anymore.
+ * How many lines a tile's preview renders, at most. Every preview line is
+ * its own Text node — composed, measured, recorded and synced to the render
+ * thread whether or not it is inside the tile's clip — and a several-page
+ * standing note made thousands of them per tile, so a home with a few such
+ * notes cost seconds per frame (the measured 1.8 s cold build on Jim's
+ * phone was mostly this). Sixty lines is more than the tallest tile shows;
+ * the tile still scrolls within them, and a tap opens the whole note.
+ */
+const val PREVIEW_MAX_LINES = 60
+
+/**
+ * The document's head, one rendered row per non-blank line, in document
+ * order — bullets get bullets, checkboxes get boxes, **bold** is bold —
+ * capped at [PREVIEW_MAX_LINES]; the tile scrolls within them.
  * "## " page headings are tabs in the editor, not content; they are skipped.
  */
 private fun parsePreview(markdown: String?): List<PreviewLine> {
     if (markdown.isNullOrBlank()) return emptyList()
 
-    return markdown.lines()
+    return markdown.lineSequence()
         .filter { it.isNotBlank() }
         // "## " page headings are editor tabs, not content. A note whose
         // pages are all named but empty is an EMPTY note, and must render
@@ -294,4 +309,6 @@ private fun parsePreview(markdown: String?): List<PreviewLine> {
                 else -> PreviewLine.Plain(renderInlineSpans(line))
             }
         }
+        .take(PREVIEW_MAX_LINES)
+        .toList()
 }

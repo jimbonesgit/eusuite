@@ -63,7 +63,10 @@ class HomeViewModel @Inject constructor(
     private val resetMetrics: ResetMetricsUseCase,
     private val roomDao: RoomDao,
     private val drawerDao: com.eumeter.app.data.local.dao.DrawerDao,
+    private val metricEntryDao: com.eumeter.app.data.local.dao.MetricEntryDao,
     private val repairCabinets: com.eumeter.app.domain.usecase.RepairCabinetsUseCase,
+    private val fileNote: com.eumeter.app.domain.usecase.FileNoteUseCase,
+    private val looseNotes: com.eumeter.app.domain.usecase.NewLooseNoteUseCase,
     @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context,
     val importer: com.eumeter.app.domain.usecase.VaultImporter,
     private val activeRoomStore: ActiveRoomStore,
@@ -481,7 +484,10 @@ class HomeViewModel @Inject constructor(
                 if (top.panel.drawerUid in doomedUids || door in doomedUids) panelRepository.deletePanel(top.panel)
             }
             doomed.forEach { drawerDao.softDelete(it.id) }
-            if (activeRoomStore.activeDrawerUid.value in doomedUids) activeRoomStore.exitToHome()
+            if (activeRoomStore.activeDrawerUid.value in doomedUids) {
+                com.eumeter.app.FreezeWatch.note("room-exit (drawer deleted)")
+                activeRoomStore.exitToHome()
+            }
         }
     }
 
@@ -520,41 +526,30 @@ class HomeViewModel @Inject constructor(
      * drawer's surface; windows in the same record stay; windows in another
      * record are removed (a record is the sole holder of its content).
      */
+    /** Drop onto a door: file the note there (same record). FileNoteUseCase is the one move. */
     fun moveNoteToDrawer(metricId: Long, drawerUid: String) {
         viewModelScope.launch {
             val metric = metricRepository.getMetricById(metricId) ?: return@launch
             if (!metric.inputType.isNoteLike) return@launch
             val all = drawerDao.getLive()
             val dstCabinet = RoomSyncSupport.cabinetOf(drawerUid, all) ?: return@launch
-            val oldDrawer = com.eumeter.app.domain.model.Filing.drawerUidOf(metric.config)
-            if (oldDrawer == drawerUid) return@launch
-            val dstRoomId = dstCabinet.roomUid?.let { ru -> roomDao.getAllRoomsForBackup().firstOrNull { it.uid == ru && it.deletedAt == null }?.id }
-            if (dstCabinet.roomUid != null && dstRoomId == null) return@launch
-            metricRepository.updateMetric(metric.copy(config = com.eumeter.app.domain.model.Filing.file(metric.config, drawerUid)))
-            val surface = com.eumeter.app.domain.usecase.Surface(dstRoomId, drawerUid)
-            val tops = panelRepository.observePanelsWithMetrics().first()
-            var moved = false
-            for (top in tops) {
-                if (metricId !in top.allMetricIds()) continue
-                val soleHolder = top.metrics.map { it.id } == listOf(metricId) && top.childPanels.isEmpty()
-                when {
-                    // The filing panel: follows the note.
-                    soleHolder && top.panel.drawerUid == oldDrawer && !moved -> {
-                        panelRepository.updatePanel(
-                            top.panel.copy(
-                                gridCol = 0, gridRow = bottomRowOn(surface, 0), gridPage = 0,
-                                roomId = surface.roomId, drawerUid = surface.drawerUid,
-                            ),
-                        )
-                        moved = true
-                    }
-                    // A window in another record cannot stay.
-                    top.panel.roomId != dstRoomId -> if (soleHolder) panelRepository.deletePanel(top.panel)
-                    else -> Unit
+            val ownRoomUid = fileNote.recordRoomUidOf(metricId)
+            if (dstCabinet.roomUid != ownRoomUid) {
+                // Cross-record: an ownership move (§11) — the note re-homes
+                // and the source record's windows cannot stay.
+                val dstRoomId = dstCabinet.roomUid?.let { ru -> roomDao.getAllRoomsForBackup().firstOrNull { it.uid == ru && it.deletedAt == null }?.id }
+                if (dstCabinet.roomUid != null && dstRoomId == null) return@launch
+                metricRepository.updateMetric(metric.copy(config = com.eumeter.app.domain.model.Filing.file(metric.config, drawerUid)))
+                val tops = panelRepository.observePanelsWithMetrics().first()
+                for (top in tops) {
+                    if (metricId !in top.allMetricIds()) continue
+                    val soleHolder = top.metrics.map { it.id } == listOf(metricId) && top.childPanels.isEmpty()
+                    if (top.panel.roomId != dstRoomId && soleHolder) panelRepository.deletePanel(top.panel)
                 }
+                runCatching { repairCabinets() }
+            } else {
+                fileNote.move(metric, drawerUid)
             }
-            // Whatever was not movable, the repair supplies a fresh filing panel.
-            runCatching { repairCabinets() }
         }
     }
 
@@ -619,6 +614,153 @@ class HomeViewModel @Inject constructor(
                     )
                 }
         }
+
+    // ── Search, recents and the row menu (FILING_CABINET_SPEC.md "Next: search") ──
+
+    /** Every drawer under [drawerUid], itself excluded, parents before children. */
+    private fun subtree(
+        drawerUid: String,
+        all: Collection<com.eumeter.app.data.local.entity.DrawerEntity>,
+    ): List<com.eumeter.app.data.local.entity.DrawerEntity> {
+        val byParent = all.groupBy { it.parentUid }
+        val out = mutableListOf<com.eumeter.app.data.local.entity.DrawerEntity>()
+        val queue = ArrayDeque(listOf(drawerUid))
+        var hops = 0
+        while (queue.isNotEmpty() && hops++ < 10_000) {
+            val u = queue.removeFirst()
+            byParent[u].orEmpty().forEach { out += it; queue.addLast(it.uid) }
+        }
+        return out
+    }
+
+    /** "Cabinet › Drawer" for a filing, "Home" for none — the place line under a search hit. */
+    fun placeOf(drawerUid: String?): String {
+        if (drawerUid == null) return "Home"
+        val map = drawers.value
+        val parts = ArrayDeque<String>()
+        var cur = map[drawerUid]
+        var hops = 0
+        while (cur != null && hops++ < 32) { parts.addFirst(cur.name); cur = cur.parentUid?.let { map[it] } }
+        return parts.joinToString(" › ").ifBlank { "Home" }
+    }
+
+    /**
+     * Everything under [drawerUid] as search entries: its drawers (all the
+     * way down), the notes filed in any of them WITH their current text
+     * (one bulk query), and the files of this drawer's own folder. The
+     * shared engine does the matching.
+     */
+    suspend fun searchEntries(drawerUid: String, files: List<CabinetFile>): List<com.eumeter.ui.cabinet.SearchEntry> {
+        val all = drawers.value.values
+        val inside = subtree(drawerUid, all)
+        val uids = inside.map { it.uid }.toSet() + drawerUid
+        val notes = allMetrics.value.filter {
+            it.inputType.isNoteLike && !it.isArchived &&
+                com.eumeter.app.domain.model.Filing.drawerUidOf(it.config) in uids
+        }
+        val latest = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            notes.map { it.id }.chunked(400).flatMap { metricEntryDao.getLatestForMetrics(it) }
+        }.filter { !it.isReset }.associateBy { it.metricId }
+        return buildList {
+            inside.forEach { d ->
+                add(com.eumeter.ui.cabinet.SearchEntry(
+                    key = "drawer:${d.uid}", kind = if (d.isCabinet) com.eumeter.ui.cabinet.DrawerListItem.Kind.CABINET else com.eumeter.ui.cabinet.DrawerListItem.Kind.DRAWER, name = d.name,
+                    place = placeOf(d.parentUid), modifiedAt = d.updatedAt.takeIf { it > 0L },
+                ))
+            }
+            notes.forEach { m ->
+                val e = latest[m.id]
+                add(com.eumeter.ui.cabinet.SearchEntry(
+                    key = "note:${m.id}", kind = com.eumeter.ui.cabinet.DrawerListItem.Kind.NOTE, name = m.label(), text = e?.valueText,
+                    place = placeOf(com.eumeter.app.domain.model.Filing.drawerUidOf(m.config)),
+                    modifiedAt = e?.timestamp ?: m.createdAt.takeIf { it > 0L },
+                ))
+            }
+            files.forEach { f ->
+                add(com.eumeter.ui.cabinet.SearchEntry(
+                    key = "file:${f.uri}", kind = com.eumeter.ui.cabinet.DrawerListItem.Kind.FILE, name = f.name, place = placeOf(drawerUid), modifiedAt = f.modifiedAt,
+                ))
+            }
+        }
+    }
+
+    /** The notes this device opened lately, newest first — from the same device-local ledger as the Opened column. */
+    fun recentNotes(limit: Int = 30): List<com.eumeter.ui.cabinet.RecentNote> {
+        val byId = allMetrics.value.associateBy { it.id }
+        return cabinetOpened.value.entries.asSequence()
+            .filter { it.key.startsWith("note:") }
+            .sortedByDescending { it.value }
+            .mapNotNull { (k, at) ->
+                val m = byId[k.removePrefix("note:").toLongOrNull() ?: return@mapNotNull null] ?: return@mapNotNull null
+                com.eumeter.ui.cabinet.RecentNote(k, m.label(), placeOf(com.eumeter.app.domain.model.Filing.drawerUidOf(m.config)), at)
+            }
+            .take(limit).toList()
+    }
+
+    /** An explicit rename: the name is now the user's, so auto-naming stops (§16). */
+    fun renameNote(metricId: Long, name: String) {
+        val t = name.trim()
+        if (t.isBlank()) return
+        viewModelScope.launch {
+            val m = metricRepository.getMetricById(metricId) ?: return@launch
+            val cfg = runCatching { JSONObject(m.config ?: "{}") }.getOrDefault(JSONObject())
+            cfg.remove(com.eumeter.app.domain.model.Filing.UNTITLED_KEY)
+            if (cfg.has("displayName")) cfg.put("displayName", t)
+            metricRepository.updateMetric(m.copy(name = t, config = cfg.toString()))
+        }
+    }
+
+    /** Where a note can be filed (recents first) — the editor's File-in list, for the row menu. */
+    suspend fun noteDestinations(metricId: Long) = fileNote.destinations(metricId)
+
+    fun fileNoteAt(metricId: Long, key: String, onDone: (String?) -> Unit = {}) {
+        viewModelScope.launch { onDone(fileNote.fileAt(metricId, key)) }
+    }
+
+    /**
+     * Where a drawer can move: the drawers of its own record, minus itself,
+     * everything under it, where it already is, and Unsorted. A cabinet
+     * has nowhere to go (it IS the top), so this is empty for one.
+     */
+    fun drawerDestinations(drawerUid: String): List<com.eumeter.ui.cabinet.WindowDestination> {
+        val all = drawers.value.values.toList()
+        val d = drawers.value[drawerUid] ?: return emptyList()
+        if (d.parentUid == null) return emptyList()
+        val excluded = subtree(drawerUid, all).map { it.uid }.toSet() + drawerUid + d.parentUid
+        val roomUid = RoomSyncSupport.cabinetOf(drawerUid, all)?.roomUid
+        return all
+            .filter { it.uid !in excluded && RoomSyncSupport.cabinetOf(it.uid, all)?.roomUid == roomUid }
+            .filter { !com.eumeter.app.domain.sync.SyncStamp.isUnsortedUid(it.uid, it.roomUid) }
+            .sortedBy { placeOf(it.uid).lowercase() }
+            .map {
+                com.eumeter.ui.cabinet.WindowDestination(
+                    com.eumeter.ui.cabinet.FilingKeys.drawer(it.uid), placeOf(it.uid),
+                    if (it.parentUid == null) "cabinet" else "drawer",
+                )
+            }
+    }
+
+    /** Notes and drawers under [drawerUid] — 0 means it can go without a question. */
+    fun drawerContents(drawerUid: String): Int {
+        val all = drawers.value.values
+        val uids = subtree(drawerUid, all).map { it.uid }.toSet() + drawerUid
+        val notes = allMetrics.value.count {
+            it.inputType.isNoteLike && !it.isArchived && com.eumeter.app.domain.model.Filing.drawerUidOf(it.config) in uids
+        }
+        return notes + (uids.size - 1)
+    }
+
+    /** Remove one of the drawer folder's own files. SAF has no trash, so this is the deletion itself. */
+    fun deleteCabinetFile(uri: String, onDone: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    androidx.documentfile.provider.DocumentFile.fromSingleUri(appContext, android.net.Uri.parse(uri))?.delete() == true
+                }.getOrDefault(false)
+            }
+            onDone(ok)
+        }
+    }
 
     /** Whether removing [panelId] would take a note's FILING panel with it
      *  (its only panel on its own drawer) — the caller asks before archiving. */
@@ -833,6 +975,7 @@ class HomeViewModel @Inject constructor(
             // main home: you're still inside the outer sitting, and the
             // back stack must survive. exitToHome() would clear it.
             if (activeRoomStore.hasBackFrame()) {
+                com.eumeter.app.FreezeWatch.note("room-back (session ended, nested)")
                 activeRoomStore.back()
                 onReturnedHome()
             } else {
@@ -934,6 +1077,15 @@ class HomeViewModel @Inject constructor(
     fun updateRoom(room: RoomEntity) {
         viewModelScope.launch {
             roomDao.updateRoom(room)
+            // SESSIONS OFF ENDS THE ONE RUNNING. The banner shows session
+            // controls while a session is live whatever the switch says
+            // (a sitting must be closeable), so a session left running
+            // kept "sessions" on screen after the switch was turned off
+            // (Jim: "turned off repeatedly, the top bar still shows
+            // sessions"). A room without sessions cannot have one open.
+            if (!roomUsesSessions(room)) {
+                roomDao.getActiveSession(room.id)?.let { endSessionRow(it) }
+            }
             // Keep door panels' displayed name in sync with the room's name.
             panelRepository.observePanelsWithMetrics().first()
                 .map { it.panel }
@@ -1745,6 +1897,24 @@ class HomeViewModel @Inject constructor(
      *  how duplicates are made. [superRoom] (rooms only) makes a WINDOW
      *  panel: it renders inside the room but the metric stays general —
      *  deliberately NOT room data. */
+    /**
+     * THE COMPOSE BUTTON: a standing note without the form, filed where
+     * loose notes go, its panel placed, and the editor opened on it.
+     */
+    fun createLooseNote(onOpen: (Long) -> Unit) {
+        viewModelScope.launch {
+            val id = runCatching {
+                looseNotes.create(
+                    roomId = activeRoomStore.activeRoomId.value,
+                    activeDrawerUid = activeRoomStore.activeDrawerUid.value,
+                    currentPage = currentPage.value,
+                )
+            }.getOrNull() ?: return@launch
+            markCabinetOpened("note:$id")
+            onOpen(id)
+        }
+    }
+
     fun createPanelForMetric(metricId: Long, superRoom: Boolean = false) {
         viewModelScope.launch {
             val page    = currentPage.value

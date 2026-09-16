@@ -8,6 +8,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -19,13 +20,41 @@ class SettingsViewModel @Inject constructor(
     /** The one-time vault import (FILING_CABINET_SPEC.md §5) — a record-level
      *  move, offered here rather than on the home add menu. */
     val importer: com.eumeter.app.domain.usecase.VaultImporter,
+    private val fileNote: com.eumeter.app.domain.usecase.FileNoteUseCase,
 ) : ViewModel() {
+
+    // ── New notes go to (FILING_CABINET_SPEC.md §16) ─────────────────────
+    /** Where a loose note starts in the general record: "unsorted" (default), "home", or "drawer:<uid>". */
+    val newNotesGoTo: StateFlow<String> = settings.newNotesGoTo
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), com.eumeter.ui.cabinet.FilingKeys.UNSORTED)
+
+    fun setNewNotesGoTo(key: String) {
+        viewModelScope.launch { settings.setNewNotesGoTo(key) }
+    }
+
+    /** The general record's tree as destinations, and the label of the current choice. */
+    suspend fun newNoteDestinations(): List<com.eumeter.ui.cabinet.WindowDestination> =
+        fileNote.destinationsForRecord(null, current = "")
+
+    suspend fun newNotesGoToLabel(): String {
+        val key = settings.newNotesGoTo.first()
+        return newNoteDestinations().firstOrNull { it.key == key }?.label
+            ?: com.eumeter.app.domain.sync.SyncStamp.UNSORTED_CABINET_NAME
+    }
 
     val pulseGraceMinutes: StateFlow<Int> = settings.pulseGraceMinutes
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 5)
 
     val defaultEditLockMode: StateFlow<String> = settings.defaultEditLockMode
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "GRACE_WINDOW")
+
+    /** The app's accent colour, null = the standard amber (§ theme colour, 2026-09-15). */
+    val themeColorHex: StateFlow<String?> = settings.themeColorHex
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    fun setThemeColorHex(hex: String?) {
+        viewModelScope.launch { settings.setThemeColorHex(hex) }
+    }
 
     val isDarkTheme: StateFlow<Boolean> = settings.isDarkTheme
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)

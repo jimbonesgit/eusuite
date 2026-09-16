@@ -53,6 +53,11 @@ interface HueDao {
     @Query("SELECT * FROM hues ORDER BY timestamp DESC")
     suspend fun getAllForBackup(): List<HueEntity>
 
+    /** Rows stamped after [stamp] — edits AND tombstones (a delete restamps).
+     *  The quick push's query: what changed, never the whole table. */
+    @Query("SELECT * FROM hues WHERE updatedAt > :stamp ORDER BY timestamp DESC")
+    suspend fun newerThan(stamp: Long): List<HueEntity>
+
     @Query("UPDATE hues SET deletedAt = :now, updatedAt = :stamp, writerId = :writer WHERE id = :id")
     suspend fun deleteByIdRaw(id: Long, now: Long, stamp: Long, writer: String)
 

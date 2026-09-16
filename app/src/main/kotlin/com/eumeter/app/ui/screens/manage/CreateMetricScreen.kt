@@ -276,6 +276,7 @@ fun CreateMetricScreen(
                 onCreateTag      = { viewModel.addTag(it) },
                 state            = state,
                 onUpdate         = viewModel::update,
+                roomHex          = viewModel.roomColorHex.collectAsStateWithLifecycle().value,
                 availableTags    = availableTagNames,
                 availableSurveys = availableSurveys,
                 onCreateSurvey   = onCreateSurvey,

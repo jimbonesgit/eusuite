@@ -53,7 +53,7 @@ object JournalDigest {
 
     /** Tables that are pure sync machinery — counted, never named. */
     private val MACHINERY = setOf(
-        "layouts", "roomLayouts", "writers", "journalWatermarks",
+        "layouts", "roomLayouts", "writers", "journalWatermarks", "settings",
         "panels", "panelMetrics", "goalExprHistory", "panelGoalExprHistory",
         "surveyQuestions", "answers", "surveyVersions",
     )

@@ -476,8 +476,12 @@ class EusyncStore private constructor(private val context: Context) {
             // instead of adding a row per timer tick. Only quiet runs fold,
             // and only into another quiet run of the same shape: a run that
             // moved anything, or failed, always gets its own row.
+            // ...and the same WORDS: a "waiting for the network" wait must
+            // not vanish into an "already in step" head row (quiet notes
+            // are fixed strings, so like folds with like).
             if (head != null && head.isQuiet && fresh.isQuiet &&
-                head.room == fresh.room && head.skipped == fresh.skipped
+                head.room == fresh.room && head.skipped == fresh.skipped &&
+                head.note == fresh.note
             ) {
                 arr.put(
                     obj(
@@ -592,6 +596,20 @@ class EusyncStore private constructor(private val context: Context) {
 
     fun setLastFullWalkAt(key: String, at: Long) {
         edit { it.put("fullwalk-${key.hashCode()}", at) }
+    }
+
+    // When a full walk was last ATTEMPTED, whether or not it finished. A
+    // walk that dies partway (Doze, a dropped connection) leaves no
+    // completion stamp, and every path that asks for one — the daily
+    // backstop, a declined quick exchange escalating — asked again on the
+    // very next tick, fifteen minutes later, all day (Jim: "listing every
+    // folder and file, constant"). RoomSync retries a walk no sooner than
+    // WALK_RETRY_MS after the last attempt, hand-pressed Full check aside.
+    fun lastWalkAttemptAt(key: String): Long =
+        load().optLong("walkattempt-${key.hashCode()}", 0L)
+
+    fun setLastWalkAttemptAt(key: String, at: Long) {
+        edit { it.put("walkattempt-${key.hashCode()}", at) }
     }
 
     // The local signature from the last successful run of each room — the

@@ -1,9 +1,18 @@
 # eumeter — filing cabinet specification
 
-> **Status:** v3.2 2026-09-08 — APPROVED and BUILT (steps 1 and 2, same day;
-> see "As built" at the end for the deviations). §15 records the settled
+> **Status:** v3.3 2026-09-15 — §16 (home is the top of the tree, Unsorted,
+> the compose button, File-in) APPROVED and BUILT; it supersedes the parts
+> of §3 and §13 that forced a default cabinet. v3.2 2026-09-08 — steps 1
+> and 2 built (see "As built" for the deviations). §15 records the settled
 > defaults. Supersedes the Obsidian
 > section of [SYNC_AND_INTERFACES.md](SYNC_AND_INTERFACES.md).
+>
+> v3.3 (Jim): **no forced cabinet**. Home is itself the top of the
+> filing tree: a note made on home is filed *at home*, its home panel is
+> its filing panel, and nothing is ever placed on home unasked. Loose
+> notes from a one-tap compose button start in an **Unsorted** cabinet
+> that has no door until the user adds one. Every editor carries a
+> "Filed in …" chip that moves the note. (§16)
 >
 > v2 (Jim): a markdown file in a drawer and a standing note are **the
 > same thing** — one kind of note, the cabinet is where notes live.
@@ -551,6 +560,109 @@ backup: the switch is done and editing happens in eumeter from then on.
 
 ---
 
+## 16. Home is the top of the tree (v3.3, 2026-09-15)
+
+**The problem v3.2 left.** Every standing note was filed in a forced
+"Standing notes" cabinet, its home panel demoted to a window, and a door
+for that cabinet sat on home whether or not the user wanted one. Two
+things followed: the deliberately-made home notes and the loose ones
+piled into the same root, and a new user's home carried a cabinet they
+had never asked for. And there was no way to make a note *fast* — the
+create form came first, then a panel, then the editor.
+
+**The model.** Home is not outside the tree; it is the top of it.
+
+- **Filed at home = no `drawerUid`.** A legal, primary filing. The note's
+  home panel (or room-interior panel) is its filing panel — removing it
+  asks to archive, as it did before cabinets existed. Ownership falls back
+  to the placement rule non-note metrics use, so a room's home works the
+  same for the room's notes. Nothing files an unfiled note anywhere; the
+  archive invariant places a home note with no panel on home, as it does
+  every other metric.
+- **Unsorted** is a well-known cabinet per record — a fixed uid for home,
+  a derived one per room (`SyncStamp.unsortedUidFor`), minted lazily the
+  first time a loose note needs it and revived rather than re-minted if
+  tombstoned. It has **no door unasked**. The user can add one ("Door to
+  an existing cabinet or drawer"), and windows onto its notes anywhere.
+- **No forced doors.** Repairs place doors only for drawers the user just
+  made or that just arrived, never for Unsorted or a legacy default.
+  Existing doors are never auto-removed (the door rule), with the one
+  exception below.
+- **The tree in every picker reads Home, then Unsorted, then the other
+  cabinets**, each with its drawers beneath. File-in, Add a window, the
+  desktop Standing notes tab and the phone cabinet screen show the same
+  tree; the desktop's "cabinet floor" is exactly this.
+- **Projection.** A home note projects at the top of `cabinets/` —
+  `cabinets/<note>.md` beside the cabinet folders — because home is the
+  record's root and its notes sit at the root.
+
+**The compose button.** A pencil icon first in the home header (phone and
+desktop; desktop also Ctrl+N). One tap: the NOTE metric is made as
+"Untitled note" (sibling-suffixed if taken), filed where loose notes go,
+its filing panel placed, and the editor opened. No form.
+
+- **Where it lands:** the drawer you stand in; else the record's **"New
+  notes go to"** choice — Unsorted by default; Home, or any drawer of the
+  record (a vault person points it at their own inbox). Device-local, in
+  Settings › Notes on both platforms; a room's loose notes always start
+  in that room's Unsorted.
+- **Naming follows the text.** While still auto-named (config
+  `untitled: true`), the note takes its name at the first save or close
+  from its title line, else its first line, with markdown scaffolding
+  stripped and cut at a word boundary (`NoteNaming`, shared). After that
+  renaming is explicit. Sibling collisions get " ·2".
+- **Empty means gone.** Leaving an untitled note with nothing written
+  deletes it outright (metric, versions, its lone panels — a tombstone,
+  so it travels). No "Untitled" litter.
+- **Not a window on home.** Only the filing panel; a door on home for
+  Unsorted carries the count if the user wants one, and "Add a window"
+  in the editor is one tap.
+- **Header order** (phone): + (add panel) furthest left, then the note,
+  then sync, then the gear.
+
+**File-in, from the editor.** A folder icon in the editor's top row
+(note and to-do editors, both platforms; tinted when the note is loose in
+Unsorted) — nothing on the page itself, since a chip under the title was
+bulky (Jim). Tapping it opens the same picker as "Add a window", titled
+"File in…", whose first line names where the note is now, listing the
+record's tree with the **three
+most recently used destinations first** (device-local ledger) and a
+**"New drawer" field**: type a name, tap where it goes, and the drawer is
+made and the note filed there in one flow. Picking runs the one move
+(`FileNoteUseCase` on the phone, `CabinetOps.moveNoteToDrawer` on the
+desktop — the same call the drop onto a door makes): a `drawerUid` edit,
+the filing panel following the note, every window staying put. Same
+record only; a move into or out of a room stays the drag's job (§11).
+
+**The one-time transition** (`RepairCabinetsUseCase.liftLegacyDefaults`,
+`CabinetOps.liftLegacyDefaults`), once per device behind a marker, never
+a standing rule (a standing rule would lift a note deliberately filed
+there later):
+
+1. Every note at the root of a legacy default cabinet (home's fixed uid,
+   each room's derived uid) is filed at home — `drawerUid` cleared.
+   Deterministic across devices on purpose: panels are device-local, so
+   a rule that looked at panels would diverge; this one looks only at
+   filing, and both devices write the same value.
+2. Its auto-placed filing panel on the cabinet surface is removed; the
+   home window it always had is now the filing panel, and home placement
+   supplies one where it is missing.
+3. A legacy cabinet left with **no child drawers** was only ever forced on
+   the user: it is tombstoned and its doors removed — the one exception
+   to "doors are never auto-removed". A legacy cabinet the user built
+   drawers inside survives as an ordinary cabinet named "Standing notes",
+   to rename or fold at leisure.
+
+Rooms follow the same rules with their own Unsorted. A vault imported *as
+a room* becomes one cabinet named after the vault, not a forced default.
+
+**Sequencing note.** Both platforms must carry v3.3 before either runs it
+against a shared folder: an old build's repair files unfiled notes back
+into the default cabinet, which a new build then lifts again, until both
+are updated.
+
+---
+
 ## Next, once this is built: search
 
 The first thing both personas will reach for after the switch is search —
@@ -613,4 +725,31 @@ text above:
   filed notes from the Manage/metric-picker lists (they appear as ordinary
   standing notes there).
 - **Search** remains the next item.
+
+## As built (2026-09-16): search, the row menu, recents, open aside
+
+- **Search within a cabinet** — the breadcrumb's magnifier (phone and
+  desktop) opens a field under it; the surface becomes the results for
+  everything under the drawer you stand in: **name matches first**
+  (drawers, notes, this drawer's files; exact, then prefix, then contains),
+  **text matches below** (notes whose current text holds every term, newest
+  edit first, with the passage). Shared engine `CabinetSearch` and views
+  `CabinetSearchField` / `CabinetSearchResults` in `:ui-core/cabinet`; the
+  phone reads note text with one bulk query (`MetricEntryDao.getLatestForMetrics`),
+  the desktop from the entries index. Files searched are the current
+  drawer's own listing only. Nothing typed shows **recently opened notes**.
+- **Recent notes** — also behind the gear on both home headers ("Recent
+  notes"), from the Opened ledger, device-local. Not a button of its own.
+- **The row menu** — long-press (phone) / right-click (desktop) on a row of
+  the classic list or a search hit: Open, Rename…, Move to…, Delete (drawer:
+  gone at once when empty, asked when not; note: rename + file-in picker;
+  file: delete — the desktop moves it to `<cabinet>/.trash/<timestamp>/`
+  per §8, the phone deletes through SAF, which has no trash). Desktop gains
+  `CabinetOps.moveDrawer` / `renameNote`. Spatial-view panels keep their
+  gesture contract (hold / right-click = arrange).
+- **Middle-click opens aside** (desktop): a note or door panel, a list row
+  or a search hit opens in a NEW workspace tab at the end of the strip
+  without leaving the current one (`openAside`, App.kt). Routed as
+  `PanelGestureEvent.AltOpen` through the injected `LocalAltOpen`, so the
+  shared panels carry no desktop parameter; touch never produces it.
 

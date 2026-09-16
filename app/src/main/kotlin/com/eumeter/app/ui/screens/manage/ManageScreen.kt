@@ -45,6 +45,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.MeetingRoom
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.AddHome
@@ -202,10 +203,17 @@ fun ManageScreen(
             is ManageUiState.Loading -> { /* brief — Room emits almost immediately */ }
             is ManageUiState.Error   -> Text(state.message, color = MaterialTheme.colorScheme.error)
             is ManageUiState.Success -> {
+                // STANDING NOTES ARE NOT METRICS HERE (Jim). They are
+                // filed in cabinets and drawers — that is where they are
+                // found, opened, renamed, moved and archived. Listing every
+                // note beside the numbers made this list unusable the moment
+                // a vault came in, and said the opposite of what the cabinet
+                // spec says about where notes live.
+                val metrics = state.metrics.filter { !it.inputType.isNoteLike }
                 val displayedMetrics = when (selectedTab) {
-                    1    -> state.metrics.filter { !it.isArchived }
-                    2    -> state.metrics.filter { it.isArchived }
-                    else -> state.metrics
+                    1    -> metrics.filter { !it.isArchived }
+                    2    -> metrics.filter { it.isArchived }
+                    else -> metrics
                 }
                 if (displayedMetrics.isEmpty()) {
                     Box(
@@ -555,6 +563,7 @@ fun MetricDetailScreen(
             onCreateTag      = { viewModel.addTag(it) },
             state            = state,
             onUpdate         = viewModel::update,
+            roomHex          = viewModel.roomColorHex.collectAsStateWithLifecycle().value,
             availableTags    = availableTagNames,
             availableSurveys = availableSurveys,
         )
@@ -1583,6 +1592,8 @@ internal fun GoalPeriodExpander(
 internal fun MetricTypeFields(
     state           : CreateMetricUiState,
     onUpdate        : (CreateMetricUiState.() -> CreateMetricUiState) -> Unit,
+    /** The colour of the room this metric lives in, if any — offered in every picker. */
+    roomHex         : String? = null,
     availableTags   : List<String> = emptyList(),
     availableSurveys: List<com.eumeter.ui.survey.Survey> = emptyList(),
     /** Non-null on the CREATE screen: enables the survey picker + "new survey" path. */
@@ -2464,6 +2475,7 @@ internal fun MetricTypeFields(
         ColourPickerRow(
             selectedHex = state.completeColorHex.ifBlank { null },
             onSelectHex = { hex -> onUpdate { copy(completeColorHex = hex ?: "") } },
+            roomHex     = roomHex,
         )
         return
     }
@@ -2565,6 +2577,7 @@ internal fun MetricTypeFields(
     ColourPickerRow(
         selectedHex = state.completeColorHex.ifBlank { null },
         onSelectHex = { hex -> onUpdate { copy(completeColorHex = hex ?: "") } },
+        roomHex     = roomHex,
     )
     Spacer(Modifier.height(8.dp))
 
@@ -2589,6 +2602,7 @@ internal fun MetricTypeFields(
         ColourPickerRow(
             selectedHex = state.incompleteColorHex.ifBlank { null },
             onSelectHex = { hex -> onUpdate { copy(incompleteColorHex = hex ?: "") } },
+            roomHex     = roomHex,
         )
         Spacer(Modifier.height(8.dp))
     }
@@ -2654,6 +2668,9 @@ private val METRIC_COLOUR_PRESETS: List<String?> = com.eumeter.ui.util.COLOUR_PR
 internal fun ColourPickerRow(
     selectedHex: String?,
     onSelectHex: (String?) -> Unit,
+    /** THE ROOM'S OWN COLOUR, first among the presets whenever the thing
+     *  being coloured lives in a room (Jim: always an option there). */
+    roomHex: String? = null,
 ) {
     androidx.compose.foundation.layout.Column(modifier = Modifier.fillMaxWidth()) {
         // ── Presets ────────────────────────────────────────────────────
@@ -2661,6 +2678,31 @@ internal fun ColourPickerRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier              = Modifier.fillMaxWidth(),
         ) {
+            roomHex?.takeIf { it.isNotBlank() }?.let { hex ->
+                val isSelected = hex.equals(selectedHex, ignoreCase = true)
+                val bg = com.eumeter.ui.util.parseColorOrDefault(hex, MaterialTheme.colorScheme.surfaceVariant)
+                Box(
+                    modifier = Modifier
+                        .padding(vertical = 4.dp)
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(bg)
+                        .border(
+                            width = if (isSelected) 2.dp else 1.dp,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            shape = CircleShape,
+                        )
+                        .clickable { onSelectHex(hex) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        if (isSelected) Icons.Outlined.Check else Icons.Outlined.MeetingRoom,
+                        contentDescription = "The room's colour",
+                        modifier = Modifier.size(16.dp),
+                        tint = com.eumeter.ui.util.contrastingContentColor(bg),
+                    )
+                }
+            }
             METRIC_COLOUR_PRESETS.forEach { hex ->
                 val isSelected = hex == selectedHex
                 val bg = com.eumeter.ui.util.parseColorOrDefault(hex, MaterialTheme.colorScheme.surfaceVariant)

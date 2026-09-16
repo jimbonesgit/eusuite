@@ -76,6 +76,9 @@ class LogAdapter(private val store: DesktopStore) {
         return list to idByUid
     }
 
+    /** The id the log renders [metricUid] under — for narrowing the timeline to one metric. */
+    fun metricIdOf(metricUid: String): Long? = metrics().second[metricUid]
+
     /** roomUid -> id, and the names browse folders and session rows show. */
     private fun rooms(): Pair<Map<String, Long>, Map<Long, String>> {
         val idByUid = mutableMapOf<String, Long>()

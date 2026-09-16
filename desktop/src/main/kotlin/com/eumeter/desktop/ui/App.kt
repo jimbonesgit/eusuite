@@ -38,6 +38,7 @@ import com.eumeter.desktop.store.EusyncCall
 import androidx.compose.ui.draw.rotate
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Menu
@@ -355,6 +356,8 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
     var roomSettingsOpen by remember { mutableStateOf(false) }
     // A panel double-tapped on the home grid asks for that metric's history.
     var openDataUid by remember { mutableStateOf<String?>(null) }
+    // The data view's "Timeline": the Log, narrowed to that metric.
+    var logMetricUid by remember { mutableStateOf<String?>(null) }
     var railExpanded by remember { mutableStateOf(Prefs.railExpanded()) }
 
     // ── WORKSPACE TABS (Jim: REAL tabs — "new tab" lands on Home, open
@@ -501,7 +504,9 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                 // snapshot current too, so flush it here (off the UI thread).
                 runCatching { store.save() }
                 runCatching { store.flushSnapshot() }
-                val asked = EusyncCall.requestSync(thorough)
+                // The home arrow asks for the RECORD's surface alone; a room's
+                // banner arrow asks for that room.
+                val asked = EusyncCall.requestRecordSync(thorough)
                 // THE ARROW IS SYNC STATUS (Jim): people read it as "is my
                 // change across yet", so it must spin until the CARRY ends,
                 // not just until our own write did. Follow eusync's status
@@ -690,6 +695,25 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
         wsTrails[id] = BackTrail()
         restoreWorkspace(id)
     }
+    /**
+     * OPEN ASIDE — a middle-click's new tab, the browser way: the new
+     * workspace is made and placed at the end of the strip, holding the
+     * note or drawer and this workspace's room, but the strip does NOT
+     * switch to it. A workspace never composed is exactly what restore
+     * handles (a restart's tabs come back the same way), so clicking it
+     * later lands on the note.
+     */
+    fun openAside(noteUid: String?, drawerUid: String?, title: String) {
+        val id = nextWsId.value++
+        workspaces.add(id)
+        wsTabs[id] = if (noteUid != null) Tab.STANDING else Tab.HOME
+        wsRoomKeys[id] = roomKeyOf(openRoom)
+        wsTrails[id] = BackTrail()
+        wsDrawers[id] = drawerUid
+        if (noteUid != null) wsNotes[id] = noteUid
+        wsTitles[id] = title
+        persistWorkspaces()
+    }
     fun closeWorkspace(id: Int) {
         if (workspaces.size <= 1) return
         val idx = workspaces.indexOf(id)
@@ -740,6 +764,21 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
         }
     }
 
+    // THE COMPOSE BUTTON (FILING_CABINET_SPEC.md §16): a standing note
+    // without the form — made, filed where loose notes go (the drawer
+    // you stand in, else Unsorted or your chosen place), its panel
+    // placed, and the editor opened on it. Ctrl+N and the icon in the
+    // header both land here.
+    fun newLooseNote() {
+        val roomTabs = listOf(Tab.HOME, Tab.LOG, Tab.QUICK_NOTES, Tab.STANDING, Tab.METRICS, Tab.PULSE)
+        val target = openRoom?.takeIf { tab in roomTabs }?.store ?: store
+        val made = runCatching {
+            com.eumeter.desktop.store.CabinetOps.createLooseNote(target, if (tab == Tab.HOME) openDrawer else null)
+        }.getOrNull() ?: return
+        com.eumeter.desktop.store.Prefs.markCabinetOpened("note:" + made.optString("uid"))
+        openStandingUid = made.optString("uid")
+        goTo(Tab.STANDING)
+    }
     // ── Keyboard shortcuts ────────────────────────────────────────────────
     // Ctrl+1..9,0 jump to a tab · Ctrl+PageUp/PageDown cycle tabs ·
     // Ctrl+R / F5 refresh from the folder. Field-level commits (Ctrl+Enter,
@@ -779,6 +818,7 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
             when {
                 digit in Tab.entries.indices -> { goTo(Tab.entries[digit]); true }
                 e.key == androidx.compose.ui.input.key.Key.R -> { refresh(); true }
+                e.key == androidx.compose.ui.input.key.Key.N -> { newLooseNote(); true }
                 e.key == androidx.compose.ui.input.key.Key.T -> { newWorkspace(); true }
                 e.key == androidx.compose.ui.input.key.Key.W -> { closeWorkspace(activeWs); true }
                 e.key == androidx.compose.ui.input.key.Key.Tab -> {
@@ -909,7 +949,7 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                     // to point out. The phone's version is the design.
                     Column(Modifier.weight(1f)) {
                         Text(
-                            timeAwareGreeting(com.eumeter.desktop.store.Prefs.dayChangeTime()),
+                            timeAwareGreeting(com.eumeter.desktop.store.RecordSettings.dayChangeTime(store)),
                             style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.onBackground,
                         )
@@ -924,28 +964,18 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                     // the times you actually want to check — the phone does
                     // the same.
                     //
-                    // ONE ROW OF ICONS, as on the phone: + · sync · gear,
+                    // ONE ROW OF ICONS, as on the phone: + · note · sync · gear,
                     // all beside the greeting. They used to be split across
                     // two rows — sync here, + and gear on the grid's own
                     // header — which drew the sync circle twice and cost the
                     // home area a second band of chrome.
                     //
-                    // + and the gear are HOME'S controls (a new metric, this
-                    // grid's layout), so they appear only on Home; sync is
-                    // every tab's and always shows.
-                    if (tab == Tab.HOME) {
-                        IconButton(
-                            onClick = { openNewMetric = true },
-                            modifier = Modifier.size(32.dp).handCursor(),
-                        ) {
-                            Icon(
-                                Icons.Outlined.Add,
-                                contentDescription = "New metric",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                    }
+                    // THE SAME FOUR, IN THE SAME ORDER AS THE PHONE: + · note ·
+                    // sync · gear (§16). The history button is the desktop's
+                    // own, so it stands BEFORE the group rather than inside
+                    // it — it used to sit between + and the note, which made
+                    // the two rows read in different orders.
+                    //
                     // WHAT JUST HAPPENED — behind a small history icon,
                     // not face-forward. The standing list used to unroll
                     // right over the top of the grid the moment anything
@@ -992,6 +1022,22 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                             }
                         }
                     }
+                    // + and the gear are HOME'S controls (a new metric, this
+                    // grid's layout), so they appear only on Home; sync is
+                    // every tab's and always shows.
+                    if (tab == Tab.HOME) {
+                        IconButton(
+                            onClick = { openNewMetric = true },
+                            modifier = Modifier.size(32.dp).handCursor(),
+                        ) {
+                            Icon(
+                                Icons.Outlined.Add,
+                                contentDescription = "New metric",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
                     // SYNC — the one control eumeter keeps for the carrying.
                     // It writes what is pending, asks eusync to carry (quick
                     // by default; Settings can make it a full check), then
@@ -1010,9 +1056,21 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                         ),
                         label = "sync-angle",
                     )
+                    // NEW NOTE, before sync: the daily act (§16).
+                    IconButton(
+                        onClick = { newLooseNote() },
+                        modifier = Modifier.size(32.dp).handCursor(),
+                    ) {
+                        Icon(
+                            Icons.Outlined.EditNote,
+                            contentDescription = "New note (Ctrl+N)",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                     IconButton(
                         onClick = { doSync() },
-                        modifier = Modifier.size(32.dp),
+                        modifier = Modifier.size(32.dp).handCursor(),
                     ) {
                         Icon(
                             Icons.Outlined.Sync,
@@ -1287,6 +1345,14 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                                 openStandingUid = metricUid
                                 goTo(Tab.STANDING)
                             },
+                            onOpenNoteAside = { metricUid, name ->
+                                com.eumeter.desktop.store.Prefs.markCabinetOpened("note:$metricUid")
+                                openAside(metricUid, null, name)
+                            },
+                            onEnterDrawerAside = { uid, name ->
+                                com.eumeter.desktop.store.Prefs.markCabinetOpened("drawer:$uid")
+                                openAside(null, uid, name)
+                            },
                             onTakeSurvey = { surveyId ->
                                 openSurveyId = surveyId
                                 goTo(Tab.SURVEYS)
@@ -1351,7 +1417,11 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                                 }
                             },
                         )
-                        Tab.LOG -> LogScreen(contentStore)
+                        Tab.LOG -> LogScreen(
+                            contentStore,
+                            initialMetricUid = logMetricUid,
+                            onConsumedInitial = { logMetricUid = null },
+                        )
                         Tab.QUICK_NOTES -> QuickNotesScreen(contentStore)
                         Tab.STANDING -> StandingNotesScreen(
                             contentStore,
@@ -1403,6 +1473,7 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                             },
                             initialDataUid = openDataUid,
                             onConsumedInitial = { openDataUid = null },
+                            onOpenTimeline = { uid -> logMetricUid = uid; goTo(Tab.LOG) },
                             onInnerBackChange = { cb ->
                                 // Only ever overwrite our OWN entry: a
                                 // departing screen clearing the slot must

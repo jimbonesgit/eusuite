@@ -35,8 +35,52 @@ class NoteEditorViewModel @Inject constructor(
     private val quickPush: com.eumeter.app.domain.usecase.QuickPushUseCase,
     private val addWindowUseCase: com.eumeter.app.domain.usecase.AddWindowUseCase,
     private val nameScope: com.eumeter.app.domain.usecase.MetricNameScopeUseCase,
+    private val fileNote: com.eumeter.app.domain.usecase.FileNoteUseCase,
+    private val looseNotes: com.eumeter.app.domain.usecase.NewLooseNoteUseCase,
     ingestBusy: com.eumeter.app.domain.usecase.IngestBusy,
 ) : ViewModel() {
+
+    // ── Filing (FILING_CABINET_SPEC.md §16) ─────────────────────────────
+    // Where this note lives, as the chip under the title shows it, and the
+    // File-in picker that moves it: the same move a drop onto a door does.
+    private val _filing = MutableStateFlow<com.eumeter.app.domain.usecase.FileNoteUseCase.FilingLabel?>(null)
+    val filing: StateFlow<com.eumeter.app.domain.usecase.FileNoteUseCase.FilingLabel?> = _filing.asStateFlow()
+    private val _fileDestinations = MutableStateFlow<List<com.eumeter.ui.cabinet.WindowDestination>?>(null)
+    val fileDestinations: StateFlow<List<com.eumeter.ui.cabinet.WindowDestination>?> = _fileDestinations.asStateFlow()
+    fun refreshFiling() { viewModelScope.launch { _filing.value = fileNote.label(metricId) } }
+    fun openFileIn() { viewModelScope.launch { _fileDestinations.value = fileNote.destinations(metricId) } }
+    fun closeFileIn() { _fileDestinations.value = null }
+    fun fileAt(key: String, newDrawerName: String? = null, onDone: (String?) -> Unit) {
+        viewModelScope.launch {
+            val where = fileNote.fileAt(metricId, key, newDrawerName)
+            _fileDestinations.value = null
+            _metric.value = metricRepository.getMetricById(metricId)
+            refreshFiling()
+            onDone(where)
+        }
+    }
+
+    /**
+     * Leaving an UNTITLED note (the compose button's): settle it on the
+     * save lane AFTER the leave-save — empty is deleted, written is named
+     * from its text (NewLooseNoteUseCase.finish).
+     */
+    fun finishUntitled() {
+        if (discarded) return
+        if (!com.eumeter.app.domain.model.Filing.isUntitled(_metric.value?.config)) return
+        saveScope.launch { runCatching { looseNotes.finish(metricId) } }
+    }
+
+    /** True once the person chose Discard: no save, no naming, on the way out. */
+    @Volatile private var discarded = false
+    val isUntitled: Boolean get() = com.eumeter.app.domain.model.Filing.isUntitled(_metric.value?.config)
+
+    /** Discard this untitled note on purpose (the explicit button), text or not. */
+    fun discardUntitled() {
+        if (!isUntitled) return
+        discarded = true
+        saveScope.launch { runCatching { looseNotes.discard(metricId) } }
+    }
 
     /**
      * True while a big ingest is rewriting the record.
@@ -400,6 +444,7 @@ class NoteEditorViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             _metric.value = metricRepository.getMetricById(metricId)
+            _filing.value = fileNote.label(metricId)
             val latest = metricRepository.getLatestEntry(metricId)
             val text = latest?.valueText ?: ""
             // A reset row as the latest entry = a fresh period = fresh tags/name.
@@ -580,8 +625,22 @@ class NoteEditorViewModel @Inject constructor(
         }
     }
 
-    fun saveIfDirty() {
+    /**
+     * [explicit] = the Save button. Every other caller is automatic (leaving,
+     * app-switch), and an automatic save NEVER BLANKS A NOTE: replacing
+     * text with nothing without the person asking is the one outcome that
+     * must be impossible (2026-09-15).
+     */
+    fun saveIfDirty(explicit: Boolean = false) {
+        if (discarded) return
+        if (!explicit && buildDoc(_pages.value).isBlank() && savedContent.isNotBlank()) return
         if (isDirty) save()
+    }
+
+    /** History → "Restore this version": that text becomes the note again, saved as a new version on top. */
+    fun restoreVersion(text: String) {
+        _pages.value = parsePages(text)
+        save()
     }
 
     // ── Submit ──────────────────────────────────────────────────────────────

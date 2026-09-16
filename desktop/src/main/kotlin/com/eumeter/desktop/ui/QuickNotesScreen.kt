@@ -311,7 +311,7 @@ private fun StickyNoteCard(note: JSONObject, onOpen: () -> Unit) {
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = Modifier.fillMaxWidth().handCursor().clickable(onClick = onOpen),
     ) {
-        Column(Modifier.padding(10.dp)) {
+        androidx.compose.foundation.text.selection.SelectionContainer { Column(Modifier.padding(10.dp)) {
             Text(
                 text = note.optString("text"),
                 style = MaterialTheme.typography.bodyMedium,
@@ -334,7 +334,7 @@ private fun StickyNoteCard(note: JSONObject, onOpen: () -> Unit) {
                     color = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
                 )
             }
-        }
+        } }
     }
 }
 
@@ -422,11 +422,13 @@ private fun QuickNoteDialog(
                         onCreateTag = onCreateTag,
                     )
                 } else {
-                    Text(
-                        text = note.optString("text"),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
+                    androidx.compose.foundation.text.selection.SelectionContainer {
+                        Text(
+                            text = note.optString("text"),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
                     tagsDisplay(note.strOrNull("tags"))?.let {
                         Spacer(Modifier.height(6.dp))
                         Text(

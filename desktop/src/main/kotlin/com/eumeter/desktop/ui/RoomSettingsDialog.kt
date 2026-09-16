@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import com.eumeter.desktop.model.T
 import com.eumeter.desktop.model.isLive
 import com.eumeter.desktop.store.DesktopStore
+import com.eumeter.desktop.store.Ops
 import com.eumeter.desktop.store.RoomOps
 import org.json.JSONObject
 
@@ -181,6 +182,10 @@ internal fun RoomSettingsDialog(
     var captureScopes by remember(uid) {
         mutableStateOf(CAPTURE_KINDS.associate { (kind, _) -> kind to RoomOps.roomCaptureScope(config, kind) })
     }
+    // Appearance follows across devices unless this room says otherwise (absent = on).
+    var followLayout by remember(uid) {
+        mutableStateOf(runCatching { JSONObject(config).optBoolean("followLayout", true) }.getOrDefault(true))
+    }
     var requireSession by remember(uid) {
         // A NEW room defaults to no sessions (the phone's rule); an existing
         // room without the key was made when absent meant required.
@@ -213,6 +218,7 @@ internal fun RoomSettingsDialog(
         startSurveyId?.let { cfg.put("startSurveyId", it) } ?: cfg.remove("startSurveyId")
         roomTags?.takeIf { it.isNotBlank() }?.let { cfg.put("tags", it) } ?: cfg.remove("tags")
         cfg.put("requireSession", requireSession)  // explicit: absent = required (legacy)
+        if (followLayout) cfg.remove("followLayout") else cfg.put("followLayout", false)
         cfg.remove("roomCaptures")   // legacy single switch — superseded per kind
         if (captureScopes.values.all { it == "general" }) cfg.remove("captureScope")
         else cfg.put("captureScope", JSONObject().apply {
@@ -230,6 +236,10 @@ internal fun RoomSettingsDialog(
             onCreated(row.optString("uid"), dir, n)
         } else {
             RoomOps.saveRoom(store, uid, name.trim().ifBlank { room.optString("name") }, builtConfig())
+            // Sessions off ends the one running (the phone's updateRoom rule).
+            if (!requireSession && roomStore != null) {
+                Ops.activeSession(roomStore)?.let { Ops.endSession(roomStore, it) }
+            }
             onSaved()
         }
     }
@@ -314,21 +324,50 @@ internal fun RoomSettingsDialog(
                 // Lowkey bulk action: recolour the room's existing metrics to match.
                 if (room != null && roomStore != null && colorHex.isNotBlank()) {
                     var confirmRepaint by remember(uid) { mutableStateOf(false) }
-                    TextButton(onClick = {
-                        if (confirmRepaint) { RoomOps.repaintContents(roomStore, colorHex); confirmRepaint = false }
-                        else confirmRepaint = true
-                    }, modifier = Modifier.handCursor()) {
-                        Text(
-                            if (confirmRepaint) "Tap again — repaints every metric in this room"
-                            else "Repaint room contents to match",
-                            style = MaterialTheme.typography.labelMedium,
-                        )
+                    // Armed = SEEN, not read (Jim): the quiet text button
+                    // becomes a filled one in the room's own colour, and
+                    // disarms by itself if the second click never comes.
+                    androidx.compose.runtime.LaunchedEffect(confirmRepaint) {
+                        if (confirmRepaint) { kotlinx.coroutines.delay(5_000); confirmRepaint = false }
+                    }
+                    val armedColour = com.eumeter.ui.util.parseColorOrDefault(colorHex, MaterialTheme.colorScheme.primary)
+                    if (confirmRepaint) {
+                        androidx.compose.material3.Button(
+                            onClick = { RoomOps.repaintContents(roomStore, colorHex); confirmRepaint = false },
+                            colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                                containerColor = armedColour,
+                                contentColor = com.eumeter.ui.util.contrastingContentColor(armedColour),
+                            ),
+                            modifier = Modifier.handCursor(),
+                        ) {
+                            Text("Repaint now — every metric in this room", style = MaterialTheme.typography.labelMedium)
+                        }
+                    } else {
+                        TextButton(onClick = { confirmRepaint = true }, modifier = Modifier.handCursor()) {
+                            Text("Repaint room contents to match", style = MaterialTheme.typography.labelMedium)
+                        }
                     }
                 }
                 // The phone's rule: a start survey only exists when sessions
                 // do, and on a NEW room it sits behind "Add…" until asked for.
                 var showSurvey by remember(uid) { mutableStateOf(room != null) }
                 var showTags by remember(uid) { mutableStateOf(room != null) }
+                // KEEP IN STEP ACROSS DEVICES — on by default (the phone's row).
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Keep this room's appearance in step across devices and people", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            text  = if (followLayout)
+                                        "Layout and colours follow the newest change from anyone in this room, on any device — the room looks the same wherever the change came from."
+                                    else
+                                        "Each device keeps its own arrangement of this room; copy one by hand from “Layout ▾”.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                        )
+                    }
+                    Switch(checked = followLayout, onCheckedChange = { followLayout = it })
+                }
+                Spacer(Modifier.height(8.dp))
                 CaptureScopeSelector(
                     scopes   = captureScopes,
                     onChange = { kind, scope -> captureScopes = captureScopes + (kind to scope) },
@@ -343,7 +382,7 @@ internal fun RoomSettingsDialog(
                             text  = if (requireSession)
                                         "The room has sessions: a Start button in its banner, recording only while one runs, entries linked to it — sessions export as units."
                                     else
-                                        "No sessions at all — the room is a space you record into freely, with nothing to start or end.",
+                                        "No sessions at all — the room is a space you record into freely, with nothing to start or end. A session running now ends when you save.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                         )

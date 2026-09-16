@@ -3,6 +3,7 @@ package com.eumeter.ui.cabinet
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -37,7 +38,20 @@ fun WindowDestinationDialog(
     destinations: List<WindowDestination>,
     onPick: (WindowDestination) -> Unit,
     onDismiss: () -> Unit,
+    /** The one-line explainer above the list; the window one by default. */
+    blurb: String = "A window is another panel onto the same thing — same data, one more place to use it. " +
+        "It lands at the next free spot; move it in edit mode.",
+    /**
+     * FILE-IN ONLY: a name field above the list. With a name typed, tapping
+     * a destination makes a NEW drawer of that name inside it and files
+     * there — one flow, not two screens. Null hides the field.
+     */
+    newDrawerHint: String? = null,
+    onPickNewDrawer: ((parent: WindowDestination, name: String) -> Unit)? = null,
 ) {
+    val newNameState = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
+    val newName = newNameState.value
+    val making = newDrawerHint != null && onPickNewDrawer != null && newName.isNotBlank()
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
@@ -49,18 +63,37 @@ fun WindowDestinationDialog(
                     .verticalScroll(rememberScrollState()),
             ) {
                 Text(
-                    "A window is another panel onto the same thing — same data, one more place to use it. " +
-                        "It lands at the next free spot; move it in edit mode.",
+                    blurb,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (newDrawerHint != null && onPickNewDrawer != null) {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = newName,
+                        onValueChange = { v -> newNameState.value = v },
+                        singleLine = true,
+                        label = { Text("New drawer") },
+                        placeholder = { Text(newDrawerHint) },
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp),
+                    )
+                    if (making) {
+                        Text(
+                            "Tap where the new drawer goes.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
                 destinations.forEach { d ->
                     TextButton(
-                        onClick = { onPick(d) },
+                        onClick = { if (making) onPickNewDrawer!!(d, newName.trim()) else onPick(d) },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(Modifier.fillMaxWidth()) {
-                            Text(d.label, style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                if (making) "${d.label}  ›  ${newName.trim()}" else d.label,
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
                             if (d.detail.isNotBlank()) {
                                 Text(
                                     d.detail,

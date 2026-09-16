@@ -99,7 +99,26 @@ class MirrorSync(
      * [CHECKPOINT_MIN_INTERVAL_MS], plus a final one when the walk ends.
      */
     private val onCheckpoint: (Map<String, FileState>) -> Unit = {},
+    /**
+     * ONE SUBTREE ONLY (2026-09-15): a folder path such as `rooms/Gym`.
+     * When set, every pass — the walk, the local push, the journal pull —
+     * sees only what lies under it and touches no state outside it. This
+     * is what gives a room that is merely a folder inside the record its
+     * own sync buttons, with priority: the room's folder, not the whole
+     * record. A scoped run is partial by design, so its caller must never
+     * record it as a whole-run signature or a full walk.
+     */
+    private val scope: String? = null,
 ) {
+    private val scopeDir: String? = scope?.trim('/')?.takeIf { it.isNotBlank() }
+
+    /** Is [path] inside the scope (everything, when there is none)? */
+    private fun inScope(path: String): Boolean =
+        scopeDir == null || path == scopeDir || path.startsWith("$scopeDir/")
+
+    /** Should the remote walk descend into directory [path] — on the way to the scope, or inside it? */
+    private fun onScopePath(path: String): Boolean =
+        scopeDir == null || inScope(path) || scopeDir.startsWith("$path/")
 
     /** Last time a checkpoint actually reached the caller. */
     private var lastCheckpointAt = 0L
@@ -253,7 +272,8 @@ class MirrorSync(
         SyncInterrupt.check()
         for (f in endpoint.list(dirRef)) {
             val path = if (prefix.isEmpty()) f.name else "$prefix/${f.name}"
-            if (f.isDir) walkRemote(f.ref, path, files, dirs) else files[path] = f
+            if (f.isDir) { if (onScopePath(path)) walkRemote(f.ref, path, files, dirs) }
+            else if (inScope(path)) files[path] = f
         }
     }
 
@@ -456,7 +476,12 @@ class MirrorSync(
         val candidates = stats.keys.filter { path ->
             val k = state[path]
             k == null || k.localStat.isEmpty() || k.localStat != stats[path]
-        }.filterNot { ConflictSet.isCabinetNote(it) }.sorted()
+        }.filter { inScope(it) }
+            .filterNot { ConflictSet.isCabinetNote(it) }
+            // Conflict copies are this device's question, never cargo (see
+            // the walk).
+            .filterNot { ConflictSet.isConflictName(it.substringAfterLast('/')) }
+            .sorted()
         if (candidates.isEmpty()) return Result(0, 0, 0, 0, skipped = true)
 
         var requests = 0
@@ -610,6 +635,7 @@ class MirrorSync(
 
         /** One remote file into [path], when its signature has moved. */
         fun pullIfMoved(f: Endpoint.Entry, path: String) {
+            if (!inScope(path)) return
             SyncInterrupt.check()
             val known = state[path]
             // Unchanged since we last agreed — no download.
@@ -692,6 +718,8 @@ class MirrorSync(
                 requests++
                 val inside = listed { runCatching { endpoint.list(room.ref) }.getOrNull() } ?: continue
                 val rp = "$prefix$ROOMS_DIR/${room.name}/"
+                // Scoped: only rooms on the way to, or inside, the scope.
+                if (!onScopePath(rp.trimEnd('/'))) continue
                 inside.firstOrNull { it.isDir && it.name == com.eumeter.app.domain.sync.Journal.DIR_NAME }
                     ?.let { jd ->
                         requests++
@@ -728,7 +756,7 @@ class MirrorSync(
         priorSignature: String? = null,
     ): Result {
         // Cheap local check first: no network, no listing.
-        val localSig = localSignature()
+        val localSig = if (scopeDir == null) localSignature() else null
         if (priorSignature != null && localSig != null && localSig == priorSignature) {
             // The local side is untouched, so only the remote can have
             // anything to say.
@@ -765,7 +793,9 @@ class MirrorSync(
         listRequests = 0
         walkRemote(endpoint.rootRef, "", remoteFiles, remoteDirs)
         val listMs = System.currentTimeMillis() - listStart
-        val localFiles = local.files()
+        val localFiles = local.files().filterTo(mutableSetOf()) {
+            inScope(it) && !ConflictSet.isConflictName(it.substringAfterLast('/'))
+        }
         // Every local file's size+mtime in ONE listing pass (see
         // LocalTree.statAll). This is what lets the loop below decide
         // "unchanged" without opening anything.
@@ -801,11 +831,36 @@ class MirrorSync(
         // propagate that.
         for (path in (remoteFiles.keys + localFiles + state.keys)
             .filterNot { it == ROOT_SIG_KEY }
+            // A scoped run never visits agreements outside its subtree —
+            // to the loop an unlisted file reads as "gone both sides".
+            .filter { inScope(it) }
             .toSortedSet()) {
             // Between files is the other safe place: every agreement so far
             // is already checkpointed, so stopping here loses nothing.
             SyncInterrupt.check()
             val remote = remoteFiles[path]
+            // CONFLICT COPIES NEVER TRAVEL. A `x.conflict-N.ext` is one
+            // device's record of a version it could not merge — a local
+            // question for its Conflicts screen, written beside the file
+            // at the moment of the clash (both sides of the clash make
+            // their own). Carried like a file, it landed on every device
+            // and sat there after the person had settled it here: resolve
+            // on one machine, and the others still list it; wipe a state
+            // and it is pulled straight back down. That is the "resolved
+            // conflicts that never go away" Jim kept seeing. So they are
+            // never pushed, never pulled, and a copy already sitting on the
+            // endpoint from before this rule is tidied away — it duplicates
+            // a version the device that made it still holds, or chose to
+            // let go of when it resolved.
+            if (ConflictSet.isConflictName(path.substringAfterLast('/'))) {
+                if (remote != null) {
+                    onProgress("tidying $path")
+                    runCatching { endpoint.delete(remote.ref) }
+                        .onSuccess { deleted++; deletedPaths += path }
+                }
+                if (state.remove(path) != null) checkpoint(state)
+                continue
+            }
             val hasLocal = path in localFiles
             val known = state[path]
 

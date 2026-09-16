@@ -240,6 +240,11 @@ class HomeAdapter(
                 it.inputType != PanelInputType.SPACER &&
                     it.inputType != PanelInputType.ROOM
             }
+            // STANDING NOTES ARE NOT METRICS HERE (Jim) — the phone's
+            // Manage metrics leaves them out for the same reason: they live
+            // in cabinets and drawers, and every note of a vault listed as a
+            // "metric" buried the actual metrics.
+            .filter { !it.inputType.isNoteLike }
             .sortedBy { it.name.lowercase() }
 
         return enrichPanels(

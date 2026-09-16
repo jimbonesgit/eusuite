@@ -33,6 +33,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import com.eumeter.desktop.model.lngOrNull
 import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.graphics.SolidColor
@@ -225,7 +226,25 @@ fun StandingNotesScreen(
             onConsumedInitial()
         }
     }
-    val selected = standing.firstOrNull { it.rowUid == selectedUid } ?: standing.firstOrNull()
+    // NEVER "the first note". A remembered selection that is gone (an
+    // untitled note discarded on the way out) used to fall back to
+    // whatever sorted first — a random vault note nobody had opened — and
+    // the editor's restored state then wrote OVER it (2026-09-15, a note
+    // wiped). No note selected shows no note.
+    // With nothing chosen, the FIRST NOTE OF THE SECTION ON SCREEN — the
+    // drawer being browsed — never one from elsewhere in the cabinet.
+    val selected = standing.firstOrNull { it.rowUid == selectedUid }
+        ?: if (selectedUid == null) notesHere.firstOrNull() else null
+    androidx.compose.runtime.LaunchedEffect(selectedUid, standing) {
+        if (selectedUid != null && standing.none { it.rowUid == selectedUid }) selectedUid = null
+    }
+    // THE LIST SAYS WHERE THE OPEN NOTE IS. Whenever the selection changes
+    // the list moves to that note's drawer — no more "in Unsorted" beside
+    // a note that lives three drawers deep (Jim).
+    androidx.compose.runtime.LaunchedEffect(selected?.rowUid) {
+        val uid = selected?.rowUid ?: return@LaunchedEffect
+        browseDrawer = drawerOfNote[uid]
+    }
     // A tab that says "Standing notes" tells you nothing when three of them
     // are open; the note's own name is the only useful thing it could say.
     val openLabel = selected?.metricLabel()
@@ -385,7 +404,11 @@ fun StandingNotesScreen(
             )
         }
         }
-        selected?.let { metric ->
+        // KEYED BY NOTE. rememberSaveable restores by call position, not by
+        // its inputs: re-entering this tab restored the previous note's
+        // field (blank) into whichever note was selected now. The key makes
+        // every note's saved state its own.
+        selected?.let { metric -> androidx.compose.runtime.key(metric.rowUid) {
             // The phone's router (NoteOrTodoEditor): a to-do list opens in
             // the TASK editor from the first click; "edit as text" is the
             // escape hatch into the full markdown editor. Remembered per
@@ -407,6 +430,16 @@ fun StandingNotesScreen(
                             browseDrawer = com.eumeter.desktop.store.CabinetOps.drawerUidOf(m)
                         }
                     },
+                    onDiscarded = { selectedUid = null },
+                )
+            }
+        } }
+        if (selected == null) {
+            androidx.compose.foundation.layout.Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                Text(
+                    "Pick a note from the list, or Ctrl+N for a new one.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
@@ -424,8 +457,16 @@ private fun StandingEditor(
     onFollowNote: (String) -> Unit = {},
     /** The Save button was pressed — see StandingNotesScreen. */
     onSavedByHand: () -> Unit = {},
+    /** An untitled note was discarded from its own button: the selection must let go. */
+    onDiscarded: () -> Unit = {},
 ) {
     val metricId = metric.optLong("id")
+    // NOTHING SAVES ITSELF UNTIL THE PERSON HAS TYPED. The autosave and the
+    // leave-save exist to keep typed words; a document that differs from
+    // the record without a keystroke is state that arrived from somewhere
+    // else (a restore, a glitch) and must never be written over a note.
+    var userEdited by remember(metric.rowUid) { mutableStateOf(false) }
+    var discarded by remember(metric.rowUid) { mutableStateOf(false) }
     // SCOPED TO THE CURRENT PERIOD — the phone's periodVersions(), ported.
     // A fixed-period note is reset at each boundary: the old text is closed
     // off and the next period starts blank. Versions on opposite sides of a
@@ -851,7 +892,14 @@ private fun StandingEditor(
     val leaveGuard = remember(metric.rowUid) { LeaveGuard() }
     SideEffect {
         leaveGuard.saveIfDirty = {
-            if (docNow() != baseText || title.trim() != baseTitle.trim() || tagsDirty) doSave()
+            if (discarded) Unit
+            // NEVER BLANK A NOTE BY ITSELF: an automatic save that would
+            // replace text with nothing is refused, whatever the state
+            // says — the Save button is the only way to save an empty note.
+            else if (docNow().isBlank() && baseText.isNotBlank()) Unit
+            else if ((userEdited || tagsDirty) &&
+                (docNow() != baseText || title.trim() != baseTitle.trim() || tagsDirty)
+            ) doSave()
         }
     }
     // AUTOSAVE — typing is the save. Until now the desktop wrote a version
@@ -870,10 +918,12 @@ private fun StandingEditor(
     // when it pauses; saveWith's identical-save no-op means a pause that
     // changed nothing costs nothing.
     LaunchedEffect(metric.rowUid, text, title, tagsDirty) {
-        if (!dirty) return@LaunchedEffect
+        if (!dirty || discarded) return@LaunchedEffect
+        if (!userEdited && !tagsDirty) return@LaunchedEffect
         kotlinx.coroutines.delay(AUTOSAVE_IDLE_MS)
         // Re-checked after the wait: a manual save (or a leave-save) during
-        // the pause already wrote this text.
+        // the pause already wrote this text. And never blank by itself.
+        if (docNow().isBlank() && baseText.isNotBlank()) return@LaunchedEffect
         if (docNow() != baseText || title.trim() != baseTitle.trim() || tagsDirty) doSave()
     }
     // Opening a note is THE freshness moment (phone: syncCheck "note-open",
@@ -894,6 +944,9 @@ private fun StandingEditor(
         onDispose {
             EditorFlush.unregister(key)
             runCatching { g.saveIfDirty() }
+            // An untitled loose note settles on the way out: named from
+            // what was written, or deleted if nothing was (§16).
+            runCatching { com.eumeter.desktop.store.CabinetOps.finishUntitled(store, key) }
             // The phone pokes eusync on note-close (the "note-close" quick
             // push) so the other device sees the note in seconds rather
             // than at the next timer. Same here — but only if eusync is
@@ -1157,6 +1210,48 @@ private fun StandingEditor(
                         },
                 )
             }
+            // FILE IN…: where the note lives, only when asked (Jim: a chip
+            // under the title was bulky, both apps). The picker names the
+            // current place; a loose note's icon is tinted.
+            val filing = remember(storeRev, metric.rowUid) {
+                com.eumeter.desktop.store.CabinetOps.filingLabel(store, metric)
+            }
+            var showFileIn by remember(metric.rowUid) { mutableStateOf(false) }
+            var fileNote by remember(metric.rowUid) { mutableStateOf<String?>(null) }
+            if (showFileIn) {
+                val onFiled = { where: String? ->
+                    fileNote = if (where != null) "Filed in $where" else "Couldn't file the note"
+                    showFileIn = false
+                }
+                com.eumeter.ui.cabinet.WindowDestinationDialog(
+                    title = "File in\u2026",
+                    destinations = com.eumeter.desktop.store.CabinetOps.fileDestinations(
+                        store, com.eumeter.desktop.store.CabinetOps.drawerUidOf(metric),
+                    ),
+                    blurb = "Now in ${filing.text}. Its panel moves with it; any windows stay where they are.",
+                    newDrawerHint = "name a drawer to make",
+                    onPick = { d -> onFiled(com.eumeter.desktop.store.CabinetOps.fileAt(store, metric.rowUid, d.key)) },
+                    onPickNewDrawer = { parent, name ->
+                        onFiled(com.eumeter.desktop.store.CabinetOps.fileAt(store, metric.rowUid, parent.key, name))
+                    },
+                    onDismiss = { showFileIn = false },
+                )
+            }
+            IconButton(onClick = { showFileIn = true }, modifier = Modifier.handCursor()) {
+                Icon(
+                    Icons.Outlined.FolderOpen,
+                    contentDescription = "File in\u2026",
+                    tint = if (filing.loose) MaterialTheme.colorScheme.tertiary
+                           else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            fileNote?.let { note ->
+                Text(
+                    note, style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.clickable { fileNote = null },
+                )
+            }
             // Add a window: another panel onto this note, wherever you like
             // (the phone's OpenInNew in the same row).
             IconButton(onClick = { showAddWindow = true }, modifier = Modifier.handCursor()) {
@@ -1268,6 +1363,22 @@ private fun StandingEditor(
                     kotlinx.coroutines.delay(1500)
                     savedFlash = false
                 }
+            }
+            // DISCARD, for an untitled note: the explicit way out for the
+            // nervous (Jim). Leaving it empty already discards; this does
+            // it on purpose, text or not.
+            val untitled = remember(metric.rowUid, storeRev) {
+                runCatching { JSONObject(metric.optString("config").ifBlank { "{}" }).optBoolean("untitled", false) }.getOrDefault(false)
+            }
+            if (untitled) {
+                TextButton(
+                    onClick = {
+                        discarded = true
+                        Ops.deleteMetricPermanently(store, metric)
+                        onDiscarded()
+                    },
+                    modifier = Modifier.handCursor(),
+                ) { Text("Discard", maxLines = 1, softWrap = false, color = MaterialTheme.colorScheme.error) }
             }
             TextButton(enabled = canSave || savedFlash, onClick = { doSave(); onSavedByHand() }) {
                 Text(
@@ -1490,7 +1601,7 @@ private fun StandingEditor(
                 // cap so they stay one document.
                 BasicTextField(
                     value = title,
-                    onValueChange = { title = it },
+                    onValueChange = { title = it; userEdited = true },
                     singleLine = true,
                     textStyle = MaterialTheme.typography.titleLarge.copy(
                         color = MaterialTheme.colorScheme.onSurface,
@@ -1730,7 +1841,7 @@ private fun StandingEditor(
         // the document where it reads as a header.
         NoteFormattingToolbar(
             value = field,
-            onValueChange = { field = it },
+            onValueChange = { field = it; userEdited = true },
             history = history,
             onToggleTags = { showTagPicker = !showTagPicker },
             onBeforeEdit = { runCatching { editorFocusRequester.requestFocus() } },
@@ -1899,11 +2010,29 @@ private fun StandingEditor(
                     onDismissRequest = { openText = null },
                     title = { Text(titleStr, style = MaterialTheme.typography.titleSmall) },
                     text = {
-                        Column(Modifier.verticalScroll(rememberScrollState())) {
-                            Text(content.ifBlank { "(empty)" }, style = MaterialTheme.typography.bodySmall)
+                        // COPYABLE — every version is the person's own text.
+                        androidx.compose.foundation.text.selection.SelectionContainer {
+                            Column(Modifier.verticalScroll(rememberScrollState())) {
+                                Text(content.ifBlank { "(empty)" }, style = MaterialTheme.typography.bodySmall)
+                            }
                         }
                     },
-                    confirmButton = { TextButton(onClick = { openText = null }) { Text("Close") } },
+                    // RESTORE: this version becomes the text again, saved as a
+                    // new version on top (history is never rewritten).
+                    confirmButton = {
+                        TextButton(
+                            enabled = content.isNotBlank(),
+                            onClick = {
+                                setDoc(content)
+                                userEdited = true
+                                saveWith(content)
+                                openText = null
+                                showHistory = false
+                            },
+                            modifier = Modifier.handCursor(),
+                        ) { Text("Restore this version") }
+                    },
+                    dismissButton = { TextButton(onClick = { openText = null }) { Text("Close") } },
                 )
             }
         }

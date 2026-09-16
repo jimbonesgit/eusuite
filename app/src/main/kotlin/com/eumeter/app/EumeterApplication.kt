@@ -205,7 +205,10 @@ class EumeterApplication : Application() {
         // delay debounces bursts; updateAll is a no-op with zero widgets.
         appScope.launch {
             merge(
-                metricRepository.observeAllEntries().map { },
+                // A change SIGNAL — the old form materialised the whole
+                // entries table, every note version included, on every write
+                // just to learn that something changed.
+                metricRepository.observeEntriesChanged().map { },
                 panelRepository.observePanelsWithMetrics().map { },
             ).collectLatest {
                 delay(500L)

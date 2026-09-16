@@ -1,3 +1,5 @@
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Properties
 
 plugins {
@@ -64,6 +66,16 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
+    }
+    // WHICH CODE IS ON THE PHONE. Builds come from the working tree, and an
+    // install that silently failed has cost an afternoon before (see
+    // install-phone.sh) — so the app says when it was built, in Settings.
+    defaultConfig {
+        buildConfigField(
+            "String", "BUILD_TIME",
+            "\"" + SimpleDateFormat("yyyy-MM-dd HH:mm").format(Date()) + "\"",
+        )
     }
 
     // THE SHARED HOME SURFACE, SHARED FOR REAL.

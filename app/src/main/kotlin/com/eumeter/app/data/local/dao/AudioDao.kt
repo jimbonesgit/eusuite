@@ -48,6 +48,11 @@ interface AudioDao {
     @Query("SELECT * FROM audio_recordings ORDER BY timestamp DESC")
     suspend fun getAllForBackup(): List<AudioEntity>
 
+    /** Rows stamped after [stamp] — edits AND tombstones (a delete restamps).
+     *  The quick push's query: what changed, never the whole table. */
+    @Query("SELECT * FROM audio_recordings WHERE updatedAt > :stamp ORDER BY timestamp DESC")
+    suspend fun newerThan(stamp: Long): List<AudioEntity>
+
     /** Everything captured in the SAME BREATH as another row — see HueDao. */
     @Query("SELECT * FROM audio_recordings WHERE timestamp = :timestamp AND deletedAt IS NULL")
     suspend fun getAtTimestamp(timestamp: Long): List<AudioEntity>

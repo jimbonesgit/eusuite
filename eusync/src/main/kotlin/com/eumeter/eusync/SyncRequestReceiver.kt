@@ -48,18 +48,40 @@ class SyncRequestReceiver : BroadcastReceiver() {
         // exactly that instead of walking the record to rediscover it.
         val changed = intent.getStringExtra("changed_path")?.takeIf { it.isNotBlank() }
         val quick = intent.getBooleanExtra("quick", false)
-        // ONE ROOM, by name — the sync button in eumeter's room banner.
-        // Only that room is carried, ahead of everything else queued; the
-        // personal record is not touched by this press.
+        // ONE SHARED ROOM, by name — the sync button in eumeter's room
+        // banner. Only that room is carried, ahead of everything else
+        // queued; the rest of the record is not touched by this press.
+        // A room with its own mirror runs on its own; a room shared IN
+        // PLACE (a folder inside the record's Drive folder) is the
+        // record's mirror scoped to that folder. A name that is not a
+        // shared room is not a sync request at all.
         intent.getStringExtra("room_name")?.takeIf { it.isNotBlank() }?.let { name ->
             val store = EusyncStore.get(context)
-            val rooms = store.rooms().filter { it.kind != "main" && it.mirrored }
+            val rooms = store.rooms().filter { it.kind != "main" }
             val room = rooms.firstOrNull { it.name.equals(name, ignoreCase = true) }
                 ?: rooms.firstOrNull {
                     it.name.substringAfterLast('/').equals(name.substringAfterLast('/'), ignoreCase = true)
-                }
-            if (room != null) {
+                } ?: return
+            if (room.mirrored) {
                 EusyncWorker.syncRoomNow(context.applicationContext, room.key, thorough = !quick)
+                return
+            }
+            store.rooms().firstOrNull { it.kind == "main" && it.mirrored }?.let { main ->
+                EusyncWorker.syncRoomNow(
+                    context.applicationContext, main.key, thorough = !quick,
+                    scope = recordRoomScope(room.name),
+                )
+            }
+            return
+        }
+        // THE RECORD ALONE — eumeter's home arrow. The rooms shared in
+        // place travel with the record's surface anyway; joined rooms have
+        // their own arrow in their own banner.
+        if (intent.getBooleanExtra("record_only", false)) {
+            EusyncStore.get(context).rooms().firstOrNull { it.kind == "main" && it.mirrored }?.let { main ->
+                EusyncWorker.syncRoomNow(
+                    context.applicationContext, main.key, thorough = !quick, changedPath = changed,
+                )
                 return
             }
         }
@@ -83,3 +105,7 @@ class SyncRequestReceiver : BroadcastReceiver() {
         }
     }
 }
+
+/** `rooms/A/rooms/B` for a room path "A/B" — the record folder's own nesting. */
+internal fun recordRoomScope(roomPath: String): String =
+    "rooms/" + roomPath.split('/').filter { it.isNotBlank() }.joinToString("/rooms/") { sanitizeDirName(it) }

@@ -32,6 +32,33 @@ class MetricRepositoryImpl @Inject constructor(
             // Full-table row mapping — never on the collector's (main) thread.
             .flowOn(kotlinx.coroutines.Dispatchers.Default)
 
+    override fun observeAllEntriesLite(): Flow<List<MetricEntry>> =
+        entryDao.observeAllLite().map { list -> list.map { it.toDomain() } }
+            .flowOn(kotlinx.coroutines.Dispatchers.Default)
+
+    override suspend fun getEntriesByIds(ids: List<Long>): List<MetricEntry> =
+        ids.chunked(500).flatMap { chunk -> entryDao.getByIds(chunk).map { it.toDomain() } }
+
+    override fun observeEntriesChanged(): Flow<Long?> = entryDao.observeLastChange()
+
+    // Explicit nulls for the zone fields: MetricEntry's defaults look the
+    // zone up per construction, and this runs once per row of the table.
+    private fun com.eumeter.app.data.local.entity.MetricEntryLite.toDomain() = MetricEntry(
+        id = id,
+        metricId = metricId,
+        timestamp = timestamp,
+        valueNumeric = valueNumeric,
+        valueInt = valueInt,
+        valueBool = valueBool,
+        valueText = valueText,
+        isSummary = isSummary,
+        isReset = isReset,
+        isBackfill = isBackfill,
+        sessionId = sessionId,
+        tzOffsetMin = null,
+        tzId = null,
+    )
+
     override suspend fun getMetricById(id: Long): Metric? =
         metricDao.getById(id)?.toDomain()
 

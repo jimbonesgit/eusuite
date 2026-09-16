@@ -30,13 +30,24 @@ class AddWindowUseCase @Inject constructor(
     private val metricRepository: MetricRepository,
     private val drawerDao: DrawerDao,
     private val roomDao: RoomDao,
+    private val nameScope: MetricNameScopeUseCase,
 ) {
+    /**
+     * The record a note belongs to: its drawer's cabinet's room, else — a
+     * note filed AT HOME (§16) — where its panels say.
+     */
+    private suspend fun recordRoomUidOf(metric: com.eumeter.app.domain.model.Metric, drawers: List<com.eumeter.app.data.local.entity.DrawerEntity>): String? {
+        Filing.drawerUidOf(metric.config)?.let { d ->
+            RoomSyncSupport.cabinetOf(d, drawers)?.let { return it.roomUid }
+        }
+        val roomId = nameScope.scopeRoomIdOf(metric.id) ?: return null
+        return roomDao.getRoomById(roomId)?.takeIf { it.deletedAt == null }?.uid
+    }
     suspend fun destinations(metricId: Long): List<WindowDestination> {
         val metric = metricRepository.getMetricById(metricId) ?: return emptyList()
         val drawers = drawerDao.getLive()
         val rooms = roomDao.getAllRoomsForBackup().filter { it.deletedAt == null && !it.isArchived }
-        val ownRoomUid = Filing.drawerUidOf(metric.config)
-            ?.let { RoomSyncSupport.cabinetOf(it, drawers)?.roomUid }
+        val ownRoomUid = recordRoomUidOf(metric, drawers)
         fun chain(uid: String): String {
             val byUid = drawers.associateBy { it.uid }
             val names = mutableListOf<String>()
@@ -77,8 +88,7 @@ class AddWindowUseCase @Inject constructor(
     suspend fun add(metricId: Long, destinationKey: String): Boolean {
         val metric = metricRepository.getMetricById(metricId) ?: return false
         val drawers = drawerDao.getLive()
-        val ownRoomUid = Filing.drawerUidOf(metric.config)
-            ?.let { RoomSyncSupport.cabinetOf(it, drawers)?.roomUid }
+        val ownRoomUid = recordRoomUidOf(metric, drawers)
         var roomId: Long? = null
         var drawerUid: String? = null
         var superRoom = false

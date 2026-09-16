@@ -34,6 +34,11 @@ interface AnnotationDao {
     @Query("SELECT * FROM annotations")
     suspend fun getAllForBackup(): List<AnnotationEntity>
 
+    /** Rows stamped after [stamp] — edits AND tombstones (a delete restamps).
+     *  The quick push's query: what changed, never the whole table. */
+    @Query("SELECT * FROM annotations WHERE updatedAt > :stamp")
+    suspend fun newerThan(stamp: Long): List<AnnotationEntity>
+
     /**
      * Upsert semantics for the one-annotation-per-entry rule. Blank [text]
      * soft-deletes (the trace stays); non-blank text on a tombstoned row

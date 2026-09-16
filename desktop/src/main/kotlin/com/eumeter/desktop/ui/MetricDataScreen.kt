@@ -1,8 +1,7 @@
 package com.eumeter.desktop.ui
 
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -11,12 +10,20 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -27,8 +34,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.eumeter.desktop.model.T
 import com.eumeter.desktop.model.formatAt
@@ -37,33 +44,42 @@ import com.eumeter.desktop.model.metricLabel
 import com.eumeter.desktop.model.strOrNull
 import com.eumeter.desktop.store.DesktopStore
 import com.eumeter.ui.data.DataAgg
-import com.eumeter.ui.data.DataBucket
 import com.eumeter.ui.data.DataGrouping
-import com.eumeter.ui.data.aggregate
-import com.eumeter.ui.data.buildBuckets
-import com.eumeter.ui.data.formatMetricValue
-import com.eumeter.ui.data.isDurationLike
 import com.eumeter.ui.data.MetricDataView
+import com.eumeter.ui.data.buildBuckets
 import com.eumeter.ui.data.dataViewFor
+import com.eumeter.ui.data.formatDurationSecs
+import com.eumeter.ui.data.formatMetricValue
 import com.eumeter.ui.data.goalInfoOf
+import com.eumeter.ui.data.isDurationLike
 import com.eumeter.ui.data.periodInfoOf
-import com.eumeter.ui.data.summarise
+import com.eumeter.ui.model.PanelEntry
 import com.eumeter.ui.model.PanelInputType
-import com.eumeter.ui.util.completeColor
+import org.json.JSONObject
 
 /**
- * One metric's history: the shape of it, not just the list.
+ * One metric's history — THE PHONE'S MetricDataScreen, ported line for
+ * line (app/.../screens/data/MetricDataScreen.kt).
  *
- * The bucketing, aggregation and formatting are :ui-core's, so a chart here
- * splits periods exactly where the reset engine does — a view that disagreed
- * with the metric's own boundaries would quietly misreport every total.
- *
- * The chart is drawn rather than charted. A bar per bucket is what this data
- * IS, and pulling in a charting library to draw rectangles would add a
- * dependency, a theme to fight, and a second idea of what a period means.
+ * The desktop had its own idea here: a strip of headline stats, a chart, and
+ * a list of COUNTS PER PERIOD where the phone lists the entries, all inside
+ * a column that could not scroll, with the grouping chips squeezed until "By
+ * month" stood on end (Jim: unusable, and not what the phone shows). Every
+ * one of those was an invention. This is the phone's page: one scrolling
+ * column — header, range, grouping and aggregation chips, the shared per-type
+ * view, then the ENTRIES NEWEST FIRST with timestamp, value, note, annotation,
+ * tags, and edit / delete on every row. Only the data source differs: rows
+ * from the record folder instead of Room.
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun MetricDataScreen(store: DesktopStore, metricUid: String, onBack: () -> Unit) {
+fun MetricDataScreen(
+    store: DesktopStore,
+    metricUid: String,
+    onBack: () -> Unit,
+    /** The Log, narrowed to this metric — the phone's "Timeline" button. */
+    onOpenTimeline: (metricUid: String) -> Unit = {},
+) {
     val revision by store.revision.collectAsState()
 
     val metricRow = remember(revision, metricUid) {
@@ -81,329 +97,426 @@ fun MetricDataScreen(store: DesktopStore, metricUid: String, onBack: () -> Unit)
         runCatching { PanelInputType.valueOf(metricRow.optString("inputType")) }
             .getOrDefault(PanelInputType.NUMERIC)
     }
-    val duration = isDurationLike(type)
-    val accent = remember(metricRow) {
-        com.eumeter.ui.util.parseColorOrNull(metricRow.strOrNull("completeColorHex"))
-            ?: com.eumeter.ui.theme.AmberGlow
+    val cfg = remember(metricRow) {
+        runCatching { JSONObject(metricRow.optString("config").ifBlank { "{}" }) }.getOrDefault(JSONObject())
     }
+    val isNumeric = type == PanelInputType.NUMERIC || type == PanelInputType.INTEGER || type == PanelInputType.DURATION
+    val isAlarm = type == PanelInputType.ALARM
+    val isBool = type == PanelInputType.BOOLEAN
+    val isTextual = type == PanelInputType.STRING || type == PanelInputType.MULTIPLE_CHOICE
+    val isNote = type.isNoteLike
+    val duration = remember(type) { isDurationLike(type) }
+    val unit = metricRow.strOrNull("unit")
 
-    // Every entry, resets and summaries excluded: this is what the user did.
-    val entries = remember(revision, metricUid) {
-        store.entriesOf(metricUid ?: "")
-            .filter { !it.optBoolean("isReset") && !it.optBoolean("isSummary") }
-            .map { row ->
-                com.eumeter.ui.model.PanelEntry(
-                    metricId = metricRow.optLong("id"),
-                    timestamp = row.optLong("timestamp"),
-                    valueNumeric = row.opt("valueNumeric")?.takeIf { !row.isNull("valueNumeric") }
-                        ?.let { (it as? Number)?.toDouble() },
-                    valueInt = row.opt("valueInt")?.takeIf { !row.isNull("valueInt") }
-                        ?.let { (it as? Number)?.toLong() },
-                    valueBool = row.opt("valueBool")?.takeIf { !row.isNull("valueBool") } as? Boolean,
-                    valueText = row.strOrNull("valueText"),
-                    tzOffsetMin = row.opt("tzOffsetMin")?.takeIf { !row.isNull("tzOffsetMin") }
-                        ?.let { (it as? Number)?.toInt() },
-                )
-            }
-            .sortedBy { it.timestamp }
+    // The phone's view model, inlined: entries newest first (resets and
+    // summaries are machinery, not data), the reset rows kept aside for the
+    // standing-note final-state walk, annotations by entry id.
+    val allRows = remember(revision, metricUid) { store.entriesOf(metricUid) }
+    val entries = remember(allRows) {
+        allRows.filter { !it.optBoolean("isReset") && !it.optBoolean("isSummary") }
+            .sortedByDescending { it.optLong("timestamp") }
     }
+    val resetRows = remember(allRows) { allRows.filter { it.optBoolean("isReset") } }
+    val annotations = remember(revision) {
+        store.rows(T.ANNOTATIONS)
+            .filter { it.isLive && it.optString("entryKind") == "METRIC_ENTRY" }
+            .associateBy { it.optLong("entryId") }
+    }
+    val panelEntries = remember(entries, metricRow) { entries.map { it.toPanelEntry(metricRow.optLong("id")) } }
 
-    val period = remember(metricRow) { periodInfoOf(metricRow.strOrNull("config")) }
-    // The metric's semantics decide what its history IS — the phone's rule:
-    // an event's entries are increments (bucket them), a state's value holds
-    // until changed (show the series).
-    val isEvent = remember(metricRow) {
-        com.eumeter.ui.model.effectiveEntrySemantics(
-            runCatching { org.json.JSONObject(metricRow.optString("config").ifBlank { "{}" }) }
-                .getOrDefault(org.json.JSONObject()),
-            type,
-        ) == "event"
-    }
+    val semantics = remember(cfg, type) { com.eumeter.ui.model.effectiveEntrySemantics(cfg, type) }
+    val resetMode = remember(cfg, type) { com.eumeter.ui.model.effectiveResetMode(cfg, type) }
+    val isEvent = semantics == "event"
+    val periodInfo = remember(metricRow, resetMode) { periodInfoOf(metricRow.strOrNull("config"), resetMode) }
     val goal = remember(metricRow) { goalInfoOf(metricRow.strOrNull("config")) }
+    // Default view = the metric's own shape: events bucket by their EXACT
+    // period; states show the raw series. The choice is always the user's.
     var grouping by remember(metricUid) {
         mutableStateOf(
             when {
                 !isEvent -> DataGrouping.RAW
-                period.hasPeriod -> DataGrouping.PERIOD
+                periodInfo.hasPeriod -> DataGrouping.PERIOD
                 else -> DataGrouping.DAY
             },
         )
     }
-    var agg by remember(metricUid) {
-        mutableStateOf(if (isEvent) DataAgg.SUM else DataAgg.AVG)
-    }
-    val buckets = remember(entries, grouping, period) {
-        buildBuckets(entries, grouping, period = period)
-    }
-    val summary = remember(entries) { summarise(entries) }
+    var agg by remember(metricUid) { mutableStateOf(if (isEvent) DataAgg.SUM else DataAgg.AVG) }
+    // Day-change time and week start: the RECORD's calendar (RecordSettings),
+    // the same values the phone buckets by — set on either device, read here.
+    val dayOffsetMs = remember(revision) { com.eumeter.desktop.store.RecordSettings.dayOffsetMs(store) }
+    val weekStartDay = remember(revision) { com.eumeter.desktop.store.RecordSettings.weekStartCalendar(store) }
 
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
+    var editing by remember { mutableStateOf<JSONObject?>(null) }
+    var confirmDelete by remember { mutableStateOf<JSONObject?>(null) }
+    editing?.let { row ->
+        EditStoredRowDialog(
+            store = store, table = T.ENTRIES, uid = row.optString("uid"),
+            title = metricRow.metricLabel(),
+            initialText = row.strOrNull("note") ?: "",
+            initialTags = row.strOrNull("tags") ?: "",
+            onClose = { editing = null },
+        )
+    }
+    confirmDelete?.let { row ->
+        AlertDialog(
+            onDismissRequest = { confirmDelete = null },
+            title = { Text("Delete entry?") },
+            text = {
+                Text(
+                    (if (row.optLong("editLockedAt", 0L) > 0L) "This entry is edit-locked. " else "") +
+                        "Deleting marks, never erases — the row stays in your record as deleted.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { store.tombstone(T.ENTRIES, row.optString("uid")); confirmDelete = null }) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Cancel") } },
+        )
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp),
+    ) {
+        // ── Header ────────────────────────────────────────────────────────
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack, modifier = Modifier.handCursor()) { Text("← Metrics") }
-            Spacer(Modifier.width(8.dp))
-            Text(metricRow.metricLabel(), style = MaterialTheme.typography.titleMedium)
+            IconButton(onClick = onBack, modifier = Modifier.handCursor()) {
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = metricRow.metricLabel(),
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                Text(
+                    text = buildString {
+                        append(typeDisplayName(type))
+                        unit?.takeIf { it.isNotBlank() }?.let { append(" · $it") }
+                        append(" · ${entries.size} ${if (entries.size == 1) "entry" else "entries"}")
+                        goal?.let { append(" · goal ${it.summary}") }
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            TextButton(onClick = { onOpenTimeline(metricUid) }, modifier = Modifier.handCursor()) { Text("Timeline") }
+        }
+        entries.takeIf { it.isNotEmpty() }?.let { list ->
+            Text(
+                text = formatAt(list.last().optLong("timestamp"), null, "MMM d, yyyy") +
+                    "  →  " + formatAt(list.first().optLong("timestamp"), null, "MMM d, yyyy"),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 48.dp),
+            )
         }
         Spacer(Modifier.height(10.dp))
 
         if (entries.isEmpty()) {
-            EmptyHint("Nothing recorded for this metric yet.")
+            Text(
+                text = "Nothing logged yet. Every entry lands here, in the timeline, and in your backup.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             return@Column
         }
 
-        // Headline figures first: the summary is what most visits are for.
-        StatStrip(summary, duration, type, metricRow.strOrNull("unit"))
-        Spacer(Modifier.height(12.dp))
-
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            DataGrouping.entries.forEach { g ->
-                // "By period" is only offered when the metric HAS periods —
-                // otherwise it would silently mean the same as "by day".
-                if (g == DataGrouping.PERIOD && !period.hasPeriod) return@forEach
-                FilterChip(
-                    selected = grouping == g,
-                    onClick = { grouping = g },
-                    label = { Text(g.label) },
-                    modifier = Modifier.handCursor(),
+        // ── View choice: how to slice the data. FlowRow, so the chips wrap
+        // on a narrow window instead of being squeezed until they stand on
+        // end — the phone's Row has the width of a phone to fill.
+        if (!isNote) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                DataGrouping.entries
+                    .filter { it != DataGrouping.PERIOD || periodInfo.hasPeriod }
+                    .forEach { g ->
+                        FilterChip(
+                            selected = grouping == g,
+                            onClick = { grouping = g },
+                            label = { Text(g.label) },
+                            modifier = Modifier.handCursor(),
+                        )
+                    }
+            }
+            // Custom timing is never opaque: say exactly how periods split.
+            if (grouping == DataGrouping.PERIOD) {
+                periodInfo.describe()?.let {
+                    Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            } else if (grouping != DataGrouping.RAW) {
+                Text(
+                    text = "global calendar — same day/week boundaries as every other metric",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-        }
-        period.describe()?.takeIf { grouping == DataGrouping.PERIOD }?.let {
-            Spacer(Modifier.height(4.dp))
-            Text(it, style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Spacer(Modifier.height(8.dp))
-
-        // Aggregation only means something when there are numbers to combine
-        // AND we are bucketing at all.
-        val numeric = buckets.any { it.values.isNotEmpty() }
-        if (numeric && grouping != DataGrouping.RAW) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                DataAgg.entries.forEach { a ->
-                    FilterChip(
-                        selected = agg == a,
-                        onClick = { agg = a },
-                        label = { Text(a.label) },
-                        modifier = Modifier.handCursor(),
-                    )
+            if (isNumeric && grouping != DataGrouping.RAW) {
+                Spacer(Modifier.height(4.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    DataAgg.entries.forEach { a ->
+                        FilterChip(
+                            selected = agg == a,
+                            onClick = { agg = a },
+                            label = { Text(a.label) },
+                            modifier = Modifier.handCursor(),
+                        )
+                    }
                 }
             }
             Spacer(Modifier.height(10.dp))
         }
 
-        // The per-type views, shared with the phone (:ui-core
-        // MetricDataViews.kt) so a metric's history reads the same on both.
+        val buckets = remember(panelEntries, grouping, dayOffsetMs, weekStartDay, periodInfo) {
+            buildBuckets(panelEntries, grouping, dayOffsetMs, weekStartDay, periodInfo)
+        }
+        // The per-type views live in :ui-core (MetricDataViews.kt) so the
+        // phone and the desktop show the SAME reading of the same history.
         MetricDataView(
             view = dataViewFor(
-                isAlarm = type == PanelInputType.ALARM,
-                isNumeric = type == PanelInputType.NUMERIC ||
-                    type == PanelInputType.INTEGER || type == PanelInputType.DURATION,
-                isBool = type == PanelInputType.BOOLEAN,
-                isTextual = type == PanelInputType.STRING ||
-                    type == PanelInputType.MULTIPLE_CHOICE,
-                grouping = grouping,
-                isEvent = isEvent,
+                isAlarm = isAlarm, isNumeric = isNumeric, isBool = isBool,
+                isTextual = isTextual, grouping = grouping, isEvent = isEvent,
             ),
-            entries = entries,
+            entries = panelEntries,
             buckets = buckets,
             agg = agg,
             goal = goal,
-            unit = metricRow.strOrNull("unit"),
+            unit = unit,
             duration = duration,
         )
 
-        if (grouping == DataGrouping.RAW) {
-            Spacer(Modifier.height(12.dp))
-            RawEntries(entries, duration, type)
-        } else {
-            Spacer(Modifier.height(10.dp))
-            BucketList(buckets, agg, numeric, duration)
+        Spacer(Modifier.height(14.dp))
+        HorizontalDivider()
+        Spacer(Modifier.height(8.dp))
+
+        // ── Standing notes: Final states vs All edits ─────────────────────
+        var noteFinalOnly by remember(metricUid) { mutableStateOf(isNote) }
+        if (isNote) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(
+                    selected = noteFinalOnly, onClick = { noteFinalOnly = true },
+                    label = { Text("Final states") }, modifier = Modifier.handCursor(),
+                )
+                FilterChip(
+                    selected = !noteFinalOnly, onClick = { noteFinalOnly = false },
+                    label = { Text("All edits") }, modifier = Modifier.handCursor(),
+                )
+            }
+            Spacer(Modifier.height(6.dp))
         }
-    }
-}
+        Text(
+            text = when {
+                isNote && noteFinalOnly -> "Entries — one final state per period, newest first"
+                isNote -> "Versions — every save, newest first"
+                else -> "Entries — newest first"
+            },
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(Modifier.height(4.dp))
 
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-@Composable
-private fun StatStrip(
-    summary: com.eumeter.ui.data.DataSummary,
-    duration: Boolean,
-    type: PanelInputType,
-    unit: String?,
-) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Stat("Entries", summary.entryCount.toString())
-        if (type == PanelInputType.BOOLEAN) {
-            Stat("Yes", summary.yesCount.toString())
-            Stat("No", (summary.entryCount - summary.yesCount).toString())
-        }
-        summary.total?.let { Stat("Total", formatMetricValue(it, duration) + unitSuffix(unit, duration)) }
-        summary.average?.let { Stat("Average", formatMetricValue(it, duration) + unitSuffix(unit, duration)) }
-        summary.min?.let { Stat("Lowest", formatMetricValue(it, duration) + unitSuffix(unit, duration)) }
-        summary.max?.let { Stat("Highest", formatMetricValue(it, duration) + unitSuffix(unit, duration)) }
-        summary.firstAt?.let { Stat("Since", formatAt(it, null, "yyyy-MM-dd")) }
-    }
-}
+        // Final states: walk oldest→newest; each reset closes a period at the
+        // LAST prior save; the newest non-reset tail is the current entry.
+        val noteFinals: List<Pair<JSONObject, String>> = if (isNote && noteFinalOnly) {
+            val anchor2 = cfg.optString("periodResetAnchor", "").ifBlank { null }
+            val rollingMs2 = cfg.optDouble("periodHours", Double.NaN)
+                .takeIf { !it.isNaN() }?.let { (it * 3_600_000.0).toLong() }
+            val ordered = (entries + resetRows).filter { !it.optBoolean("isSummary") }.sortedBy { it.optLong("timestamp") }
+            buildList {
+                var lastEntry: JSONObject? = null
+                for (e in ordered) {
+                    if (e.optBoolean("isReset")) {
+                        lastEntry?.takeIf { !it.strOrNull("valueText").isNullOrBlank() }?.let { fin ->
+                            add(fin to com.eumeter.ui.time.periodLabelFor(anchor2, rollingMs2, e.optLong("timestamp")))
+                        }
+                        lastEntry = null
+                    } else lastEntry = e
+                }
+                lastEntry?.takeIf { !it.strOrNull("valueText").isNullOrBlank() }?.let { add(it to "current") }
+            }.asReversed()
+        } else emptyList()
 
-private fun unitSuffix(unit: String?, duration: Boolean): String =
-    if (duration || unit.isNullOrBlank()) "" else " $unit"
-
-@Composable
-private fun Stat(label: String, value: String) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        shape = RoundedCornerShape(8.dp),
-    ) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Text(label, style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(value, style = MaterialTheme.typography.bodyLarge)
-        }
-    }
-}
-
-/**
- * A bar per bucket.
- *
- * Bars are drawn from a shared maximum so their HEIGHTS are comparable — the
- * one thing a chart of this kind has to get right. A bucket with no numeric
- * value still gets a slot, so gaps in the record read as gaps rather than
- * being silently closed up.
- */
-@Composable
-private fun BucketChart(
-    buckets: List<DataBucket>,
-    agg: DataAgg,
-    numeric: Boolean,
-    accent: Color,
-    duration: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    if (buckets.isEmpty()) {
-        EmptyHint("Nothing in this range.")
-        return
-    }
-    val values = buckets.map { b ->
-        if (numeric) aggregate(b, agg) else b.count.toDouble()
-    }
-    val top = values.filterNotNull().maxOrNull()?.takeIf { it > 0.0 } ?: 1.0
-    val grid = MaterialTheme.colorScheme.outlineVariant
-
-    Column(modifier) {
-        Canvas(Modifier.fillMaxWidth().weight(1f)) {
-            val n = buckets.size
-            val slot = size.width / n
-            val barWidth = (slot * 0.7f).coerceAtMost(48f)
-            // A faint baseline, so a chart of small values still reads as
-            // sitting on something rather than floating.
-            drawLine(
-                color = grid,
-                start = Offset(0f, size.height),
-                end = Offset(size.width, size.height),
-                strokeWidth = 1f,
+        val shown = if (isNote && noteFinalOnly) noteFinals.map { it.first }.take(300) else entries.take(300)
+        val noteLabels = noteFinals.associate { it.first.optString("uid") to it.second }
+        shown.forEachIndexed { entryIdx, e ->
+            if (entryIdx > 0) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+            }
+            if (isNote && noteFinalOnly) {
+                Text(
+                    text = noteLabels[e.optString("uid")].orEmpty() +
+                        (e.strOrNull("note")?.takeIf { it.isNotBlank() }?.let { "  ·  $it" } ?: ""),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            EntryRow(
+                type = type, duration = duration, e = e,
+                annotation = annotations[e.optLong("id")]?.optString("text"),
+                onEdit = { editing = e },
+                onDelete = { confirmDelete = e },
             )
-            values.forEachIndexed { i, v ->
-                val value = v ?: return@forEachIndexed
-                val h = (value / top * size.height).toFloat().coerceIn(0f, size.height)
-                val x = i * slot + (slot - barWidth) / 2f
-                drawRect(
-                    color = accent,
-                    topLeft = Offset(x, size.height - h),
-                    size = androidx.compose.ui.geometry.Size(barWidth, h),
+        }
+        if (entries.size > 300) {
+            Text(
+                text = "Showing the latest 300 of ${entries.size} — the timeline and your backup hold everything.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 8.dp),
+            )
+        }
+        Spacer(Modifier.height(48.dp))
+    }
+}
+
+/** The phone's Metric.InputType.displayName, for the header line. */
+private fun typeDisplayName(type: PanelInputType): String = when (type) {
+    PanelInputType.BOOLEAN -> "Yes / No"
+    PanelInputType.NUMERIC -> "Number"
+    PanelInputType.INTEGER -> "Number"
+    PanelInputType.STRING -> "Text Entry"
+    PanelInputType.MULTIPLE_CHOICE -> "Multiple Choice"
+    PanelInputType.SURVEY -> "Survey"
+    PanelInputType.SPACER -> "Spacer"
+    PanelInputType.NOTE -> "Standing Note"
+    PanelInputType.TODO -> "To-do list"
+    PanelInputType.ROOM -> "Room"
+    PanelInputType.DURATION -> "Duration"
+    PanelInputType.ALARM -> "Alarm"
+    PanelInputType.REMINDER -> "Reminder"
+}
+
+private fun JSONObject.toPanelEntry(metricId: Long) = PanelEntry(
+    id = optLong("id"),
+    metricId = metricId,
+    timestamp = optLong("timestamp"),
+    valueNumeric = opt("valueNumeric")?.takeIf { !isNull("valueNumeric") }?.let { (it as? Number)?.toDouble() },
+    valueInt = opt("valueInt")?.takeIf { !isNull("valueInt") }?.let { (it as? Number)?.toLong() },
+    valueBool = opt("valueBool")?.takeIf { !isNull("valueBool") } as? Boolean,
+    valueText = strOrNull("valueText"),
+    note = strOrNull("note"),
+    isBackfill = optBoolean("isBackfill"),
+    tags = strOrNull("tags"),
+    tzOffsetMin = opt("tzOffsetMin")?.takeIf { !isNull("tzOffsetMin") }?.let { (it as? Number)?.toInt() },
+)
+
+// ── Entry rows — the phone's EntryRow ─────────────────────────────────────────
+
+@Composable
+private fun EntryRow(
+    type: PanelInputType,
+    duration: Boolean,
+    e: JSONObject,
+    annotation: String?,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val isNote = type.isNoteLike
+    val isAlarmRow = type == PanelInputType.ALARM
+    var expanded by remember(e.optString("uid")) { mutableStateOf(false) }
+    val valueNumeric = e.opt("valueNumeric")?.takeIf { !e.isNull("valueNumeric") }?.let { (it as? Number)?.toDouble() }
+    val valueInt = e.opt("valueInt")?.takeIf { !e.isNull("valueInt") }?.let { (it as? Number)?.toLong() }
+    val valueBool = e.opt("valueBool")?.takeIf { !e.isNull("valueBool") } as? Boolean
+    val valueText = e.strOrNull("valueText")
+    val value = when {
+        isAlarmRow -> when {
+            valueText == "missed" -> "missed"
+            valueInt != null -> "off after " + formatDurationSecs(valueInt)
+            else -> valueText.orEmpty()
+        }
+        valueNumeric != null -> formatMetricValue(valueNumeric, duration)
+        valueInt != null -> if (duration) formatDurationSecs(valueInt) else valueInt.toString()
+        valueBool != null -> if (valueBool) "yes" else "no"
+        else -> valueText.orEmpty()
+    }
+    val locked = e.optLong("editLockedAt", 0L) > 0L
+    val editable = !isAlarmRow
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .let { if (isNote) it.clickable { expanded = !expanded } else it }
+            .padding(vertical = 6.dp),
+    ) {
+        Row(verticalAlignment = Alignment.Top) {
+            // Rendered at the RECORDED offset — the wall-clock the user lived.
+            // Click the timestamp to edit the entry (lock-aware). Entries from
+            // a different zone say so: "Jul 12, 14:30 (+09:00)".
+            val tzOffsetMin = e.opt("tzOffsetMin")?.takeIf { !e.isNull("tzOffsetMin") }?.let { (it as? Number)?.toInt() }
+            val ts = e.optLong("timestamp")
+            Text(
+                modifier = Modifier
+                    .let { if (editable) it.clickable { onEdit() }.handCursor() else it }
+                    .padding(end = 12.dp, top = 2.dp),
+                text = run {
+                    val base = formatAt(ts, tzOffsetMin, "MMM d, HH:mm")
+                    val here = java.time.ZonedDateTime.now().offset.totalSeconds / 60
+                    if (tzOffsetMin != null && tzOffsetMin != here) "$base (${zoneShortLabel(e.strOrNull("tzId"), tzOffsetMin)})" else base
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = if (editable) MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = value.ifBlank { "—" },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = if (isNote && !expanded) 2 else Int.MAX_VALUE,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                e.strOrNull("note")?.takeIf { it.isNotBlank() }?.let {
+                    Text("“$it”", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                annotation?.takeIf { it.isNotBlank() }?.let {
+                    Text("✎ $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                }
+                e.strOrNull("tags")?.takeIf { it.isNotBlank() }?.let { t ->
+                    Text(
+                        text = t.split(" ").filter { it.isNotBlank() }.joinToString(" ") { "#$it" },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.75f),
+                    )
+                }
+                if (e.optBoolean("isBackfill")) {
+                    Text("added later", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
+                }
+            }
+            // The edit affordance is a BUTTON, not an easter egg: every entry
+            // row carries it, lock icon when the entry is edit-locked.
+            if (editable) {
+                IconButton(onClick = onEdit, modifier = Modifier.size(34.dp).handCursor()) {
+                    Icon(
+                        imageVector = if (locked) Icons.Outlined.Lock else Icons.Outlined.Edit,
+                        contentDescription = "Edit entry",
+                        tint = if (locked) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(17.dp),
+                    )
+                }
+            }
+            IconButton(onClick = onDelete, modifier = Modifier.size(34.dp).handCursor()) {
+                Icon(
+                    imageVector = Icons.Outlined.Delete,
+                    contentDescription = "Delete entry",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(17.dp),
                 )
             }
         }
-        Spacer(Modifier.height(4.dp))
-        Row(Modifier.fillMaxWidth()) {
-            // Only the ends are labelled: a label per bar becomes unreadable
-            // the moment there are more than a handful.
-            Text(buckets.first().label, style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.weight(1f))
-            Text(
-                "max ${formatMetricValue(top, duration)}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.weight(1f))
-            if (buckets.size > 1) {
-                Text(buckets.last().label, style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
     }
 }
 
-@Composable
-private fun BucketList(
-    buckets: List<DataBucket>,
-    agg: DataAgg,
-    numeric: Boolean,
-    duration: Boolean,
-) {
-    ScrollableList(Modifier.fillMaxSize()) {
-        items(buckets.reversed()) { b ->
-            Surface(
-                color = MaterialTheme.colorScheme.surface,
-                shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-            ) {
-                Row(
-                    Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(b.label, style = MaterialTheme.typography.bodyMedium)
-                    Spacer(Modifier.weight(1f))
-                    val shown = if (numeric) {
-                        aggregate(b, agg)?.let { formatMetricValue(it, duration) } ?: "—"
-                    } else {
-                        b.count.toString()
-                    }
-                    Text(shown, style = MaterialTheme.typography.bodyMedium)
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        "${b.count} ${if (b.count == 1) "entry" else "entries"}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
+/** "JST" when the zone is known, else the offset "+09:00" — never a guess. */
+private fun zoneShortLabel(tzId: String?, tzOffsetMin: Int): String {
+    tzId?.let { id ->
+        runCatching {
+            java.time.ZoneId.of(id).getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault())
+        }.getOrNull()?.takeIf { it.isNotBlank() && !it.startsWith("GMT") }?.let { return it }
     }
-}
-
-@Composable
-private fun RawEntries(
-    entries: List<com.eumeter.ui.model.PanelEntry>,
-    duration: Boolean,
-    type: PanelInputType,
-) {
-    ScrollableList(Modifier.fillMaxSize()) {
-        items(entries.reversed()) { e ->
-            Surface(
-                color = MaterialTheme.colorScheme.surface,
-                shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-            ) {
-                Row(
-                    Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        formatAt(e.timestamp, e.tzOffsetMin),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.weight(1f))
-                    val shown = when {
-                        e.valueBool != null -> if (e.valueBool == true) "yes" else "no"
-                        e.valueNumeric != null -> formatMetricValue(e.valueNumeric!!, duration)
-                        e.valueInt != null -> formatMetricValue(e.valueInt!!.toDouble(), duration)
-                        !e.valueText.isNullOrBlank() -> e.valueText!!
-                        else -> "—"
-                    }
-                    Text(shown, style = MaterialTheme.typography.bodyMedium)
-                }
-            }
-        }
-    }
+    val sign = if (tzOffsetMin < 0) "-" else "+"
+    val a = kotlin.math.abs(tzOffsetMin)
+    return "%s%02d:%02d".format(sign, a / 60, a % 60)
 }

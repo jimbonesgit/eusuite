@@ -184,7 +184,8 @@ object Prefs {
      *  and rooms alike — the phone's "Keep panel layout and colours in
      *  step" switch. The per-writer follow below is the older, narrower
      *  form and still works. */
-    fun followLayouts(): Boolean = load().getProperty("followLayouts") == "true"
+    /** ON unless turned off (Jim, 2026-09-15): appearance follows wherever the change came from. */
+    fun followLayouts(): Boolean = load().getProperty("followLayouts") != "false"
     fun setFollowLayouts(on: Boolean) {
         val p = load()
         p.setProperty("followLayouts", on.toString())
@@ -290,6 +291,47 @@ object Prefs {
     /** Does the Save button also go back to where you were? Off by
      *  default — the phone always does; some desktop users want it, not
      *  all (Jim), so it is a switch in Settings. */
+    // ── Filing: home is the top of the tree (FILING_CABINET_SPEC.md §16) ──
+
+    /** The one-time lift of a legacy default cabinet's root notes to home, per record ("home" or a room uid). */
+    fun cabinetHomeTransitionDone(recordKey: String): Boolean =
+        load().getProperty("cabinetHomeTransition.$recordKey") == "true"
+
+    fun markCabinetHomeTransitionDone(recordKey: String) {
+        val p = load()
+        p.setProperty("cabinetHomeTransition.$recordKey", "true")
+        store(p)
+    }
+
+    /** Where a loose note starts in the general record: a FilingKeys key ("unsorted" default). */
+    fun newNotesGoTo(): String =
+        load().getProperty("newNotesGoTo")?.takeIf { it.isNotBlank() } ?: com.eumeter.ui.cabinet.FilingKeys.UNSORTED
+
+    fun setNewNotesGoTo(key: String) {
+        val p = load()
+        p.setProperty("newNotesGoTo", key)
+        store(p)
+    }
+
+    /** JSON ledger of File-in destination key → when last used here. */
+    fun filingRecents(): String? = load().getProperty("filingRecents")
+
+    fun markFiledTo(key: String) {
+        val p = load()
+        p.setProperty("filingRecents", com.eumeter.ui.cabinet.FilingRecents.withUsed(p.getProperty("filingRecents"), key))
+        store(p)
+    }
+
+    /** The app's accent colour (Settings › Appearance); null = the standard amber. */
+    fun themeColorHex(): String? = load().getProperty("themeColorHex")?.takeIf { it.isNotBlank() }
+
+    fun setThemeColorHex(hex: String?) {
+        val p = load()
+        if (hex.isNullOrBlank()) p.remove("themeColorHex") else p.setProperty("themeColorHex", hex)
+        store(p)
+        com.eumeter.desktop.ui.ThemeAccent.hex = hex?.takeIf { it.isNotBlank() }
+    }
+
     fun saveReturnsBack(): Boolean = load().getProperty("saveReturnsBack") == "true"
     fun setSaveReturnsBack(on: Boolean) {
         val p = load()
@@ -375,6 +417,19 @@ object Prefs {
     fun setDayChangeTime(time: String) {
         val p = load()
         p.setProperty("dayChangeTime", time)
+        store(p)
+    }
+
+    // ── Week start ("MON".."SUN") — the phone's setting. Like dayChangeTime,
+    // this is the DEVICE MIRROR of the record-wide value (RecordSettings):
+    // read when the record is not at hand, written whenever the record's
+    // row is applied or changed here.
+    fun weekStartDay(): String =
+        load().getProperty("weekStartDay")?.takeIf { it in RecordSettings.WEEK_DAYS } ?: "MON"
+
+    fun setWeekStartDay(day: String) {
+        val p = load()
+        p.setProperty("weekStartDay", day)
         store(p)
     }
 

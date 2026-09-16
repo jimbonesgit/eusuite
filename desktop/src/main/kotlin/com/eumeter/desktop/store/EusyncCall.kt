@@ -274,6 +274,32 @@ object EusyncCall {
         }
     }
 
+    /** THE RECORD ALONE — the home header's arrow. Rooms have their own
+     *  arrow in their banner (requestRoomSync). */
+    fun requestRecordSync(thorough: Boolean, launch: Boolean = true): Boolean =
+        requestLine((if (thorough) "sync-record-full" else "sync-record") + "\n", launch)
+
+    private fun requestLine(line: String, launch: Boolean): Boolean {
+        fun sendIt(): Boolean = runCatching {
+            connect().use { sock -> sock.getOutputStream().apply { write(line.toByteArray()); flush() } }
+            true
+        }.getOrDefault(false)
+        if (sendIt()) return true
+        if (!launch || !installed()) return false
+        if (!launching.compareAndSet(false, true)) return false
+        try {
+            recoverWedged()
+            if (!launch(hidden = true)) return false
+            repeat(20) {
+                Thread.sleep(250)
+                if (sendIt()) return true
+            }
+            return false
+        } finally {
+            launching.set(false)
+        }
+    }
+
     fun requestSync(thorough: Boolean, launch: Boolean = true): Boolean {
         if (send(thorough)) return true
         if (!launch) return false

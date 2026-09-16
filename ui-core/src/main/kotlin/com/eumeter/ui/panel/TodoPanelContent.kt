@@ -138,7 +138,10 @@ fun TodoPanelContent(
                         color = contentColor.copy(alpha = 0.6f),
                     )
                 }
-                rows.forEach { row ->
+                // Rendered rows are capped like a note tile's preview lines
+                // (see PREVIEW_MAX_LINES): every row is a node whether or not
+                // the tile shows it. Progress above still counts every task.
+                rows.take(PREVIEW_MAX_LINES).forEach { row ->
                     when (row) {
                         is TodoHeadingRow -> Text(
                             text       = row.text,

@@ -38,6 +38,8 @@ class RoomSync(
         /** How often every room is walked in full regardless of the cheap
          *  check — the foolproof backstop behind the fast path. */
         const val FULL_WALK_EVERY_MS = 24 * 60 * 60_000L
+        /** No full walk is re-attempted sooner than this after the last attempt (see EusyncStore.lastWalkAttemptAt). */
+        const val WALK_RETRY_MS = 6 * 60 * 60_000L
     }
 
     fun sync(
@@ -79,6 +81,11 @@ class RoomSync(
          * next periodic pass reconciles properly.
          */
         escalate: Boolean = true,
+        /** ONE SUBTREE of this mirror (`rooms/Gym`): a room that is a folder
+         *  inside the record gets its own buttons this way (MirrorSync.scope).
+         *  A scoped run is partial: it never records a whole-run signature
+         *  or a full-walk stamp. */
+        scope: String? = null,
     ): MirrorSync.Result {
         if (!LOCK.tryLock()) {
             if (waitIfBusy) {
@@ -133,7 +140,7 @@ class RoomSync(
             // that ends on the fast path finishes long before that and never
             // announces a carry it did not do.
             var lastPing = System.currentTimeMillis()
-            val result = syncLocked(room, thorough, changedPath, quick, escalate) { rawOp ->
+            val result = syncLocked(room, thorough, changedPath, quick, escalate, scope = scope) { rawOp ->
                 // THE SUBJECT FOLLOWS THE FILE. A record run carries every
                 // room folder under rooms/ too; while it is inside one the
                 // line is headed by that room ("Room “Gym” — pushing recent
@@ -253,6 +260,10 @@ class RoomSync(
      */
     @Volatile private var lastPreSizes: Map<String, Long>? = null
 
+    /** A walk may be (re)attempted for [room]: hand-pressed thorough runs always; otherwise not within WALK_RETRY_MS of the last attempt. */
+    private fun walkRetryOk(room: EusyncStore.Room): Boolean =
+        System.currentTimeMillis() - store.lastWalkAttemptAt(room.key) >= WALK_RETRY_MS
+
     private fun syncLocked(
         room: EusyncStore.Room,
         thorough: Boolean,
@@ -262,6 +273,7 @@ class RoomSync(
         /** A quick exchange declined and the periodic tick is escalating:
          *  the walk is the thing that settles it, so go straight there. */
         walkNow: Boolean = false,
+        scope: String? = null,
         onProgress: (String) -> Unit,
     ): MirrorSync.Result {
         require(room.mirrored) { "room has no local mirror" }
@@ -316,6 +328,7 @@ class RoomSync(
             namedPush = MirrorSync(
                 FixedRooms.tree(room, SafTree(context, root)), endpoint, onProgress,
                 onCheckpoint = { store.saveSyncState(room.key, it) },
+                scope = scope,
             ).syncOnePath(state, changedPath)
             if (namedPush != null) {
                 store.saveSyncState(room.key, state)
@@ -334,13 +347,13 @@ class RoomSync(
                 // quick must not quietly become that full run either (the
                 // same rule the quick block below states): say so, and the
                 // periodic pass escalates and reconciles on its own.
-                if (quick && !escalate) {
+                if (quick && !(escalate && walkRetryOk(room))) {
                     throw java.io.IOException(
                         "couldn't exchange quickly — the next full pass will catch up",
                     )
                 }
                 onProgress("that file needs a full check")
-                if (quick) return syncLocked(room, thorough, null, false, escalate, walkNow = true, onProgress = onProgress)
+                if (quick) return syncLocked(room, thorough, null, false, escalate, walkNow = true, scope = scope, onProgress = onProgress)
             }
         }
 
@@ -363,14 +376,16 @@ class RoomSync(
             // A surface with no agreements at all has never been walked:
             // nothing but the walk can bring its far side down.
             state.keys.any { it != MirrorSync.ROOT_SIG_KEY } &&
-            // The daily walk, when it is owed and the hour is right.
-            !(lastWalk != 0L && com.eumeter.eusync.core.WalkSchedule.due(lastWalk))
+            // The daily walk, when it is owed and the hour is right — and
+            // not retried every tick after a walk that failed (walkRetryOk).
+            !(lastWalk != 0L && com.eumeter.eusync.core.WalkSchedule.due(lastWalk) && walkRetryOk(room))
         var localCarry: MirrorSync.Result? = null
         if (ordinary) {
             onProgress("sending what changed on this device")
             localCarry = MirrorSync(
                 FixedRooms.tree(room, SafTree(context, root)), endpoint, onProgress,
                 onCheckpoint = { store.saveSyncState(room.key, it) },
+                scope = scope,
             ).pushLocalChanges(state)
             if (localCarry != null) store.saveSyncState(room.key, state)
         }
@@ -383,6 +398,7 @@ class RoomSync(
             val mirror = MirrorSync(
                 FixedRooms.tree(room, SafTree(context, root)), endpoint, onProgress,
                 onCheckpoint = { store.saveSyncState(room.key, it) },
+                scope = scope,
             )
             val me = store.writerId
             // Ours up first — a change you just made should leave before we
@@ -485,7 +501,14 @@ class RoomSync(
                     declined = (localCarry?.declined ?: 0) + (if (ownDeclined) 1 else 0),
                 )
             }
-            if (!escalate) {
+            // ESCALATION IS RATIONED. The periodic tick may escalate a
+            // declined exchange into the full walk — but a decline is
+            // sticky until a walk settles it, and a walk that dies partway
+            // settles nothing, so "escalate on every periodic tick" was a
+            // walk every fifteen minutes for as long as the journal stayed
+            // stuck. One attempt per WALK_RETRY_MS; the ticks between say
+            // so honestly instead.
+            if (!escalate || !walkRetryOk(room)) {
                 // A hand-pressed "Quick sync" (or eumeter's opportunistic
                 // poke) whose exchange declined must NOT silently become
                 // the most expensive run available — that was the button
@@ -504,6 +527,31 @@ class RoomSync(
         }
         // Hand back last run's signature: when nothing local changed and the
         // remote root looks the same, the whole recursive listing is skipped.
+        val priorSignature: String? = if (thorough) null else store.syncSignature(room.key)
+            ?.takeIf {
+                // Night-gated daily backstop (WalkSchedule): the full
+                // walk waits for the quiet hours — a quick sync must
+                // not queue behind a surprise afternoon reconciliation.
+                // Badly overdue still walks whatever the hour.
+                //
+                // lastFullWalkAt == 0 means NO WALK EVER RECORDED — and
+                // due(0) is "56 years overdue", which latched this gate
+                // open PERMANENTLY on any store that has a signature
+                // but no walk stamp (a restored store): every single
+                // pass walked fully until one completed. A signature
+                // with no stamp is trusted; the daily cadence resumes
+                // the moment a full walk stamps the clock.
+                //
+                // And a due walk that was ATTEMPTED within WALK_RETRY_MS
+                // and did not finish is not attempted again yet.
+                val lastWalk = store.lastFullWalkAt(room.key)
+                lastWalk == 0L ||
+                    !com.eumeter.eusync.core.WalkSchedule.due(lastWalk) ||
+                    !walkRetryOk(room)
+            }
+        // No fingerprint to hand back = this run WILL walk: stamp the attempt
+        // now, so a walk that dies partway is not asked for again next tick.
+        if (priorSignature == null) store.setLastWalkAttemptAt(room.key, System.currentTimeMillis())
         val result = MirrorSync(
             FixedRooms.tree(room, SafTree(context, root)), endpoint, onProgress,
             // Persist agreements AS THEY ARE MADE: a run that dies partway
@@ -511,6 +559,7 @@ class RoomSync(
             // the next run sees those files as never-seen and conflicts
             // with itself.
             onCheckpoint = { store.saveSyncState(room.key, it) },
+                scope = scope,
         ).sync(
             state,
             // Withhold the signature when a full walk is due: the cheap
@@ -528,29 +577,20 @@ class RoomSync(
             // listing plus only the files that actually moved. That is the
             // real fast path, and it applies to every run including this
             // one.
-            priorSignature = if (thorough) null else store.syncSignature(room.key)
-                ?.takeIf {
-                    // Night-gated daily backstop (WalkSchedule): the full
-                    // walk waits for the quiet hours — a quick sync must
-                    // not queue behind a surprise afternoon reconciliation.
-                    // Badly overdue still walks whatever the hour.
-                    //
-                    // lastFullWalkAt == 0 means NO WALK EVER RECORDED — and
-                    // due(0) is "56 years overdue", which latched this gate
-                    // open PERMANENTLY on any store that has a signature
-                    // but no walk stamp (a restored store): every single
-                    // pass walked fully until one completed. A signature
-                    // with no stamp is trusted; the daily cadence resumes
-                    // the moment a full walk stamps the clock.
-                    val lastWalk = store.lastFullWalkAt(room.key)
-                    lastWalk == 0L ||
-                        !com.eumeter.eusync.core.WalkSchedule.due(lastWalk)
-                },
+            priorSignature = priorSignature,
         )
         store.saveSyncState(room.key, state)
-        result.signature?.let { store.setSyncSignature(room.key, it) }
-        // A run that actually walked is the thorough one — record it.
-        if (!result.skipped) store.setLastFullWalkAt(room.key, System.currentTimeMillis())
+        // A SCOPED run saw one subtree: it can vouch for nothing about the
+        // whole mirror, so it neither records a signature nor counts as a
+        // full walk — and it drops any signature a previous whole run left,
+        // since the subtree it touched may have changed under it.
+        if (scope == null) {
+            result.signature?.let { store.setSyncSignature(room.key, it) }
+            // A run that actually walked is the thorough one — record it.
+            if (!result.skipped) store.setLastFullWalkAt(room.key, System.currentTimeMillis())
+        } else if (!result.skipped) {
+            store.setSyncSignature(room.key, null)
+        }
         // Remember WHERE the conflict copies went, so the room screen can
         // show them instead of just counting them.
         store.addConflictPaths(room.key, result.conflictPaths)
@@ -633,7 +673,15 @@ class RoomSync(
         onProgress: (String) -> Unit,
     ) {
         val items = com.eumeter.eusync.core.ConflictSet.scan(tree, room.key, room.name)
-        if (items.isEmpty()) return
+        if (items.isEmpty()) {
+            // Nothing on disk — so nothing to advertise. This used to
+            // return before the rebuild below, so a list emptied by hand
+            // (the last copy deleted in a file manager, or resolved on the
+            // conflicts screen) kept naming files that were long gone, and
+            // the room's "Conflicts (n)" footer never reached zero.
+            store.replaceConflictPaths(room.key, emptyList())
+            return
+        }
         var cleared = 0
         for (item in items) {
             when {
@@ -699,6 +747,9 @@ internal fun reportToEumeter(
     /** True for a room's nudge: ingest, but leave the main-record status
      *  line alone. */
     ingestOnly: Boolean = false,
+    /** True when NO run happened and none failed — eusync is standing by
+     *  for the network. eumeter shows it as a wait, not as a failure. */
+    waiting: Boolean = false,
 ) {
     runCatching {
         context.sendBroadcast(
@@ -706,6 +757,7 @@ internal fun reportToEumeter(
                 .setPackage("com.eumeter.app")
                 .putExtra("pulled", pulled)
                 .putExtra("ingest_only", ingestOnly)
+                .putExtra("waiting", waiting)
                 // REACH IT EVEN WHEN IT IS CLOSED. The whole point of these
                 // runs is that they happen in the background, which means
                 // eumeter is usually NOT open when one finishes — and Android

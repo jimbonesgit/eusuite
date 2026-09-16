@@ -787,6 +787,16 @@ class DesktopStore(
             // data.json now holds everything memory held — the journal may
             // be rolled from here on (see rollJournalIfLarge).
             lastSnapshotAt = System.currentTimeMillis()
+            // THE MERGED COPIES GO. Every `data.conflict-N.json` parsed
+            // above is now folded into the file just written, exactly as
+            // the phone's backup does (BackupUseCase) — the desktop merged
+            // them on every save but never deleted one, so eusync's
+            // Conflicts screen listed "two copies of the record" for good
+            // on any folder the phone did not also hold (Jim). Only the
+            // copies THIS write consumed, and only after the move landed.
+            copies.filter { it.first.name != "data.json" }.forEach { (f, _) ->
+                runCatching { f.delete() }
+            }
         }
 
         // The merge may have preferred a newer disk version of some row —
@@ -1004,7 +1014,10 @@ class DesktopStore(
 
     companion object {
         /** The data tables the folder round-trips, plus the layouts registry. */
-        val TABLE_KEYS: List<String> = IngestPlanner.APPLY_ORDER + "layouts"
+        // "settings": the record-wide calendar (RecordSettings) — one row per
+        // key, main record only, loaded, journaled and snapshotted like the
+        // rest. Room stores never carry it (ROOM_TABLES above).
+        val TABLE_KEYS: List<String> = IngestPlanner.APPLY_ORDER + "layouts" + RecordSettings.TABLE
 
         /** Capture tables that carry the roomUid/inRoomOnly stamp. */
         val ROOM_CAPTURE_TABLES: Set<String> =

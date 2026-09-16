@@ -8,6 +8,13 @@ interface MetricRepository {
     fun observeActive(): Flow<List<Metric>>
     fun observeAll(): Flow<List<Metric>>
     fun observeAllEntries(): Flow<List<MetricEntry>>
+    /** Every live entry WITHOUT note/to-do text (and without note, tags,
+     *  stamps) — the home pipeline's feed. See MetricEntryDao.observeAllLite. */
+    fun observeAllEntriesLite(): Flow<List<MetricEntry>>
+    /** Full rows by id, for the few rows whose text the home shows. */
+    suspend fun getEntriesByIds(ids: List<Long>): List<MetricEntry>
+    /** Re-emits on any entry write; carries no rows. */
+    fun observeEntriesChanged(): Flow<Long?>
     suspend fun getMetricById(id: Long): Metric?
     suspend fun getMetricByName(name: String): Metric?
     suspend fun getMetricBySurveyId(surveyId: Long): Metric?

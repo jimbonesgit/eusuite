@@ -39,6 +39,9 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Search
+import com.eumeter.ui.cabinet.DrawerListItem
+import com.eumeter.ui.cabinet.RowAction
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -169,6 +172,9 @@ fun LayoutGridScreen(
     onLeaveDrawer: () -> Unit = {},
     /** Out of every drawer at once, back to the record's own grid. */
     onGoHome: () -> Unit = {},
+    /** MIDDLE-CLICK: open aside — in a new workspace tab, without leaving this one. */
+    onOpenNoteAside: (metricUid: String, name: String) -> Unit = { _, _ -> },
+    onEnterDrawerAside: (drawerUid: String, name: String) -> Unit = { _, _ -> },
     /** The survey builder, for "+ Create new survey" / "+ New survey". */
     onCreateSurvey: () -> Unit = {},
 ) {
@@ -271,8 +277,17 @@ fun LayoutGridScreen(
             .filter { it.optString("userUid").isNotBlank() && it.optString("userUid") == store.userUid }
             .map { it.optString("writerId") }.toSet()
     }
+    // DOES THIS SURFACE FOLLOW? Home: the Settings switch, own devices only
+    // (home is never shared). A room: its own switch (config followLayout,
+    // absent = on) — and it follows ANY PARTICIPANT's newest arrangement,
+    // not just your own devices: the room looks the same wherever the
+    // change came from (Jim). Off, arrangements are personal copies.
+    val roomFollows = inRoom && (roomStore!!.rows(com.eumeter.desktop.model.T.ROOMS)
+        .firstOrNull { it.optString("uid") == roomStore.roomUid }
+        ?.let { runCatching { org.json.JSONObject(it.optString("config").ifBlank { "{}" }).optBoolean("followLayout", true) }.getOrDefault(true) }
+        ?: true)
     val allOffersAreMine = others.isNotEmpty() &&
-        (!inRoom || others.all { it.optString("writerId") in ownWriters })
+        (!inRoom || roomFollows || others.all { it.optString("writerId") in ownWriters })
 
     LaunchedEffect(own == null, others.size, allOffersAreMine) {
         if (own == null && allOffersAreMine) {
@@ -280,6 +295,9 @@ fun LayoutGridScreen(
         }
     }
     if (own == null) {
+        // A COLUMN, not siblings in the parent Box — the hint and the
+        // offer buttons drew on top of each other (Jim, 2026-09-15).
+        Column(Modifier.fillMaxWidth()) {
         EmptyHint(
             when {
                 others.isEmpty() && inRoom ->
@@ -288,13 +306,14 @@ fun LayoutGridScreen(
                 others.isEmpty() ->
                     "No layout in the folder yet — arrange the home screen on your phone and run a backup."
                 !allOffersAreMine ->
-                    "Others have arranged this room. Take a copy of one from “Layout ▾” — " +
-                        "or arrange it yourself; layouts are personal and drift freely."
+                    "Others have arranged this room. This room keeps its own arrangement per device " +
+                        "(room settings) — take a copy of one below, or arrange it yourself."
                 else -> "adopting your layout…"
             },
         )
         if (own == null && !allOffersAreMine && others.isNotEmpty()) {
             RoomLayoutOffers(store, roomStore!!, others)
+        }
         }
         return
     }
@@ -334,8 +353,15 @@ fun LayoutGridScreen(
     // DIFFERENT arrangement (LayoutFingerprint), which is what stops two
     // following devices adopting each other's re-stamped copies forever.
     LaunchedEffect(layoutRev, others.size) {
-        if (!Prefs.followLayouts()) return@LaunchedEffect
-        val newest = others.firstOrNull { it.optString("writerId") in ownWriters } ?: return@LaunchedEffect
+        // FOLLOWING IS THE DEFAULT (Jim): the home screen by the Settings
+        // switch, each room by its own switch in room settings — "keep this
+        // room's appearance in step across devices", on unless turned off.
+        val follows = if (!inRoom) Prefs.followLayouts() else roomFollows
+        if (!follows) return@LaunchedEffect
+        // Home: your own devices. A room: any participant — the newest wins.
+        val newest = (if (inRoom) others.firstOrNull()
+                      else others.firstOrNull { it.optString("writerId") in ownWriters })
+            ?: return@LaunchedEffect
         val surface = if (inRoom) roomStore!!.roomUid else "home"
         val sig = com.eumeter.app.domain.sync.LayoutFingerprint.of(newest)
         if (sig == Prefs.followedLayoutSig(surface)) return@LaunchedEffect
@@ -409,8 +435,110 @@ fun LayoutGridScreen(
     var openedTick by remember { mutableStateOf(0) }
     val cabinetOpened = remember(openedTick, drawerUid, revision) { com.eumeter.desktop.store.Prefs.cabinetOpened() }
     fun markOpened(key: String) { com.eumeter.desktop.store.Prefs.markCabinetOpened(key); openedTick++ }
-    val drawerFiles = remember(revision, drawerUid) {
+    // openedTick as well: trashing a file changes no row, so the row menu
+    // nudges it to get the list re-read.
+    val drawerFiles = remember(revision, drawerUid, openedTick) {
         drawerUid?.let { com.eumeter.desktop.store.CabinetFiles.filesIn(contentStore, it) } ?: emptyList()
+    }
+    // SEARCH WITHIN THIS CABINET (Jim) — the phone's, literally: the
+    // breadcrumb's magnifier opens a field under it and the surface becomes
+    // the results, names first, then the notes whose text matches, for
+    // everything under the drawer you stand in. Nothing typed shows the
+    // notes opened lately. Leaving the drawer closes it.
+    var cabinetSearch by androidx.compose.runtime.saveable.rememberSaveable(drawerUid) { mutableStateOf(false) }
+    var cabinetQuery by androidx.compose.runtime.saveable.rememberSaveable(drawerUid) { mutableStateOf("") }
+    val searchEntries = remember(revision, drawerUid, cabinetSearch, drawerFiles) {
+        if (cabinetSearch && drawerUid != null) com.eumeter.desktop.store.CabinetOps.searchEntries(contentStore, drawerUid, drawerFiles)
+        else emptyList()
+    }
+    val searchResult = remember(cabinetQuery, searchEntries) {
+        com.eumeter.ui.cabinet.CabinetSearch.run(cabinetQuery, searchEntries)
+    }
+    val recentNotes = remember(revision, openedTick) { com.eumeter.desktop.store.CabinetOps.recentNotes(contentStore) }
+    // THE ROW MENU — right-click a row in the list or a search hit: Open,
+    // Rename, Move to…, Delete. The door's gear already had rename and
+    // delete; this is the same set reached the way a file manager reaches
+    // it, and the one place a file can be removed (to the cabinet's
+    // .trash, §8). Middle-click opens aside.
+    var renameItem by remember { mutableStateOf<DrawerListItem?>(null) }
+    var moveItem by remember { mutableStateOf<DrawerListItem?>(null) }
+    var moveDests by remember { mutableStateOf<List<com.eumeter.ui.cabinet.WindowDestination>>(emptyList()) }
+    var deleteItem by remember { mutableStateOf<DrawerListItem?>(null) }
+    var recentOpen by remember { mutableStateOf(false) }
+    // A note row's key is "note:<id>" from the list and "note:<uid>" from
+    // search and recents; a file's is "file:<name>" or "file:<path>".
+    fun noteUidOf(item: DrawerListItem): String? {
+        val raw = item.key.removePrefix("note:")
+        return raw.toLongOrNull()?.let { metricUidById[it] } ?: raw.takeIf { it.isNotBlank() }
+    }
+    fun fileOf(item: DrawerListItem): com.eumeter.desktop.store.CabinetFiles.Entry? {
+        val raw = item.key.removePrefix("file:")
+        return drawerFiles.firstOrNull { it.name == raw || it.file.absolutePath == raw }
+    }
+    fun openListItem(item: DrawerListItem) {
+        when (item.kind) {
+            DrawerListItem.Kind.CABINET,
+            DrawerListItem.Kind.DRAWER -> onEnterDrawer(item.key.removePrefix("drawer:"))
+            DrawerListItem.Kind.NOTE -> noteUidOf(item)?.let(onOpenNote)
+            DrawerListItem.Kind.PANEL ->
+                item.key.removePrefix("room:").toLongOrNull()?.let { rid ->
+                    roomUidById[rid]?.let { onEnterRoom(it, doorInfo[rid]?.name ?: "room") }
+                }
+            DrawerListItem.Kind.FILE -> fileOf(item)?.let {
+                markOpened("file:${it.file.absolutePath}")
+                com.eumeter.desktop.store.CabinetFiles.openExternally(it.file)
+            }
+        }
+    }
+    fun altOpenItem(item: DrawerListItem) {
+        when (item.kind) {
+            DrawerListItem.Kind.CABINET,
+            DrawerListItem.Kind.DRAWER -> onEnterDrawerAside(item.key.removePrefix("drawer:"), item.name)
+            DrawerListItem.Kind.NOTE -> noteUidOf(item)?.let { onOpenNoteAside(it, item.name) }
+            else -> openListItem(item)
+        }
+    }
+    fun cabinetActions(item: DrawerListItem): List<RowAction> = buildList {
+        add(RowAction("Open") { openListItem(item) })
+        when (item.kind) {
+            DrawerListItem.Kind.CABINET, DrawerListItem.Kind.DRAWER -> {
+                val uid = item.key.removePrefix("drawer:")
+                add(RowAction("Open in new tab") { altOpenItem(item) })
+                add(RowAction("Rename\u2026") { renameItem = item })
+                if (item.kind == DrawerListItem.Kind.DRAWER) {
+                    add(RowAction("Move to\u2026") {
+                        moveDests = com.eumeter.desktop.store.CabinetOps.drawerDestinations(contentStore, uid); moveItem = item
+                    })
+                }
+                val row = drawerRows.firstOrNull { it.optString("uid") == uid }
+                val system = row != null && com.eumeter.app.domain.sync.SyncStamp.isUnsortedUid(
+                    uid, row.optString("roomUid").takeIf { it.isNotBlank() },
+                )
+                if (!system) {
+                    add(RowAction("Delete", destructive = true) {
+                        // Empty: gone at once. Anything inside: asked first.
+                        if (com.eumeter.desktop.store.CabinetOps.drawerContents(contentStore, uid) == 0) {
+                            com.eumeter.desktop.store.CabinetOps.deleteDrawer(contentStore, uid)
+                        } else deleteItem = item
+                    })
+                }
+            }
+            DrawerListItem.Kind.NOTE -> {
+                val uid = noteUidOf(item) ?: return@buildList
+                add(RowAction("Open in new tab") { altOpenItem(item) })
+                add(RowAction("Rename\u2026") { renameItem = item })
+                add(RowAction("Move to\u2026") {
+                    moveDests = com.eumeter.desktop.store.CabinetOps.fileDestinations(
+                        contentStore,
+                        contentStore.rows(com.eumeter.desktop.model.T.METRICS).firstOrNull { it.optString("uid") == uid }
+                            ?.let { com.eumeter.desktop.store.CabinetOps.drawerUidOf(it) },
+                    )
+                    moveItem = item
+                })
+            }
+            DrawerListItem.Kind.FILE -> add(RowAction("Delete", destructive = true) { deleteItem = item })
+            DrawerListItem.Kind.PANEL -> Unit
+        }
     }
     var confirmAdopt by remember { mutableStateOf<JSONObject?>(null) }
 
@@ -503,6 +631,26 @@ fun LayoutGridScreen(
     // The Box is the overlay plane: everything TabOverlay draws (compound
     // quick access, value/text entry) stacks over the grid INSIDE this
     // tab's area, leaving the workspace strip above it live.
+    // MIDDLE-CLICK ON A NOTE OR DOOR = open aside, in a new workspace tab.
+    // Injected here rather than threaded through PanelCard's variants: the
+    // panels are shared with the phone, which has no middle button.
+    androidx.compose.runtime.CompositionLocalProvider(
+        com.eumeter.ui.cabinet.LocalAltOpen provides { target ->
+            when (target) {
+                is com.eumeter.ui.cabinet.AltOpenTarget.Note ->
+                    metricUidById[target.metricId]?.let { uid ->
+                        onOpenNoteAside(
+                            uid,
+                            contentStore.rows(com.eumeter.desktop.model.T.METRICS)
+                                .firstOrNull { it.optString("uid") == uid }
+                                ?.let { com.eumeter.desktop.store.CabinetOps.noteName(it) } ?: "note",
+                        )
+                    }
+                is com.eumeter.ui.cabinet.AltOpenTarget.Drawer ->
+                    onEnterDrawerAside(target.drawerUid, drawerInfo[target.drawerUid]?.name ?: "drawer")
+            }
+        },
+    ) {
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
         // Inside a drawer: where you are, and the way out.
@@ -543,6 +691,13 @@ fun LayoutGridScreen(
                         maxLines = 1,
                         modifier = Modifier.weight(1f),
                     )
+                    // Search within this drawer and everything under it.
+                    androidx.compose.material3.IconButton(
+                        onClick = { cabinetSearch = true },
+                        modifier = Modifier.handCursor(),
+                    ) {
+                        androidx.compose.material3.Icon(Icons.Outlined.Search, contentDescription = "Search this drawer")
+                    }
                     androidx.compose.material3.TextButton(onClick = {
                         listView = !listView
                         com.eumeter.desktop.store.Prefs.setCabinetListView(listView)
@@ -551,7 +706,15 @@ fun LayoutGridScreen(
                     }
                 }
             }
-            if (drawerFiles.isNotEmpty() && !listView) {
+            if (cabinetSearch) {
+                com.eumeter.ui.cabinet.CabinetSearchField(
+                    query = cabinetQuery,
+                    onQueryChange = { cabinetQuery = it },
+                    onClose = { cabinetSearch = false; cabinetQuery = "" },
+                    placeholder = "Search " + (chain.lastOrNull()?.optString("name")?.ifBlank { null } ?: "this drawer"),
+                    modifier = Modifier.padding(bottom = 6.dp),
+                )
+            } else if (drawerFiles.isNotEmpty() && !listView) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)
@@ -565,6 +728,107 @@ fun LayoutGridScreen(
                     }
                 }
             }
+        }
+        // The row menu's dialogs.
+        renameItem?.let { item ->
+            var name by remember(item.key) { mutableStateOf(item.name) }
+            AlertDialog(
+                onDismissRequest = { renameItem = null },
+                title = { Text("Rename") },
+                text = {
+                    OutlinedTextField(
+                        value = name, onValueChange = { name = it },
+                        label = { Text("Name") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = name.isNotBlank(),
+                        onClick = {
+                            when (item.kind) {
+                                DrawerListItem.Kind.NOTE -> noteUidOf(item)?.let {
+                                    com.eumeter.desktop.store.CabinetOps.renameNote(contentStore, it, name)
+                                }
+                                else -> com.eumeter.desktop.store.CabinetOps.renameDrawer(
+                                    contentStore, item.key.removePrefix("drawer:"), name,
+                                )
+                            }
+                            renameItem = null
+                        },
+                    ) { Text("Save") }
+                },
+                dismissButton = { TextButton(onClick = { renameItem = null }) { Text("Cancel") } },
+            )
+        }
+        moveItem?.let { item ->
+            val isNote = item.kind == DrawerListItem.Kind.NOTE
+            com.eumeter.ui.cabinet.WindowDestinationDialog(
+                title = "Move \u201C${item.name}\u201D to\u2026",
+                destinations = moveDests,
+                blurb = if (isNote) "Its panel moves with it; any windows stay where they are."
+                        else "The drawer and everything in it move; its door follows onto the new parent's surface.",
+                onPick = { d ->
+                    if (isNote) {
+                        noteUidOf(item)?.let { uid ->
+                            com.eumeter.desktop.store.CabinetOps.fileAt(contentStore, uid, d.key)?.let { importNote = "Filed in $it" }
+                        }
+                    } else {
+                        com.eumeter.ui.cabinet.FilingKeys.drawerUidOf(d.key)?.let {
+                            com.eumeter.desktop.store.CabinetOps.moveDrawer(contentStore, item.key.removePrefix("drawer:"), it)
+                        }
+                    }
+                    moveItem = null
+                },
+                onDismiss = { moveItem = null },
+            )
+        }
+        deleteItem?.let { item ->
+            val isFile = item.kind == DrawerListItem.Kind.FILE
+            val inside = if (isFile) 0
+            else com.eumeter.desktop.store.CabinetOps.drawerContents(contentStore, item.key.removePrefix("drawer:"))
+            AlertDialog(
+                onDismissRequest = { deleteItem = null },
+                title = { Text("Delete \u201C${item.name}\u201D?") },
+                text = {
+                    Text(
+                        if (isFile) "The file moves to the cabinet's .trash folder in the record."
+                        else "Everything inside \u2014 $inside note${if (inside == 1) "" else "s"} and drawer${if (inside == 1) "" else "s"} \u2014 is archived (history kept); the drawer and its doors are removed.",
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        if (isFile) {
+                            val f = fileOf(item)
+                            val ok = f != null && drawerUid != null &&
+                                com.eumeter.desktop.store.CabinetFiles.trash(contentStore, drawerUid, f.file)
+                            importNote = if (ok) "${item.name} moved to .trash" else "Could not delete ${item.name}"
+                            openedTick++  // the file list is keyed on revision; a trashed file changes none, so nudge it
+                        } else {
+                            com.eumeter.desktop.store.CabinetOps.deleteDrawer(contentStore, item.key.removePrefix("drawer:"))
+                        }
+                        deleteItem = null
+                    }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                },
+                dismissButton = { TextButton(onClick = { deleteItem = null }) { Text("Cancel") } },
+            )
+        }
+        if (recentOpen) {
+            AlertDialog(
+                onDismissRequest = { recentOpen = false },
+                title = { Text("Recent notes") },
+                text = {
+                    Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                        com.eumeter.ui.cabinet.CabinetSearchResults(
+                            result = com.eumeter.ui.cabinet.CabinetSearchResult.NONE,
+                            recent = recentNotes,
+                            onOpen = { item -> recentOpen = false; noteUidOf(item)?.let(onOpenNote) },
+                            onAltOpen = { item -> noteUidOf(item)?.let { onOpenNoteAside(it, item.name) } },
+                        )
+                    }
+                },
+                confirmButton = { TextButton(onClick = { recentOpen = false }) { Text("Close") } },
+            )
         }
         // JUST THE PAGE DOTS. The +, sync and gear used to sit at the end of
         // this line, which meant the sync circle appeared TWICE on screen —
@@ -705,6 +969,14 @@ fun LayoutGridScreen(
                             )
                         }
                     }
+                    androidx.compose.material3.HorizontalDivider()
+                    // RECENT NOTES, buried on purpose (Jim: not in your
+                    // face, but somewhere to look for the note you just had
+                    // open). Same entry as the phone's gear menu.
+                    DropdownMenuItem(
+                        text = { Text("Recent notes") },
+                        onClick = { layoutMenu = false; recentOpen = true },
+                    )
                     androidx.compose.material3.HorizontalDivider()
                     // ARRANGE, findable. Hold or right-click a panel gets
                     // there, and so does a right-click on dead space — but
@@ -1000,10 +1272,11 @@ fun LayoutGridScreen(
                 targetPwm == null -> settingsPanelId = null
                 doorDrawerUid != null -> DrawerSettingsDialog(
                     drawer = drawerRows.firstOrNull { it.optString("uid") == doorDrawerUid },
-                    isDefault = doorDrawerUid == com.eumeter.app.domain.sync.SyncStamp.HOME_CABINET_UID ||
+                    isDefault = com.eumeter.app.domain.sync.SyncStamp.isUnsortedUid(
+                        doorDrawerUid,
                         drawerRows.firstOrNull { it.optString("uid") == doorDrawerUid }
-                            ?.optString("roomUid")?.takeIf { it.isNotBlank() }
-                            ?.let { com.eumeter.app.domain.sync.SyncStamp.defaultCabinetUid(it) } == doorDrawerUid,
+                            ?.optString("roomUid")?.takeIf { it.isNotBlank() },
+                    ),
                     drawersInside = run {
                         val byParent = drawerRows.groupBy { it.optString("parentUid", "") }
                         var n = 0
@@ -1347,6 +1620,16 @@ fun LayoutGridScreen(
                         onAddMetric = { pid -> openCreate(null); editorTargetPanel = pid },
                         onExit = { editMode = false },
                     )
+                } else if (cabinetSearch && drawerUid != null) {
+                    // SEARCHING: the results stand in for the surface.
+                    com.eumeter.ui.cabinet.CabinetSearchResults(
+                        result = searchResult,
+                        recent = recentNotes,
+                        onOpen = ::openListItem,
+                        actionsFor = ::cabinetActions,
+                        onAltOpen = ::altOpenItem,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 } else if (listView && drawerUid != null) {
                     // THE CLASSIC VIEW: the same surface as a list.
                     com.eumeter.ui.cabinet.DrawerListView(
@@ -1417,23 +1700,9 @@ fun LayoutGridScreen(
                             cabinetSort = col to asc
                             com.eumeter.desktop.store.Prefs.setCabinetSort(col, asc)
                         },
-                        onOpen = { item ->
-                            when (item.kind) {
-                                com.eumeter.ui.cabinet.DrawerListItem.Kind.CABINET,
-                                com.eumeter.ui.cabinet.DrawerListItem.Kind.DRAWER -> onEnterDrawer(item.key.removePrefix("drawer:"))
-                                com.eumeter.ui.cabinet.DrawerListItem.Kind.NOTE ->
-                                    item.key.removePrefix("note:").toLongOrNull()?.let { metricUidById[it] }?.let(onOpenNote)
-                                com.eumeter.ui.cabinet.DrawerListItem.Kind.PANEL ->
-                                    item.key.removePrefix("room:").toLongOrNull()?.let { rid ->
-                                        roomUidById[rid]?.let { onEnterRoom(it, doorInfo[rid]?.name ?: "room") }
-                                    }
-                                com.eumeter.ui.cabinet.DrawerListItem.Kind.FILE ->
-                                    drawerFiles.firstOrNull { "file:" + it.name == item.key }?.let {
-                                        markOpened("file:${it.file.absolutePath}")
-                                        com.eumeter.desktop.store.CabinetFiles.openExternally(it.file)
-                                    }
-                            }
-                        },
+                        onOpen = ::openListItem,
+                        actionsFor = ::cabinetActions,
+                        onAltOpen = ::altOpenItem,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 } else {
@@ -1809,6 +2078,7 @@ fun LayoutGridScreen(
         )
     }
     }
+    }  // LocalAltOpen
 }
 
 /** A pending "type the value in" capture, opened from a numeric panel. */

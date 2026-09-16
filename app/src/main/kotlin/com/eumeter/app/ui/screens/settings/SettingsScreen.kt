@@ -66,6 +66,8 @@ private data class CarryStatus(
     val note: String,
     val at: Long,
     val running: Boolean,
+    /** eusync stood by for the network — no run, no failure. */
+    val waiting: Boolean = false,
 )
 
 @Composable
@@ -329,6 +331,22 @@ fun SettingsScreen(
                 onCheckedChange = { viewModel.setIsDarkTheme(it) },
             )
         }
+        // ── Theme colour (Jim, 2026-09-15): the app's accent, from the
+        // standard amber to any colour — then home is treated exactly as a
+        // room in that colour is, except the top bar. Device-local.
+        Spacer(Modifier.height(8.dp))
+        val themeColorHex by viewModel.themeColorHex.collectAsStateWithLifecycle()
+        Text("Theme colour", style = MaterialTheme.typography.bodyMedium)
+        Text(
+            "Standard amber, or your own — new metrics start in it, as they do in a room. The top bar stays as it is.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(4.dp))
+        com.eumeter.app.ui.screens.manage.ColourPickerRow(
+            selectedHex = themeColorHex,
+            onSelectHex = { hex -> viewModel.setThemeColorHex(hex) },
+        )
         Spacer(Modifier.height(8.dp))
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -336,15 +354,15 @@ fun SettingsScreen(
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    text  = "Keep panel layout and colours in step with my other devices",
+                    text  = "Keep the home screen's layout and colours in step with my other devices",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text  = "Whenever another of your devices arranges the home screen or a room " +
-                        "more recently than this one, this device takes that arrangement. " +
-                        "Turn it on everywhere and the newest edit wins on all of them. " +
-                        "Off, each device keeps its own layout and you can copy one by hand.",
+                    text  = "On by default: whenever another of your devices arranges the home screen " +
+                        "more recently than this one, this device takes that arrangement, so it looks " +
+                        "the same wherever the change came from. Each room has its own switch in its settings. " +
+                        "Off, this device keeps its own layout and you can copy one by hand.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -473,6 +491,38 @@ fun SettingsScreen(
             color = MaterialTheme.colorScheme.onSurface,
         )
         Spacer(Modifier.height(4.dp))
+        // ── New notes go to ───────────────────────────────────────────────
+        // Where the compose button's loose notes start (§16): Unsorted by
+        // default; Home, or any drawer — a vault person points it at their
+        // own inbox. Device-local. Standing in a drawer always wins.
+        val newNotesKey by viewModel.newNotesGoTo.collectAsStateWithLifecycle()
+        var newNotesLabel by remember { mutableStateOf("") }
+        LaunchedEffect(newNotesKey) { newNotesLabel = viewModel.newNotesGoToLabel() }
+        var newNotesDests by remember { mutableStateOf<List<com.eumeter.ui.cabinet.WindowDestination>?>(null) }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.weight(1f)) {
+                Text("New notes go to", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    "Where a note from the compose button starts until you file it. " +
+                        "Inside a drawer, a new note is filed there.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            TextButton(onClick = { newNotesDests = null; folderScope.launch { newNotesDests = viewModel.newNoteDestinations() } }) {
+                Text(newNotesLabel.ifBlank { "Unsorted" }, maxLines = 1)
+            }
+        }
+        newNotesDests?.let { dests ->
+            com.eumeter.ui.cabinet.WindowDestinationDialog(
+                title = "New notes go to",
+                destinations = dests,
+                blurb = "Loose notes start here. You can file each one from its editor.",
+                onPick = { d -> viewModel.setNewNotesGoTo(d.key); newNotesDests = null },
+                onDismiss = { newNotesDests = null },
+            )
+        }
+        Spacer(Modifier.height(8.dp))
         Button(onClick = { importLauncher.launch(null) }) {
             Text("Import a folder of notes\u2026")
         }
@@ -949,6 +999,7 @@ fun SettingsScreen(
                             ok = p.getBoolean("ok", true),
                             note = p.getString("note", "") ?: "",
                             at = p.getLong("at", 0L),
+                            waiting = p.getBoolean("waiting", false),
                             // A "running" flag left behind by a process that
                             // died would say "carrying…" forever. Trust it
                             // only while it is fresh; after that fall back to
@@ -987,7 +1038,8 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            carry?.takeIf { !it.running && lastWriteAt <= it.at + 5_000 }?.let { (ok, note, at) ->
+            carry?.takeIf { !it.running && lastWriteAt <= it.at + 5_000 }?.let { status ->
+                val (ok, note, at) = status
                 val mins = ((System.currentTimeMillis() - at) / 60_000L)
                 val whenText = when {
                     mins < 1 -> "just now"
@@ -995,12 +1047,22 @@ fun SettingsScreen(
                     mins < 60 * 48 -> "${mins / 60} h ago"
                     else -> "${mins / (60 * 24)} d ago"
                 }
+                // A WAIT IS NOT A FAILURE. eusync standing by for the
+                // network ran nothing and failed nothing; painting it red
+                // as "couldn't carry it" contradicted eusync's own history,
+                // which (rightly) listed no failed run (Jim).
                 Text(
-                    text  = if (ok) "eusync carried it $whenText \u2014 $note"
-                        else "eusync couldn't carry it $whenText \u2014 $note",
+                    text  = when {
+                        status.waiting -> "eusync is waiting to carry it \u2014 $note"
+                        ok -> "eusync carried it $whenText \u2014 $note"
+                        else -> "eusync couldn't carry it $whenText \u2014 $note"
+                    },
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (ok) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.error,
+                    color = when {
+                        status.waiting -> MaterialTheme.colorScheme.onSurfaceVariant
+                        ok -> MaterialTheme.colorScheme.primary
+                        else -> MaterialTheme.colorScheme.error
+                    },
                 )
             }
         }
@@ -1015,10 +1077,43 @@ fun SettingsScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        // THE FREEZE LOG, sendable. FreezeWatch records every main-thread
+        // stall to filesDir/freeze.log; "leaving a room freezes the app"
+        // has only ever been reasoned about from the code, and the answer
+        // is in this file — so it must be possible to hand it over.
+        val freezeCtx = androidx.compose.ui.platform.LocalContext.current
+        TextButton(onClick = {
+            val f = java.io.File(freezeCtx.filesDir, "freeze.log")
+            val freeze = if (f.exists()) runCatching { f.readText().takeLast(60_000) }.getOrDefault("")
+                         else ""
+            // crash.log has been written since the crash hook landed but was
+            // never readable from the app — an uncaught exception on the way
+            // out of a room would have sat there unseen.
+            val c = java.io.File(freezeCtx.filesDir, "crash.log")
+            val crash = if (c.exists()) runCatching { c.readText().takeLast(20_000) }.getOrDefault("")
+                        else ""
+            val text = freeze + (if (crash.isNotBlank()) "\n\n--- crash.log (tail) ---\n$crash" else "")
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, "eumeter freeze log")
+                putExtra(Intent.EXTRA_TEXT, text.ifBlank { "(no stalls recorded yet)" })
+            }
+            freezeCtx.startActivity(Intent.createChooser(send, "Share freeze log"))
+        }) {
+            Text("Share freeze log\u2026", style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
 
         Spacer(Modifier.height(24.dp))
         Text(
             text     = "eumeter · know thyself",
+            style    = MaterialTheme.typography.labelSmall,
+            color    = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+            modifier = Modifier.align(Alignment.CenterHorizontally),
+        )
+        // The build on this phone, so "is the fix on the device?" has an answer.
+        Text(
+            text     = "build ${com.eumeter.app.BuildConfig.BUILD_TIME}",
             style    = MaterialTheme.typography.labelSmall,
             color    = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
             modifier = Modifier.align(Alignment.CenterHorizontally),

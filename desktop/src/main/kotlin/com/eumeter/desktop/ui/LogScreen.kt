@@ -68,12 +68,28 @@ import org.json.JSONObject
  * flat list with none of the phone's structure.
  */
 @Composable
-fun LogScreen(store: DesktopStore) {
+fun LogScreen(
+    store: DesktopStore,
+    /** Arrive narrowed to one metric — the data view's "Timeline" button. */
+    initialMetricUid: String? = null,
+    onConsumedInitial: () -> Unit = {},
+) {
     val revision by store.revision.collectAsState()
     val adapter = remember(store) { LogAdapter(store) }
 
     var mode by remember { mutableStateOf(LogViewMode.BROWSE) }
     var filter by remember { mutableStateOf(LogFilter()) }
+    androidx.compose.runtime.LaunchedEffect(initialMetricUid) {
+        val uid = initialMetricUid ?: return@LaunchedEffect
+        adapter.metricIdOf(uid)?.let { id ->
+            val archived = store.rows(T.METRICS).firstOrNull { it.optString("uid") == uid }?.optBoolean("isArchived") == true
+            filter = LogFilter(
+                metricIdNarrow = setOf(id),
+                metricScope = if (archived) MetricScope.Archived else MetricScope.Active,
+            )
+        }
+        onConsumedInitial()
+    }
     var gridUnit by remember { mutableStateOf(GridPeriodUnit.DAY) }
     var editing by remember { mutableStateOf<LogEntry?>(null) }
     var showBackfill by remember { mutableStateOf(false) }
@@ -602,7 +618,9 @@ private fun TimelineRow(
                 Box(Modifier.size(10.dp).clip(CircleShape).background(accent))
                 Spacer(Modifier.width(8.dp))
             }
-            Column(Modifier.weight(1f)) {
+            // COPYABLE — the record's own text (Jim: why should anything
+            // not be copyable). Selection is drag; a click still opens.
+            androidx.compose.foundation.text.selection.SelectionContainer(Modifier.weight(1f)) { Column {
                 Text(titleOf(entry), style = MaterialTheme.typography.bodyMedium)
                 bodyOf(entry)?.let {
                     Text(it, style = MaterialTheme.typography.bodySmall,
@@ -626,7 +644,7 @@ private fun TimelineRow(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-            }
+            } }
             if (entry is LogEntry.AudioLogEntry) {
                 val playable = remember(entry.audio.uid) { canPlay(entry.audio) }
                 val playing = playingUid == entry.audio.uid
@@ -790,6 +808,31 @@ private fun tableAndUidOf(entry: LogEntry): Pair<String, String>? = when (entry)
 private fun EditEntryDialog(store: DesktopStore, entry: LogEntry, onClose: () -> Unit) {
     val target = tableAndUidOf(entry) ?: return onClose()
     val (table, uid) = target
+    EditStoredRowDialog(
+        store = store, table = table, uid = uid,
+        title = titleOf(entry),
+        initialText = bodyOf(entry) ?: "",
+        initialTags = tagsOf(entry) ?: "",
+        onClose = onClose,
+    )
+}
+
+/**
+ * The editor for one stored row, by table and uid — what the log's
+ * EditEntryDialog resolves to, and what the metric data view opens on an
+ * entry row (the phone's EntryEditSheet). One editor, so a lock, a tombstone
+ * and a corrected moment mean the same thing wherever an entry is edited.
+ */
+@Composable
+internal fun EditStoredRowDialog(
+    store: DesktopStore,
+    table: String,
+    uid: String,
+    title: String,
+    initialText: String,
+    initialTags: String,
+    onClose: () -> Unit,
+) {
     val textField = when (table) {
         T.PULSES, T.ENTRIES -> "note"
         T.NOTES, T.AUDIO -> "text"
@@ -816,10 +859,10 @@ private fun EditEntryDialog(store: DesktopStore, entry: LogEntry, onClose: () ->
     EditCaptureDialog(
         knownTags = store.tags(),
         onCreateTag = { store.addTag(it) },
-        title = titleOf(entry),
+        title = title,
         textLabel = textField?.let { "note" },
-        initialText = bodyOf(entry) ?: "",
-        initialTags = tagsOf(entry) ?: "",
+        initialText = initialText,
+        initialTags = initialTags,
         valueLabel = when {
             pulseScore != null -> "score (1–100)"
             valueField == "valueText" -> "value"

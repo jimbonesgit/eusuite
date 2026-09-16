@@ -46,6 +46,7 @@ object ChangeSummary {
         "answers" -> "answer"
         "annotations" -> "annotation"
         "drawers" -> "drawer"
+        "settings" -> "setting"
         else -> table
     }
 

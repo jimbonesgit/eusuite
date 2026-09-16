@@ -32,11 +32,25 @@ class MetricDetailViewModel @Inject constructor(
     private val tagRepository   : TagRepository,
     private val metricEntryDao  : MetricEntryDao,
     private val nameScope       : com.eumeter.app.domain.usecase.MetricNameScopeUseCase,
+    private val roomDao         : com.eumeter.app.data.local.dao.RoomDao,
     surveyRepository            : SurveyRepository,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
     private val metricId: Long = checkNotNull(savedStateHandle["metricId"])
+
+    /** The colour of the room this metric belongs to (null in the personal record) — every picker offers it. */
+    private val _roomColorHex = MutableStateFlow<String?>(null)
+    val roomColorHex: StateFlow<String?> = _roomColorHex.asStateFlow()
+    init {
+        viewModelScope.launch {
+            val roomId = runCatching { nameScope.scopeRoomIdOf(metricId) }.getOrNull() ?: return@launch
+            val room = roomDao.getRoomById(roomId)?.takeIf { it.deletedAt == null } ?: return@launch
+            _roomColorHex.value = runCatching {
+                org.json.JSONObject(room.config).optString("bannerColorHex").takeIf { it.isNotBlank() }
+            }.getOrNull()
+        }
+    }
 
     private val _uiState = MutableStateFlow<CreateMetricUiState>(CreateMetricUiState())
     val uiState: StateFlow<CreateMetricUiState> = _uiState.asStateFlow()

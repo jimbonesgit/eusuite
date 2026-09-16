@@ -197,8 +197,47 @@ object SyncStamp {
         return CABINET_PREFIX + body.substring(0, 30)
     }
 
-    /** The display name every default cabinet is born with. */
+    /** The display name every default cabinet was born with (legacy; see [UNSORTED_CABINET_NAME]). */
     const val DEFAULT_CABINET_NAME = "Standing notes"
+
+    // ── Unsorted (FILING_CABINET_SPEC.md §16) ─────────────────────────────
+    // Home is the top of the tree: a note with no drawerUid is filed AT
+    // HOME and its home panel is its filing panel. The default cabinet
+    // above is LEGACY — kept only so the one-time transition can find it.
+    // What replaces it is a well-known "Unsorted" cabinet per record,
+    // minted lazily the first time a loose note needs it, never given a
+    // door unasked, and derived exactly as the old one was so two devices
+    // still land on one row.
+
+    /** The uid of home's Unsorted cabinet — a fixed literal, like [HOME_CABINET_UID]. */
+    const val HOME_UNSORTED_UID = "c0unsorted0000000000000000000000"
+
+    /** The uid of a room's Unsorted cabinet, derived from the room's uid. */
+    fun unsortedCabinetUid(roomUid: String): String {
+        val seed = "unsorted-cabinet@$roomUid"
+        var h1 = -0x340d631b_7bdd_2c77L
+        var h2 = 0x100000001b3L
+        for (c in seed) {
+            h1 = (h1 xor c.code.toLong()) * 0x100000001b3L
+            h2 = (h2 + c.code.toLong()) * -0x61c8864680b583ebL
+        }
+        val body = "%016x%016x".format(h1, h2)
+        return CABINET_PREFIX + body.substring(0, 30)
+    }
+
+    /** The Unsorted cabinet of the record [roomUid] names (null = home). */
+    fun unsortedUidFor(roomUid: String?): String =
+        if (roomUid.isNullOrBlank()) HOME_UNSORTED_UID else unsortedCabinetUid(roomUid)
+
+    /** True when [uid] is the Unsorted cabinet of the record [roomUid] names. */
+    fun isUnsortedUid(uid: String, roomUid: String?): Boolean = uid == unsortedUidFor(roomUid)
+
+    /** True when [uid] is a LEGACY default cabinet ("Standing notes") of that record. */
+    fun isLegacyDefaultUid(uid: String, roomUid: String?): Boolean =
+        uid == (if (roomUid.isNullOrBlank()) HOME_CABINET_UID else defaultCabinetUid(roomUid))
+
+    /** The display name the Unsorted cabinet is born with. */
+    const val UNSORTED_CABINET_NAME = "Unsorted"
 
     /** Feed an observed stamp (own DB max at startup; ingested rows later). */
     fun observe(stamp: Long) {

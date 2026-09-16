@@ -285,37 +285,76 @@ class BackupUseCase @Inject constructor(
      * full pass: one definition of "what a journal line is", so a quick
      * push and a thorough run can never disagree about what was committed.
      *
+     * ASKS FOR WHAT CHANGED, NEVER FOR THE RECORD. This used to build the
+     * whole export — every entry and capture on the phone — to pick out a
+     * handful of rows newer than the watermark, and it runs after every
+     * tap (Jim: "looking up the massive everything for a tiny subset").
+     * Now each big table is asked only for rows stamped after the
+     * watermark (an indexed query; a delete restamps, so tombstones come
+     * too). The small structural tables — metrics, rooms, sessions,
+     * panels, drawers, surveys, tags — still come whole: they are what a
+     * new row's uid twins and its room membership are resolved against,
+     * and they are a few hundred rows, not the record. The one indirect
+     * case, an annotation on an older row, fetches that row by id so its
+     * twin resolves exactly as it would in the full pass.
+     *
      * Pure database reads. Audio display names are skipped (they cost
      * filesystem lookups and only decorate the audio array) — the full
      * pass fills them in when it next runs.
      */
     suspend fun journalRowsNewerThan(
         watermark: Long,
-    ): List<Pair<String, org.json.JSONObject>> {
+    ): QuickRows {
         val writerInstallId = settings.getOrCreateInstallId()
+        val metrics = metricDao.getAllForBackup()
+        val allRooms = roomDao.getAllRoomsForBackup()
+        val panels = panelDao.getAllPanelsSuspend()
+        val panelMetrics = panelDao.getAllPanelMetricsSuspend()
+        val drawers = drawerDao.getAllForBackup()
+        val sessions = roomDao.getAllSessionsForBackup()
+        val responses = surveyDao.getAllResponses()
+        // The changed rows of the big tables.
+        val pulses = pulseDao.newerThan(watermark).toMutableList()
+        val notes = noteDao.newerThan(watermark).toMutableList()
+        val audios = audioDao.newerThan(watermark).toMutableList()
+        val hues = hueDao.newerThan(watermark).toMutableList()
+        val entries = metricEntryDao.newerThan(watermark).toMutableList()
+        val annotations = annotationDao.newerThan(watermark)
+        // An annotation's parent must be in its list for the entryUid twin
+        // to resolve — fetched by id, only for the annotations that moved.
+        for (a in annotations) {
+            when (a.entryKind) {
+                "PULSE" -> if (pulses.none { it.id == a.entryId }) pulseDao.getById(a.entryId)?.let { pulses += it }
+                "NOTE" -> if (notes.none { it.id == a.entryId }) noteDao.getById(a.entryId)?.let { notes += it }
+                "AUDIO" -> if (audios.none { it.id == a.entryId }) audioDao.getById(a.entryId)?.let { audios += it }
+                "HUE" -> if (hues.none { it.id == a.entryId }) hueDao.getById(a.entryId)?.let { hues += it }
+                "METRIC_ENTRY" -> if (entries.none { it.id == a.entryId }) metricEntryDao.getById(a.entryId)?.let { entries += it }
+                // Responses and sessions are carried whole above.
+            }
+        }
         val json = buildExportJson(
             writerInstallId = writerInstallId,
-            pulses = pulseDao.getAllForBackup(),
-            notes = noteDao.getAllForBackup(),
-            audios = audioDao.getAllForBackup(),
-            hues = hueDao.getAllForBackup(),
-            metrics = metricDao.getAllForBackup(),
-            entries = metricEntryDao.getAllForBackup(),
+            pulses = pulses,
+            notes = notes,
+            audios = audios,
+            hues = hues,
+            metrics = metrics,
+            entries = entries,
             tags = tagDao.getAllForBackup(),
-            annotations = annotationDao.getAllForBackup(),
-            goalHistoryM = goalExprHistoryDao.getAllMetricHistoryForBackup(),
+            annotations = annotations,
+            goalHistoryM = goalExprHistoryDao.metricHistoryNewerThan(watermark),
             goalHistoryP = goalExprHistoryDao.getAllPanelHistoryForBackup(),
-            allRooms = roomDao.getAllRoomsForBackup(),
-            roomSessions = roomDao.getAllSessionsForBackup(),
-            panels = panelDao.getAllPanelsSuspend(),
-            panelMetrics = panelDao.getAllPanelMetricsSuspend(),
+            allRooms = allRooms,
+            roomSessions = sessions,
+            panels = panels,
+            panelMetrics = panelMetrics,
             surveys = surveyDao.getAllSurveys(),
             questions = surveyDao.getAllQuestions(),
-            responses = surveyDao.getAllResponses(),
-            answers = surveyDao.getAllAnswers(),
+            responses = responses,
+            answers = surveyDao.answersNewerThan(watermark),
             surveyVersions = surveyDao.getAllVersions(),
             displayNames = emptyMap(),
-            drawers = drawerDao.getAllForBackup(),
+            drawers = drawers,
         )
         val out = mutableListOf<Pair<String, org.json.JSONObject>>()
         for (table in MergeCore.MERGE_IDENTITY.keys) {
@@ -327,7 +366,10 @@ class BackupUseCase @Inject constructor(
                 out += table to row
             }
         }
-        return out
+        val rooms = runCatching {
+            roomRowsOf(json, out, metrics, allRooms, panels, panelMetrics, drawers)
+        }.getOrDefault(emptyList())
+        return QuickRows(out, rooms)
     }
 
     /**
@@ -538,6 +580,50 @@ class BackupUseCase @Inject constructor(
         return sha(sb.toString())
     }
 
+    /**
+     * RECORD-WIDE SETTINGS — the `settings` array of data.json
+     * (SYNC_ENGINE_SPEC.md): day change time and week start, one row per
+     * key, uid = key, LWW by updatedAt. Written with the stamp of when the
+     * person last chose the value HERE (0 = never chosen on this device,
+     * so any device that did choose wins), the writers registry's shape.
+     */
+    private suspend fun settingsRows(): JSONArray = JSONArray().apply {
+        val writer = settings.getOrCreateInstallId()
+        fun row(key: String, value: String, at: Long) = put(
+            JSONObject().put("uid", key).put("key", key).put("value", value)
+                .put("updatedAt", at).put("writerId", writer),
+        )
+        settings.dayChangeTime.first().takeIf { Regex("\\d{1,2}:\\d{2}").matches(it) }
+            ?.let { row("dayChangeTime", it, settings.dayChangeTimeUpdatedAt.first()) }
+        row("weekStartDay", settings.weekStartDay.first(), settings.weekStartDayUpdatedAt.first())
+    }
+
+    /**
+     * The other half: every copy's and every journal's `settings` rows,
+     * applied to this device's preferences when newer than its own choice.
+     * The desktop writes its row to its journal first and to data.json a
+     * moment later, so both are read.
+     */
+    private suspend fun harvestRecordSettings(copies: List<JSONObject>, journalTexts: List<String>) {
+        val rows = mutableListOf<JSONObject>()
+        copies.forEach { c ->
+            c.optJSONArray("settings")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.let(rows::add) }
+        }
+        journalTexts.forEach { t ->
+            runCatching { Journal.parse(t) }.getOrDefault(emptyList())
+                .forEach { (table, row) -> if (table == "settings") rows += row }
+        }
+        var changed = 0
+        for (row in rows) {
+            if (row.has("deletedAt") && !row.isNull("deletedAt")) continue
+            val key = (row.opt("key") as? String)?.takeIf { it.isNotBlank() }
+                ?: (row.opt("uid") as? String)?.takeIf { it.isNotBlank() } ?: continue
+            val value = (row.opt("value") as? String) ?: continue
+            if (runCatching { settings.applySyncedSetting(key, value, MergeCore.stampOf(row)) }.getOrDefault(false)) changed++
+        }
+        if (changed > 0) diag("SETTINGS applied: $changed record-wide setting(s) from other devices")
+    }
+
     /** The sync ingest step (read folder → apply → repairs) + writers
      *  harvest — extracted from performBackup for the same 64KB reason. */
     private suspend fun ingestAndHarvest(
@@ -611,6 +697,9 @@ class BackupUseCase @Inject constructor(
                     }
                 }
             }
+            // Record-wide settings are not a DB table: harvested straight
+            // into this device's preferences, newer-wins.
+            runCatching { harvestRecordSettings(parsedCopies.map { it.third }, journalTexts) }
             if (foreign.values.any { it.isNotEmpty() }) {
                 val r = runCatching { syncIngest(foreign) }
                     .onFailure { diag("INGEST-FAIL ${it.message}") }
@@ -935,6 +1024,12 @@ class BackupUseCase @Inject constructor(
                 newLines.append(Journal.line(table, row)).append('\n')
             }
         }
+        // ROWS THAT ARRIVED IN THE ROOM BY MOVING, not by being written.
+        // A note made in the personal record and moved into the room keeps
+        // its old stamp, so the watermark rule above never journals it here
+        // — only the room's data.json carried it, which the quick exchange
+        // never pulls. The joiner never saw it (Jim).
+        newLines.append(forcedRoomLines(record, roomUid, writerInstallId, mirrorText, watermark))
         if (newLines.isNotEmpty() || mirrorText.isNotBlank()) {
             var content = mirrorText.ifBlank { Journal.headerLine(writerInstallId) + "\n" }
             if (newLines.isNotEmpty()) {
@@ -969,6 +1064,202 @@ class BackupUseCase @Inject constructor(
             }
         }
         return written
+    }
+
+    /** The metric uids THIS writer's journal for [roomUid] has carried. */
+    private fun roomMembersFile(roomUid: String) =
+        File(context.filesDir, "room-journal-members-$roomUid.json")
+
+    private fun readRoomMembers(roomUid: String): Set<String>? = runCatching {
+        val f = roomMembersFile(roomUid)
+        if (!f.isFile) return null
+        val arr = org.json.JSONArray(f.readText())
+        (0 until arr.length()).map { arr.getString(it) }.toSet()
+    }.getOrNull()
+
+    private fun writeRoomMembers(roomUid: String, members: Set<String>) {
+        runCatching {
+            roomMembersFile(roomUid).writeText(org.json.JSONArray(members.sorted()).toString())
+        }
+    }
+
+    /**
+     * Journal lines for this writer's metrics that are IN the room's record
+     * but have never been in this writer's room journal — a metric moved
+     * into the room after it was made — together with their entries and
+     * goal history, whatever their stamps. Rows newer than [watermark] are
+     * left to the ordinary rule.
+     *
+     * The set of covered metrics lives beside the mirror, so archiving the
+     * journal never makes everything look uncovered. Its first seeding is
+     * what the live mirror already holds — so on upgrade, a metric the
+     * journal once carried but has since archived is sent once more; a
+     * room's metrics are few, and that one re-send is what delivers the
+     * note that has been stuck.
+     */
+    private fun forcedRoomLines(
+        record: JSONObject,
+        roomUid: String,
+        writerInstallId: String,
+        mirrorText: String,
+        watermark: Long,
+    ): String {
+        val mineNow = LinkedHashSet<String>()
+        record.optJSONArray("metrics")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val row = arr.optJSONObject(i) ?: continue
+                if ((row.opt("writerId") as? String) != writerInstallId) continue
+                MergeCore.uidOf(row)?.let { mineNow += it }
+            }
+        }
+        val covered = readRoomMembers(roomUid) ?: Journal.parse(mirrorText)
+            .filter { it.first == "metrics" }.mapNotNull { MergeCore.uidOf(it.second) }.toSet()
+        val newlyIn = mineNow - covered
+        writeRoomMembers(roomUid, covered + mineNow)
+        if (newlyIn.isEmpty()) return ""
+        val sb = StringBuilder()
+        for (table in listOf("metrics", "metricEntries", "goalExprHistory")) {
+            val arr = record.optJSONArray(table) ?: continue
+            for (i in 0 until arr.length()) {
+                val row = arr.optJSONObject(i) ?: continue
+                if ((row.opt("writerId") as? String) != writerInstallId) continue
+                if (MergeCore.stampOf(row) > watermark) continue
+                val key = if (table == "metrics") MergeCore.uidOf(row) else row.optString("metricUid")
+                if (key !in newlyIn) continue
+                sb.append(Journal.line(table, row)).append('\n')
+            }
+        }
+        if (sb.isNotEmpty()) diag("ROOM-JOURNAL ${newlyIn.size} metric(s) moved into room ${roomUid.take(8)} — re-journaled with history")
+        return sb.toString()
+    }
+
+    /** Rows a quick push must append to ONE room's journal. */
+    class RoomRows(
+        val roomUid: String,
+        /** Folder segments under rooms/, outermost first (rooms/A/rooms/B). */
+        val segments: List<String>,
+        /** A joined room's own folder, when this is one. */
+        val linkedUri: Uri?,
+        val rows: List<Pair<String, JSONObject>>,
+    )
+
+    class QuickRows(
+        val rows: List<Pair<String, JSONObject>>,
+        val rooms: List<RoomRows>,
+    )
+
+    /**
+     * Which of [rows] belong to which room — the same closure the full
+     * backup uses for a room's record, so the quick push and the full pass
+     * never disagree about what a room's journal carries.
+     */
+    private suspend fun roomRowsOf(
+        json: JSONObject,
+        rows: List<Pair<String, JSONObject>>,
+        metrics: List<MetricEntity>,
+        allRooms: List<com.eumeter.app.data.local.entity.RoomEntity>,
+        panels: List<com.eumeter.app.data.local.entity.PanelEntity>,
+        panelMetrics: List<com.eumeter.app.data.local.entity.PanelMetricEntity>,
+        drawers: List<com.eumeter.app.data.local.entity.DrawerEntity>,
+    ): List<RoomRows> {
+        if (rows.isEmpty()) return emptyList()
+        val liveRooms = allRooms.filter { it.deletedAt == null }
+        if (liveRooms.isEmpty()) return emptyList()
+        val roomOwned = RoomSyncSupport.roomOwned(
+            panels, panelMetrics, metrics, liveRooms, drawers = drawers.filter { it.deletedAt == null },
+        )
+        val dirNames = RoomSyncSupport.roomDirNames(liveRooms)
+        val metricUidById = metrics.associate { it.id to it.uid }
+        val links = sharedRoomSync.links()
+        // [json] is the quick push's SMALL record — structural tables plus
+        // the changed rows (journalRowsNewerThan) — so the room closure
+        // here costs a few hundred rows per room, not the whole record.
+        // (It once ran over the full export, once per room, after every
+        // tap; that was the 2026-09-16 slowdown.)
+        return liveRooms.mapNotNull { room ->
+            if (room.uid.isBlank()) return@mapNotNull null
+            val owned = roomOwned.filterValues { it == room.id }.keys.mapNotNull { metricUidById[it] }.toSet()
+            val scoped = com.eumeter.app.domain.sync.RoomScope.filterRecord(json, room.uid, owned)
+            val uids = HashMap<String, Set<String>>()
+            rows.map { it.first }.distinct().forEach { table ->
+                val arr = scoped.optJSONArray(table) ?: return@forEach
+                uids[table] = (0 until arr.length())
+                    .mapNotNull { arr.optJSONObject(it)?.let { r -> MergeCore.uidOf(r) } }.toSet()
+            }
+            val mine = rows.filter { (table, row) ->
+                MergeCore.uidOf(row)?.let { it in uids[table].orEmpty() } == true
+            }
+            if (mine.isEmpty()) return@mapNotNull null
+            RoomRows(
+                roomUid = room.uid,
+                segments = RoomSyncSupport.roomDirPath(room.id, liveRooms, dirNames),
+                linkedUri = links.firstOrNull { it.roomUid == room.uid }?.uri?.let { Uri.parse(it) },
+                rows = mine,
+            )
+        }
+    }
+
+    /**
+     * THE QUICK PUSH REACHES THE ROOM JOURNALS. It used to write every row,
+     * room rows included, into the record's root journal only; a room's own
+     * journal — the one file a joiner actually receives — got those rows on
+     * the next FULL backup, an hour or more later. Appends this writer's
+     * lines to each room's journal now, from the same per-room mirror the
+     * full pass rewrites, so the two can never disagree.
+     */
+    suspend fun appendRoomJournals(
+        cr: ContentResolver,
+        root: DocumentFile,
+        rooms: List<RoomRows>,
+        writerInstallId: String,
+    ): List<String> {
+        val touched = mutableListOf<String>()
+        // One listing of the record root and of rooms/ for the whole call:
+        // a SAF listing is a content-provider query, and this took both
+        // again for every room.
+        val rootListing by lazy { root.listFiles() }
+        val roomsDir by lazy { findOrCreateDirectory(cr, root, rootListing, "rooms") }
+        val roomsListing by lazy { roomsDir.listFiles() }
+        for (rr in rooms) {
+            runCatching {
+                val dir: DocumentFile = if (rr.linkedUri != null) {
+                    DocumentFile.fromTreeUri(context, rr.linkedUri) ?: return@runCatching
+                } else {
+                    if (rr.segments.isEmpty()) return@runCatching
+                    var parent = roomsDir
+                    rr.segments.forEachIndexed { i, seg ->
+                        val d = findOrCreateDirectory(cr, parent, if (i == 0) roomsListing else parent.listFiles(), seg)
+                        parent = if (i < rr.segments.lastIndex) findOrCreateDirectory(cr, d, d.listFiles(), "rooms") else d
+                    }
+                    parent
+                }
+                val mirror = File(context.filesDir, "room-journal-${rr.roomUid}.jsonl")
+                val mirrorText = runCatching { mirror.readText() }.getOrDefault("")
+                val seen = Journal.parse(mirrorText)
+                    .mapNotNull { (_, row) -> MergeCore.uidOf(row)?.let { "$it:${MergeCore.stampOf(row)}" } }
+                    .toHashSet()
+                val fresh = rr.rows.filter { (_, row) ->
+                    MergeCore.uidOf(row)?.let { "$it:${MergeCore.stampOf(row)}" !in seen } == true
+                }
+                if (fresh.isEmpty()) return@runCatching
+                val sb = StringBuilder(mirrorText.ifBlank { Journal.headerLine(writerInstallId) + "\n" }.trimEnd('\n'))
+                fresh.forEach { (table, row) -> sb.append('\n').append(Journal.line(table, row)) }
+                val content = sb.append('\n').toString()
+                val journalDir = findOrCreateDirectory(cr, dir, dir.listFiles(), Journal.DIR_NAME)
+                val name = Journal.fileNameFor(writerInstallId)
+                if (writeTextFile(cr, journalDir, name, content, listing = journalDir.listFiles(), dirName = "room/journal")) {
+                    runCatching { mirror.writeText(content) }
+                    // Metrics this append carried count as covered — the
+                    // full pass must not re-send them as "moved in".
+                    val metricUids = fresh.filter { it.first == "metrics" }.mapNotNull { MergeCore.uidOf(it.second) }
+                    if (metricUids.isNotEmpty()) {
+                        writeRoomMembers(rr.roomUid, readRoomMembers(rr.roomUid).orEmpty() + metricUids)
+                    }
+                    touched += (rr.segments.joinToString("/rooms/").let { "rooms/$it" }) + "/journal/$name"
+                }
+            }
+        }
+        return touched
     }
 
     /**
@@ -1413,6 +1704,10 @@ class BackupUseCase @Inject constructor(
             // SYNC_ENGINE_SPEC.md §10): writerId is the edit id, the user is
             // who recorded it; the name carries its own stamp so a device
             // rename can never resurrect a stale user name.
+            // Record-wide settings (day change time, week start): one row
+            // per key, stamped with when the person chose it — see
+            // settingsRows(). Merge keeps the newer choice from any device.
+            put("settings", settingsRows())
             put("writers", JSONArray().put(JSONObject().apply {
                 put("uid", writerInstallId)
                 put("writerId", writerInstallId)
@@ -2309,8 +2604,6 @@ class BackupUseCase @Inject constructor(
         val segmentOf = mutableMapOf<String, String>()
         fun segmentFor(d: com.eumeter.app.data.local.entity.DrawerEntity): String =
             segmentOf.getOrPut(d.uid) { CabinetFolders.segmentFor(d, liveDrawers) }
-        val defaultCabinetSegment = com.eumeter.app.domain.sync.CabinetPaths
-            .segment(com.eumeter.app.domain.sync.SyncStamp.DEFAULT_CABINET_NAME)
 
         for (metric in liveMetrics) {
             val metricEntries = entriesByMetric[metric.id].orEmpty()
@@ -2334,9 +2627,11 @@ class BackupUseCase @Inject constructor(
                     if (cabinet.roomUid != null && rid == null) continue
                     rid to (listOf(com.eumeter.app.domain.sync.CabinetPaths.ROOT) + chain.map { segmentFor(it) })
                 } else {
-                    // Unfiled or broken chain: the record's default cabinet
-                    // folder, so nothing the user wrote goes unprojected.
-                    metricRoomId to listOf(com.eumeter.app.domain.sync.CabinetPaths.ROOT, defaultCabinetSegment)
+                    // Filed AT HOME (or a broken chain): the top of the tree,
+                    // cabinets/<note>.md beside the cabinet folders — home is
+                    // the record's root and its notes sit at the root
+                    // (FILING_CABINET_SPEC.md §16).
+                    metricRoomId to listOf(com.eumeter.app.domain.sync.CabinetPaths.ROOT)
                 }
                 val files = cabinetFiles.getOrPut(target) { linkedMapOf() }
                 val name = projectionFilename(metric.name, metric.uid, "md", files.keys)

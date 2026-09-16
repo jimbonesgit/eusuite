@@ -57,7 +57,8 @@ object RoomOps {
     fun createRoom(
         store: DesktopStore,
         name: String,
-        config: String = "{}",
+        /** Sessions OFF unless the caller says otherwise: absent means on (legacy rooms). */
+        config: String = "{\"requireSession\":false}",
         /** CONTAINMENT (the phone's parentRoomUid): the room this one lives
          *  INSIDE — its uid and its folder. The child's folder nests in the
          *  parent's (`rooms/A/rooms/B`), so whoever can reach A reaches B. */
@@ -128,6 +129,21 @@ object RoomOps {
             rs.editRow(T.ROOMS, uid) {
                 if (clean.isNotBlank()) put("name", clean)
                 put("config", config)
+            }
+        } else {
+            // THE FOLDER IS THE ROOM'S SOLE RECORD, so it must hold the
+            // room's own row — and the room banner reads its settings
+            // from THIS store (RoomModeHeader). A folder without the row
+            // showed "Start session" with the switch off, because absent
+            // means sessions on (2026-09-15). Put the row there, same uid.
+            val main = store.row(T.ROOMS, uid)
+            rs.newRow(T.ROOMS) {
+                put("uid", uid)
+                put("name", clean.ifBlank { main?.optString("name") ?: "room" })
+                put("config", config)
+                put("createdAt", main?.optLong("createdAt")?.takeIf { it > 0 } ?: System.currentTimeMillis())
+                put("isArchived", main?.optBoolean("isArchived") ?: false)
+                main?.optString("parentRoomUid")?.takeIf { it.isNotBlank() }?.let { put("parentRoomUid", it) }
             }
         }
     }

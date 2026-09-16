@@ -55,6 +55,11 @@ interface PulseDao {
     @Query("SELECT * FROM pulses ORDER BY timestamp DESC")
     suspend fun getAllForBackup(): List<PulseEntity>
 
+    /** Rows stamped after [stamp] — edits AND tombstones (a delete restamps).
+     *  The quick push's query: what changed, never the whole table. */
+    @Query("SELECT * FROM pulses WHERE updatedAt > :stamp ORDER BY timestamp DESC")
+    suspend fun newerThan(stamp: Long): List<PulseEntity>
+
     @Query("SELECT * FROM pulses WHERE id = :id")
     suspend fun getById(id: Long): PulseEntity?
 

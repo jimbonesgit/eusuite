@@ -198,11 +198,23 @@ class CreateMetricViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(CreateMetricUiState())
     val uiState: StateFlow<CreateMetricUiState> = _uiState.asStateFlow()
 
+    /** The colour of the room this metric is being made in (null on home) — every picker offers it. */
+    private val _roomColorHex = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    val roomColorHex: kotlinx.coroutines.flow.StateFlow<String?> = _roomColorHex.asStateFlow()
+
     init {
         // Metrics born inside a room wear the room's colour by default —
         // customizable like always, but the room feels coherent for free.
+        // On home the THEME colour plays the same part (Settings ›
+        // Appearance): home is treated exactly as a room in that colour.
         viewModelScope.launch {
-            val roomId = activeRoomStore.activeRoomId.value ?: return@launch
+            val roomId = activeRoomStore.activeRoomId.value ?: run {
+                val theme = settings.themeColorHex.first() ?: return@launch
+                _uiState.value = _uiState.value.let {
+                    if (it.completeColorHex.isBlank()) it.copy(completeColorHex = theme) else it
+                }
+                return@launch
+            }
             val room   = roomDao.getRoomById(roomId) ?: return@launch
             // A room created in here will be CONTAINED by this room — the
             // form says so, since it changes who can reach it.
@@ -210,6 +222,7 @@ class CreateMetricViewModel @Inject constructor(
             val colour = runCatching {
                 org.json.JSONObject(room.config).optString("bannerColorHex").takeIf { it.isNotBlank() }
             }.getOrNull() ?: return@launch
+            _roomColorHex.value = colour
             _uiState.value = _uiState.value.let {
                 if (it.completeColorHex.isBlank()) it.copy(completeColorHex = colour) else it
             }
@@ -445,19 +458,15 @@ class CreateMetricViewModel @Inject constructor(
                     }
                 }
                 val builtConfig = buildConfig(state)
-                // FILING (FILING_CABINET_SPEC.md §3): every standing note has
-                // a drawer — the one you are standing in, else the record's
-                // default cabinet. The panel created below is then the
-                // filing panel (in a drawer) or a window (on home), and the
-                // repair supplies the filing panel for the window case.
+                // FILING (FILING_CABINET_SPEC.md §3, §16): a standing note
+                // made inside a drawer is filed there; one made on home (or
+                // a room's home) is filed AT HOME — the panel created below
+                // is its filing panel either way. Home is the top of the
+                // tree; no forced cabinet.
                 val config = if (state.inputType.isNoteLike) {
-                    val drawer = activeRoomStore.activeDrawerUid.value ?: run {
-                        val room = activeRoomStore.activeRoomId.value
-                            ?.let { roomDao.getRoomById(it) }?.takeIf { it.deletedAt == null }
-                        if (room != null) com.eumeter.app.domain.sync.SyncStamp.defaultCabinetUid(room.uid)
-                        else com.eumeter.app.domain.sync.SyncStamp.HOME_CABINET_UID
-                    }
-                    com.eumeter.app.domain.model.Filing.file(builtConfig, drawer)
+                    val drawer = activeRoomStore.activeDrawerUid.value
+                    if (drawer != null) com.eumeter.app.domain.model.Filing.file(builtConfig, drawer)
+                    else com.eumeter.app.domain.model.Filing.fileAtHome(builtConfig)
                 } else builtConfig
                 // INTEGER = no decimal precision; NUMERIC = allows decimals.
                 // accumulate is now stored separately in config, orthogonal to storage type.

@@ -105,6 +105,14 @@ sealed class PanelGestureEvent {
     /** Stayed still through HOLD_EDIT_MS — fires immediately on threshold. */
     object EditMode : PanelGestureEvent()
 
+    /**
+     * MIDDLE BUTTON — "open this, but aside". A pointing device's universal
+     * gesture for "in a new tab" (Jim: middle-click on the desktop opens
+     * in a new tab). Terminal, consumed like the secondary button, and
+     * never produced by touch, so the phone cannot see it.
+     */
+    object AltOpen : PanelGestureEvent()
+
     /** Up after a DragOut. Subscribers decide what (if anything) to commit. */
     data class DragOutRelease(
         val totalDrift: androidx.compose.ui.geometry.Offset,

@@ -139,7 +139,8 @@ class VaultImporter @Inject constructor(
             is Destination.NewRoom -> {
                 val roomId = roomDao.insertRoom(
                     RoomEntity(
-                        name = destination.name, config = "{}", createdAt = System.currentTimeMillis(),
+                        // Sessions OFF, explicitly: absent means on (legacy).
+                        name = destination.name, config = "{\"requireSession\":false}", createdAt = System.currentTimeMillis(),
                         parentRoomUid = destination.parentRoomUid,
                     ),
                 )
@@ -161,10 +162,13 @@ class VaultImporter @Inject constructor(
                     ),
                     emptyList(),
                 )
+                // The vault becomes ONE cabinet in the room, named after
+                // the vault (§16: no forced default cabinet; the room's
+                // home is the top of its tree).
                 val cabId = drawerDao.insert(
                     DrawerEntity(
-                        name = SyncStamp.DEFAULT_CABINET_NAME, parentUid = null, roomUid = room.uid,
-                        createdAt = System.currentTimeMillis(), uid = SyncStamp.defaultCabinetUid(room.uid),
+                        name = destination.name, parentUid = null, roomUid = room.uid,
+                        createdAt = System.currentTimeMillis(),
                     ),
                 )
                 newDrawerIds += cabId

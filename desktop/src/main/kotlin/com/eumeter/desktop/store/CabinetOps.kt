@@ -114,21 +114,31 @@ object CabinetOps {
         doomed.forEach { store.tombstone(T.DRAWERS, it) }
     }
 
-    /** File a note in [drawerUid] (same record only); its filing panel follows. */
-    fun moveNoteToDrawer(store: DesktopStore, metricUid: String, drawerUid: String) {
+    /**
+     * File a note in [drawerUid] (same record only; null = AT HOME, §16);
+     * its filing panel follows — the first top-level panel that holds only
+     * this note on the old surface — and every window stays.
+     */
+    fun moveNoteToDrawer(store: DesktopStore, metricUid: String, drawerUid: String?) {
         val metric = store.rows(T.METRICS).firstOrNull { it.optString("uid") == metricUid } ?: return
         val old = drawerUidOf(metric)
         if (old == drawerUid) return
         store.editRow(T.METRICS, metricUid) {
             val cfg = runCatching { JSONObject(optString("config", "{}")) }.getOrDefault(JSONObject())
-            cfg.put("drawerUid", drawerUid); cfg.remove("lastDrawerUid")
+            if (drawerUid != null) cfg.put("drawerUid", drawerUid) else cfg.remove("drawerUid")
+            cfg.remove("lastDrawerUid")
             put("config", cfg.toString())
         }
+        var carried = false
         store.editOwnLayout {
             val panels = PanelOps.panelsOf(this)
             val links = optJSONArray("panelMetrics")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
             val holders = links.filter { it.optString("metricUid") == metricUid }.map { it.optLong("panelId") }.toSet()
-            val filing = panels.firstOrNull { p ->
+            val alreadyThere = panels.any { p ->
+                p.optLong("id") in holders && p.isNull("parentPanelId") &&
+                    p.optString("drawerUid", "") == (drawerUid ?: "")
+            }
+            val filing = if (alreadyThere) null else panels.firstOrNull { p ->
                 p.optLong("id") in holders && p.isNull("parentPanelId") &&
                     p.optString("drawerUid", "") == (old ?: "") &&
                     links.count { it.optLong("panelId") == p.optLong("id") } == 1
@@ -144,56 +154,443 @@ object CabinetOps {
                     drawerUid, page = 0,
                     filing.optInt("gridColSpan", 2), filing.optInt("gridRowSpan", 2),
                 )
-                filing.put("drawerUid", drawerUid).put("gridPage", 0).put("gridCol", col).put("gridRow", row)
+                if (drawerUid != null) filing.put("drawerUid", drawerUid) else filing.remove("drawerUid")
+                filing.put("gridPage", 0).put("gridCol", col).put("gridRow", row)
                 put("panels", panels.toArray())
-            }
+                carried = true
+            } else carried = alreadyThere
+        }
+        // A home note must be visible somewhere: the drawer repair only
+        // supplies filing panels for drawers.
+        if (!carried && drawerUid == null) {
+            PanelOps.addPanelForMetric(store, metricUid, metric.optLong("id"))
         }
         ensure(store)
     }
 
-    /**
-     * Keep the cabinet whole on THIS device: the default cabinet row exists
-     * (derived uid — converges with the phone), every live note is filed,
-     * every filed note has its filing panel on its drawer's surface in our
-     * own layout, and every drawer first seen here gets a door — scoped by
-     * a seen-set, so a door the user removed stays removed.
-     */
-    fun ensure(store: DesktopStore) {
-        val inRoom = store.roomUid.isNotBlank()
-        val roomUid = if (inRoom) store.roomUid else null
-        val defaultUid = if (inRoom) SyncStamp.defaultCabinetUid(store.roomUid) else SyncStamp.HOME_CABINET_UID
-        var drawers = drawersLive(store)
-        // A TOMBSTONED default cabinet is REVIVED, never re-minted: the
-        // uid is derived, so a fresh row under it would resurrect the
-        // deletion on every device forever (the phone's RepairCabinets
-        // learned this first). The dialog no longer offers deleting it,
-        // but an old record may carry the tombstone.
-        val revived = if (drawers.none { it.optString("uid") == defaultUid }) {
-            store.rows(T.DRAWERS).firstOrNull { it.optString("uid") == defaultUid && !it.isLive }
-                ?.also { store.editRow(T.DRAWERS, defaultUid) { put("deletedAt", JSONObject.NULL) } }
-        } else null
-        if (revived != null) drawers = drawersLive(store)
-        val cabinet = drawers.firstOrNull { it.optString("uid") == defaultUid }
-            ?: drawers.firstOrNull { it.isNull("parentUid") && it.strOrNull("roomUid") == roomUid }
-            ?: store.newRow(T.DRAWERS) {
-                put("uid", defaultUid)
-                put("name", SyncStamp.DEFAULT_CABINET_NAME)
-                put("parentUid", JSONObject.NULL)
-                put("roomUid", roomUid ?: JSONObject.NULL)
-                put("createdAt", System.currentTimeMillis())
-            }
-        drawers = drawersLive(store)
-        val drawerUids = drawers.map { it.optString("uid") }.toSet()
+    // ── Search, recents and the row menu (FILING_CABINET_SPEC.md "Next: search") ──
 
-        // File every unfiled live note into the default cabinet.
-        store.rows(T.METRICS)
-            .filter { it.isLive && isNote(it) && !it.optBoolean("isArchived") && drawerUidOf(it) == null }
-            .forEach { m ->
-                store.editRow(T.METRICS, m.optString("uid")) {
-                    val cfg = runCatching { JSONObject(optString("config", "{}")) }.getOrDefault(JSONObject())
-                    put("config", cfg.put("drawerUid", cabinet.optString("uid")).toString())
+    /** Every drawer under [uid], itself excluded, parents before children. */
+    fun subtree(uid: String, drawers: List<JSONObject>): List<JSONObject> {
+        val byParent = drawers.groupBy { it.strOrNull("parentUid") }
+        val out = mutableListOf<JSONObject>()
+        val queue = ArrayDeque(listOf(uid))
+        var hops = 0
+        while (queue.isNotEmpty() && hops++ < 10_000) {
+            val u = queue.removeFirst()
+            byParent[u].orEmpty().forEach { out += it; queue.addLast(it.optString("uid")) }
+        }
+        return out
+    }
+
+    /** "Cabinet › Drawer" for a filing, "Home" for none — the place line under a search hit. */
+    fun placeOf(drawerUid: String?, drawers: List<JSONObject>): String =
+        if (drawerUid == null) "Home"
+        else chain(drawerUid, drawers).joinToString(" › ") { it.optString("name") }.ifBlank { "Home" }
+
+    /** What a note is called on screen: its display name when it has one, else its name. */
+    fun noteName(metricRow: JSONObject): String =
+        runCatching { JSONObject(metricRow.strOrNull("config") ?: "{}").optString("displayName", "") }
+            .getOrDefault("").ifBlank { metricRow.optString("name") }
+
+    /** The newest live version of a note — its current text (a reset is an empty page, not a version). */
+    fun latestVersion(store: DesktopStore, metricUid: String): JSONObject? =
+        store.entriesOf(metricUid)
+            .filter { !it.optBoolean("isReset") && !it.optBoolean("isSummary") }
+            .maxByOrNull { it.optLong("timestamp") }
+
+    /**
+     * Everything under [drawerUid] as search entries: its drawers (all the
+     * way down), the notes filed in any of them WITH their current text,
+     * and the files of this drawer's own folder. The shared engine matches.
+     */
+    fun searchEntries(
+        store: DesktopStore,
+        drawerUid: String,
+        files: List<CabinetFiles.Entry>,
+    ): List<com.eumeter.ui.cabinet.SearchEntry> {
+        val drawers = drawersLive(store)
+        val inside = subtree(drawerUid, drawers)
+        val uids = inside.map { it.optString("uid") }.toSet() + drawerUid
+        return buildList {
+            inside.forEach { d ->
+                add(com.eumeter.ui.cabinet.SearchEntry(
+                    key = "drawer:${d.optString("uid")}",
+                    kind = if (d.isNull("parentUid")) com.eumeter.ui.cabinet.DrawerListItem.Kind.CABINET
+                    else com.eumeter.ui.cabinet.DrawerListItem.Kind.DRAWER,
+                    name = d.optString("name"),
+                    place = placeOf(d.strOrNull("parentUid"), drawers),
+                    modifiedAt = d.optLong("updatedAt").takeIf { it > 0L },
+                ))
+            }
+            store.rows(T.METRICS)
+                .filter { it.isLive && !it.optBoolean("isArchived") && isNote(it) && drawerUidOf(it) in uids }
+                .forEach { m ->
+                    val uid = m.optString("uid")
+                    val v = latestVersion(store, uid)
+                    add(com.eumeter.ui.cabinet.SearchEntry(
+                        key = "note:$uid", kind = com.eumeter.ui.cabinet.DrawerListItem.Kind.NOTE,
+                        name = noteName(m), text = v?.strOrNull("valueText"),
+                        place = placeOf(drawerUidOf(m), drawers),
+                        modifiedAt = v?.optLong("timestamp") ?: m.optLong("createdAt").takeIf { it > 0L },
+                    ))
+                }
+            files.forEach { f ->
+                add(com.eumeter.ui.cabinet.SearchEntry(
+                    key = "file:${f.file.absolutePath}", kind = com.eumeter.ui.cabinet.DrawerListItem.Kind.FILE,
+                    name = f.name, place = placeOf(drawerUid, drawers),
+                    modifiedAt = f.file.lastModified().takeIf { it > 0L },
+                ))
+            }
+        }
+    }
+
+    /** The notes this device opened lately, newest first — the Opened column's own ledger (Prefs). */
+    fun recentNotes(store: DesktopStore, limit: Int = 30): List<com.eumeter.ui.cabinet.RecentNote> {
+        val drawers = drawersLive(store)
+        val byUid = store.rows(T.METRICS)
+            .filter { it.isLive && !it.optBoolean("isArchived") && isNote(it) }
+            .associateBy { it.optString("uid") }
+        return Prefs.cabinetOpened().entries.asSequence()
+            .filter { it.key.startsWith("note:") }
+            .sortedByDescending { it.value }
+            .mapNotNull { (k, at) ->
+                byUid[k.removePrefix("note:")]?.let { m ->
+                    com.eumeter.ui.cabinet.RecentNote(k, noteName(m), placeOf(drawerUidOf(m), drawers), at)
                 }
             }
+            .take(limit).toList()
+    }
+
+    /** An explicit rename: the name is the user's now, so auto-naming stops (§16). */
+    fun renameNote(store: DesktopStore, metricUid: String, name: String) {
+        val t = name.trim()
+        if (t.isBlank()) return
+        store.editRow(T.METRICS, metricUid) {
+            put("name", t)
+            val cfg = runCatching { JSONObject(optString("config", "{}")) }.getOrDefault(JSONObject())
+            cfg.remove("untitled")
+            if (cfg.has("displayName")) cfg.put("displayName", t)
+            put("config", cfg.toString())
+        }
+    }
+
+    /**
+     * Re-parent a drawer (never a cabinet, never into itself or its own
+     * descendant, never across records) and carry its door onto the new
+     * parent's surface — the phone's HomeViewModel.moveDrawer, here.
+     */
+    fun moveDrawer(store: DesktopStore, uid: String, newParentUid: String) {
+        val drawers = drawersLive(store)
+        val d = drawers.firstOrNull { it.optString("uid") == uid } ?: return
+        if (d.isNull("parentUid") || uid == newParentUid) return
+        var cur: String? = newParentUid
+        var hops = 0
+        while (cur != null && hops++ < 32) {
+            if (cur == uid) return
+            cur = drawers.firstOrNull { it.optString("uid") == cur }?.strOrNull("parentUid")
+        }
+        val src = cabinetOf(uid, drawers) ?: return
+        val dst = cabinetOf(newParentUid, drawers) ?: return
+        if (src.strOrNull("roomUid") != dst.strOrNull("roomUid")) return
+        store.editRow(T.DRAWERS, uid) { put("parentUid", newParentUid) }
+        store.editOwnLayout {
+            val panels = PanelOps.panelsOf(this)
+            val door = panels.firstOrNull { p ->
+                p.isNull("parentPanelId") &&
+                    runCatching { JSONObject(p.optString("displayConfig", "{}")).optString("drawerDoorFor", "") }
+                        .getOrDefault("") == uid
+            } ?: return@editOwnLayout
+            val (col, row) = PanelOps.freeSlot(
+                panels.filter { it.optLong("id") != door.optLong("id") },
+                newParentUid, page = 0,
+                door.optInt("gridColSpan", 2), door.optInt("gridRowSpan", 2),
+            )
+            door.put("drawerUid", newParentUid).put("gridPage", 0).put("gridCol", col).put("gridRow", row)
+            put("panels", panels.toArray())
+        }
+    }
+
+    /**
+     * Where a drawer can move: the drawers of its own record, minus itself,
+     * everything under it, where it already is, and Unsorted. Empty for a
+     * cabinet — it is the top.
+     */
+    fun drawerDestinations(store: DesktopStore, uid: String): List<com.eumeter.ui.cabinet.WindowDestination> {
+        val drawers = drawersLive(store)
+        val d = drawers.firstOrNull { it.optString("uid") == uid } ?: return emptyList()
+        if (d.isNull("parentUid")) return emptyList()
+        val excluded = subtree(uid, drawers).map { it.optString("uid") }.toSet() + uid + d.optString("parentUid")
+        val roomUid = cabinetOf(uid, drawers)?.strOrNull("roomUid")
+        return drawers
+            .filter { it.optString("uid") !in excluded && cabinetOf(it.optString("uid"), drawers)?.strOrNull("roomUid") == roomUid }
+            .filter { !SyncStamp.isUnsortedUid(it.optString("uid"), it.strOrNull("roomUid")) }
+            .sortedBy { placeOf(it.optString("uid"), drawers).lowercase() }
+            .map {
+                com.eumeter.ui.cabinet.WindowDestination(
+                    com.eumeter.ui.cabinet.FilingKeys.drawer(it.optString("uid")),
+                    placeOf(it.optString("uid"), drawers),
+                    if (it.isNull("parentUid")) "cabinet" else "drawer",
+                )
+            }
+    }
+
+    /** Notes and drawers under [uid] — 0 means it can go without a question. */
+    fun drawerContents(store: DesktopStore, uid: String): Int {
+        val drawers = drawersLive(store)
+        val uids = subtree(uid, drawers).map { it.optString("uid") }.toSet() + uid
+        val notes = store.rows(T.METRICS).count { it.isLive && !it.optBoolean("isArchived") && isNote(it) && drawerUidOf(it) in uids }
+        return notes + (uids.size - 1)
+    }
+
+    // ── Loose notes and filing from the editor (§16) ──────────────────────
+
+    private const val UNTITLED_NAME = "Untitled note"
+
+    private fun isUntitled(metricRow: JSONObject): Boolean =
+        runCatching { JSONObject(metricRow.strOrNull("config") ?: "{}").optBoolean("untitled", false) }.getOrDefault(false)
+
+    /** Resolve a FilingKeys key to a drawer uid (null = home), minting Unsorted on demand. */
+    fun resolveDestination(store: DesktopStore, key: String): String? = when {
+        key == com.eumeter.ui.cabinet.FilingKeys.HOME -> null
+        key == com.eumeter.ui.cabinet.FilingKeys.UNSORTED -> ensureUnsorted(store).optString("uid")
+        else -> com.eumeter.ui.cabinet.FilingKeys.drawerUidOf(key)
+    }
+
+    /**
+     * THE COMPOSE BUTTON: a standing note without the form, born
+     * "Untitled note", filed where loose notes go — the drawer you stand
+     * in, else the record's "new notes go to" choice (a room's always its
+     * Unsorted) — with its filing panel placed. Returns the metric row.
+     */
+    fun createLooseNote(store: DesktopStore, activeDrawerUid: String?): JSONObject {
+        val drawers = drawersLive(store)
+        val roomUid = store.roomUid.takeIf { store.roomMode && it.isNotBlank() }
+        val dest: String? = activeDrawerUid ?: run {
+            val key = if (roomUid == null) Prefs.newNotesGoTo() else com.eumeter.ui.cabinet.FilingKeys.UNSORTED
+            val wanted = resolveDestination(store, key)
+            if (key.startsWith(com.eumeter.ui.cabinet.FilingKeys.DRAWER_PREFIX) &&
+                (wanted == null || drawers.none { it.optString("uid") == wanted } ||
+                    cabinetOf(wanted, drawers)?.strOrNull("roomUid") != roomUid)
+            ) resolveDestination(store, com.eumeter.ui.cabinet.FilingKeys.UNSORTED) else wanted
+        }
+        val taken = store.rows(T.METRICS).filter { it.isLive }.map { it.optString("name").lowercase() }.toSet()
+        var name = UNTITLED_NAME
+        var n = 2
+        while (name.lowercase() in taken) name = "$UNTITLED_NAME ·${n++}"
+        val metric = Ops.createMetric(store, name, "NOTE")
+        store.editRow(T.METRICS, metric.optString("uid")) {
+            put("config", JSONObject().apply { if (dest != null) put("drawerUid", dest) }.put("untitled", true).toString())
+            put("editLockMode", "ALWAYS_EDITABLE")
+        }
+        PanelOps.addPanelForMetric(store, metric.optString("uid"), metric.optLong("id"), drawerUid = dest)
+        return store.rows(T.METRICS).first { it.optString("uid") == metric.optString("uid") }
+    }
+
+    /**
+     * Settle an untitled note on leaving its editor: empty is deleted
+     * outright (metric, versions, lone panels — tombstoned, so it travels);
+     * written is named from its text — title line, else first line —
+     * once, and the flag comes off.
+     */
+    fun finishUntitled(store: DesktopStore, metricUid: String) {
+        val metric = store.rows(T.METRICS).firstOrNull { it.optString("uid") == metricUid && it.isLive } ?: return
+        if (!isUntitled(metric)) return
+        val latest = store.entriesOf(metricUid)
+            .filter { it.isLive && !it.optBoolean("isReset") && !it.optBoolean("isSummary") }
+            .maxByOrNull { it.optLong("timestamp") }
+        val text = latest?.optString("valueText").orEmpty()
+        if (text.isBlank()) {
+            Ops.deleteMetricPermanently(store, metric)
+            return
+        }
+        val base = com.eumeter.ui.cabinet.NoteNaming.fromText(latest?.strOrNull("note"), text) ?: return
+        val taken = store.rows(T.METRICS).filter { it.isLive && it.optString("uid") != metricUid }
+            .map { it.optString("name").lowercase() }.toSet()
+        var name = base
+        var n = 2
+        while (name.lowercase() in taken) name = "$base ·${n++}"
+        store.editRow(T.METRICS, metricUid) {
+            put("name", name)
+            val cfg = runCatching { JSONObject(optString("config", "{}")) }.getOrDefault(JSONObject())
+            cfg.remove("untitled")
+            if (cfg.has("displayName")) cfg.put("displayName", name)
+            put("config", cfg.toString())
+        }
+    }
+
+    data class FilingLabel(val text: String, val loose: Boolean)
+
+    /** "Home", "Unsorted", or the drawer chain — the editor's chip. */
+    fun filingLabel(store: DesktopStore, metricRow: JSONObject): FilingLabel {
+        val d = drawerUidOf(metricRow) ?: return FilingLabel(if (store.roomMode) "This room's home" else "Home", loose = false)
+        val drawers = drawersLive(store)
+        val ch = chain(d, drawers)
+        if (ch.isEmpty()) return FilingLabel("Home", loose = false)
+        val cab = ch.first()
+        val loose = ch.size == 1 && SyncStamp.isUnsortedUid(cab.optString("uid"), cab.strOrNull("roomUid"))
+        return FilingLabel(ch.joinToString(" › ") { it.optString("name") }, loose)
+    }
+
+    /**
+     * Where a note of this record can be filed: Home, Unsorted (whether it
+     * exists yet or not), then every drawer with its chain, the few most
+     * recently used lifted to the top. [current] is left out.
+     */
+    fun fileDestinations(store: DesktopStore, current: String?): List<com.eumeter.ui.cabinet.WindowDestination> {
+        val drawers = drawersLive(store)
+        val roomUid = store.roomUid.takeIf { store.roomMode && it.isNotBlank() }
+        val unsortedUid = SyncStamp.unsortedUidFor(roomUid)
+        fun chainLabel(uid: String) = chain(uid, drawers).joinToString(" › ") { it.optString("name") }
+        val all = mutableListOf<com.eumeter.ui.cabinet.WindowDestination>()
+        if (current != null) all += com.eumeter.ui.cabinet.WindowDestination(
+            com.eumeter.ui.cabinet.FilingKeys.HOME, if (store.roomMode) "This room's home" else "Home",
+            "the top level — its panel sits on the home screen",
+        )
+        if (current != unsortedUid) all += com.eumeter.ui.cabinet.WindowDestination(
+            com.eumeter.ui.cabinet.FilingKeys.UNSORTED, SyncStamp.UNSORTED_CABINET_NAME, "loose notes, to sort later",
+        )
+        drawers
+            .filter { it.optString("uid") != unsortedUid && it.optString("uid") != current }
+            .filter { cabinetOf(it.optString("uid"), drawers)?.strOrNull("roomUid") == roomUid }
+            .filter { d ->
+                !(d.isNull("parentUid") && SyncStamp.isLegacyDefaultUid(d.optString("uid"), d.strOrNull("roomUid")) &&
+                    drawers.none { it.strOrNull("parentUid") == d.optString("uid") })
+            }
+            .sortedBy { chainLabel(it.optString("uid")).lowercase() }
+            .forEach { d ->
+                all += com.eumeter.ui.cabinet.WindowDestination(
+                    com.eumeter.ui.cabinet.FilingKeys.drawer(d.optString("uid")), chainLabel(d.optString("uid")),
+                    if (d.isNull("parentUid")) "cabinet" else "drawer",
+                )
+            }
+        val recent = com.eumeter.ui.cabinet.FilingRecents.recent(Prefs.filingRecents())
+        val byKey = all.associateBy { it.key }
+        val lifted = recent.mapNotNull { byKey[it] }
+        return lifted + all.filter { it !in lifted }
+    }
+
+    /**
+     * File [metricUid] at [key]; with [newDrawerName] a new drawer of that
+     * name is made inside the destination first (at Home, a new cabinet).
+     * Returns the label of where it went, or null if refused.
+     */
+    fun fileAt(store: DesktopStore, metricUid: String, key: String, newDrawerName: String? = null): String? {
+        val metric = store.rows(T.METRICS).firstOrNull { it.optString("uid") == metricUid && it.isLive } ?: return null
+        if (!isNote(metric)) return null
+        var target = resolveDestination(store, key)
+        if (target != null) {
+            val drawers = drawersLive(store)
+            val roomUid = store.roomUid.takeIf { store.roomMode && it.isNotBlank() }
+            val cab = cabinetOf(target, drawers) ?: return null
+            if (cab.strOrNull("roomUid") != roomUid) return null
+        }
+        if (!newDrawerName.isNullOrBlank()) {
+            val made = createDrawer(store, newDrawerName.trim(), target)
+            PanelOps.addDoorPanel(store, doorConfig(made.optString("uid"), made.optString("name")), target)
+            Prefs.markDrawersSeen(Prefs.seenDrawerUids() + made.optString("uid"))
+            target = made.optString("uid")
+        }
+        Prefs.markFiledTo(if (newDrawerName.isNullOrBlank()) key else com.eumeter.ui.cabinet.FilingKeys.drawer(target!!))
+        moveNoteToDrawer(store, metricUid, target)
+        return filingLabel(store, store.rows(T.METRICS).first { it.optString("uid") == metricUid }).text
+    }
+
+    private fun isSystemCabinet(d: JSONObject): Boolean =
+        d.isNull("parentUid") && (
+            SyncStamp.isUnsortedUid(d.optString("uid"), d.strOrNull("roomUid")) ||
+                SyncStamp.isLegacyDefaultUid(d.optString("uid"), d.strOrNull("roomUid"))
+        )
+
+    /**
+     * The Unsorted cabinet of this record: the live row, a tombstoned one
+     * REVIVED, or a fresh one under the derived uid — never re-minted (a
+     * second row under the same uid resurrected the deletion on every
+     * device forever; the phone's RepairCabinets learned this first).
+     */
+    fun ensureUnsorted(store: DesktopStore): JSONObject {
+        val roomUid = store.roomUid.takeIf { store.roomMode && it.isNotBlank() }
+        val uid = SyncStamp.unsortedUidFor(roomUid)
+        store.rows(T.DRAWERS).firstOrNull { it.optString("uid") == uid }?.let { row ->
+            if (row.isLive) return row
+            store.editRow(T.DRAWERS, uid) { put("deletedAt", JSONObject.NULL) }
+            return store.rows(T.DRAWERS).first { it.optString("uid") == uid }
+        }
+        return store.newRow(T.DRAWERS) {
+            put("uid", uid)
+            put("name", SyncStamp.UNSORTED_CABINET_NAME)
+            put("parentUid", JSONObject.NULL)
+            put("roomUid", roomUid ?: JSONObject.NULL)
+            put("createdAt", System.currentTimeMillis())
+        }
+    }
+
+    /**
+     * THE ONE-TIME LIFT (§16), the phone's RepairCabinetsUseCase.liftLegacyDefaults
+     * on this record: every note at a legacy "Standing notes" cabinet's root
+     * goes back to home (its auto-placed filing panel there removed, a home
+     * panel added when nothing else shows it), and a legacy cabinet left
+     * with no drawers is tombstoned along with the door that was forced
+     * onto home for it. Once per record per device, behind a marker —
+     * never a standing rule.
+     */
+    private fun liftLegacyDefaults(store: DesktopStore) {
+        val key = store.roomUid.takeIf { store.roomMode && it.isNotBlank() } ?: "home"
+        if (Prefs.cabinetHomeTransitionDone(key)) return
+        val drawers = drawersLive(store)
+        val legacy = drawers.filter { it.isNull("parentUid") && SyncStamp.isLegacyDefaultUid(it.optString("uid"), it.strOrNull("roomUid")) }
+        for (cab in legacy) {
+            val cabUid = cab.optString("uid")
+            val lifted = store.rows(T.METRICS).filter { it.isLive && isNote(it) && drawerUidOf(it) == cabUid }
+            val liftedUids = lifted.map { it.optString("uid") }.toSet()
+            lifted.forEach { m ->
+                store.editRow(T.METRICS, m.optString("uid")) {
+                    val cfg = runCatching { JSONObject(optString("config", "{}")) }.getOrDefault(JSONObject())
+                    cfg.remove("drawerUid"); cfg.remove("lastDrawerUid")
+                    put("config", cfg.toString())
+                }
+            }
+            val hasChildren = drawers.any { it.strOrNull("parentUid") == cabUid }
+            val own = store.ownLayoutOrRoom()
+            if (own != null) {
+                val panels = PanelOps.panelsOf(own)
+                val links = own.optJSONArray("panelMetrics")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
+                val holdersOf = links.groupBy({ it.optLong("panelId") }, { it.optString("metricUid") })
+                val gone = panels.filter { p ->
+                    val held = holdersOf[p.optLong("id")].orEmpty()
+                    val filingOfLifted = p.isNull("parentPanelId") && p.optString("drawerUid", "") == cabUid &&
+                        held.size == 1 && held.single() in liftedUids
+                    val doorOfEmpty = !hasChildren && runCatching {
+                        JSONObject(p.optString("displayConfig", "{}")).optString("drawerDoorFor", "")
+                    }.getOrDefault("") == cabUid
+                    filingOfLifted || doorOfEmpty
+                }.map { it.optLong("id") }
+                gone.forEach { PanelOps.removePanel(store, it) }
+                // Nothing left showing a lifted note here: it is a home note now, so home shows it.
+                val after = store.ownLayoutOrRoom()
+                val heldNow = after?.optJSONArray("panelMetrics")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optString("metricUid") } }.orEmpty().toSet()
+                lifted.filter { !it.optBoolean("isArchived") && it.optString("uid") !in heldNow }.forEach { m ->
+                    PanelOps.addPanelForMetric(store, m.optString("uid"), m.optLong("id"))
+                }
+            }
+            if (!hasChildren) store.tombstone(T.DRAWERS, cabUid)
+        }
+        Prefs.markCabinetHomeTransitionDone(key)
+    }
+
+    /**
+     * Keep the cabinet whole on THIS device (§3, §16): every note filed in
+     * a drawer has its filing panel on that drawer's surface in our own
+     * layout, and every drawer first seen here gets a door — scoped by a
+     * seen-set, so a door the user removed stays removed, and never for
+     * Unsorted (no cabinet is forced onto home). Home is the top of the
+     * tree: a note with no drawer is filed at home and nothing here files
+     * it anywhere. The legacy default cabinet is lifted once, first.
+     */
+    fun ensure(store: DesktopStore) {
+        runCatching { liftLegacyDefaults(store) }
+        val drawers = drawersLive(store)
+        val drawerUids = drawers.map { it.optString("uid") }.toSet()
 
         val own = store.ownLayoutOrRoom() ?: return
         // Filing panels.
@@ -226,9 +623,10 @@ object CabinetOps {
             fresh.sortedBy { it.optString("name").lowercase() }.forEach { d ->
                 val uid = d.optString("uid")
                 if (uid in doored) return@forEach
-                // The default cabinet gets no door unasked (the phone's
-                // rule): "Door to an existing cabinet" in Add puts one on.
-                if (uid == defaultUid) return@forEach
+                // UNSORTED (and a legacy default) gets no door unasked —
+                // cabinets are not forced onto home (Jim): "Door to an
+                // existing cabinet" in Add puts one on.
+                if (isSystemCabinet(d)) return@forEach
                 if (cabinetOf(uid, drawers) == null) return@forEach
                 PanelOps.addDoorPanel(store, doorConfig(uid, d.optString("name")), d.strOrNull("parentUid"))
             }
@@ -290,6 +688,24 @@ object CabinetFiles {
             .filter { it.isFile && !it.name.startsWith(".") && !it.name.endsWith(".md", true) && !it.name.contains(".conflict-") }
             .sortedBy { it.name.lowercase() }
             .map { Entry(it.name, it, it.length()) }
+    }
+
+    /**
+     * Remove one of a drawer's own files the way §8 says: moved to
+     * `<cabinet>/.trash/<timestamp>/`, never a bare delete — a record is
+     * somebody's notes, and "delete" from a menu should be recoverable
+     * from the folder. Returns false when the move could not be made.
+     */
+    fun trash(store: DesktopStore, drawerUid: String, file: java.io.File): Boolean {
+        val drawers = CabinetOps.drawersLive(store)
+        val cab = CabinetOps.chain(drawerUid, drawers).firstOrNull() ?: return false
+        val cabDir = java.io.File(java.io.File(store.folder, com.eumeter.app.domain.sync.CabinetPaths.ROOT), segmentFor(cab, drawers))
+        val dst = java.io.File(java.io.File(cabDir, ".trash"), System.currentTimeMillis().toString())
+        return runCatching {
+            dst.mkdirs()
+            java.nio.file.Files.move(file.toPath(), java.io.File(dst, file.name).toPath())
+            true
+        }.getOrDefault(false)
     }
 
     /** Open a file in whatever the desktop uses for it: xdg-open first, then AWT. */

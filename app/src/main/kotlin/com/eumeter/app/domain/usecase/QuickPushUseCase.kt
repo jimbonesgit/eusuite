@@ -99,7 +99,7 @@ class QuickPushUseCase @Inject constructor(
      * Use this when there is nothing new to write but other devices' recent
      * work is wanted now: opening the app, opening a note.
      */
-    fun requestPull(reason: String, force: Boolean = false) {
+    fun requestPull(reason: String, force: Boolean = false, recordOnly: Boolean = false) {
         // A FLOOR, because every one of these WAKES EUSYNC'S PROCESS.
         //
         // The broadcast is cheap for us and not cheap for the phone: it
@@ -125,6 +125,7 @@ class QuickPushUseCase @Inject constructor(
             context.sendBroadcast(
                 eusyncIntent()
                     .putExtra("quick", true)
+                    .putExtra("record_only", recordOnly)
                     .putExtra("writer_id", com.eumeter.app.domain.sync.SyncStamp.writerId),
             )
         }
@@ -179,9 +180,12 @@ class QuickPushUseCase @Inject constructor(
      * file it names is on disk.
      */
     fun requestSync(reason: String) {
+        // THE HOME ARROW IS THE RECORD'S. A room has its own arrow in its
+        // banner; the home one must not queue every joined room behind the
+        // person's own record (Jim: record and rooms, separately).
         scope.launch {
-            val told = runCatching { push(reason, force = true) }.getOrDefault(false)
-            if (!told) requestPull(reason, force = true)
+            val told = runCatching { push(reason, force = true, recordOnly = true) }.getOrDefault(false)
+            if (!told) requestPull(reason, force = true, recordOnly = true)
         }
     }
 
@@ -270,6 +274,8 @@ class QuickPushUseCase @Inject constructor(
         reason: String,
         tellEusync: Boolean = true,
         force: Boolean = false,
+        /** Ask eusync for the record's surface alone (the home arrow). */
+        recordOnly: Boolean = false,
     ): Boolean = lock.withLock {
         // No schedule gate: eumeter always commits what it has written.
         // Timing belongs to eusync; this is only "get what I just did out
@@ -301,10 +307,15 @@ class QuickPushUseCase @Inject constructor(
         val maxStamp = runCatching { syncDao.maxKnownStamp() }.getOrNull() ?: 0L
         val layoutNow = runCatching { layoutSig() }.getOrNull()
         val layoutMoved = layoutNow != null && layoutNow != settings.quickLayoutSig.first()
-        if (maxStamp <= watermark && !layoutMoved) return@withLock false
+        if (maxStamp <= watermark && !layoutMoved) {
+            com.eumeter.app.FreezeWatch.note("push($reason): nothing new")
+            return@withLock false
+        }
+        com.eumeter.app.FreezeWatch.note("push($reason): writing journal")
 
         val writerId = com.eumeter.app.domain.sync.SyncStamp.writerId
-        val rows = backupUseCase.journalRowsNewerThan(watermark)
+        val quick = backupUseCase.journalRowsNewerThan(watermark)
+        val rows = quick.rows
         // The export above minted the layout stamp if the grid changed, so
         // the digest is current from here on either way.
         layoutNow?.let { runCatching { settings.setQuickLayoutSig(it) } }
@@ -333,9 +344,22 @@ class QuickPushUseCase @Inject constructor(
             } ?: return@runCatching false
             true
         }.getOrDefault(false)
-        if (!wrote) return@withLock false
+        if (!wrote) {
+            com.eumeter.app.FreezeWatch.note("push($reason): journal write FAILED")
+            return@withLock false
+        }
         runCatching { mirror.writeText(content) }
         lastPushAt = now
+        com.eumeter.app.FreezeWatch.note("push($reason): wrote ${rows.size} rows, waking eusync")
+        // ROOM ROWS GO TO THE ROOM JOURNALS NOW, not on the next full
+        // backup — a joiner receives a room's journal and nothing else, so
+        // until this the host's room edits crossed an hour late at best.
+        // eusync's quick exchange carries every room journal of ours.
+        if (quick.rooms.isNotEmpty()) {
+            runCatching {
+                backupUseCase.appendRoomJournals(context.contentResolver, root, quick.rooms, writerId)
+            }
+        }
 
         // AND HAND IT TO EUSYNC. Writing the journal only puts the change
         // in the folder ON THIS DEVICE; something still has to carry it.
@@ -352,7 +376,8 @@ class QuickPushUseCase @Inject constructor(
                     // ONE FILE CHANGED, and we know which. eusync can carry
                     // just that instead of walking the whole record.
                     .putExtra("changed_path", Journal.DIR_NAME + "/" + name)
-                    .putExtra("quick", true),
+                    .putExtra("quick", true)
+                    .putExtra("record_only", recordOnly),
             )
         }.isSuccess
         told

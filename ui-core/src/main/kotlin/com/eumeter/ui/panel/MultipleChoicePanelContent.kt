@@ -182,6 +182,7 @@ fun MultipleChoicePanelContent(
                 if (pressCue) pressed = event is PanelGestureEvent.Down
                 when (event) {
                     is PanelGestureEvent.Down -> Unit  // press cue handled above
+                    is PanelGestureEvent.AltOpen -> Unit  // "open aside" means nothing for a value panel
                     is PanelGestureEvent.Tap -> {
                         if (options.isNotEmpty()) showTapMenu = true
                     }

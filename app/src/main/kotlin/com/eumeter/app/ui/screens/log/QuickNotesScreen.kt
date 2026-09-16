@@ -332,7 +332,8 @@ private fun StickyNoteCard(note: NoteEntity, onOpen: () -> Unit) {
         color    = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen),
     ) {
-        Column(Modifier.padding(10.dp)) {
+        // COPYABLE — the note is the person's own text; a tap still opens it.
+        androidx.compose.foundation.text.selection.SelectionContainer { Column(Modifier.padding(10.dp)) {
             Text(
                 text     = note.text,
                 style    = MaterialTheme.typography.bodyMedium,
@@ -357,7 +358,7 @@ private fun StickyNoteCard(note: NoteEntity, onOpen: () -> Unit) {
                     color = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
                 )
             }
-        }
+        } }
     }
 }
 

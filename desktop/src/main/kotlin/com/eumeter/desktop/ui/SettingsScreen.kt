@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.collectAsState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -351,22 +353,61 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
         )
         Spacer(Modifier.height(8.dp))
         // The phone's "Day change time": when the logical day rolls over.
-        var dayChangeDraft by remember { mutableStateOf(Prefs.dayChangeTime()) }
+        // RECORD-WIDE (RecordSettings): set here or on the phone, the same
+        // value everywhere — the calendar is the record's, not the device's.
+        val settingsRev by store.revision.collectAsState()
+        val recordDayChange = remember(settingsRev) { com.eumeter.desktop.store.RecordSettings.dayChangeTime(store) }
+        var dayChangeDraft by remember(recordDayChange) { mutableStateOf(recordDayChange) }
         OutlinedTextField(
             value = dayChangeDraft,
             onValueChange = { dayChangeDraft = it },
             label = { Text("Day change time (HH:mm)") },
             singleLine = true,
             supportingText = {
-                Text("When your day rolls over — 04:00 means 4am starts the morning, not ends the night.")
+                Text("When your day rolls over — 04:00 means 4am starts the morning, not ends the night. Shared with your other devices.")
             },
             trailingIcon = {
                 val valid = Regex("\\d{1,2}:\\d{2}").matches(dayChangeDraft.trim())
-                if (valid && dayChangeDraft.trim() != Prefs.dayChangeTime()) {
-                    TextButton(onClick = { Prefs.setDayChangeTime(dayChangeDraft.trim()) }) { Text("Save") }
+                if (valid && dayChangeDraft.trim() != recordDayChange) {
+                    TextButton(onClick = {
+                        com.eumeter.desktop.store.RecordSettings.set(
+                            store, com.eumeter.desktop.store.RecordSettings.DAY_CHANGE_TIME, dayChangeDraft.trim(),
+                        )
+                    }) { Text("Save") }
                 }
             },
         )
+        Spacer(Modifier.height(16.dp))
+        // The phone's "Week starts on", verbatim — and the same record row.
+        val weekStartDay = remember(settingsRev) { com.eumeter.desktop.store.RecordSettings.weekStartDay(store) }
+        Text(
+            text = "Week starts on",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            text = "The calendar week used everywhere weeks are compared — the habit grid and by-week data views. Metrics with their own weekly reset keep their exact anchor in their \"By period\" view.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(6.dp))
+        Row(
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp),
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+        ) {
+            com.eumeter.desktop.store.RecordSettings.WEEK_DAYS.forEach { day ->
+                androidx.compose.material3.FilterChip(
+                    selected = weekStartDay == day,
+                    onClick = {
+                        com.eumeter.desktop.store.RecordSettings.set(
+                            store, com.eumeter.desktop.store.RecordSettings.WEEK_START_DAY, day,
+                        )
+                    },
+                    label = { Text(day.lowercase().replaceFirstChar { it.uppercase() }) },
+                    modifier = Modifier.handCursor(),
+                )
+            }
+        }
         Spacer(Modifier.height(16.dp))
         Text("Startup", style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.primary)
@@ -409,15 +450,28 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
         Spacer(Modifier.height(16.dp))
         Text("Appearance", style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.primary)
+        // ── Theme colour (Jim, 2026-09-15) — the phone's row, ported.
+        Text("Theme colour", style = MaterialTheme.typography.bodyMedium)
+        Text(
+            "Standard amber, or your own — home is then treated as a room in that colour is. The top bar stays as it is.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(4.dp))
+        ColourPickerRow(
+            selectedHex = ThemeAccent.hex,
+            onSelectHex = { hex -> Prefs.setThemeColorHex(hex) },
+        )
+        Spacer(Modifier.height(12.dp))
         var followLayouts by remember { mutableStateOf(Prefs.followLayouts()) }
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Keep panel layout and colours in step with my other devices", style = MaterialTheme.typography.bodyMedium)
+                Text("Keep the home screen's layout and colours in step with my other devices", style = MaterialTheme.typography.bodyMedium)
                 Text(
-                    "Whenever another of your devices arranges the home screen or a room " +
-                        "more recently than this one, this device takes that arrangement. " +
-                        "Turn it on everywhere and the newest edit wins on all of them. " +
-                        "Off, each device keeps its own layout and you can copy one by hand.",
+                    "On by default: whenever another of your devices arranges the home screen " +
+                        "more recently than this one, this device takes that arrangement, so it looks " +
+                        "the same wherever the change came from. Each room has its own switch in its settings. " +
+                        "Off, this device keeps its own layout and you can copy one by hand.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -443,6 +497,37 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
             androidx.compose.material3.Switch(
                 checked = saveReturns,
                 onCheckedChange = { on -> Prefs.setSaveReturnsBack(on); saveReturns = on },
+            )
+        }
+        // ── New notes go to (FILING_CABINET_SPEC.md §16) — the phone's row.
+        var newNotesKey by remember { mutableStateOf(Prefs.newNotesGoTo()) }
+        var newNotesDests by remember { mutableStateOf<List<com.eumeter.ui.cabinet.WindowDestination>?>(null) }
+        val newNotesLabel = remember(newNotesKey) {
+            com.eumeter.desktop.store.CabinetOps.fileDestinations(store, current = "")
+                .firstOrNull { it.key == newNotesKey }?.label
+                ?: com.eumeter.app.domain.sync.SyncStamp.UNSORTED_CABINET_NAME
+        }
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("New notes go to", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    "Where a note from the compose button (Ctrl+N) starts until you file it. " +
+                        "Inside a drawer, a new note is filed there.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            androidx.compose.material3.TextButton(onClick = {
+                newNotesDests = com.eumeter.desktop.store.CabinetOps.fileDestinations(store, current = "")
+            }) { Text(newNotesLabel, maxLines = 1) }
+        }
+        newNotesDests?.let { dests ->
+            com.eumeter.ui.cabinet.WindowDestinationDialog(
+                title = "New notes go to",
+                destinations = dests,
+                blurb = "Loose notes start here. You can file each one from its editor.",
+                onPick = { d -> Prefs.setNewNotesGoTo(d.key); newNotesKey = d.key; newNotesDests = null },
+                onDismiss = { newNotesDests = null },
             )
         }
         Spacer(Modifier.height(16.dp))

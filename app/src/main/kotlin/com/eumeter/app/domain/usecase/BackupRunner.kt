@@ -73,11 +73,13 @@ class BackupRunner @Inject constructor(
             return
         }
         _state.value = State.Running(System.currentTimeMillis())
+        com.eumeter.app.FreezeWatch.note("backup start [$trigger]")
         scope.launch {
             _state.value = when (val result = backupUseCase(trigger = trigger)) {
                 is BackupResult.Success -> State.Done(result.filesWritten, result.filesCopied)
                 is BackupResult.Error   -> State.Failed(result.message)
             }
+            com.eumeter.app.FreezeWatch.note("backup end [$trigger]: ${_state.value::class.simpleName}")
             // The run that was in flight may have started BEFORE the change
             // the queued request cares about — so it runs, rather than being
             // assumed redundant. Its own fast path makes that cheap.

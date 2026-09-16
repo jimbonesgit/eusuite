@@ -33,6 +33,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.automirrored.outlined.Redo
 import androidx.compose.material.icons.automirrored.outlined.Undo
@@ -195,6 +196,9 @@ fun NoteEditorScreen(
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             viewModel.saveIfDirty()
+            // An untitled loose note settles on the way out: named from
+            // what was written, or deleted if nothing was.
+            viewModel.finishUntitled()
         }
     }
 
@@ -223,9 +227,11 @@ fun NoteEditorScreen(
                     .fillMaxWidth()
                     .padding(start = 4.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
             ) {
-                IconButton(onClick = { viewModel.saveIfDirty(); onBack() }) {
-                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back (saves)")
-                }
+                CompactIconButton(
+                    icon = Icons.AutoMirrored.Outlined.ArrowBack, label = "Back (saves)",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    onClick = { viewModel.saveIfDirty(); onBack() },
+                )
                 Text(
                     text       = metric?.label() ?: "",
                     style      = MaterialTheme.typography.titleMedium,
@@ -252,46 +258,86 @@ fun NoteEditorScreen(
                         onDismiss = { viewModel.closeAddWindow() },
                     )
                 }
-                IconButton(onClick = { viewModel.openAddWindow() }) {
-                    Icon(
-                        imageVector        = Icons.Outlined.OpenInNew,
-                        contentDescription = "Add a window",
-                        tint               = MaterialTheme.colorScheme.onSurfaceVariant,
+                CompactIconButton(
+                    icon = Icons.Outlined.OpenInNew, label = "Add a window",
+                    onClick = { viewModel.openAddWindow() },
+                )
+                // FILE IN…: where the note lives, only when asked (Jim: a
+                // chip under the title was bulky). The picker names the
+                // current place; a loose note's icon is tinted.
+                val filing by viewModel.filing.collectAsStateWithLifecycle()
+                val fileDests by viewModel.fileDestinations.collectAsStateWithLifecycle()
+                val fileCtx = androidx.compose.ui.platform.LocalContext.current
+                fileDests?.let { dests ->
+                    val toast = { where: String? ->
+                        android.widget.Toast.makeText(
+                            fileCtx, if (where != null) "Filed in $where" else "Couldn't file the note",
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                    com.eumeter.ui.cabinet.WindowDestinationDialog(
+                        title = "File in\u2026",
+                        destinations = dests,
+                        blurb = "Now in ${filing?.text ?: "Home"}. Its panel moves with it; any windows stay where they are.",
+                        newDrawerHint = "name a drawer to make",
+                        onPick = { d -> viewModel.fileAt(d.key) { toast(it) } },
+                        onPickNewDrawer = { parent, name -> viewModel.fileAt(parent.key, name) { toast(it) } },
+                        onDismiss = { viewModel.closeFileIn() },
                     )
                 }
+                CompactIconButton(
+                    icon = Icons.Outlined.FolderOpen, label = "File in\u2026",
+                    tint = if (filing?.loose == true) MaterialTheme.colorScheme.tertiary
+                           else MaterialTheme.colorScheme.onSurfaceVariant,
+                    onClick = { viewModel.openFileIn() },
+                )
                 // It's all logged anyway — let the user see it from here:
                 // edit versions AND submit history (resets = auto-submits).
-                IconButton(onClick = { viewModel.loadHistory(); showHistory = true }) {
-                    Icon(
-                        imageVector        = Icons.Outlined.History,
-                        contentDescription = "History",
-                        tint               = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                IconButton(onClick = { showSource = !showSource }) {
-                    Icon(
-                        imageVector        = Icons.Outlined.DataObject,
-                        contentDescription = if (showSource) "Rendered view" else "View source",
-                        tint               = if (showSource) MaterialTheme.colorScheme.primary
-                                             else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                IconButton(onClick = { showAddPageDialog = true }) {
-                    Icon(Icons.Outlined.Add, contentDescription = "Add page")
-                }
+                CompactIconButton(
+                    icon = Icons.Outlined.History, label = "History",
+                    onClick = { viewModel.loadHistory(); showHistory = true },
+                )
+                CompactIconButton(
+                    icon = Icons.Outlined.DataObject,
+                    label = if (showSource) "Rendered view" else "View source",
+                    tint = if (showSource) MaterialTheme.colorScheme.primary
+                           else MaterialTheme.colorScheme.onSurfaceVariant,
+                    onClick = { showSource = !showSource },
+                )
+                CompactIconButton(
+                    icon = Icons.Outlined.Add, label = "Add page",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    onClick = { showAddPageDialog = true },
+                )
                 // Submit: a quiet icon IN THIS ROW, next to Save (Jim) —
                 // an occasional act that must not shout over the writing.
                 if (metric?.inputType == com.eumeter.app.domain.model.Metric.InputType.NOTE) {
-                    IconButton(onClick = { showSubmitDialog = true }) {
-                        Icon(
-                            Icons.AutoMirrored.Outlined.Send,
-                            contentDescription = "Submit",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                    CompactIconButton(
+                        icon = Icons.AutoMirrored.Outlined.Send, label = "Submit",
+                        onClick = { showSubmitDialog = true },
+                    )
+                }
+                // DISCARD, for an untitled note: the explicit way out for the
+                // nervous (Jim). Leaving it empty already discards; this
+                // does it on purpose, text or not.
+                if (com.eumeter.app.domain.model.Filing.isUntitled(metric?.config)) {
+                    TextButton(
+                        onClick = { viewModel.discardUntitled(); onBack() },
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
+                    ) {
+                        Text("Discard", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false)
                     }
                 }
-                FilledTonalButton(onClick = { viewModel.saveIfDirty(); onBack() }) {
-                    Text("Save")
+                // SAVE MUST NEVER BE SQUASHED. Seven 48dp icon buttons plus
+                // the title left this last child whatever was left of the
+                // row, and "Save" wrapped into a smear (Jim). The icons
+                // above are compact for that reason; the label itself is
+                // held to one line so it can only ever be roomy or absent.
+                FilledTonalButton(
+                    onClick = { viewModel.saveIfDirty(explicit = true); onBack() },
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
+                ) {
+                    Text("Save", maxLines = 1, softWrap = false)
                 }
             }
 
@@ -707,14 +753,25 @@ fun NoteEditorScreen(
                 onDismissRequest = { openText = null },
                 title            = { Text(titleStr, style = MaterialTheme.typography.titleSmall) },
                 text             = {
-                    Column(Modifier.verticalScroll(rememberScrollState())) {
-                        Text(
-                            text  = content.ifBlank { "(empty)" },
-                            style = MaterialTheme.typography.bodySmall,
-                        )
+                    // COPYABLE — every version is the person's own text.
+                    androidx.compose.foundation.text.selection.SelectionContainer {
+                        Column(Modifier.verticalScroll(rememberScrollState())) {
+                            Text(
+                                text  = content.ifBlank { "(empty)" },
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
                     }
                 },
-                confirmButton    = { TextButton(onClick = { openText = null }) { Text("Close") } },
+                // RESTORE: this version becomes the text again, saved as a
+                // new version on top (history is never rewritten).
+                confirmButton    = {
+                    TextButton(
+                        enabled = content.isNotBlank(),
+                        onClick = { viewModel.restoreVersion(content); openText = null; showHistory = false },
+                    ) { Text("Restore this version") }
+                },
+                dismissButton    = { TextButton(onClick = { openText = null }) { Text("Close") } },
             )
         }
     }
@@ -1210,6 +1267,33 @@ private fun NoteLiveEditor(
                         .copy(alpha = if (history.canRedo) 1f else 0.35f),
                 )
             }
+        }
+    }
+}
+
+/**
+ * A top-row icon that takes 36dp, not Material's 48dp minimum — seven of
+ * those in one row on a phone left the Save button squashed while the
+ * icons "breathed in tons of space" (Jim). Still a comfortable target;
+ * the glyph is 20dp so it reads as smaller rather than merely cropped.
+ */
+@Composable
+private fun CompactIconButton(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    tint: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurfaceVariant,
+) {
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.material3.LocalMinimumInteractiveComponentSize provides androidx.compose.ui.unit.Dp.Unspecified,
+    ) {
+        IconButton(onClick = onClick, modifier = Modifier.size(36.dp)) {
+            Icon(
+                imageVector        = icon,
+                contentDescription = label,
+                tint               = tint,
+                modifier           = Modifier.size(20.dp),
+            )
         }
     }
 }

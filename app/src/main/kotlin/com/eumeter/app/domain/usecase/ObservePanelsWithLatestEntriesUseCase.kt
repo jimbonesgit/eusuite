@@ -31,14 +31,33 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
     operator fun invoke(): Flow<List<PanelWithMetrics>> =
         combine(
             panelRepository.observePanelsWithMetrics(),
-            metricRepository.observeAllEntries(),
+            // The LIGHT feed: every live row's numbers, flags and times, but
+            // no note/to-do text. The old full feed rebuilt every saved
+            // version of every note — megabytes of strings — on each write.
+            metricRepository.observeAllEntriesLite(),
             flow { while (true) { emit(Unit); delay(60_000L) } },
-        ) { panels, allEntries, _ ->
+        ) { panels, liteEntries, _ ->
             val now = System.currentTimeMillis()
 
-            val entriesByMetric = allEntries.groupBy { it.metricId }
-            val latestByMetric  = entriesByMetric.mapValues { (_, entries) ->
-                entries.filter { !it.isSummary }.maxByOrNull { it.timestamp }
+            val liteByMetric = liteEntries.groupBy { it.metricId }
+            // Newest non-summary row per metric. Same-millisecond ties break
+            // toward the row written later (the higher id), as the DAO's own
+            // getLatestForMetric does — a note save racing a clean-slate
+            // reset must not be a coin flip.
+            val newestLite = liteByMetric.mapValues { (_, entries) ->
+                entries.filter { !it.isSummary }
+                    .maxWithOrNull(compareBy<MetricEntry> { it.timestamp }.thenBy { it.id })
+            }
+            // Only THOSE rows are fetched in full: the text a note tile
+            // previews, the note/tags a panel may show. A row deleted between
+            // the two reads simply keeps its light shape until the next
+            // emission, which the delete itself triggers.
+            val fullById = metricRepository
+                .getEntriesByIds(newestLite.values.mapNotNull { it?.id })
+                .associateBy { it.id }
+            val latestByMetric  = newestLite.mapValues { (_, lite) -> lite?.let { fullById[it.id] ?: it } }
+            val entriesByMetric = liteByMetric.mapValues { (_, entries) ->
+                entries.map { e -> fullById[e.id] ?: e }
             }
 
             fun enrichPanel(pwm: PanelWithMetrics): PanelWithMetrics {
