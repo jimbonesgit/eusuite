@@ -73,37 +73,46 @@ class FileNoteUseCase @Inject constructor(
 
     /**
      * The tree of one record as destinations: Home, Unsorted (whether or
-     * not it exists yet), then every drawer with its chain. [current] is
-     * left out — filing a note where it already is means nothing.
+     * not it exists yet), then every cabinet with its drawers linked
+     * beneath it by [WindowDestination.parentKey] — the picker folds them.
+     * [current] (null = filed at home) is kept in its place but marked, so
+     * the tree opens on it and it cannot be picked — filing a note where
+     * it already is means nothing. "" marks nothing (the settings row).
      */
     suspend fun destinationsForRecord(roomUid: String?, current: String? = null): List<WindowDestination> {
         val drawers = drawerDao.getLive()
         val unsortedUid = SyncStamp.unsortedUidFor(roomUid)
-        fun chain(uid: String) = RoomSyncSupport.drawerPath(uid, drawers).joinToString(" › ") { it.name }
+        // Unsorted is one node whether or not its row exists yet.
+        fun keyOf(uid: String) = if (uid == unsortedUid) FilingKeys.UNSORTED else FilingKeys.drawer(uid)
         val all = mutableListOf<WindowDestination>()
-        if (current != null) all += WindowDestination(
+        all += WindowDestination(
             FilingKeys.HOME, if (roomUid == null) "Home" else "This room's home",
             "the top level — its panel sits on the home screen",
+            current = current == null,
         )
-        if (current != unsortedUid) all += WindowDestination(
+        all += WindowDestination(
             FilingKeys.UNSORTED, SyncStamp.UNSORTED_CABINET_NAME, "loose notes, to sort later",
+            current = current == unsortedUid,
         )
         drawers
-            .filter { it.uid != unsortedUid && it.uid != current }
+            .filter { it.uid != unsortedUid }
             .filter { RoomSyncSupport.cabinetOf(it.uid, drawers)?.roomUid == roomUid }
             .filter { !(it.parentUid == null && SyncStamp.isLegacyDefaultUid(it.uid, it.roomUid) && drawers.none { c -> c.parentUid == it.uid }) }
-            .sortedBy { chain(it.uid).lowercase() }
+            .sortedBy { it.name.lowercase() }
             .forEach { d ->
                 all += WindowDestination(
-                    FilingKeys.drawer(d.uid), chain(d.uid),
+                    keyOf(d.uid), d.name,
                     if (d.parentUid == null) "cabinet" else "drawer",
+                    parentKey = d.parentUid?.let { keyOf(it) },
+                    current = d.uid == current,
                 )
             }
-        // Recents first, in recency order, then the tree.
+        // Recents first, in recency order, as a small group above the tree;
+        // their tree rows stay put so the tree has no holes.
         val recent = FilingRecents.recent(settings.filingRecents.first())
         val byKey = all.associateBy { it.key }
-        val lifted = recent.mapNotNull { byKey[it] }
-        return lifted + all.filter { it !in lifted }
+        val lifted = recent.mapNotNull { byKey[it] }.filter { !it.current }.map { it.copy(recent = true) }
+        return lifted + all
     }
 
     /** Resolve a destination key to a drawer uid (null = home), minting Unsorted on demand. */

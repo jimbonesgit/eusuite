@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.eumeter.app.data.local.SettingsDataStore
+import com.eumeter.ui.cabinet.pathLabel
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.SharingStarted
@@ -38,7 +39,8 @@ class SettingsViewModel @Inject constructor(
 
     suspend fun newNotesGoToLabel(): String {
         val key = settings.newNotesGoTo.first()
-        return newNoteDestinations().firstOrNull { it.key == key }?.label
+        // The whole chain ("Work › Inbox"): the tree's labels are bare names.
+        return newNoteDestinations().pathLabel(key)
             ?: com.eumeter.app.domain.sync.SyncStamp.UNSORTED_CABINET_NAME
     }
 

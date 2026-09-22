@@ -32,9 +32,19 @@ object SyncNote {
         conflicts: Int,
         deleted: Int,
         skipped: Boolean = false,
+        /** Files the cheap carry looked at and LEFT for the full check
+         *  (no agreement on record, or moved on both sides). Zero on a
+         *  walk, which settles them. Said out loud: a run that declined
+         *  three files and moved nothing else used to read as if nothing
+         *  had changed, which is not what happened. */
+        declined: Int = 0,
     ): String {
-        if (skipped) return "nothing had changed on either side"
-        if (isQuiet(pulled, pushed, conflicts, deleted)) return "checked everything — already in step"
+        val left = if (declined > 0) "$declined left for the full check" else null
+        if (isQuiet(pulled, pushed, conflicts, deleted)) {
+            if (left != null) return left
+            return if (skipped) "nothing had changed here or in the folder"
+            else "checked everything — already in step"
+        }
         val parts = mutableListOf<String>()
         if (pulled > 0) parts += "$pulled down"
         if (pushed > 0) parts += "$pushed up"
@@ -42,6 +52,7 @@ object SyncNote {
             parts += "$conflicts kept both way${if (conflicts == 1) "" else "s"}"
         }
         if (deleted > 0) parts += "$deleted removed"
+        left?.let { parts += it }
         return parts.joinToString(", ")
     }
 
@@ -63,11 +74,11 @@ object SyncNote {
     ): String? {
         if (storedPathCount > 0) return null
         if (skipped) {
-            return "Both sides already matched, so eusync stopped before " +
-                "walking the folder. Nothing was read or written."
+            return "This device and the folder already matched, so eusync " +
+                "stopped before walking the folder. Nothing was read or written."
         }
         if (isQuiet(pulled, pushed, conflicts, deleted)) {
-            return "eusync compared both sides file by file and found nothing " +
+            return "eusync compared this device and the folder file by file and found nothing " +
                 "to carry. Nothing was changed."
         }
         // Counts say work happened but the paths are gone.

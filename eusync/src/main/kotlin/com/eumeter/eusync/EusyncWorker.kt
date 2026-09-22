@@ -22,6 +22,7 @@ import com.eumeter.eusync.core.Endpoint
 import com.eumeter.eusync.core.WalkSchedule
 import com.eumeter.eusync.core.WebDavClient
 import com.google.android.gms.auth.api.signin.GoogleSignIn
+import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 
 /**
@@ -94,6 +95,24 @@ class EusyncWorker(
         // once, and never per room: reset inside each room's sync let the
         // next room start fresh a moment after the press, so Stop looked
         // like it did nothing.
+        //
+        // BUT ONLY ONCE THE PREVIOUS RUN HAS ACTUALLY ENDED. Android stops
+        // a plain background job after ten minutes and WorkManager
+        // re-enqueues it at once (WorkerWrapper: "Worker exceeding a 10 min
+        // execution window" → ENQUEUED). The stopped run's engine call is
+        // blocking, so it is still going when this re-run starts; the
+        // watchdog below has asked it to stop at its next safe point, and
+        // resetting the flag here would UN-stop it — the old run would
+        // finish in full, this one would then queue behind it and do the
+        // same work again, and so on for as long as the phone stayed awake
+        // ("immediately after ending it restarts" — Jim). So: a requested
+        // run waits for the old one to wind down (it was going to wait for
+        // the lock anyway); an unattended tick just goes away, as its
+        // busy-skip always did, and comes round again.
+        if (RoomSync.runningSince != 0L) {
+            if (isPeriodic()) return Result.success()
+            while (RoomSync.runningSince != 0L) kotlinx.coroutines.delay(500)
+        }
         com.eumeter.eusync.core.SyncInterrupt.reset()
         // PAUSED = the timers return at once. Only the unattended runs:
         // a hand-pressed button is the person asking, and they can see
@@ -200,6 +219,50 @@ class EusyncWorker(
             .filter { onlyRoom == null || it.key == onlyRoom }
         var anySucceeded = false
         var stopped = false
+        // THE WATCHDOG: two jobs, one coroutine, alive for the whole pass.
+        //
+        // 1. A run that lives past a few seconds is promoted to a foreground
+        //    job. Android ends a plain background job at ten minutes; the
+        //    walk over a big record, or a 12 MB record upload on a slow
+        //    link, is longer than that. getForegroundInfo was written for
+        //    this and never called — so every long run was stopped by the
+        //    OS, re-enqueued, and re-run from the start, while the stopped
+        //    one carried on unseen. Promoted late on purpose: the
+        //    15-minute quick tick is seconds and must stay invisible (the
+        //    notification is low-importance and disappears with the run).
+        //    Best effort — Android 12+ may refuse a foreground start from
+        //    the background, and that is exactly what job 2 is for.
+        //    Re-asserted every few seconds so the line follows the file
+        //    being carried, and a run can be told from a stuck one.
+        //
+        // 2. When WorkManager stops this worker (the ten-minute limit, a
+        //    REPLACE from a newer request, a constraint lost), this
+        //    coroutine is cancelled with it — and the engine's blocking
+        //    call is NOT. It would run on as a zombie holding the sync
+        //    lock, with the re-enqueued copy queued behind it to do the
+        //    identical work again. Instead the engine is asked to stop at
+        //    its next safe point, exactly as the Stop button does; every
+        //    agreement is checkpointed, so the re-run carries on from
+        //    where this one left off rather than from the top.
+        val watchdog = kotlinx.coroutines.CoroutineScope(
+            kotlin.coroutines.coroutineContext,
+        ).launch {
+            try {
+                kotlinx.coroutines.delay(FOREGROUND_AFTER_MS)
+                while (true) {
+                    if (RoomSync.runningSince != 0L) {
+                        runCatching { setForeground(getForegroundInfo()) }
+                    }
+                    kotlinx.coroutines.delay(5_000)
+                }
+            } finally {
+                if (isStopped) {
+                    com.eumeter.eusync.core.SyncInterrupt.request(
+                        "interrupted by the system",
+                    )
+                }
+            }
+        }
         for (room in ordered) {
             if (!room.mirrored || stopped) continue
             // Already stood down for this record: don't touch the network
@@ -315,10 +378,14 @@ class EusyncWorker(
                 // previous note standing and reported nothing — a record
                 // could stop syncing for good and still read "up to date".
                 if (e is com.eumeter.eusync.core.SyncInterruptedException) {
-                    // Stopped by the person, at a safe point. Not a failure
-                    // and not a retry: they asked for quiet — for the whole
-                    // pass, so the rooms after this one are not started.
-                    store.putRoom(room.copy(lastSyncNote = "stopped by you — the next run carries on"))
+                    // Stopped at a safe point — by the person, or by the
+                    // watchdog when the OS ended this job. Not a failure
+                    // and not a retry: for the whole pass, so the rooms
+                    // after this one are not started. A system stop is
+                    // re-enqueued by WorkManager itself and resumes from
+                    // the checkpoints; a person's stop stays stopped.
+                    val who = e.message ?: com.eumeter.eusync.core.SyncInterrupt.STOPPED_BY_YOU
+                    store.putRoom(room.copy(lastSyncNote = "$who — the next run carries on"))
                     stopped = true
                 } else if (e !is SyncBusyException) {
                     val why = Net.describeFailure(applicationContext, e, true)
@@ -350,6 +417,9 @@ class EusyncWorker(
                 if (isNetworkTrouble(e)) networkFailed = true
             }
         }
+        // The pass is over: the watchdog must not outlive it, or the
+        // worker's own job never completes.
+        watchdog.cancel()
         // HAS IT SIMPLY STOPPED? Every failure above is one this run could
         // see. The dangerous case is the one no run can see, because no run
         // is happening: a force-stop that cleared the schedule, an OEM
@@ -578,6 +648,11 @@ class EusyncWorker(
         /** How long a silence is long enough to be worth mentioning. */
         private const val STALE_DAYS = 3L
 
+        /** A run older than this is promoted to a foreground job (see the
+         *  watchdog in doWork): long before the ten-minute limit, and
+         *  long after the quick tick has finished. */
+        private const val FOREGROUND_AFTER_MS = 20_000L
+
         /** A real failure (server down, half-finished transfer) IS worth
          *  retrying on a timer — unlike being offline, which the network
          *  constraint handles for free. Start gently and back off. */
@@ -663,13 +738,20 @@ class EusyncWorker(
          *  that is how an edit sat unsynced until some later full walk
          *  happened to pick it up.
          *
-         *  REPLACE, not KEEP: a queued request from an earlier write must
-         *  not swallow this one — the newer write is the one that matters,
-         *  and KEEP meant the second edit in a row could be dropped. */
+         *  APPEND_OR_REPLACE, not KEEP and no longer REPLACE. KEEP meant
+         *  the second edit in a row could be dropped: a request queued
+         *  from an earlier write swallowed the newer one. REPLACE cancels
+         *  a run IN FLIGHT — harmless while a cancel changed nothing (the
+         *  engine's blocking call ran to the end regardless), but the
+         *  watchdog now honours a cancel by stopping at the next safe
+         *  point, so REPLACE would cut a record upload short every time
+         *  eumeter finished two passes in a row and then redo it. Queue
+         *  behind the run in flight instead: it costs one extra cheap
+         *  pass, and nothing is ever abandoned or dropped. */
         fun requestNow(context: Context, changedPath: String? = null) {
             WorkManager.getInstance(context).enqueueUniqueWork(
                 "eusync-requested",
-                ExistingWorkPolicy.REPLACE,
+                ExistingWorkPolicy.APPEND_OR_REPLACE,
                 OneTimeWorkRequestBuilder<EusyncWorker>()
                     .setConstraints(NET).gentleRetry()
                     .setInputData(

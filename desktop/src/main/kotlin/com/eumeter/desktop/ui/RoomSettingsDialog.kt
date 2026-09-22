@@ -277,7 +277,11 @@ internal fun RoomSettingsDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                // LAYOUT FROM ANOTHER PARTICIPANT — a one-time copy, chosen by name.
+                // HOW THIS ROOM IS ARRANGED — the phone's section, same
+                // strings. Follow switch ON (default): the newest arrangement
+                // from any participant is adopted automatically on every
+                // device (HomeScreen's follow effect), so this only says so
+                // and names the newest. OFF: personal copies, taken by name.
                 if (room != null && isShared && roomStore != null) {
                     val offers = roomStore.otherRoomLayouts()
                     Text(
@@ -285,19 +289,32 @@ internal fun RoomSettingsDialog(
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (offers.isEmpty()) {
+                    if (followLayout) {
+                        val newest = offers.firstOrNull()
                         Text(
-                            text  = "Only your own arrangement so far. When someone " +
-                                "else in this room syncs theirs, you can take a copy " +
+                            text  = "This room's arrangement and colours follow the newest " +
+                                "change from anyone in it." +
+                                (newest?.let { o ->
+                                    "\nNewest arrangement: ${store.displayNameFor(o.optString("writerId"))} · " +
+                                        java.text.SimpleDateFormat("MMM d, HH:mm", java.util.Locale.getDefault())
+                                            .format(java.util.Date(com.eumeter.app.domain.sync.MergeCore.stampOf(o)))
+                                } ?: ""),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else if (offers.isEmpty()) {
+                        Text(
+                            text  = "Only your own arrangement so far. When another " +
+                                "participant syncs theirs, you can take a copy " +
                                 "of it from here.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     } else {
                         Text(
-                            text  = "Take a copy of someone else's arrangement of this " +
+                            text  = "Take a copy of another participant's arrangement of this " +
                                 "room. Yours is replaced; nothing recorded changes, and " +
-                                "the two drift apart from then on.",
+                                "arrangements drift apart from then on.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -308,13 +325,16 @@ internal fun RoomSettingsDialog(
                                 it.optString("writerId") == wid && it.optString("userUid") == store.userUid
                             }
                             val panelCount = com.eumeter.desktop.store.PanelOps.panelsOf(offer).size
+                            // The registry's fallback is "another device" — no
+                            // name to match by, so say what it is instead.
+                            val named = store.rows("writers").any { it.optString("writerId") == wid }
                             TextButton(onClick = {
                                 if (confirm) { roomStore.adoptLayout(offer); confirm = false } else confirm = true
                             }, modifier = Modifier.handCursor()) {
                                 Text(
                                     if (confirm) "Tap again — replaces your arrangement of this room"
-                                    else if (isOwnDevice) "Match your ${store.displayNameFor(wid)} ($panelCount panels)"
-                                    else "Use ${store.displayNameFor(wid)}'s arrangement ($panelCount panels)",
+                                    else if (isOwnDevice) (if (named) "Match your ${store.displayNameFor(wid)}" else "Match the newest arrangement") + " ($panelCount panels)"
+                                    else "Use ${if (named) store.displayNameFor(wid) else "another participant"}'s arrangement ($panelCount panels)",
                                     style = MaterialTheme.typography.labelMedium,
                                 )
                             }
@@ -360,7 +380,7 @@ internal fun RoomSettingsDialog(
                             text  = if (followLayout)
                                         "Layout and colours follow the newest change from anyone in this room, on any device — the room looks the same wherever the change came from."
                                     else
-                                        "Each device keeps its own arrangement of this room; copy one by hand from “Layout ▾”.",
+                                        "Each device keeps its own arrangement of this room; take a copy by hand from “How this room is arranged” above.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                         )

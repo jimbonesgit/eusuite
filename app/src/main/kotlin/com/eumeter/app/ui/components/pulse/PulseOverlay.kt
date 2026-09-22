@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Notes
@@ -45,6 +46,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.AlertDialog
@@ -133,6 +135,7 @@ fun PulseOverlay(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val activeRoomIdForPulse by viewModel.activeRoomId.collectAsStateWithLifecycle()
+    val activeDrawerUidForPulse by viewModel.activeDrawerUid.collectAsStateWithLifecycle()
     val availableTagNames by viewModel.availableTagNames.collectAsStateWithLifecycle()
     val storageFolderUri by viewModel.storageFolderUri.collectAsStateWithLifecycle()
 
@@ -934,9 +937,11 @@ fun PulseOverlay(
                     onSingleTap        = {
                         if (!isOnHome) {
                             onNavigateToHome()
-                        } else if (activeRoomIdForPulse != null) {
-                            // Inside a room the button is the door back to the
-                            // REAL home — never a pulse capture.
+                        } else if (activeRoomIdForPulse != null || activeDrawerUidForPulse != null) {
+                            // Inside a room or a drawer (a cabinet view; its
+                            // search box lives under the drawer and closes
+                            // with it) the button is the door back to the
+                            // REAL top-level home — never a pulse capture.
                             viewModel.exitRoomToHome()
                         } else if (pulseTapModeActive) {
                             // Commit only if user actually selected a value
@@ -1606,14 +1611,24 @@ fun PulseOverlay(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    TextButton(onClick = {
-                        val trimmed = freeNoteText.text.trim()
-                        freeNoteDiscardedText = trimmed
-                        if (trimmed.isNotBlank()) showFreeNoteDiscardChip = true
-                        freeNoteText = TextFieldValue("")
-                        freeNoteTags = null
-                        showFreeNoteSheet = false
-                    }) { Text("Discard") }
+                    // A red bin, not a word — the same Discard as the
+                    // standing-note editor's; long press names it.
+                    com.eumeter.ui.note.LabelTooltip("Discard") {
+                        IconButton(onClick = {
+                            val trimmed = freeNoteText.text.trim()
+                            freeNoteDiscardedText = trimmed
+                            if (trimmed.isNotBlank()) showFreeNoteDiscardChip = true
+                            freeNoteText = TextFieldValue("")
+                            freeNoteTags = null
+                            showFreeNoteSheet = false
+                        }) {
+                            Icon(
+                                imageVector        = Icons.Outlined.Delete,
+                                contentDescription = "Discard",
+                                tint               = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
                     FilledTonalButton(onClick = {
                         val trimmed = freeNoteText.text.trim()
                         if (trimmed.isNotBlank()) viewModel.logFreeNote(trimmed, freeNoteTags)

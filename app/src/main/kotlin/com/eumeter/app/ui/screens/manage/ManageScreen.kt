@@ -907,8 +907,9 @@ internal fun ReminderTypeFields(
             modifier      = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(6.dp))
-        AlarmScheduleFields(item = item.schedule, verb = "reminds") { block ->
-            updateItem { copy(schedule = schedule.block()) }
+        // Main time plus any extra times for the same text — the shared editor.
+        com.eumeter.ui.reminder.ReminderTimesFields(item = item, verb = "reminds") { block ->
+            updateItem { block() }
         }
         Spacer(Modifier.height(12.dp))
     }

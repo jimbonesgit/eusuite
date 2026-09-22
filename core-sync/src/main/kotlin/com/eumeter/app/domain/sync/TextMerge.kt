@@ -18,6 +18,14 @@ package com.eumeter.app.domain.sync
  * user is asked only when their judgement is actually required, instead of
  * being handed two documents and told to reconcile them by hand.
  *
+ * The comparison is exposed as [hunks] as well as [merge], so the picker a
+ * person sees when a hunk does need them ([TextPieces.threeWay]) is built
+ * from EXACTLY the same reading of the three texts as the automatic merge:
+ * what one side added, what one side removed, what both agree on, and the
+ * few lines that were changed two ways. Two code paths reading the same
+ * documents differently is how "only on this device" got printed over a
+ * deletion (2026-09-21).
+ *
  * Pure Kotlin, no dependencies — same portability constraint as [MergeCore],
  * so phone and desktop merge identically.
  */
@@ -38,11 +46,65 @@ object TextMerge {
         val clean: Boolean get() = conflicts == 0
     }
 
+    /** Which of the two concurrent versions did something. */
+    enum class Who { MINE, THEIRS }
+
+    /**
+     * One region of the three-way comparison, in document order. Every line
+     * of both versions lands in exactly one hunk, so a reader can be shown
+     * the whole document with each region labelled by what happened to it.
+     */
+    sealed class Hunk {
+        /** Lines both versions have — untouched, or changed the same way. */
+        data class Same(val lines: List<String>) : Hunk()
+
+        /** Lines [by] added (including the new text of a line it rewrote). */
+        data class Added(val by: Who, val lines: List<String>) : Hunk()
+
+        /** Base lines [by] removed (or rewrote away) while the other side
+         *  left them alone. The other version still holds these lines. */
+        data class Removed(val by: Who, val lines: List<String>) : Hunk()
+
+        /** The same base lines changed two different ways. Either side's
+         *  list is empty when that side deleted the lines outright. */
+        data class Conflict(
+            val base: List<String>,
+            val mine: List<String>,
+            val theirs: List<String>,
+        ) : Hunk()
+    }
+
     /**
      * Merges [mine] and [theirs] against their common ancestor [base].
      * Line-based, like git: whole lines are the unit of change.
      */
     fun merge(base: String, mine: String, theirs: String): Result {
+        val out = mutableListOf<String>()
+        var conflicts = 0
+        for (h in hunks(base, mine, theirs)) {
+            when (h) {
+                is Hunk.Same -> out += h.lines
+                is Hunk.Added -> out += h.lines
+                is Hunk.Removed -> Unit
+                is Hunk.Conflict -> {
+                    conflicts++
+                    out += MINE_START
+                    out += h.mine
+                    out += SEPARATOR
+                    out += h.theirs
+                    out += THEIRS_END
+                }
+            }
+        }
+        return Result(out.joinToString("\n"), conflicts)
+    }
+
+    /**
+     * The three texts read side by side, as labelled regions. [merge] is
+     * this with the removals dropped and the conflicts marked; a picker is
+     * this with a tick box on every region that is not [Hunk.Same].
+     */
+    fun hunks(base: String, mine: String, theirs: String): List<Hunk> {
         // An EMPTY document has NO lines — but "".lines() is [""], one
         // empty line. That single phantom line is a real bug, not a
         // technicality: when a period resets, the note starts blank, so
@@ -63,32 +125,61 @@ object TextMerge {
         val mineOps = diff(b, m)
         val theirOps = diff(b, t)
 
-        val out = mutableListOf<String>()
-        var conflicts = 0
-        var i = 0 // index into base
+        val out = mutableListOf<Hunk>()
+        // Adjacent regions of the same kind read as one block — a deleted
+        // paragraph is one decision, not one per line.
+        fun add(h: Hunk) {
+            val last = out.lastOrNull()
+            val joined: Hunk? = when {
+                h is Hunk.Same && last is Hunk.Same -> Hunk.Same(last.lines + h.lines)
+                h is Hunk.Added && last is Hunk.Added && last.by == h.by ->
+                    Hunk.Added(h.by, last.lines + h.lines)
+                h is Hunk.Removed && last is Hunk.Removed && last.by == h.by ->
+                    Hunk.Removed(h.by, last.lines + h.lines)
+                h is Hunk.Conflict && last is Hunk.Conflict ->
+                    Hunk.Conflict(last.base + h.base, last.mine + h.mine, last.theirs + h.theirs)
+                else -> null
+            }
+            if (joined != null) { out[out.lastIndex] = joined; return }
+            // A rewritten paragraph arrives as removed, added, removed,
+            // added… one line at a time. Fold each further removal into the
+            // block's removal and each addition into its addition, so the
+            // reader sees "these lines went, these came" — two blocks, not
+            // a zip of twenty.
+            val before = out.getOrNull(out.size - 2)
+            if (h is Hunk.Removed && last is Hunk.Added && last.by == h.by &&
+                before is Hunk.Removed && before.by == h.by
+            ) {
+                out[out.size - 2] = Hunk.Removed(h.by, before.lines + h.lines)
+                return
+            }
+            out += h
+        }
 
         // Insertions that belong BEFORE base line i, from either side.
         fun emitInsertions(at: Int) {
             val mineAdds = mineOps.insertionsAt[at].orEmpty()
             val theirAdds = theirOps.insertionsAt[at].orEmpty()
             when {
-                mineAdds.isEmpty() -> out += theirAdds
-                theirAdds.isEmpty() -> out += mineAdds
+                mineAdds.isEmpty() && theirAdds.isEmpty() -> Unit
+                mineAdds.isEmpty() -> add(Hunk.Added(Who.THEIRS, theirAdds))
+                theirAdds.isEmpty() -> add(Hunk.Added(Who.MINE, mineAdds))
                 // Both added at the same point. Identical additions are one
                 // edit made twice — keep a single copy rather than doubling
                 // it, which is what a naive union would do.
-                mineAdds == theirAdds -> out += mineAdds
+                mineAdds == theirAdds -> add(Hunk.Same(mineAdds))
                 else -> {
                     // Different additions at the same spot: keep BOTH rather
                     // than calling it a conflict. Nothing is lost and nothing
                     // contradicts — this is the "we each wrote a new line"
                     // case, which should never stop the user.
-                    out += mineAdds
-                    out += theirAdds
+                    add(Hunk.Added(Who.MINE, mineAdds))
+                    add(Hunk.Added(Who.THEIRS, theirAdds))
                 }
             }
         }
 
+        var i = 0 // index into base
         while (i < b.size) {
             emitInsertions(i)
             val mineChange = mineOps.changeAt[i]
@@ -96,27 +187,34 @@ object TextMerge {
             val line = b[i]
             when {
                 // Untouched by both.
-                mineChange == null && theirChange == null -> out += line
-                // Only one side touched it — that side wins outright.
-                theirChange == null -> mineChange!!.replacement?.let { out += it }
-                mineChange == null -> theirChange.replacement?.let { out += it }
-                // Both touched it the same way — agreement, not conflict.
-                mineChange.replacement == theirChange.replacement ->
-                    mineChange.replacement?.let { out += it }
-                // Both touched it differently: the user must decide.
-                else -> {
-                    conflicts++
-                    out += MINE_START
-                    mineChange.replacement?.let { out += it }
-                    out += SEPARATOR
-                    theirChange.replacement?.let { out += it }
-                    out += THEIRS_END
+                mineChange == null && theirChange == null -> add(Hunk.Same(listOf(line)))
+                // Only one side touched it — that side wins outright. A
+                // rewrite reads as "removed the old line, added the new".
+                theirChange == null -> {
+                    add(Hunk.Removed(Who.MINE, listOf(line)))
+                    mineChange!!.replacement?.let { add(Hunk.Added(Who.MINE, listOf(it))) }
                 }
+                mineChange == null -> {
+                    add(Hunk.Removed(Who.THEIRS, listOf(line)))
+                    theirChange.replacement?.let { add(Hunk.Added(Who.THEIRS, listOf(it))) }
+                }
+                // Both touched it the same way — agreement, not conflict.
+                // (Both deleting it leaves nothing to show or decide.)
+                mineChange.replacement == theirChange.replacement ->
+                    mineChange.replacement?.let { add(Hunk.Same(listOf(it))) }
+                // Both touched it differently: the user must decide.
+                else -> add(
+                    Hunk.Conflict(
+                        base = listOf(line),
+                        mine = listOfNotNull(mineChange.replacement),
+                        theirs = listOfNotNull(theirChange.replacement),
+                    ),
+                )
             }
             i++
         }
         emitInsertions(b.size) // trailing additions
-        return Result(out.joinToString("\n"), conflicts)
+        return out
     }
 
     /** A base line was either deleted (`replacement == null`) or rewritten. */
@@ -144,15 +242,28 @@ object TextMerge {
             // Lines between the last match and this one: base-side ones were
             // removed, side-ones were added. Pair them up positionally so a
             // rewritten line reads as a change, not delete+add.
+            //
+            // A BLANK base line is never "rewritten", only removed. The
+            // trailing newline of a note is a blank last line; when one
+            // device deleted the end of the note (newline included) and the
+            // other typed new lines after it, positional pairing read the
+            // second device's first new line as a REWRITE of that blank —
+            // and a rewrite against a deletion is a conflict. The person
+            // was then asked to arbitrate over a line nobody wrote, while
+            // the deletion and the addition, which never touched each
+            // other, waited on the answer. Blank lines carry no words to
+            // rewrite, so the new text is what it is: an insertion.
             val removed = (bi until mb).toList()
             val added = (si until ms).map { side[it] }
-            removed.forEachIndexed { k, baseIdx ->
+            val rewritable = removed.filter { base[it].isNotBlank() }
+            removed.filter { base[it].isBlank() }.forEach { changes[it] = Change(null) }
+            rewritable.forEachIndexed { k, baseIdx ->
                 changes[baseIdx] = Change(added.getOrNull(k))
             }
-            if (added.size > removed.size) {
+            if (added.size > rewritable.size) {
                 // Genuinely new lines, anchored to this base position.
                 insertions.getOrPut(mb) { mutableListOf() }
-                    .addAll(added.drop(removed.size))
+                    .addAll(added.drop(rewritable.size))
             }
             bi = mb + 1
             si = ms + 1

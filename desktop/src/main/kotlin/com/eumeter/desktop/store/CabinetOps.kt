@@ -312,25 +312,30 @@ object CabinetOps {
     }
 
     /**
-     * Where a drawer can move: the drawers of its own record, minus itself,
-     * everything under it, where it already is, and Unsorted. Empty for a
+     * Where a drawer can move: the drawers of its own record as a tree
+     * (parentKey links, the picker folds them), minus itself, everything
+     * under it, and Unsorted. Where it already is stays in the tree but
+     * marked current — unpickable, and the tree opens on it. Empty for a
      * cabinet — it is the top.
      */
     fun drawerDestinations(store: DesktopStore, uid: String): List<com.eumeter.ui.cabinet.WindowDestination> {
         val drawers = drawersLive(store)
         val d = drawers.firstOrNull { it.optString("uid") == uid } ?: return emptyList()
         if (d.isNull("parentUid")) return emptyList()
-        val excluded = subtree(uid, drawers).map { it.optString("uid") }.toSet() + uid + d.optString("parentUid")
+        val parentUid = d.optString("parentUid")
+        val excluded = subtree(uid, drawers).map { it.optString("uid") }.toSet() + uid
         val roomUid = cabinetOf(uid, drawers)?.strOrNull("roomUid")
         return drawers
             .filter { it.optString("uid") !in excluded && cabinetOf(it.optString("uid"), drawers)?.strOrNull("roomUid") == roomUid }
-            .filter { !SyncStamp.isUnsortedUid(it.optString("uid"), it.strOrNull("roomUid")) }
-            .sortedBy { placeOf(it.optString("uid"), drawers).lowercase() }
+            .filter { it.optString("uid") == parentUid || !SyncStamp.isUnsortedUid(it.optString("uid"), it.strOrNull("roomUid")) }
+            .sortedBy { it.optString("name").lowercase() }
             .map {
                 com.eumeter.ui.cabinet.WindowDestination(
                     com.eumeter.ui.cabinet.FilingKeys.drawer(it.optString("uid")),
-                    placeOf(it.optString("uid"), drawers),
+                    it.optString("name"),
                     if (it.isNull("parentUid")) "cabinet" else "drawer",
+                    parentKey = it.strOrNull("parentUid")?.let { p -> com.eumeter.ui.cabinet.FilingKeys.drawer(p) },
+                    current = it.optString("uid") == parentUid,
                 )
             }
     }
@@ -434,40 +439,52 @@ object CabinetOps {
 
     /**
      * Where a note of this record can be filed: Home, Unsorted (whether it
-     * exists yet or not), then every drawer with its chain, the few most
-     * recently used lifted to the top. [current] is left out.
+     * exists yet or not), then every cabinet with its drawers linked
+     * beneath it by parentKey (the picker folds them), the few most
+     * recently used lifted to the top as copies. [current] (null = filed
+     * at home) stays in its place but marked, so the tree opens on it and
+     * it cannot be picked; "" marks nothing (the settings row). The phone's
+     * FileNoteUseCase.destinationsForRecord, row for row.
      */
     fun fileDestinations(store: DesktopStore, current: String?): List<com.eumeter.ui.cabinet.WindowDestination> {
         val drawers = drawersLive(store)
         val roomUid = store.roomUid.takeIf { store.roomMode && it.isNotBlank() }
         val unsortedUid = SyncStamp.unsortedUidFor(roomUid)
-        fun chainLabel(uid: String) = chain(uid, drawers).joinToString(" › ") { it.optString("name") }
+        // Unsorted is one node whether or not its row exists yet.
+        fun keyOf(uid: String) = if (uid == unsortedUid) com.eumeter.ui.cabinet.FilingKeys.UNSORTED
+                                 else com.eumeter.ui.cabinet.FilingKeys.drawer(uid)
         val all = mutableListOf<com.eumeter.ui.cabinet.WindowDestination>()
-        if (current != null) all += com.eumeter.ui.cabinet.WindowDestination(
+        all += com.eumeter.ui.cabinet.WindowDestination(
             com.eumeter.ui.cabinet.FilingKeys.HOME, if (store.roomMode) "This room's home" else "Home",
             "the top level — its panel sits on the home screen",
+            current = current == null,
         )
-        if (current != unsortedUid) all += com.eumeter.ui.cabinet.WindowDestination(
+        all += com.eumeter.ui.cabinet.WindowDestination(
             com.eumeter.ui.cabinet.FilingKeys.UNSORTED, SyncStamp.UNSORTED_CABINET_NAME, "loose notes, to sort later",
+            current = current == unsortedUid,
         )
         drawers
-            .filter { it.optString("uid") != unsortedUid && it.optString("uid") != current }
+            .filter { it.optString("uid") != unsortedUid }
             .filter { cabinetOf(it.optString("uid"), drawers)?.strOrNull("roomUid") == roomUid }
             .filter { d ->
                 !(d.isNull("parentUid") && SyncStamp.isLegacyDefaultUid(d.optString("uid"), d.strOrNull("roomUid")) &&
                     drawers.none { it.strOrNull("parentUid") == d.optString("uid") })
             }
-            .sortedBy { chainLabel(it.optString("uid")).lowercase() }
+            .sortedBy { it.optString("name").lowercase() }
             .forEach { d ->
                 all += com.eumeter.ui.cabinet.WindowDestination(
-                    com.eumeter.ui.cabinet.FilingKeys.drawer(d.optString("uid")), chainLabel(d.optString("uid")),
+                    keyOf(d.optString("uid")), d.optString("name"),
                     if (d.isNull("parentUid")) "cabinet" else "drawer",
+                    parentKey = d.strOrNull("parentUid")?.let { keyOf(it) },
+                    current = d.optString("uid") == current,
                 )
             }
+        // Recents first, in recency order, as a small group above the tree;
+        // their tree rows stay put so the tree has no holes.
         val recent = com.eumeter.ui.cabinet.FilingRecents.recent(Prefs.filingRecents())
         val byKey = all.associateBy { it.key }
-        val lifted = recent.mapNotNull { byKey[it] }
-        return lifted + all.filter { it !in lifted }
+        val lifted = recent.mapNotNull { byKey[it] }.filter { !it.current }.map { it.copy(recent = true) }
+        return lifted + all
     }
 
     /**

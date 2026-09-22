@@ -216,3 +216,85 @@ fun periodShapeLabel(anchor: String?): String? {
         else                           -> "monthly \u00b7 $a"
     }
 }
+
+/**
+ * THE START OF A METRIC'S CURRENT PERIOD — and how an entry is measured
+ * against it. There are two kinds of period and they are measured differently.
+ *
+ *  - A FIXED period ("resets at 04:00") is a time ON THE CLOCK. An entry belongs
+ *    to the period of the clock it was logged under: logged at 09:00, it is in
+ *    the day that began at 04:00, and it STAYS there when the traveller later
+ *    sets the phone six hours back, because winding a clock back never passes
+ *    04:00 again. So the comparison is wall clock against wall clock — the
+ *    entry's recorded local time ([tzOffsetMin], which every entry carries)
+ *    against the anchor's local time. Winding the clock FORWARD past the
+ *    anchor does pass it: 02:00 → 08:00 is a new day. Either way the rule is
+ *    the one a person would state: "the reset is at 04:00; if the clock where
+ *    you are is past it, you've passed it; if not, you haven't."
+ *
+ *    The old test compared INSTANTS. "Today's 04:00" recomputed in the new
+ *    zone was an instant six hours later than the one the morning's entries
+ *    had been measured against, so entries made at 09:00 read as yesterday's:
+ *    a switch that was true showed unlit, and the tap meant to confirm it
+ *    logged a false. (Jim, travelling, 2026-09.)
+ *
+ *  - A ROLLING window ("the last 24 hours") is ELAPSED TIME. Twenty-four hours
+ *    is twenty-four hours in any zone; instants compare directly.
+ *
+ *  - No period at all: everything is inside.
+ *
+ * Ordering is NOT this class's business. Which entry is newest is always
+ * decided by instant — an entry logged at 06:00 after flying west really did
+ * come after the 11:00 one logged before take-off. Only membership in a
+ * period is a wall-clock question.
+ */
+class PeriodStart(
+    /** Start of the period: an anchor instant in the current zone (fixed),
+     *  or now − window (rolling), or [Long.MIN_VALUE] (no period). */
+    val cutoff: Long,
+    /** Fixed periods compare the entry's RECORDED wall clock; rolling ones
+     *  compare instants. */
+    val byWallClock: Boolean,
+) {
+    fun contains(timestamp: Long, tzOffsetMin: Int?): Boolean =
+        (if (byWallClock) wallClockMs(timestamp, tzOffsetMin) else timestamp) >= cutoff
+
+    companion object {
+        val ALL = PeriodStart(Long.MIN_VALUE, byWallClock = false)
+        fun fixed(anchor: String, now: Long) = PeriodStart(periodAnchorMs(anchor, now), byWallClock = true)
+        fun rolling(windowMs: Long, now: Long) = PeriodStart(now - windowMs.coerceAtLeast(1L), byWallClock = false)
+    }
+}
+
+/**
+ * An instant re-expressed so that CURRENT-zone calendar arithmetic yields the
+ * RECORDED local result — "what the clock said where this was logged". Null
+ * offset (a row from before offsets were stored) = no shift.
+ */
+fun wallClockMs(ts: Long, recordedOffsetMin: Int?): Long {
+    if (recordedOffsetMin == null) return ts
+    val hereOffsetMin = Calendar.getInstance().let {
+        it.timeInMillis = ts
+        (it.get(Calendar.ZONE_OFFSET) + it.get(Calendar.DST_OFFSET)) / 60_000
+    }
+    return ts + (recordedOffsetMin - hereOffsetMin) * 60_000L
+}
+
+/**
+ * The fixed-period START an entry belongs to, by its own wall clock: the
+ * anchor occurrence at or before the entry's recorded local time, expressed
+ * in the current zone. Two entries (or an entry and a reset row) with equal
+ * values are in the same period.
+ */
+fun wallClockPeriodOf(anchor: String, timestamp: Long, tzOffsetMin: Int?): Long =
+    periodAnchorMs(anchor, wallClockMs(timestamp, tzOffsetMin))
+
+/**
+ * True when [uid] names an AUTOMATIC period reset — a row the reset engine
+ * derived from metric + boundary (see SyncStamp.resetUid in :core-sync; its
+ * prefix is mirrored here because :ui-core does not depend on that module).
+ * A random uid is hex, so it can never start with this prefix. A reset row
+ * with an ordinary uid was written by hand — the note editor's "submit".
+ */
+fun isAutomaticResetUid(uid: String?): Boolean =
+    uid != null && uid.length == 32 && uid.startsWith("r0")

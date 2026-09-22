@@ -18,21 +18,42 @@ package com.eumeter.eusync.core
  */
 object SyncInterrupt {
     @Volatile private var requested = false
+    @Volatile private var reason: String = STOPPED_BY_YOU
 
-    /** Ask the running sync to stop at its next safe point. */
-    fun request() { requested = true }
+    /** The wording for a hand-pressed Stop — the default and the common case. */
+    const val STOPPED_BY_YOU = "stopped by you"
+
+    /**
+     * Ask the running sync to stop at its next safe point.
+     *
+     * [why] is what the history will say. It is "stopped by you" for the
+     * button, and something else when it was not a person: on the phone
+     * the OS stops a plain background job after ten minutes, and the
+     * worker asks the engine to stop cleanly rather than run on as a
+     * zombie holding the lock.
+     */
+    fun request(why: String = STOPPED_BY_YOU) {
+        reason = why
+        requested = true
+    }
 
     /** Called at the start of every run, so a stale request from the
      *  previous run cannot kill this one before it begins. */
-    fun reset() { requested = false }
+    fun reset() {
+        requested = false
+        reason = STOPPED_BY_YOU
+    }
 
     val isRequested: Boolean get() = requested
 
     /** Throw if a stop was asked for. Cheap: one volatile read. */
     fun check() {
-        if (requested) throw SyncInterruptedException()
+        if (requested) throw SyncInterruptedException(reason)
     }
 }
 
-/** The run was stopped by the person, at a safe point. Not a failure. */
-class SyncInterruptedException : RuntimeException("stopped by you")
+/** The run was stopped at a safe point — by the person, or by the
+ *  platform. Not a failure; the message says which. */
+class SyncInterruptedException(
+    why: String = SyncInterrupt.STOPPED_BY_YOU,
+) : RuntimeException(why)

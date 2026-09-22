@@ -820,7 +820,7 @@ fun SettingsScreen(
             "quick" to ("Quick sync" to
                 "Exchanges just what changed recently — a few seconds."),
             "full" to ("Full check" to
-                "Compares every file on both sides. Use it when you want to " +
+                "Compares every file here and in the folder. Use it when you want to " +
                     "be certain nothing is missing."),
         ).forEach { (value, text) ->
             val (label, blurb) = text

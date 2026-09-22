@@ -1,6 +1,7 @@
 package com.eumeter.ui.model
 
-import com.eumeter.ui.time.periodAnchorMs
+import com.eumeter.ui.time.PeriodStart
+import com.eumeter.ui.time.isAutomaticResetUid
 import org.json.JSONObject
 
 /**
@@ -46,12 +47,17 @@ fun isEntryInCurrentPeriod(
     inputType: PanelInputType,
     timestamp: Long,
     now: Long = System.currentTimeMillis(),
+    /** The entry's recorded UTC offset — a fixed period is judged by the
+     *  entry's own wall clock (see [PeriodStart]). Null = no shift. */
+    tzOffsetMin: Int? = null,
 ): Boolean {
-    val probe = PanelEntry(metricId = 0, timestamp = timestamp, valueText = "probe")
-    val kept = applyStateMode(probe, metricConfig, inputType, now, metricId = 0)
-    // A lapsed period yields null, or (for BOOLEAN) a synthesised off-state
-    // that is not the entry we asked about.
-    return kept != null && kept.timestamp == timestamp
+    val cfg = safeCfg(metricConfig)
+    return when (effectiveResetMode(cfg, inputType)) {
+        "none" -> true
+        "rolling" -> effectiveEntrySemantics(cfg, inputType) == "event" ||
+            periodStart(cfg, now).contains(timestamp, tzOffsetMin)
+        else -> periodStart(cfg, now).contains(timestamp, tzOffsetMin)
+    }
 }
 
 /**
@@ -82,7 +88,12 @@ fun enrichPanels(
 ): PanelWithContent {
         val latestEntries = pwm.metrics.associate { metric ->
             val raw = latestByMetric[metric.id]
-            val effective = applyStateMode(raw, metric.config, metric.inputType, now, metric.id)
+            // The newest USER entry, by instant — the wall-clock period test
+            // is made against this, never against a boundary row.
+            val user = (entriesByMetric[metric.id] ?: emptyList())
+                .filter { !it.isSummary && !it.isReset }
+                .maxWithOrNull(compareBy<PanelEntry> { it.timestamp }.thenBy { it.id })
+            val effective = applyStateMode(raw, user, metric.config, metric.inputType, now, metric.id)
             metric.id to effective
         }
 
@@ -95,10 +106,9 @@ fun enrichPanels(
             val cfg       = if (metricCfg.has("periodMode") || metricCfg.has("resetMode")) metricCfg
                             else effectivePeriodCfg(panelCfg, metricCfg)
             val entries   = entriesByMetric[metric.id] ?: emptyList()
-            val windowMs  = periodWindowMs(cfg, now)
-            val cutoff    = now - windowMs
+            val period  = periodStart(cfg, now)
             val total     = entries
-                .filter { it.timestamp >= cutoff && !it.isSummary && !it.isReset }
+                .filter { period.contains(it) && !it.isSummary && !it.isReset }
                 .sumOf { it.valueNumeric ?: it.valueInt?.toDouble() ?: 0.0 }
             metric.id to total
         }
@@ -111,9 +121,8 @@ fun enrichPanels(
                 val metricCfg = safeCfg(metric.config)
                 val cfg       = if (metricCfg.has("periodMode") || metricCfg.has("resetMode")) metricCfg
                                 else effectivePeriodCfg(panelCfg, metricCfg)
-                val windowMs  = periodWindowMs(cfg, now)
-                val cutoff    = now - windowMs
-                (entriesByMetric[metric.id] ?: emptyList()).count { it.timestamp >= cutoff && !it.isSummary }
+                val period  = periodStart(cfg, now)
+                (entriesByMetric[metric.id] ?: emptyList()).count { period.contains(it) && !it.isSummary }
             } else 0
             metric.id to count
         }
@@ -122,20 +131,18 @@ fun enrichPanels(
         // Defaults to "same" (= reset period) so existing behavior is preserved unchanged.
         val goalPeriodTotals = pwm.metrics.associate { metric ->
             val metricCfg = safeCfg(metric.config)
-            val windowMs = goalPeriodWindowMs(metricCfg, now)
-            val cutoff = now - windowMs
+            val period = goalPeriodStart(metricCfg, now)
             val entries = entriesByMetric[metric.id] ?: emptyList()
             val total = entries
-                .filter { it.timestamp >= cutoff && !it.isSummary && !it.isReset }
+                .filter { period.contains(it) && !it.isSummary && !it.isReset }
                 .sumOf { it.valueNumeric ?: it.valueInt?.toDouble() ?: 0.0 }
             metric.id to total
         }
         val goalPeriodCounts = pwm.metrics.associate { metric ->
             val metricCfg = safeCfg(metric.config)
-            val windowMs = goalPeriodWindowMs(metricCfg, now)
-            val cutoff = now - windowMs
+            val period = goalPeriodStart(metricCfg, now)
             val count = (entriesByMetric[metric.id] ?: emptyList())
-                .count { it.timestamp >= cutoff && !it.isSummary && !it.isReset }
+                .count { period.contains(it) && !it.isSummary && !it.isReset }
             metric.id to count
         }
 
@@ -149,17 +156,18 @@ fun enrichPanels(
                 val expr = GoalExpr.fromJson(exprJson) ?: return@forEach
                 val entries = entriesByMetric[metric.id] ?: emptyList()
                 val resetMode = effectiveResetMode(cfg, metric.inputType)
-                val ownerResetStart: Long = when (resetMode) {
-                    "fixed" -> periodAnchorMs(
-                        cfg.optString("periodResetAnchor", "04:00"), now
-                    )
-                    "rolling" -> now - periodWindowMs(cfg, now)
-                    else -> 0L  // "none"
+                val ownerReset: PeriodStart = when (resetMode) {
+                    "fixed" -> PeriodStart.fixed(cfg.optString("periodResetAnchor", "04:00"), now)
+                    "rolling" -> periodStart(cfg, now)
+                    else -> PeriodStart(0L, byWallClock = false)  // "none"
                 }
+                val goalWindow = goalPeriodStart(cfg, now)
                 val ctx = GoalExprEvaluator.EvalContext(
                     now             = now,
-                    ownerResetStart = ownerResetStart,
-                    defaultWindowMs = goalPeriodWindowMs(cfg, now),
+                    ownerResetStart = ownerReset.cutoff,
+                    defaultWindowMs = now - goalWindow.cutoff,
+                    ownerResetByWallClock    = ownerReset.byWallClock,
+                    defaultWindowByWallClock = goalWindow.byWallClock,
                 )
                 put(metric.id, goalExprEvaluator.evaluate(expr, entries, ctx))
             }
@@ -191,9 +199,9 @@ fun enrichPanels(
                             useGoalPeriod -> {
                                 // Goal period wider than reset: bypass applyStateMode (which filters to
                                 // the shorter reset period) and look up the latest entry in goal window.
-                                val goalCutoff = now - goalPeriodWindowMs(cfg, now)
+                                val goalPeriod = goalPeriodStart(cfg, now)
                                 (entriesByMetric[metric.id] ?: emptyList())
-                                    .filter { it.timestamp >= goalCutoff && !it.isReset && !it.isSummary }
+                                    .filter { goalPeriod.contains(it) && !it.isReset && !it.isSummary }
                                     .maxByOrNull { it.timestamp }
                                     ?.let { it.valueNumeric ?: it.valueInt?.toDouble() } ?: Double.NaN
                             }
@@ -223,9 +231,9 @@ fun enrichPanels(
                         // Each isReset entry marks the boundary between sub-periods.
                         val required   = cfg.optInt("goalFrequencyCount", 0)
                         val target     = cfg.optBoolean("goalFrequencyTarget", true)
-                        val goalCutoff = now - goalPeriodWindowMs(cfg, now)
+                        val goalPeriod = goalPeriodStart(cfg, now)
                         val allInWindow = (entriesByMetric[metric.id] ?: emptyList())
-                            .filter { it.timestamp >= goalCutoff && !it.isSummary }
+                            .filter { goalPeriod.contains(it) && !it.isSummary }
                             .sortedBy { it.timestamp }
                         required > 0 && countQualifyingSubPeriods(allInWindow, target) >= required
                     } else if (cfg.has("goalCount")) {
@@ -241,12 +249,12 @@ fun enrichPanels(
                         val hasReset  = effectiveResetMode(cfg, metric.inputType) != "none"
                         if (hasGoal && (hasReset ||
                                 cfg.optString("goalPeriodMode", "same") != "same")) {
-                            val goalCutoff = now - goalPeriodWindowMs(cfg, now)
+                            val goalPeriod = goalPeriodStart(cfg, now)
                             // Use the LATEST user entry in the goal window, not any entry.
                             // "any" was wrong: after logging false within the same period,
                             // the earlier true entry would keep the goal satisfied forever.
                             val latestInWindow = (entriesByMetric[metric.id] ?: emptyList())
-                                .filter { it.timestamp >= goalCutoff && !it.isReset && !it.isSummary }
+                                .filter { goalPeriod.contains(it) && !it.isReset && !it.isSummary }
                                 .maxByOrNull { it.timestamp }
                             latestInWindow?.valueBool == goalValue
                         } else {
@@ -284,9 +292,9 @@ fun enrichPanels(
                                 val progress = ((goalPeriodCounts[metric.id] ?: 0).toFloat() / required).coerceIn(0f, 1f)
                                 // DIM when goal met via wider window but nothing logged in current reset period.
                                 if (progress >= 1f && cfg.optString("goalPeriodMode", "same") != "same") {
-                                    val resetCutoff = now - periodWindowMs(cfg, now)
+                                    val resetPeriod = periodStart(cfg, now)
                                     val done = (entriesByMetric[metric.id] ?: emptyList())
-                                        .any { it.timestamp >= resetCutoff && !it.isReset && !it.isSummary }
+                                        .any { resetPeriod.contains(it) && !it.isReset && !it.isSummary }
                                     if (done) 1f else DIM_FACTOR
                                 } else progress
                             }
@@ -306,9 +314,9 @@ fun enrichPanels(
                                     useGoalPeriod -> {
                                         // Goal period wider than reset: bypass applyStateMode (which filters to
                                         // the shorter reset period) and look up the latest entry in goal window.
-                                        val goalCutoff = now - goalPeriodWindowMs(cfg, now)
+                                        val goalPeriod = goalPeriodStart(cfg, now)
                                         (entriesByMetric[metric.id] ?: emptyList())
-                                            .filter { it.timestamp >= goalCutoff && !it.isReset && !it.isSummary }
+                                            .filter { goalPeriod.contains(it) && !it.isReset && !it.isSummary }
                                             .maxByOrNull { it.timestamp }
                                             ?.let { it.valueNumeric ?: it.valueInt?.toDouble() } ?: Double.NaN
                                     }
@@ -322,9 +330,9 @@ fun enrichPanels(
                                     else (goalValue / value).toFloat().coerceIn(0f, 1f)
                                 // DIM when goal met via wider window but nothing logged in current reset period.
                                 if (progress >= 1f && useGoalPeriod) {
-                                    val resetCutoff = now - periodWindowMs(cfg, now)
+                                    val resetPeriod = periodStart(cfg, now)
                                     val done = (entriesByMetric[metric.id] ?: emptyList())
-                                        .any { it.timestamp >= resetCutoff && !it.isReset && !it.isSummary }
+                                        .any { resetPeriod.contains(it) && !it.isReset && !it.isSummary }
                                     if (done) 1f else DIM_FACTOR
                                 } else progress
                             }
@@ -339,9 +347,9 @@ fun enrichPanels(
                             val progress = ((goalPeriodCounts[metric.id] ?: 0).toFloat() / required).coerceIn(0f, 1f)
                             // DIM when goal met via wider window but nothing logged in current reset period.
                             if (progress >= 1f && cfg.optString("goalPeriodMode", "same") != "same") {
-                                val resetCutoff = now - periodWindowMs(cfg, now)
+                                val resetPeriod = periodStart(cfg, now)
                                 val done = (entriesByMetric[metric.id] ?: emptyList())
-                                    .any { it.timestamp >= resetCutoff && !it.isReset && !it.isSummary }
+                                    .any { resetPeriod.contains(it) && !it.isReset && !it.isSummary }
                                 if (done) 1f else DIM_FACTOR
                             } else progress
                         }
@@ -359,9 +367,9 @@ fun enrichPanels(
                                 val progress = ((goalPeriodCounts[metric.id] ?: 0).toFloat() / required).coerceIn(0f, 1f)
                                 // DIM when goal met via wider window but nothing logged in current reset period.
                                 if (progress >= 1f && cfg.optString("goalPeriodMode", "same") != "same") {
-                                    val resetCutoff = now - periodWindowMs(cfg, now)
+                                    val resetPeriod = periodStart(cfg, now)
                                     val done = (entriesByMetric[metric.id] ?: emptyList())
-                                        .any { it.timestamp >= resetCutoff && !it.isReset && !it.isSummary }
+                                        .any { resetPeriod.contains(it) && !it.isReset && !it.isSummary }
                                     if (done) 1f else DIM_FACTOR
                                 } else progress
                             }
@@ -370,20 +378,20 @@ fun enrichPanels(
                             val target   = cfg.optBoolean("goalFrequencyTarget", true)
                             if (required <= 0) null
                             else {
-                                val goalCutoff = now - goalPeriodWindowMs(cfg, now)
+                                val goalPeriod = goalPeriodStart(cfg, now)
                                 val allInWindow = (entriesByMetric[metric.id] ?: emptyList())
-                                    .filter { it.timestamp >= goalCutoff && !it.isSummary }
+                                    .filter { goalPeriod.contains(it) && !it.isSummary }
                                     .sortedBy { it.timestamp }
                                 val n = countQualifyingSubPeriods(allInWindow, target)
                                 val progress = (n.toFloat() / required).coerceIn(0f, 1f)
                                 val goalMet = n >= required
                                 // doneThisReset: latest non-reset entry in the metric's
                                 // own reset period matches the target. Always use
-                                // periodWindowMs — the metric period is the only relevant
+                                // periodStart — the metric period is the only relevant
                                 // boundary for "done this period?".
-                                val resetCutoff = now - periodWindowMs(cfg, now)
+                                val resetPeriod = periodStart(cfg, now)
                                 val doneThisReset = (entriesByMetric[metric.id] ?: emptyList())
-                                    .filter { it.timestamp >= resetCutoff && !it.isReset && !it.isSummary }
+                                    .filter { resetPeriod.contains(it) && !it.isReset && !it.isSummary }
                                     .maxByOrNull { it.timestamp }
                                     ?.valueBool == target
                                 when {
@@ -404,9 +412,9 @@ fun enrichPanels(
                                 goalPeriodIsSame -> 1f
                                 else -> {
                                     val goalValue = cfg.optBoolean("goalValue", true)
-                                    val resetCutoff = now - periodWindowMs(cfg, now)
+                                    val resetPeriod = periodStart(cfg, now)
                                     val doneThisReset = (entriesByMetric[metric.id] ?: emptyList())
-                                        .filter { it.timestamp >= resetCutoff && !it.isReset && !it.isSummary }
+                                        .filter { resetPeriod.contains(it) && !it.isReset && !it.isSummary }
                                         .maxByOrNull { it.timestamp }
                                         ?.valueBool == goalValue
                                     if (doneThisReset) 1f else DIM_FACTOR
@@ -486,9 +494,9 @@ fun enrichPanels(
             // effectivePeriodCfg can stamp a panel-level "none"/"never" onto legacy
             // accumulate metrics that have no explicit period keys, making cutoff = 0
             // and any historical entry keep the panel fully illuminated forever.
-            val cutoff = now - periodWindowMs(metricCfg, now)
+            val period = periodStart(metricCfg, now)
             val active = (entriesByMetric[metric.id] ?: emptyList())
-                .any { it.timestamp >= cutoff && !it.isSummary && !it.isReset }
+                .any { period.contains(it) && !it.isSummary && !it.isReset }
             metric.id to active
         }
         val activeCount = metricActiveThisPeriod.values.count { it }
@@ -604,6 +612,7 @@ return count
      */
     private fun applyStateMode(
 entry    : PanelEntry?,
+latestUser: PanelEntry?,
 config   : String?,
 inputType: PanelInputType,
 now      : Long,
@@ -614,17 +623,65 @@ return when (effectiveResetMode(cfg, inputType)) {
     "none" -> entry  // until-changed or timestamped: always show latest as-is
 
     "fixed" -> {
-        // A real isReset=true DB entry was written at the boundary — trust it.
+
+
+        // A reset row written BY HAND — the note editor's "submit", which
+
+
+        // logs the note and clears it — is the person's own act and is the
+
+
+        // current state whatever the clock says.
+
+
+        if (entry?.isReset == true && !isAutomaticResetUid(entry.uid)) return entry
+
+
+        // Otherwise the question is whether the newest USER entry is inside
+
+
+        // the current period — judged by WALL CLOCK (see PeriodStart), not
+
+
+        // by whether an automatic boundary row happens to sit after it. A
+
+
+        // boundary a travelling clock conjured after this morning's entries
+
+
+        // must not hide them.
+
+
+        val period = periodStart(cfg, now)
+
+
+        if (latestUser != null && period.contains(latestUser)) return latestUser
+
+
+        // Before the current period. The boundary row carries the configured
+
+
+        // reset value when there is one; otherwise synthesise it.
+
+
+        // BOOLEAN: false (the off/reset state). Others: null (no value shown).
+
+
         if (entry?.isReset == true) return entry
-        val cutoff = now - periodWindowMs(cfg, now)  // time since last anchor
-        if (entry == null || entry.timestamp < cutoff) {
-            // Before current period. Synthesise the reset value for display.
-            // BOOLEAN: false (the off/reset state). Others: null (no value shown).
-            if (inputType == PanelInputType.BOOLEAN)
-                PanelEntry(metricId = metricId, timestamp = 0L, valueBool = false)
-            else
-                null
-        } else entry
+
+
+        if (inputType == PanelInputType.BOOLEAN)
+
+
+            PanelEntry(metricId = metricId, timestamp = 0L, valueBool = false)
+
+
+        else
+
+
+            null
+
+
     }
 
     "rolling" -> {
@@ -633,8 +690,9 @@ return when (effectiveResetMode(cfg, inputType)) {
         if (effectiveEntrySemantics(cfg, inputType) == "event") return entry
         // No DB reset entry exists for rolling metrics.
         // Boundary is purely now − windowMs, computed at read time.
-        val cutoff = now - periodWindowMs(cfg, now)
-        if (entry == null || entry.timestamp < cutoff) null else entry
+        val period = periodStart(cfg, now)
+
+        if (entry == null || !period.contains(entry)) null else entry
     }
 
     else -> entry
@@ -643,41 +701,40 @@ return when (effectiveResetMode(cfg, inputType)) {
 
     // ── Period window ─────────────────────────────────────────────────────────
 
-    private fun periodWindowMs(cfg: JSONObject, now: Long): Long {
-// Support new schema (resetMode) transparently alongside legacy (periodMode).
+    /**
+     * Where the metric's current period starts — see [PeriodStart] for why a
+     * fixed anchor is measured by wall clock and a rolling window by elapsed
+     * time. Supports the new schema (resetMode) alongside legacy (periodMode).
+     */
+    private fun periodStart(cfg: JSONObject, now: Long): PeriodStart {
 val mode = cfg.optString("resetMode", "").ifEmpty { cfg.optString("periodMode", "fixed") }
 return when (mode) {
-    "fixed" -> {
-        val anchor = cfg.optString("periodResetAnchor", "04:00")
-        val resetMs = periodAnchorMs(anchor, now)
-        (now - resetMs).coerceAtLeast(1L)
-    }
-    "none", "never" -> now  // no window → cutoff = 0, all entries pass
+    "fixed" -> PeriodStart.fixed(cfg.optString("periodResetAnchor", "04:00"), now)
+    "none", "never" -> PeriodStart(0L, byWallClock = false)  // no window: all entries pass
     else -> { // rolling
         val hours = cfg.optDouble("periodHours", 24.0)
-        (hours * 3_600_000.0).toLong().coerceAtLeast(1L)
+        PeriodStart.rolling((hours * 3_600_000.0).toLong(), now)
     }
 }
     }
 
+    private fun PeriodStart.contains(e: PanelEntry) = contains(e.timestamp, e.tzOffsetMin)
+
     /**
-     * Goal-period window in milliseconds. Identical to [periodWindowMs] unless the metric has
+     * Where the GOAL window starts. Identical to [periodStart] unless the metric has
      * a separate `goalPeriodMode` configured, in which case the goal window may differ from the
      * reset window (e.g. reset daily, goal window = 2 days rolling).
      */
-    private fun goalPeriodWindowMs(metricCfg: JSONObject, now: Long): Long =
+    private fun goalPeriodStart(metricCfg: JSONObject, now: Long): PeriodStart =
 when (metricCfg.optString("goalPeriodMode", "same")) {
     "rolling" -> {
         val hours = metricCfg.optDouble("goalPeriodHours",
             metricCfg.optDouble("periodHours", 24.0))
-        (hours * 3_600_000.0).toLong().coerceAtLeast(1L)
+        PeriodStart.rolling((hours * 3_600_000.0).toLong(), now)
     }
-    "fixed" -> {
-        val anchor = metricCfg.optString("goalPeriodAnchor",
-            metricCfg.optString("periodResetAnchor", "04:00"))
-        (now - periodAnchorMs(anchor, now)).coerceAtLeast(1L)
-    }
-    else -> periodWindowMs(metricCfg, now)  // "same" → use reset period
+    "fixed" -> PeriodStart.fixed(
+        metricCfg.optString("goalPeriodAnchor", metricCfg.optString("periodResetAnchor", "04:00")), now)
+    else -> periodStart(metricCfg, now)  // "same" → use reset period
 }
 
     /** Merge period keys from [panelCfg] over [metricCfg] — panel config wins when present. */

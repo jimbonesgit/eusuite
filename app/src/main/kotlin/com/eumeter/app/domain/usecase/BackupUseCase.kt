@@ -725,9 +725,6 @@ class BackupUseCase @Inject constructor(
                         // what arrived, like room doors.
                         runCatching { repairCabinets(newDrawerIds = r.newDrawerIds) }
                         runCatching { repairArchiveInvariant() }
-                        // Layout following (Settings → Appearance): adopt a
-                        // newer arrangement from another of your devices.
-                        runCatching { roomLayouts.followNewest() }
                         // Screens that hold text stable (the note editor) get
                         // an explicit nudge; everything Room-observed refreshes
                         // by itself.
@@ -743,6 +740,20 @@ class BackupUseCase @Inject constructor(
                 }
             }
         }
+        // HOME-GRID FOLLOWING (Settings → Appearance), on EVERY run that
+        // read the folder — not only when the ingest applied a row. The
+        // `layouts` rows are not an ingested table, so a run whose only
+        // news was another device's rearrangement reported "nothing
+        // changed" and never followed it (2026-09-21). The parsed record is
+        // handed over so the ~12 MB file is not read a second time; rooms
+        // follow from their own pass (sharedRoomsIngestPass).
+        runCatching {
+            roomLayouts.followNewest(
+                home = true, rooms = false,
+                mainRecord = parsedCopies.firstOrNull { it.first.name == "data.json" }?.third
+                    ?: parsedCopies.firstOrNull()?.third,
+            )
+        }.onFailure { diag("LAYOUT-FOLLOW-FAIL home: ${it.message}") }
         return ingestSummary
     }
 
@@ -794,6 +805,9 @@ class BackupUseCase @Inject constructor(
 
         var applied = 0
         var placed = 0
+        // Room folders this run actually READ (not skipped by digest) —
+        // the gate for layout following below.
+        var readFolders = 0
         if (roomsRoot != null) {
             val liveRooms = rooms.filter { it.deletedAt == null }
             val deadUids = rooms.filter { it.deletedAt != null }.map { it.uid }.toSet()
@@ -855,6 +869,7 @@ class BackupUseCase @Inject constructor(
                     if (!thorough && digest.isNotEmpty() && priorDigests[roomUid] == digest) {
                         skipped++
                     } else {
+                        readFolders++
                         val res = runCatching { sharedRoomSync.ingestRoomFolder(cr, dir, roomUid) }
                             .onFailure { diag("ROOM-INGEST-FAIL rooms/$path: ${it.message}") }
                             .getOrNull()
@@ -891,6 +906,7 @@ class BackupUseCase @Inject constructor(
                 skipped++
                 continue
             }
+            readFolders++
             val res = runCatching { sharedRoomSync.ingestRoomFolder(cr, dir, link.roomUid) }
                 .onFailure { diag("ROOM-INGEST-FAIL linked ${link.roomUid.take(8)}: ${it.message}") }
                 .getOrNull() ?: continue
@@ -907,6 +923,18 @@ class BackupUseCase @Inject constructor(
         // A thorough pass rewrites every digest it touched, which also heals
         // any entry that had drifted from reality.
         newDigests.forEach { (uid, d) -> settings.setRoomIngestDigest(uid, d) }
+        // ROOM LAYOUT FOLLOWING, whenever a room folder was actually read.
+        // `roomLayouts` rows are not ingested, so `applied` stays 0 on a run
+        // whose only news is a participant's rearrangement — gating on it
+        // is exactly the bug that left every participant waiting for the
+        // other to "change theirs first" (Jim, 2026-09-21). A folder whose
+        // digest has not moved holds no new row, so skipped folders are
+        // rightly left alone.
+        if (readFolders > 0) {
+            runCatching { roomLayouts.followNewest(home = false, rooms = true) }
+                .onSuccess { n -> if (n > 0) diag("LAYOUT-FOLLOW adopted $n room arrangement(s)") }
+                .onFailure { diag("LAYOUT-FOLLOW-FAIL rooms: ${it.message}") }
+        }
         if (applied > 0) {
             diag("SHARED-ROOMS applied $applied change(s), placed $placed metric panel(s) in rooms")
         }
@@ -1725,9 +1753,19 @@ class BackupUseCase @Inject constructor(
             // another device can ADOPT it as a starting layout. Internal
             // panel ids stay raw (they only link rows within this one
             // snapshot). Stamped only when the layout content changed.
+            //
+            // THE HOME GRID ONLY (2026-09-21). Room interiors have their own
+            // rows below (`roomLayouts`), each with its own signature and
+            // stamp; every adopter of this row already skipped room panels
+            // (adoptHome, the desktop's surface filter). Carrying them here
+            // too made this row's signature — and, worse, the ONE stamp it
+            // used to share with every room row — move whenever any room
+            // was rearranged.
             run {
+                val homePanels = panels.filter { it.roomId == null }
+                val homeIds = homePanels.map { it.id }.toSet()
                 val panelsArr = JSONArray().also { arr ->
-                    panels.forEach { p ->
+                    homePanels.forEach { p ->
                         arr.put(JSONObject().apply {
                             put("id", p.id)
                             put("gridCol", p.gridCol)
@@ -1750,7 +1788,7 @@ class BackupUseCase @Inject constructor(
                     }
                 }
                 val panelMetricsArr = JSONArray().also { arr ->
-                    panelMetrics.forEach { pm ->
+                    panelMetrics.filter { it.panelId in homeIds }.forEach { pm ->
                         arr.put(JSONObject().apply {
                             put("panelId", pm.panelId)
                             put("metricId", pm.metricId)
@@ -1777,9 +1815,21 @@ class BackupUseCase @Inject constructor(
                 // ROOM LAYOUTS: one row per room this writer has arranged,
                 // scoped to that room's own interior. RoomScope hands each
                 // room only its own rows, so a shared room can OFFER a
-                // co-participant's arrangement — adopting stays a choice,
-                // and layouts drifting apart is a legitimate way to use the
-                // same shared data differently.
+                // co-participant's arrangement — and, with the room's
+                // "follow" switch on (the default), every participant's
+                // device adopts the newest one (RoomLayoutUseCase.followNewest).
+                //
+                // ONE STAMP PER ROOM, MINTED ONLY WHEN THAT ROOM CHANGED.
+                // Until 2026-09-21 every room row reused the home grid's
+                // stamp, so moving one panel anywhere re-stamped EVERY
+                // room's row; every room's data.json then differed from the
+                // folder's copy and every room folder re-uploaded on every
+                // backup — rooms nobody had entered for weeks "updated
+                // regularly" (Jim). A stale stamp on an unchanged row is
+                // also what following relies on: a row that did not change
+                // must not look like news to anyone.
+                val roomSnapshots = runCatching { JSONObject(settings.roomLayoutSnapshots.first()) }
+                    .getOrDefault(JSONObject())
                 put("roomLayouts", JSONArray().also { out ->
                     panels.mapNotNull { it.roomId }.distinct().forEach { rid ->
                         val roomUid = roomUidOf[rid] ?: return@forEach
@@ -1820,11 +1870,22 @@ class BackupUseCase @Inject constructor(
                                 })
                             }
                         }
+                        val rSig = sha(rPanels.toString() + "|" + rPanelMetrics.toString())
+                        val snap = roomSnapshots.optJSONObject(roomUid)
+                        val rStamp = if (snap != null && snap.optString("sig") == rSig &&
+                            snap.optLong("stamp", 0L) > 0L
+                        ) {
+                            snap.optLong("stamp")
+                        } else {
+                            com.eumeter.app.domain.sync.SyncStamp.now().also {
+                                settings.setRoomLayoutSnapshot(roomUid, rSig, it)
+                            }
+                        }
                         out.put(JSONObject().apply {
                             put("uid", "$writerInstallId:$roomUid")
                             put("writerId", writerInstallId)
                             put("roomUid", roomUid)
-                            put("updatedAt", stamp)
+                            put("updatedAt", rStamp)
                             put("panels", rPanels)
                             put("panelMetrics", rPanelMetrics)
                         })
@@ -3754,6 +3815,18 @@ class BackupUseCase @Inject constructor(
             val cfg = runCatching { org.json.JSONObject(m.config ?: "{}") }
                 .getOrDefault(org.json.JSONObject())
             cfg.put(com.eumeter.app.domain.sync.VaultNotes.IMPORTED_SIG_KEY, sig)
+            // STAMPED ON PURPOSE, once. The signature reads like device
+            // bookkeeping, but it lives in `config`, which travels in the
+            // metric row. An UNSTAMPED write would leave this device
+            // exporting a row that differs from every other device's at the
+            // SAME updatedAt: merge keeps the fresh export on a tie
+            // (MergeCore.mergeRetainedEntries) while ingest ignores an
+            // equal-stamp row, so two devices would rewrite data.json back
+            // and forth forever with and without the key. A stamp makes it
+            // an ordinary edit that every device applies in one hop, and it
+            // happens exactly once per note — the sig is blank only until
+            // this runs (pristineState). MetricDao.update skips a no-op, so
+            // a repeat adoption of the same sig costs nothing.
             runCatching { metricDao.update(m.copy(config = cfg.toString())) }
         }
         diag("PRISTINE adopted ${adopted.size} untouched imported note(s) — no longer re-rendered")
@@ -3776,7 +3849,15 @@ class BackupUseCase @Inject constructor(
         disposable: Boolean = false,
     ): Boolean {
         val label = dirName ?: dir.name
-        val sig   = sha(content)
+        // The signature is of the NORMALIZED content — the same view the
+        // changed-content comparison below takes. Room records are written
+        // with `normalize` stripping the exportedAt line, and hashing the
+        // raw text meant the manifest never matched them: every run
+        // re-opened and re-read every room's data.json only to find, after
+        // normalizing, that nothing had changed (2026-09-21). The manifest
+        // is the arbiter of "already written"; it has to look at what the
+        // comparison looks at.
+        val sig   = sha(normalize(content))
         // Fast path: exactly one file of this name is present and the manifest
         // says we already wrote EXACTLY this content to it. Nothing to
         // download, compare or write — this is what keeps a no-change sync
@@ -4345,6 +4426,22 @@ class BackupUseCase @Inject constructor(
         }
         val current  = lastContent?.takeIf { it.isNotBlank() }
         val latestTs = ordered.lastOrNull()?.timestamp ?: metric.createdAt
+        // BYTE-STABLE ACROSS RUNS AND DEVICES for an untouched note: every
+        // input below is a stored value. The `updated:` line formats the
+        // latest entry's own timestamp AT THE OFFSET RECORDED WITH IT
+        // (tzOffsetMin, fixed at capture) — never at the device's current
+        // zone — so a phone in Lisbon and a desktop in Tokyo render the
+        // same characters, and so does the same phone after travelling.
+        // Block labels come from the entry timestamps and the metric's own
+        // reset config; the text, names and tags are the rows verbatim; the
+        // frontmatter is name and tags. Nothing reads the clock. The one
+        // legacy exception is an entry with NO stored offset (pre-offset
+        // rows): formatAtRecordedOffset then falls back to the device zone
+        // AT THAT INSTANT, which is stable per device but can differ
+        // between devices in different zones. Cabinet projections are
+        // pull-only in eusync (ConflictSet.isCabinetNote), so even that
+        // difference cannot ping-pong between devices; locally it only
+        // re-renders if the device changes zone.
         val latestOffset = ordered.lastOrNull()?.tzOffsetMin
         return buildString {
             appendLine("---")

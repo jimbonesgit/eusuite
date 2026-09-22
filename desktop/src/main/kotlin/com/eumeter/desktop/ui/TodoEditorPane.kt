@@ -439,7 +439,8 @@ internal fun TodoEditorPane(
                 },
             )
         }
-        var showCompleted by remember { mutableStateOf(true) }
+        // ALL EDITS FIRST, as in the note editor's history (2026-09-21).
+        var showCompleted by remember { mutableStateOf(false) }
         var openVersion by remember { mutableStateOf<JSONObject?>(null) }
         AlertDialog(
             onDismissRequest = { showHistory = false },
@@ -455,20 +456,25 @@ internal fun TodoEditorPane(
                     Spacer(Modifier.height(6.dp))
                     if (showCompleted) {
                         if (completions.isEmpty()) {
-                            Text(
-                                "Nothing completed yet — checked-off tasks land here with their moment.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            androidx.compose.foundation.text.selection.SelectionContainer {
+                                Text(
+                                    "Nothing completed yet — checked-off tasks land here with their moment.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                         LazyColumn(Modifier.heightIn(max = 420.dp)) {
                             items(completions, key = { "${it.timestamp}·${it.label}" }) { c ->
+                                // COPYABLE — every shown text is.
+                                androidx.compose.foundation.text.selection.SelectionContainer {
                                 Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
                                     Text(c.label, style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurface)
                                     Text(formatAt(c.timestamp, c.tzOffsetMin),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                                 }
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
                             }
@@ -481,6 +487,9 @@ internal fun TodoEditorPane(
                                         .clickable { openVersion = v }
                                         .padding(vertical = 5.dp),
                                 ) {
+                                    // COPYABLE; a click still opens.
+                                    androidx.compose.foundation.text.selection.SelectionContainer {
+                                    Column {
                                     Text(formatAt(v.timestampMs, v.intOrNull("tzOffsetMin")),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurface)
@@ -491,6 +500,8 @@ internal fun TodoEditorPane(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     )
+                                    }
+                                    }
                                 }
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
                             }
@@ -508,9 +519,12 @@ internal fun TodoEditorPane(
                         style = MaterialTheme.typography.titleSmall)
                 },
                 text = {
-                    Column(Modifier.verticalScroll(rememberScrollState())) {
-                        Text((v.strOrNull("valueText") ?: "").ifBlank { "(empty)" },
-                            style = MaterialTheme.typography.bodySmall)
+                    // COPYABLE — every version is the person's own text.
+                    androidx.compose.foundation.text.selection.SelectionContainer {
+                        Column(Modifier.verticalScroll(rememberScrollState())) {
+                            Text((v.strOrNull("valueText") ?: "").ifBlank { "(empty)" },
+                                style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                 },
                 confirmButton = { TextButton(onClick = { openVersion = null }) { Text("Close") } },

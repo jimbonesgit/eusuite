@@ -22,6 +22,49 @@ class JournalDigestTest {
         """{"table":"metricEntries","row":{"uid":"e${metricUid.hashCode()}${(0..9).random()}",""" +
             """"metricUid":"$metricUid"${if (deleted) ""","deletedAt":1""" else ""}}}"""
 
+    /** A room journal carried by the main-record run: digested like any
+     *  other, named from the ROOM's own record, attributed to the room. */
+    @Test fun `room journals are digested per room and named from the room record`() {
+        val roomRecord = """{"kind":"eumeter-room-data","metrics":[{"uid":"sq","name":"squats"}]}"""
+        val files = mapOf(
+            "journal/w.jsonl" to listOf(entry("m1")).joinToString("\n"),
+            "rooms/Gym/journal/w.jsonl" to listOf(entry("sq"), entry("sq"), entry("sq")).joinToString("\n"),
+            "rooms/A/rooms/B/journal/w.jsonl" to listOf("""{"table":"notes","row":{"uid":"n1"}}""").joinToString("\n"),
+            "rooms/Gym/data.json" to roomRecord,
+        )
+        val out = JournalDigest.ofBytes(
+            files.keys.filter { it.endsWith(".jsonl") }.toList(),
+            { files[it]?.toByteArray() },
+            mapOf("m1" to "coffee"),
+            offsets = files.keys.filter { it.endsWith(".jsonl") }.associateWith { 0L },
+        )
+        assertEquals(
+            "1 for “coffee”; in room “Gym”: 3 for “squats”; in room “A/B”: 1 quick note",
+            out,
+        )
+        assertEquals("1 for “coffee”", JournalDigest.withoutRooms(out!!))
+        assertEquals("3 for “squats”", JournalDigest.forRoom(out, "Gym"))
+        assertEquals("3 for “squats”", JournalDigest.forRoom(out, "gym"))
+        assertEquals("1 quick note", JournalDigest.forRoom(out, "A/B"))
+        assertEquals("1 quick note", JournalDigest.forRoom(out, "B"))
+        assertNull(JournalDigest.forRoom(out, "Kitchen"))
+        assertEquals("A/B", JournalDigest.roomOf("rooms/A/rooms/B/journal/w.jsonl"))
+        assertNull(JournalDigest.roomOf("journal/w.jsonl"))
+        assertNull(JournalDigest.roomOf("rooms/Gym/data.json"))
+    }
+
+    /** A run that moved ONLY a room journal still says what happened. */
+    @Test fun `a room-only run has no main part`() {
+        val out = JournalDigest.ofBytes(
+            listOf("rooms/Gym/journal/w.jsonl"),
+            { if (it.endsWith(".jsonl")) entry("x").toByteArray() else null },
+            offsets = mapOf("rooms/Gym/journal/w.jsonl" to 0L),
+        )
+        assertEquals("in room “Gym”: 1 entry", out)
+        assertNull(JournalDigest.withoutRooms(out!!))
+        assertEquals("1 entry", JournalDigest.forRoom(out, "Gym"))
+    }
+
     @Test fun `names the metric behind an entry`() {
         val out = digest(
             listOf(entry("m1"), entry("m1"), entry("m1")),

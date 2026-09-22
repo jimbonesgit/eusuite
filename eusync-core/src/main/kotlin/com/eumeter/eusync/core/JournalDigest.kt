@@ -80,12 +80,97 @@ object JournalDigest {
          *  work out; only its tail is described — see [newLinesOf]. */
         offsets: Map<String, Long> = emptyMap(),
     ): String? = runCatching {
-        val lines = mutableListOf<String>()
-        var resent = 0
+        digestPaths(
+            paths = paths,
+            readJournal = { rel -> read(rel)?.takeIf { it.size <= MAX_BYTES } },
+            readRecord = { rel ->
+                read(rel)?.takeIf { it.size <= MAX_RECORD_BYTES }?.let { String(it, Charsets.UTF_8) }
+            },
+            mainNames = metricNames, limit = limit, offsets = offsets,
+        )
+    }.getOrNull()
+
+    // ── Room journals ────────────────────────────────────────────────────
+    // A room folder is a sync surface of its own (SYNC_ENGINE_SPEC.md §10),
+    // with its own `journal/` — and the MAIN record's run carries in-place
+    // rooms along at `rooms/<name>/journal/<writer>.jsonl` (nested:
+    // `rooms/A/rooms/B/journal/…`). Until 2026-09-21 only `journal/…` was
+    // read, so a run whose whole news was three entries in a shared room
+    // listed a raw filename and said nothing (Jim). Room lines are
+    // digested like any other, named from THAT room's own record (its
+    // metrics live there, not in the main data.json), and attributed to
+    // the room in the output: `…; in room “Gym”: 3 for “squats”`.
+
+    private val ROOM_JOURNAL = Regex("^rooms/(.+)/journal/[^/]+\\.jsonl$")
+
+    /** "rooms/A/rooms/B/journal/x.jsonl" → "A/B"; null for a main journal
+     *  or anything that is not a journal at all. */
+    fun roomOf(rel: String): String? =
+        ROOM_JOURNAL.matchEntire(rel)?.groupValues?.get(1)?.split("/rooms/")?.joinToString("/")
+
+    /** The room record that names a room journal's metrics. */
+    private fun roomRecordPath(rel: String): String? =
+        ROOM_JOURNAL.matchEntire(rel)?.groupValues?.get(1)?.let { "rooms/$it/data.json" }
+
+    private fun isMainJournal(rel: String) = rel.startsWith("journal/") && rel.endsWith(".jsonl")
+
+    /** How a room part opens. Room names are written between the quotes
+     *  eusync uses everywhere; parts are joined with "; " (bodies only ever
+     *  contain ", "), so a digest splits back into its parts losslessly. */
+    private const val ROOM_TAG = "in room \u201C"
+    private const val PART_SEP = "; "
+
+    /**
+     * The part of a digest that belongs to [room] ("A/B" for nested), with
+     * the "in room" prefix removed — for a room's own history screen, which
+     * must show only what happened in that room. Null when the digest
+     * says nothing about it. [room] matches case-insensitively, and a
+     * bare leaf name matches a nested room by its last segment.
+     */
+    fun forRoom(digest: String, room: String): String? {
+        for (part in digest.split(PART_SEP)) {
+            if (!part.startsWith(ROOM_TAG)) continue
+            val rest = part.removePrefix(ROOM_TAG)
+            val name = rest.substringBefore("\u201D: ")
+            val body = rest.substringAfter("\u201D: ", "")
+            val hit = name.equals(room, ignoreCase = true) ||
+                name.substringAfterLast('/').equals(room.substringAfterLast('/'), ignoreCase = true)
+            if (hit && body.isNotBlank()) return body
+        }
+        return null
+    }
+
+    /** The digest without its room parts — what happened in the record
+     *  itself. Null when the run moved only room journals. */
+    fun withoutRooms(digest: String): String? =
+        digest.split(PART_SEP).filterNot { it.startsWith(ROOM_TAG) }
+            .joinToString(PART_SEP).takeIf { it.isNotBlank() }
+
+    /**
+     * THE ONE WALK over a run's paths, for both entry points: sort every
+     * journal into the main record or its room, digest each group with
+     * that surface's own metric names, and join them.
+     */
+    private fun digestPaths(
+        paths: List<String>,
+        readJournal: (String) -> ByteArray?,
+        readRecord: (String) -> String?,
+        mainNames: Map<String, String>,
+        limit: Int,
+        offsets: Map<String, Long>,
+    ): String? {
+        // Surface (null = the main record) → its new lines and re-send count.
+        class Group(val lines: MutableList<String> = mutableListOf(), var resent: Int = 0)
+        val groups = LinkedHashMap<String?, Group>()
+        val recordPaths = HashMap<String, String>()
         for (rel in paths) {
-            if (!rel.startsWith("journal/") || !rel.endsWith(".jsonl")) continue
-            val bytes = read(rel) ?: continue
-            if (bytes.size > MAX_BYTES) continue
+            val room = when {
+                isMainJournal(rel) -> null
+                else -> roomOf(rel) ?: continue
+            }
+            val bytes = readJournal(rel) ?: continue
+            if (room != null) roomRecordPath(rel)?.let { recordPaths[room] = it }
+            val g = groups.getOrPut(room) { Group() }
             // ABSENT vs ZERO, and the difference is the whole fix. No key
             // at all = no agreement on record = the run re-sent this
             // journal whole; named, never counted (see [resentLabel]). A
@@ -93,10 +178,23 @@ object JournalDigest {
             // first byte — a real first carry, and every line of it is
             // genuinely news.
             val mark = offsets[rel]
-            if (mark == null) resent++ else lines += newLinesOf(bytes, mark)
+            if (mark == null) g.resent++ else g.lines += newLinesOf(bytes, mark)
         }
-        withResent(digestOf(lines.asSequence(), metricNames, limit), resent)
-    }.getOrNull()
+        if (groups.isEmpty()) return null
+        val parts = mutableListOf<String>()
+        groups[null]?.let { withResent(digestOf(it.lines.asSequence(), mainNames, limit), it.resent) }
+            ?.let { parts += it }
+        for ((room, g) in groups) {
+            if (room == null) continue
+            // The room's own record names its metrics; the main record is
+            // the fallback for a room whose data.json is not here.
+            val names = recordPaths[room]?.let { readRecord(it) }?.let { metricNamesFrom(it) }
+                ?.takeIf { it.isNotEmpty() } ?: mainNames
+            withResent(digestOf(g.lines.asSequence(), names, limit), g.resent)
+                ?.let { parts += "$ROOM_TAG$room\u201D: $it" }
+        }
+        return parts.joinToString(PART_SEP).takeIf { it.isNotBlank() }
+    }
 
     /**
      * The lines appended after [offset]. Append-only journals end every
@@ -166,7 +264,8 @@ object JournalDigest {
      *
      * [metricNames] maps a metric uid to its label, so an entry can be
      * reported as "3 for “coffee”" rather than "3 entries". Pass an empty
-     * map and the labels are simply omitted — never guessed.
+     * map and the labels are simply omitted — never guessed. Room journals
+     * are named from their own room's record under [root].
      */
     fun of(
         root: File,
@@ -176,18 +275,16 @@ object JournalDigest {
         /** See [ofBytes]: where this run's NEW content begins, per path. */
         offsets: Map<String, Long> = emptyMap(),
     ): String? = runCatching {
-        var resent = 0
-        val lines = mutableListOf<String>()
-        for (rel in paths) {
-            if (!rel.startsWith("journal/") || !rel.endsWith(".jsonl")) continue
-            val f = File(root, rel)
-            if (!f.isFile || f.length() > MAX_BYTES) continue
-            // See [resentLabel]: an ABSENT mark is a re-send, not news. A
-            // present zero is a genuine first carry and counts in full.
-            val mark = offsets[rel]
-            if (mark == null) resent++ else lines += newLinesOf(f.readBytes(), mark)
-        }
-        withResent(digestOf(lines.asSequence(), metricNames, limit), resent)
+        digestPaths(
+            paths = paths,
+            readJournal = { rel ->
+                File(root, rel).takeIf { it.isFile && it.length() <= MAX_BYTES }?.readBytes()
+            },
+            readRecord = { rel ->
+                File(root, rel).takeIf { it.isFile && it.length() <= MAX_RECORD_BYTES }?.readText()
+            },
+            mainNames = metricNames, limit = limit, offsets = offsets,
+        )
     }.getOrNull()
 
     /**

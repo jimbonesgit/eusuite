@@ -210,12 +210,16 @@ class RoomSync(
             }
             return result
         } catch (e: com.eumeter.eusync.core.SyncInterruptedException) {
-            // Stopped at a safe point by the person. Every agreement made
-            // so far is checkpointed, so nothing is lost; the history says
-            // exactly that instead of recording a failure.
+            // Stopped at a safe point \u2014 by the person, or by the platform
+            // (the worker asks for this when Android ends a plain
+            // background job at ten minutes, rather than letting the run
+            // continue as a zombie). Every agreement made so far is
+            // checkpointed, so nothing is lost; the history says exactly
+            // that, and says WHO stopped it, instead of recording a failure.
             store.addSyncEvent(
                 room.name, ok = true,
-                note = "stopped by you \u2014 nothing lost; the next run carries on",
+                note = (e.message ?: com.eumeter.eusync.core.SyncInterrupt.STOPPED_BY_YOU) +
+                    " \u2014 nothing lost; the next run carries on",
                 tookMs = System.currentTimeMillis() - runningSince,
             )
             throw e

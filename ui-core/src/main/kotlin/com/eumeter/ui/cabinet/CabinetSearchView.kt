@@ -146,7 +146,7 @@ private fun ResultRow(
     onAltOpen: ((DrawerListItem) -> Unit)?,
 ) {
     Box(Modifier.fillMaxWidth()) {
-        RowMenu(expanded = menuOpen, actions = actionsFor?.invoke(item).orEmpty(), onDismiss = { setMenu(null) })
+        RowMenu(expanded = menuOpen, actions = actionsFor?.invoke(item).orEmpty(), onDismiss = { setMenu(null) }, copyText = item.name)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
@@ -167,7 +167,11 @@ private fun ResultRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
+            // COPYABLE — name and passage are the person's own text. With a
+            // menu the long-press is taken, so "Copy name" sits in the menu;
+            // without one the words select in place and a tap still opens.
+            Copyable(enabled = actionsFor == null, modifier = Modifier.weight(1f)) {
+            Column(Modifier.fillMaxWidth()) {
                 Text(item.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val second = snippet ?: place.takeIf { it.isNotBlank() }
                 if (second != null) {
@@ -179,6 +183,7 @@ private fun ResultRow(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+            }
             }
             if (snippet != null && place.isNotBlank()) {
                 Spacer(Modifier.width(8.dp))

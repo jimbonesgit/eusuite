@@ -1612,7 +1612,7 @@ private fun EusyncApp(store: EusyncStore) {
             error = error,
             initialShowInvite = pendingInviteKey == openRoom.key,
             conflictPaths = store.conflictPaths(openRoom.key),
-            onOpenConflicts = { showConflicts = true; rescanConflicts() },
+            onOpenConflicts = { showConflicts = true },
             onClearConflicts = { store.clearConflictPaths(openRoom.key); refresh() },
             defaultYourName = store.defaultUserName ?: "",
             onSetYourName = { newName ->
@@ -1721,7 +1721,7 @@ private fun EusyncApp(store: EusyncStore) {
             onJoin = { payload, yourName -> joinRoom(payload, yourName) },
             onError = { error = it },
             conflictsWaiting = conflicts.count { it.needsChoice || it.soleSurvivor },
-            onOpenConflicts = { showConflicts = true; rescanConflicts() },
+            onOpenConflicts = { showConflicts = true },
             deviceCount = devices.size,
             onOpenDevices = { showDevices = true; rescanDevices() },
             revokedNotice = rooms.firstNotNullOfOrNull { r ->
@@ -2385,7 +2385,7 @@ private fun HomeScreen(
                 Hint(
                     "Quick sync exchanges just what changed recently — a few " +
                         "seconds, and it runs on its own every so often too. " +
-                        "A full check compares every file on both sides; use it " +
+                        "A full check compares every file here and in the folder; use it " +
                         "when you want to be certain nothing is missing.",
                 )
                 Hint(
@@ -2803,6 +2803,11 @@ internal fun SyncHistoryDialogs(
                 if (events.isEmpty()) {
                     Hint("Nothing carried yet.")
                 } else {
+                    // COPYABLE, all of it — headings, timestamps, summaries.
+                    // Text that cannot be selected cannot be searched or
+                    // pasted back to anyone (Jim: everything copyable).
+                    // Taps still open a row; a long press selects.
+                    androidx.compose.foundation.text.selection.SelectionContainer {
                     Column(
                         Modifier.verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -2875,6 +2880,7 @@ internal fun SyncHistoryDialogs(
                             Spacer(Modifier.height(4.dp))
                         }
                     }
+                    }
                 }
             },
             confirmButton = {
@@ -2888,6 +2894,8 @@ internal fun SyncHistoryDialogs(
             onDismissRequest = { openEvent = null },
             title = { Text(if (e.ok) "What this carry did" else "Didn't carry") },
             text = {
+                // Every line here is copyable — paths, digest, timings.
+                androidx.compose.foundation.text.selection.SelectionContainer {
                 Column(
                     Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -2998,7 +3006,7 @@ internal fun SyncHistoryDialogs(
                         files("Brought down to this device", e.pulled, e.pulledCount, EuColors.GoldBright)
                         files("Sent up from this device", e.pushed, e.pushedCount, EuColors.GoldBright)
                         files(
-                            "Removed (already gone on the other side)",
+                            "Removed (already gone elsewhere)",
                             e.deleted, e.deletedCount, EuColors.OnSurfaceMuted,
                         )
                         files("Both versions kept", e.conflicts, e.conflictCount, EuColors.AmberGlow)
@@ -3033,7 +3041,7 @@ internal fun SyncHistoryDialogs(
                                     // whose size and time still match the last
                                     // agreement are recognised from the listing and
                                     // never opened, so a run costs what CHANGED.
-                                    "Checked both sides. Only files that had changed " +
+                                    "Checked this device and the folder. Only files that had changed " +
                                         "were opened" +
                                         (
                                             if (e.movedCount > 0) {
@@ -3047,6 +3055,7 @@ internal fun SyncHistoryDialogs(
                         }
                     }
                 }
+                }
             },
             confirmButton = {
                 TextButton(onClick = { openEvent = null }) { Text("Close") }
@@ -3054,6 +3063,46 @@ internal fun SyncHistoryDialogs(
         )
     }
 
+}
+
+/**
+ * ONE ROOM'S HISTORY: its own runs, plus every run of another surface that
+ * touched THIS room's folder, narrowed to that folder.
+ *
+ * A room shared IN PLACE has no mirror of its own — it lives at
+ * `rooms/<name>/` inside the eumeter record (nested: `rooms/A/rooms/B/`),
+ * and the RECORD's run is what carries it. Filtering by surface name alone
+ * (`it.room == room.name`) therefore showed such a room an empty history
+ * while its files moved every day under the record's entries (2026-09-21).
+ * For a borrowed run, only the paths under the room's folder are kept, the
+ * counts follow the kept paths, and the digest is cut down to the room's
+ * own part (JournalDigest.forRoom) — a room's screen must say what happened
+ * in that room, not in the whole record.
+ */
+internal fun roomHistory(
+    events: List<EusyncStore.SyncEvent>,
+    room: EusyncStore.Room,
+): List<EusyncStore.SyncEvent> {
+    val prefix = "rooms/" + room.name.split('/').joinToString("/rooms/") + "/"
+    fun inRoom(p: String) = p.startsWith(prefix, ignoreCase = true)
+    return events.mapNotNull { e ->
+        when {
+            e.room == room.name -> e
+            e.room.isNotBlank() && (e.pulled + e.pushed + e.deleted + e.conflicts).any(::inRoom) -> {
+                val pulled = e.pulled.filter(::inRoom)
+                val pushed = e.pushed.filter(::inRoom)
+                val deleted = e.deleted.filter(::inRoom)
+                val conflicts = e.conflicts.filter(::inRoom)
+                e.copy(
+                    pulled = pulled, pushed = pushed, deleted = deleted, conflicts = conflicts,
+                    pulledCount = pulled.size, pushedCount = pushed.size,
+                    deletedCount = deleted.size, conflictCount = conflicts.size,
+                    digest = e.digest?.let { com.eumeter.eusync.core.JournalDigest.forRoom(it, room.name) },
+                )
+            }
+            else -> null
+        }
+    }
 }
 
 /** One footer link — a single unbroken line, so a button is always readable. */
@@ -3511,7 +3560,7 @@ private fun RoomScreen(
         }
         if (showSyncLog) {
             SyncHistoryDialogs(
-                events = syncLog().filter { it.room == room.name },
+                events = roomHistory(syncLog(), room),
                 title = "Sync history \u2014 ${room.name}",
                 onDismiss = { showSyncLog = false },
             )

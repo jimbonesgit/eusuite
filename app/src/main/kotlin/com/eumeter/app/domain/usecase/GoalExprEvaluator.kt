@@ -7,6 +7,7 @@ import com.eumeter.app.domain.model.GoalResult
 import com.eumeter.app.domain.model.MetricEntry
 import com.eumeter.app.domain.model.SubPeriodUnit
 import com.eumeter.app.domain.periodAnchorMs
+import com.eumeter.ui.time.wallClockMs
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.YearMonth
@@ -46,6 +47,10 @@ class GoalExprEvaluator @Inject constructor() {
         val defaultWindowMs: Long,
         val subPeriodStart:  Long               = 0L,
         val subPeriodEnd:    Long               = Long.MAX_VALUE,
+        /** Fixed-anchor periods are measured by the entry's recorded WALL
+         *  CLOCK, rolling windows by elapsed time — see [PeriodStart]. */
+        val ownerResetByWallClock:    Boolean   = false,
+        val defaultWindowByWallClock: Boolean   = false,
         val constituentResults: Map<Long, GoalResult>       = emptyMap(),
         val metricHistories:    Map<Long, List<MetricEntry>> = emptyMap(),
     )
@@ -61,15 +66,15 @@ class GoalExprEvaluator @Inject constructor() {
         // ── BOOLEAN ──────────────────────────────────────────────────────────
 
         is GoalExpr.BoolInPeriod -> {
-            val (wStart, wEnd) = resolveWindow(expr.period, ctx)
+            val w = resolveWindow(expr.period, ctx)
             val latest = history
-                .filter { !it.isSummary && !it.isReset && it.timestamp in wStart..wEnd }
+                .filter { !it.isSummary && !it.isReset && w.contains(it) }
                 .maxByOrNull { it.timestamp }
             val met = latest?.valueBool == expr.target
             val dimState = if (met) {
                 !history.any {
                     !it.isSummary && !it.isReset
-                        && it.timestamp in ctx.ownerResetStart..ctx.now
+                        && ctx.ownerWindow().contains(it)
                         && it.valueBool == expr.target
                 }
             } else false
@@ -77,9 +82,9 @@ class GoalExprEvaluator @Inject constructor() {
         }
 
         is GoalExpr.BoolCount -> {
-            val (wStart, wEnd) = resolveWindow(expr.period, ctx)
+            val w = resolveWindow(expr.period, ctx)
             val n = history.count {
-                !it.isSummary && !it.isReset && it.timestamp in wStart..wEnd
+                !it.isSummary && !it.isReset && w.contains(it)
                     && it.valueBool == expr.target
             }
             val saturation = (n.toFloat() / expr.count).coerceIn(0f, 1f)
@@ -87,12 +92,12 @@ class GoalExprEvaluator @Inject constructor() {
         }
 
         is GoalExpr.BoolSubPeriodFrequency -> {
-            val (wStart, wEnd) = resolveWindow(expr.period, ctx)
-            val slices = sliceWindow(wStart, wEnd, expr.subPeriod, expr.subPeriodAnchor)
+            val w = resolveWindow(expr.period, ctx)
+            val slices = sliceWindow(w.start, w.end, expr.subPeriod, expr.subPeriodAnchor)
             val filtered = applyExcludeFilter(slices, expr.excludeFilter)
             val qualCount = filtered.count { (sStart, sEnd) ->
                 history
-                    .filter { !it.isSummary && !it.isReset && it.timestamp in sStart..sEnd }
+                    .filter { !it.isSummary && !it.isReset && inSlice(it, sStart, sEnd) }
                     .maxByOrNull { it.timestamp }
                     ?.valueBool == expr.target
             }
@@ -103,7 +108,7 @@ class GoalExprEvaluator @Inject constructor() {
                 val doneThisReset = currentSlice?.let { (sStart, sEnd) ->
                     history.filter {
                         !it.isSummary && !it.isReset
-                            && it.timestamp in sStart..minOf(sEnd, ctx.now)
+                            && inSlice(it, sStart, minOf(sEnd, ctx.now))
                     }.maxByOrNull { it.timestamp }?.valueBool == expr.target
                 } ?: false
                 !doneThisReset
@@ -114,9 +119,9 @@ class GoalExprEvaluator @Inject constructor() {
         // ── NUMERIC / INTEGER ─────────────────────────────────────────────────
 
         is GoalExpr.NumLatest -> {
-            val (wStart, wEnd) = resolveWindow(expr.period, ctx)
+            val w = resolveWindow(expr.period, ctx)
             val latest = history
-                .filter { !it.isSummary && !it.isReset && it.timestamp in wStart..wEnd }
+                .filter { !it.isSummary && !it.isReset && w.contains(it) }
                 .maxByOrNull { it.timestamp }
             val value = latest?.let { it.valueNumeric ?: it.valueInt?.toDouble() }
             if (value == null) {
@@ -128,9 +133,9 @@ class GoalExprEvaluator @Inject constructor() {
         }
 
         is GoalExpr.NumSum -> {
-            val (wStart, wEnd) = resolveWindow(expr.period, ctx)
+            val w = resolveWindow(expr.period, ctx)
             val sum = history
-                .filter { !it.isSummary && !it.isReset && it.timestamp in wStart..wEnd }
+                .filter { !it.isSummary && !it.isReset && w.contains(it) }
                 .sumOf { it.valueNumeric ?: it.valueInt?.toDouble() ?: 0.0 }
             val saturation = if (expr.target <= 0.0) 1f
             else (sum / expr.target).toFloat().coerceIn(0f, 1f)
@@ -138,9 +143,9 @@ class GoalExprEvaluator @Inject constructor() {
         }
 
         is GoalExpr.NumCount -> {
-            val (wStart, wEnd) = resolveWindow(expr.period, ctx)
+            val w = resolveWindow(expr.period, ctx)
             val n = history.count {
-                if (it.isSummary || it.isReset || it.timestamp !in wStart..wEnd) return@count false
+                if (it.isSummary || it.isReset || !w.contains(it)) return@count false
                 val v = it.valueNumeric ?: it.valueInt?.toDouble() ?: return@count false
                 expr.valueFilter == null || expr.valueFilter.matches(v)
             }
@@ -149,9 +154,9 @@ class GoalExprEvaluator @Inject constructor() {
         }
 
         is GoalExpr.NumAverage -> {
-            val (wStart, wEnd) = resolveWindow(expr.period, ctx)
+            val w = resolveWindow(expr.period, ctx)
             val values = history
-                .filter { !it.isSummary && !it.isReset && it.timestamp in wStart..wEnd }
+                .filter { !it.isSummary && !it.isReset && w.contains(it) }
                 .mapNotNull { it.valueNumeric ?: it.valueInt?.toDouble() }
             if (values.isEmpty()) return GoalResult.UNMET
             val avg = values.average()
@@ -175,9 +180,9 @@ class GoalExprEvaluator @Inject constructor() {
         // ── STRING / MULTIPLE_CHOICE ──────────────────────────────────────────
 
         is GoalExpr.StrCount -> {
-            val (wStart, wEnd) = resolveWindow(expr.period, ctx)
+            val w = resolveWindow(expr.period, ctx)
             val n = history.count {
-                if (it.isSummary || it.isReset || it.timestamp !in wStart..wEnd) return@count false
+                if (it.isSummary || it.isReset || !w.contains(it)) return@count false
                 val v = it.valueText ?: return@count false
                 expr.valueFilter == null || expr.valueFilter.matches(v)
             }
@@ -186,15 +191,15 @@ class GoalExprEvaluator @Inject constructor() {
         }
 
         is GoalExpr.StrLatestIs -> {
-            val (wStart, wEnd) = resolveWindow(expr.period, ctx)
+            val w = resolveWindow(expr.period, ctx)
             val latest = history
-                .filter { !it.isSummary && !it.isReset && it.timestamp in wStart..wEnd }
+                .filter { !it.isSummary && !it.isReset && w.contains(it) }
                 .maxByOrNull { it.timestamp }
             val met = latest?.valueText in expr.values
             val dimState = if (met) {
                 !history.any {
                     !it.isSummary && !it.isReset
-                        && it.timestamp in ctx.ownerResetStart..ctx.now
+                        && ctx.ownerWindow().contains(it)
                         && it.valueText in expr.values
                 }
             } else false
@@ -261,8 +266,8 @@ class GoalExprEvaluator @Inject constructor() {
         history:         List<MetricEntry>,
         ctx:             EvalContext,
     ): GoalResult {
-        val (wStart, wEnd) = resolveWindow(period, ctx)
-        val slices = sliceWindow(wStart, wEnd, subPeriod, subPeriodAnchor)
+        val w = resolveWindow(period, ctx)
+        val slices = sliceWindow(w.start, w.end, subPeriod, subPeriodAnchor)
         val filtered = applyExcludeFilter(slices, excludeFilter)
         val qualCount = filtered.count { (sStart, sEnd) ->
             val subCtx = ctx.copy(subPeriodStart = sStart, subPeriodEnd = sEnd)
@@ -290,14 +295,34 @@ class GoalExprEvaluator @Inject constructor() {
      * - `Rolling(hours)`    → [now − hours×3_600_000, now]
      * - `Fixed(anchor)`     → [periodAnchorMs(anchor, now), now]
      */
-    private fun resolveWindow(period: GoalPeriod?, ctx: EvalContext): Pair<Long, Long> =
+    private fun resolveWindow(period: GoalPeriod?, ctx: EvalContext): Window =
         when (period) {
-            null                   -> (ctx.now - ctx.defaultWindowMs) to ctx.now
-            GoalPeriod.Reset       -> ctx.ownerResetStart to ctx.now
-            GoalPeriod.SubPeriod   -> ctx.subPeriodStart to ctx.subPeriodEnd
-            is GoalPeriod.Rolling  -> (ctx.now - (period.hours * 3_600_000.0).toLong()) to ctx.now
-            is GoalPeriod.Fixed    -> periodAnchorMs(period.anchor, ctx.now) to ctx.now
+            null                   -> Window(ctx.now - ctx.defaultWindowMs, ctx.now, ctx.defaultWindowByWallClock)
+            GoalPeriod.Reset       -> ctx.ownerWindow()
+            // Slices are calendar pieces (days, weeks, months) or hour chunks;
+            // an entry sits in the slice its own wall clock says — see inSlice.
+            GoalPeriod.SubPeriod   -> Window(ctx.subPeriodStart, ctx.subPeriodEnd, byWallClock = true)
+            is GoalPeriod.Rolling  -> Window(ctx.now - (period.hours * 3_600_000.0).toLong(), ctx.now, byWallClock = false)
+            is GoalPeriod.Fixed    -> Window(periodAnchorMs(period.anchor, ctx.now), ctx.now, byWallClock = true)
         }
+
+    /**
+     * A goal window and how entries are measured against it: a fixed anchor
+     * or calendar slice by the entry's recorded WALL CLOCK, a rolling span by
+     * elapsed time (see [PeriodStart]).
+     */
+    private class Window(val start: Long, val end: Long, val byWallClock: Boolean) {
+        fun contains(e: MetricEntry): Boolean {
+            val t = if (byWallClock) wallClockMs(e.timestamp, e.tzOffsetMin) else e.timestamp
+            return t in start..end
+        }
+    }
+
+    private fun EvalContext.ownerWindow() = Window(ownerResetStart, now, ownerResetByWallClock)
+
+    /** Calendar slices hold what the entry's own clock filed there. */
+    private fun inSlice(e: MetricEntry, sStart: Long, sEnd: Long): Boolean =
+        wallClockMs(e.timestamp, e.tzOffsetMin) in sStart..sEnd
 
     /**
      * Divide [windowStart, windowEnd) into fully-covered sub-period slices.

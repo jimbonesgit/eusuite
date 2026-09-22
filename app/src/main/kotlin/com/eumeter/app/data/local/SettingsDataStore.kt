@@ -531,6 +531,30 @@ class SettingsDataStore @Inject constructor(
         }
     }
 
+    /**
+     * PER-ROOM layout snapshots: roomUid → {"sig", "stamp"}, one JSON map.
+     *
+     * Each room's `roomLayouts` row carries its OWN stamp, minted only when
+     * THAT room's arrangement changed. One stamp shared with the home
+     * grid (as before 2026-09-21) meant rearranging anything anywhere
+     * re-stamped every room's row, every room's data.json changed, and
+     * every room folder re-uploaded on every backup — "test rooms updated
+     * regularly" while nobody had entered them (James).
+     */
+    private val roomLayoutSnapshotsKey = stringPreferencesKey("room_layout_snapshots")
+
+    val roomLayoutSnapshots: Flow<String> = context.dataStore.data
+        .map { prefs -> prefs[roomLayoutSnapshotsKey] ?: "{}" }
+
+    suspend fun setRoomLayoutSnapshot(roomUid: String, sig: String, stamp: Long) {
+        context.dataStore.edit { prefs ->
+            val o = runCatching { org.json.JSONObject(prefs[roomLayoutSnapshotsKey] ?: "{}") }
+                .getOrDefault(org.json.JSONObject())
+            o.put(roomUid, org.json.JSONObject().put("sig", sig).put("stamp", stamp))
+            prefs[roomLayoutSnapshotsKey] = o.toString()
+        }
+    }
+
     /** The panel grid as the QUICK PUSH last saw it — a cheap digest, so a
      *  layout-only change (nothing in the stamped tables moved) still opens
      *  the gate; the push then mints the layout stamp and journals it. */

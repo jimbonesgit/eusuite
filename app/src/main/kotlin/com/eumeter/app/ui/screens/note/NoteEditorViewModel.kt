@@ -143,6 +143,21 @@ class NoteEditorViewModel @Inject constructor(
         val text: String,
         val deviceName: String,
         val timestamp: Long,
+        /** The version both sides grew from — what tells an addition from
+         *  a deletion. Null for history that predates parent tracking. */
+        val baseText: String? = null,
+        /** Where and when the text ON SCREEN was written — the other half
+         *  of the comparison, named as precisely as the fork itself. Two
+         *  versions from one device are told apart by their times. */
+        val mineWho: String = "here",
+        val theirsWho: String = deviceName,
+        /** What the fork does to the text on screen, in words:
+         *  "adds 3 lines and removes 12". */
+        val summary: String = "",
+        /** Whether each side was written on THIS device — the review
+         *  shades another device's changes a step cooler. */
+        val mineIsSelf: Boolean = true,
+        val theirsIsSelf: Boolean = false,
     )
 
     private val _forks = MutableStateFlow<List<ForkVersion>>(emptyList())
@@ -194,20 +209,123 @@ class NoteEditorViewModel @Inject constructor(
             org.json.JSONObject(settings.knownWriters.first())
         }.getOrDefault(org.json.JSONObject())
         val byUid = versions.associateBy { it.uid }
+        fun nameOf(w: String?): String = writerName(w, selfId, known)
+        // The text on screen descends from headUid (the graph's current
+        // version, unless a save is still in flight). Its writer and time
+        // name the "mine" side; the base is the nearest version it shares
+        // with the fork, so the picker can say added/removed, not just
+        // "only here".
+        val graph = versions.map {
+            com.eumeter.app.domain.sync.VersionGraph.V(
+                uid = it.uid!!,
+                parents = com.eumeter.app.domain.sync.VersionGraph.parentsOf(it.basedOnUids),
+                stamp = it.timestamp,
+                writerId = it.writerId ?: "",
+                syncStamp = it.updatedAt,
+            )
+        }
+        val mineUid = headUid?.takeIf { it in byUid } ?: analysis.currentUid
+        val mineRow = mineUid?.let { byUid[it] }
+        val mineName = nameOf(mineRow?.writerId)
+        val mineText = buildDoc(_pages.value)
         _forks.value = analysis.buriedTipUids.mapNotNull { uid ->
             val v = byUid[uid] ?: return@mapNotNull null
-            val w = v.writerId ?: ""
+            val theirsName = nameOf(v.writerId)
+            // Same device on both sides — tell them apart by time.
+            val clash = theirsName == mineName
+            val baseText = mineUid?.let {
+                com.eumeter.app.domain.sync.VersionGraph.commonAncestor(graph, it, uid)
+            }?.let { byUid[it]?.valueText ?: "" }
+            val theirs = v.valueText ?: ""
+            val pieces = com.eumeter.app.domain.sync.TextPieces.best(baseText, mineText, theirs)
             ForkVersion(
                 uid = uid,
-                text = v.valueText ?: "",
-                deviceName = when {
-                    w == selfId -> "this device"
-                    w.isNotBlank() ->
-                        com.eumeter.app.domain.usecase.RoomSyncSupport.writerDisplay(known, w)
-                            ?: "another device"
-                    else -> "another device"
-                },
+                text = theirs,
+                deviceName = theirsName,
                 timestamp = v.timestamp,
+                baseText = baseText,
+                mineWho = if (clash && mineRow != null) "$mineName, ${shortWhen(mineRow.timestamp)}" else mineName,
+                theirsWho = if (clash) "$theirsName, ${shortWhen(v.timestamp)}" else theirsName,
+                summary = if (baseText != null) {
+                    com.eumeter.app.domain.sync.TextPieces.describeTheirs(
+                        com.eumeter.app.domain.sync.TextPieces.summarize(pieces),
+                    )
+                } else "",
+                mineIsSelf = mineRow?.writerId == selfId,
+                theirsIsSelf = v.writerId == selfId,
+            )
+        }
+    }
+
+    /** "this device", the known name for a writer, or "another device". */
+    private fun writerName(w: String?, selfId: String, known: org.json.JSONObject): String = when {
+        w == selfId -> "this device"
+        !w.isNullOrBlank() ->
+            com.eumeter.app.domain.usecase.RoomSyncSupport.writerDisplay(known, w)
+                ?: "another device"
+        else -> "another device"
+    }
+
+    /**
+     * RE-REVIEW A MERGE FROM HISTORY (Jim, 2026-09-22: a misclick must be
+     * recoverable). A merge version lists both tips as parents, so the
+     * whole review can be rebuilt from the record: the two parents are the
+     * two sides, their common ancestor the base. Done saves a NEW version on
+     * top — history is never rewritten, the old ruling stays in it too.
+     */
+    fun reopenReview(entry: com.eumeter.app.domain.model.MetricEntry) {
+        val parentUids = com.eumeter.app.domain.sync.VersionGraph.parentsOf(entry.basedOnUids)
+        if (parentUids.size < 2) return
+        viewModelScope.launch {
+            val all = metricRepository.getRawEntriesInRange(metricId, 0, Long.MAX_VALUE)
+                .filter { !it.isReset && !it.isSummary && it.uid != null }
+            val byUid = all.associateBy { it.uid }
+            val a = byUid[parentUids[0]] ?: return@launch
+            val b = byUid[parentUids[1]] ?: return@launch
+            val selfId = settings.getOrCreateInstallId()
+            val known = runCatching {
+                org.json.JSONObject(settings.knownWriters.first())
+            }.getOrDefault(org.json.JSONObject())
+            // "Mine" is the side written here when there is one; the other
+            // is what arrived. With neither (or both) written here, the
+            // first parent is mine — the order the merge itself used.
+            val (mine, theirs) = if (a.writerId != selfId && b.writerId == selfId) b to a else a to b
+            val graph = all.map {
+                com.eumeter.app.domain.sync.VersionGraph.V(
+                    uid = it.uid!!,
+                    parents = com.eumeter.app.domain.sync.VersionGraph.parentsOf(it.basedOnUids),
+                    stamp = it.timestamp,
+                    writerId = it.writerId ?: "",
+                    syncStamp = it.updatedAt,
+                )
+            }
+            val baseText = com.eumeter.app.domain.sync.VersionGraph
+                .commonAncestor(graph, mine.uid!!, theirs.uid!!)
+                ?.let { byUid[it]?.valueText ?: "" }
+            val mineName = writerName(mine.writerId, selfId, known)
+            val theirsName = writerName(theirs.writerId, selfId, known)
+            val clash = mineName == theirsName
+            val mineText = mine.valueText ?: ""
+            val theirsText = theirs.valueText ?: ""
+            val pieces = com.eumeter.app.domain.sync.TextPieces.best(baseText, mineText, theirsText)
+            _picking.value = ForkPick(
+                fork = ForkVersion(
+                    uid = theirs.uid!!,
+                    text = theirsText,
+                    deviceName = theirsName,
+                    timestamp = theirs.timestamp,
+                    baseText = baseText,
+                    mineWho = if (clash) "$mineName, ${shortWhen(mine.timestamp)}" else mineName,
+                    theirsWho = if (clash) "$theirsName, ${shortWhen(theirs.timestamp)}" else theirsName,
+                    summary = if (baseText != null) {
+                        com.eumeter.app.domain.sync.TextPieces.describeTheirs(
+                            com.eumeter.app.domain.sync.TextPieces.summarize(pieces),
+                        )
+                    } else "",
+                    mineIsSelf = mine.writerId == selfId,
+                    theirsIsSelf = theirs.writerId == selfId,
+                ),
+                pieces = pieces,
             )
         }
     }
@@ -247,7 +365,12 @@ class NoteEditorViewModel @Inject constructor(
     fun openForkPicker(fork: ForkVersion) {
         _picking.value = ForkPick(
             fork = fork,
-            pieces = com.eumeter.app.domain.sync.TextPieces.of(
+            // With the base known, each run says what happened to it —
+            // added on one device, removed on the other — and a removal
+            // starts unticked, because a deletion made on purpose is not
+            // something the other device gets to veto by default.
+            pieces = com.eumeter.app.domain.sync.TextPieces.best(
+                base = fork.baseText,
                 mine = buildDoc(_pages.value),
                 theirs = fork.text,
             ),
@@ -266,19 +389,41 @@ class NoteEditorViewModel @Inject constructor(
     private val _picking = MutableStateFlow<ForkPick?>(null)
     val picking: StateFlow<ForkPick?> = _picking.asStateFlow()
 
-    fun togglePiece(index: Int, chosen: Boolean) {
+    /** The tick: this change applies. */
+    fun acceptPiece(index: Int) {
         val cur = _picking.value ?: return
-        _picking.value = cur.copy(
-            pieces = cur.pieces.toMutableList().also {
-                it[index] = it[index].copy(chosen = chosen)
-            },
-        )
+        _picking.value = cur.copy(pieces = com.eumeter.app.domain.sync.TextPieces.accept(cur.pieces, index))
+    }
+
+    /** The cross: this change is undone. */
+    fun rejectPiece(index: Int) {
+        val cur = _picking.value ?: return
+        _picking.value = cur.copy(pieces = com.eumeter.app.domain.sync.TextPieces.reject(cur.pieces, index))
+    }
+
+    fun reopenPiece(index: Int) {
+        val cur = _picking.value ?: return
+        _picking.value = cur.copy(pieces = com.eumeter.app.domain.sync.TextPieces.unresolve(cur.pieces, index))
+    }
+
+    /** Edited in place before ruling on it. */
+    fun editPiece(index: Int, text: String) {
+        val cur = _picking.value ?: return
+        _picking.value = cur.copy(pieces = com.eumeter.app.domain.sync.TextPieces.edit(cur.pieces, index, text))
     }
 
     fun pickAll() {
         val cur = _picking.value ?: return
         _picking.value = cur.copy(
             pieces = com.eumeter.app.domain.sync.TextPieces.keepEverything(cur.pieces),
+        )
+    }
+
+    /** Back to what the automatic merge would write. */
+    fun pickMerged() {
+        val cur = _picking.value ?: return
+        _picking.value = cur.copy(
+            pieces = com.eumeter.app.domain.sync.TextPieces.keepMerged(cur.pieces),
         )
     }
 
@@ -455,7 +600,12 @@ class NoteEditorViewModel @Inject constructor(
             savedContent = text
             _pages.value = parsePages(text)
             _contentLoaded.value = true
-            refreshForks()
+            // MERGE AT OPEN, before asking. Merge-on-arrival normally did
+            // this already; when it did not (the ingest that brought the
+            // fork ran without it, or the fork formed on this device) the
+            // editor is clean right now, which is exactly when the
+            // three-way merge is safe. Only what it cannot settle is shown.
+            if (!tryAutoMerge()) refreshForks()
         }
         // Opening a standing note is THE freshness moment (Jim: pulling a
         // standing note as soon as it is opened comes above all else): you

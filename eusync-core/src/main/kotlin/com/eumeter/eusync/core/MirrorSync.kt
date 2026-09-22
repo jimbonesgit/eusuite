@@ -185,7 +185,7 @@ class MirrorSync(
     ) {
         fun note(): String = SyncNote.summarise(
             pulled = pulled, pushed = pushed, conflicts = conflicts, deleted = deleted,
-            skipped = skipped,
+            skipped = skipped, declined = declined,
         )
     }
 
@@ -541,11 +541,19 @@ class MirrorSync(
             val name = path.substringAfterLast('/')
             val siblings = listing(dirRef) ?: run { declined++; null } ?: continue
             val existing = siblings.firstOrNull { !it.isDir && it.name == name }
-            onProgress("sending $path")
+            // "sending" is said ONLY once the decision to send is made. It
+            // used to be announced here, before the branches below — so a
+            // file this run then DECLINED (no agreement on record and a
+            // different copy already on the far side) was announced as
+            // sent on every ordinary run for as long as it stayed
+            // declined, and nothing in the history ever contradicted it
+            // ("it says sending dreams.md — a note not touched in months"
+            // — Jim). A decline is reported as a decline, below.
             val a = System.currentTimeMillis()
             val ref: String
             val sig: String?
             if (existing == null) {
+                onProgress("sending $path")
                 val created = runCatching { endpoint.uploadNew(dirRef, name, bytes) }.getOrNull()
                     ?: run { declined++; null } ?: continue
                 ref = created.first
@@ -561,6 +569,7 @@ class MirrorSync(
                 declined++
                 continue
             } else {
+                onProgress("sending $path")
                 ref = existing.ref
                 val updated = runCatching { endpoint.uploadUpdate(existing.ref, bytes) }
                 if (updated.isFailure) { declined++; continue }
@@ -665,7 +674,7 @@ class MirrorSync(
                     return
                 }
                 if (known == null || mineMd5 != known.localMd5) {
-                    onProgress("$path moved on both sides — left for the full check")
+                    onProgress("$path changed here and in the folder — left for the full check")
                     return
                 }
             }

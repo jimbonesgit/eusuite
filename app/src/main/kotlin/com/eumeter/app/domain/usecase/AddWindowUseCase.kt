@@ -48,38 +48,30 @@ class AddWindowUseCase @Inject constructor(
         val drawers = drawerDao.getLive()
         val rooms = roomDao.getAllRoomsForBackup().filter { it.deletedAt == null && !it.isArchived }
         val ownRoomUid = recordRoomUidOf(metric, drawers)
-        fun chain(uid: String): String {
-            val byUid = drawers.associateBy { it.uid }
-            val names = mutableListOf<String>()
-            var cur = byUid[uid]
-            while (cur != null) { names.add(0, cur.name); cur = cur.parentUid?.let { byUid[it] } }
-            return names.joinToString(" › ")
+        // The record's tree: its home, then its cabinets with their drawers
+        // linked beneath (parentKey) — the picker folds them (§16).
+        fun treeOf(recordRoomUid: String?, out: MutableList<WindowDestination>) {
+            drawers.filter { RoomSyncSupport.cabinetOf(it.uid, drawers)?.roomUid == recordRoomUid }
+                .sortedBy { it.name.lowercase() }
+                .forEach { d ->
+                    out += WindowDestination(
+                        "drawer:${d.uid}", d.name,
+                        if (d.parentUid == null) "cabinet" else "drawer",
+                        parentKey = d.parentUid?.let { "drawer:$it" },
+                    )
+                }
         }
         val out = mutableListOf<WindowDestination>()
         if (ownRoomUid == null) {
             out += WindowDestination("home", "Home", "the main home screen")
-            drawers.filter { RoomSyncSupport.cabinetOf(it.uid, drawers)?.roomUid == null }
-                .sortedBy { chain(it.uid).lowercase() }
-                .forEach { d ->
-                    out += WindowDestination(
-                        "drawer:${d.uid}", chain(d.uid),
-                        if (d.parentUid == null) "cabinet" else "drawer",
-                    )
-                }
+            treeOf(null, out)
             rooms.forEach { r ->
                 out += WindowDestination("room:${r.id}", r.name, "room — a window from the room; the note stays in your personal record")
             }
         } else {
             val room = rooms.firstOrNull { it.uid == ownRoomUid } ?: return out
             out += WindowDestination("room:${room.id}", room.name, "this room's home")
-            drawers.filter { RoomSyncSupport.cabinetOf(it.uid, drawers)?.roomUid == ownRoomUid }
-                .sortedBy { chain(it.uid).lowercase() }
-                .forEach { d ->
-                    out += WindowDestination(
-                        "drawer:${d.uid}", chain(d.uid),
-                        if (d.parentUid == null) "cabinet" else "drawer",
-                    )
-                }
+            treeOf(ownRoomUid, out)
         }
         return out
     }

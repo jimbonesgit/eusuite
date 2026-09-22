@@ -188,3 +188,90 @@ class TextMergeTest {
         assertTrue(r.merged.contains("new from theirs"))
     }
 }
+
+/**
+ * 2026-09-21: one device deleted the end of a note, the other typed new
+ * lines below it. Nothing contradicted, yet the person was shown a
+ * "conflict" over a blank line nobody wrote — and a picker that called the
+ * deletion "only on this device". These pin the merge and its hunks.
+ */
+class TextMergeDeletionVsAppendTest {
+
+    private fun doc(vararg lines: String) = lines.joinToString("\n")
+
+    @Test
+    fun `deleting the tail (newline included) while the other appends is clean`() {
+        // Base ends with a newline: its last line is blank.
+        val base = "a\nb\nc\n"
+        val deleter = "a"                  // removed b, c and the trailing newline
+        val adder = "a\nb\nc\nd\ne"        // typed after the last line
+        val r = TextMerge.merge(base, deleter, adder)
+        assertTrue("should be clean, got ${r.conflicts} conflict(s): ${r.merged}", r.clean)
+        assertEquals(doc("a", "d", "e"), r.merged)
+    }
+
+    @Test
+    fun `the same, seen from the other device`() {
+        val base = "a\nb\nc\n"
+        val r = TextMerge.merge(base, mine = "a\nb\nc\nd\ne", theirs = "a")
+        assertTrue(r.clean)
+        assertEquals(doc("a", "d", "e"), r.merged)
+    }
+
+    @Test
+    fun `two people typing into the same empty line both survive`() {
+        val base = doc("title", "", "end")
+        val r = TextMerge.merge(base, doc("title", "anna", "end"), doc("title", "ben", "end"))
+        assertTrue(r.clean)
+        assertEquals(doc("title", "anna", "ben", "end"), r.merged)
+    }
+
+    @Test
+    fun `a blank line rewritten on one side alone still just becomes the new text`() {
+        val base = doc("x", "", "y")
+        val r = TextMerge.merge(base, doc("x", "filled", "y"), base)
+        assertTrue(r.clean)
+        assertEquals(doc("x", "filled", "y"), r.merged)
+    }
+
+    @Test
+    fun `hunks label a deletion as removed and an addition as added`() {
+        val base = doc("a", "b", "c")
+        val hunks = TextMerge.hunks(base, mine = doc("a"), theirs = doc("a", "b", "c", "d"))
+        assertEquals(
+            listOf(
+                TextMerge.Hunk.Same(listOf("a")),
+                TextMerge.Hunk.Removed(TextMerge.Who.MINE, listOf("b", "c")),
+                TextMerge.Hunk.Added(TextMerge.Who.THEIRS, listOf("d")),
+            ),
+            hunks,
+        )
+    }
+
+    @Test
+    fun `a rewritten paragraph is two blocks, not a zip`() {
+        val base = doc("k", "p1", "p2", "p3", "k2")
+        val hunks = TextMerge.hunks(base, mine = doc("k", "q1", "q2", "q3", "k2"), theirs = base)
+        assertEquals(
+            listOf(
+                TextMerge.Hunk.Same(listOf("k")),
+                TextMerge.Hunk.Removed(TextMerge.Who.MINE, listOf("p1", "p2", "p3")),
+                TextMerge.Hunk.Added(TextMerge.Who.MINE, listOf("q1", "q2", "q3")),
+                TextMerge.Hunk.Same(listOf("k2")),
+            ),
+            hunks,
+        )
+    }
+
+    @Test
+    fun `adjacent conflicting lines are one conflict`() {
+        val base = doc("a", "b", "c")
+        val r = TextMerge.merge(base, doc("a1", "b1", "c"), doc("a2", "b2", "c"))
+        assertEquals(1, r.conflicts)
+        val h = TextMerge.hunks(base, doc("a1", "b1", "c"), doc("a2", "b2", "c"))
+        assertEquals(
+            TextMerge.Hunk.Conflict(listOf("a", "b"), listOf("a1", "b1"), listOf("a2", "b2")),
+            h.first(),
+        )
+    }
+}

@@ -73,6 +73,8 @@ class PulseViewModel @Inject constructor(
 
     /** Non-null while a room's homescreen is being viewed. */
     val activeRoomId = activeRoomStore.activeRoomId
+    /** The drawer surface open on home, if any — the home button must leave it too. */
+    val activeDrawerUid = activeRoomStore.activeDrawerUid
 
     /**
      * THE COLOUR OF WHERE THIS WILL LAND (Jim): while a capture made here

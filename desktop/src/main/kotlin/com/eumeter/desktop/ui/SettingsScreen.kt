@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.eumeter.app.domain.sync.SyncStamp
+import com.eumeter.ui.cabinet.pathLabel
 import androidx.compose.foundation.clickable
 import com.eumeter.desktop.store.EusyncCall
 import com.eumeter.desktop.model.formatAt
@@ -146,7 +147,7 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
             "quick" to ("Quick sync" to
                 "Exchanges just what changed recently — a few seconds."),
             "full" to ("Full check" to
-                "Compares every file on both sides. Use it when you want to " +
+                "Compares every file here and in the folder. Use it when you want to " +
                     "be certain nothing is missing."),
         ).forEach { (value, text) ->
             val (label, blurb) = text
@@ -503,8 +504,8 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
         var newNotesKey by remember { mutableStateOf(Prefs.newNotesGoTo()) }
         var newNotesDests by remember { mutableStateOf<List<com.eumeter.ui.cabinet.WindowDestination>?>(null) }
         val newNotesLabel = remember(newNotesKey) {
-            com.eumeter.desktop.store.CabinetOps.fileDestinations(store, current = "")
-                .firstOrNull { it.key == newNotesKey }?.label
+            // The whole chain ("Work › Inbox"): the tree's labels are bare names.
+            com.eumeter.desktop.store.CabinetOps.fileDestinations(store, current = "").pathLabel(newNotesKey)
                 ?: com.eumeter.app.domain.sync.SyncStamp.UNSORTED_CABINET_NAME
         }
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {

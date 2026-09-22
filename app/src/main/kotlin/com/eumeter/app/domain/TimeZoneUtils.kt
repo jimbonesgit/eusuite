@@ -15,6 +15,10 @@ import java.util.TimeZone
  *  - Rendering and backup format at the RECORDED offset (travel never
  *    rewrites history); future scheduling (resets, alarms) deliberately uses
  *    the CURRENT zone — "my 04:00" follows the traveller.
+ *  - Whether an entry is inside the CURRENT fixed period is judged by the
+ *    entry's RECORDED wall clock against the anchor (ui-core PeriodStart):
+ *    logged after 04:00 where you were, it stays in that day when the clock
+ *    is later set back. Only ordering uses the bare instant.
  */
 fun currentTzOffsetMin(at: Long = System.currentTimeMillis()): Int =
     TimeZone.getDefault().getOffset(at) / 60_000

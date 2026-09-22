@@ -95,8 +95,15 @@ internal fun ConflictsScreen(
         // "sweep" button because there is nothing left that is safe to
         // sweep blindly — that work is done, automatically, every run.
         SectionCard {
+            // A rescan CONFIRMS the list; it never hides it. The sync run
+            // that found these already counted them — blanking the screen
+            // to "Checking every room…" every time it opened made it look
+            // as though nothing was known until you asked (2026-09-21).
+            if (scanning && items.isNotEmpty()) {
+                Hint("Checking every room again…")
+            }
             when {
-                scanning -> Text("Checking every room…")
+                scanning && items.isEmpty() -> Text("Checking every room…")
                 // Record snapshots the merge engine settles on its own are
                 // NOT "to sort out" — with only those present the headline
                 // stays calm; the quiet card below explains them.

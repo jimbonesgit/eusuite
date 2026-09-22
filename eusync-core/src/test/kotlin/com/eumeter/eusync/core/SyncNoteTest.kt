@@ -79,4 +79,21 @@ class SyncNoteTest {
         val r = MirrorSync.Result(pulled = 0, pushed = 2, conflicts = 0, deleted = 0)
         assertEquals(SyncNote.summarise(0, 2, 0, 0, false), r.note())
     }
+
+    @Test
+    fun `declined files are said, never folded into "nothing changed"`() {
+        // The cheap carry looked at three files and left them for the full
+        // check. Nothing else moved — and the old wording called that
+        // "nothing had changed", which is how a note that was declined on
+        // every run stayed invisible in the history.
+        val only = SyncNote.summarise(0, 0, 0, 0, skipped = true, declined = 3)
+        assertTrue("must name the declines: $only", only.contains("3 left for the full check"))
+        assertTrue("must not claim nothing changed: $only", !only.contains("nothing had changed"))
+        val mixed = SyncNote.summarise(pulled = 1, pushed = 0, conflicts = 0, deleted = 0, declined = 1)
+        assertTrue(mixed, mixed.contains("1 down") && mixed.contains("1 left for the full check"))
+        // And a run with no declines reads exactly as before.
+        assertEquals(SyncNote.summarise(0, 0, 0, 0, skipped = true), SyncNote.summarise(0, 0, 0, 0, skipped = true, declined = 0))
+        val r = MirrorSync.Result(pulled = 0, pushed = 0, conflicts = 0, deleted = 0, skipped = true, declined = 2)
+        assertEquals(SyncNote.summarise(0, 0, 0, 0, skipped = true, declined = 2), r.note())
+    }
 }

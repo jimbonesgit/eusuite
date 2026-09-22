@@ -39,8 +39,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.eumeter.ui.time.AlarmScheduleFields
-import com.eumeter.ui.time.scheduleSummary
 import com.eumeter.ui.time.toSpec
 import com.eumeter.ui.util.ReminderEditItem
 import com.eumeter.ui.util.reminderItemsProblem
@@ -201,9 +199,19 @@ fun ReminderManagerContent(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                val nextAt = if (item.armed) item.schedule.toSpec()?.nextAt(now) else null
+                                // Next across EVERY live time of the item, main and extras.
+                                val nextAt: Long? = if (!item.armed) null else {
+                                    val times = mutableListOf<Long>()
+                                    if (item.also.isEmpty() || item.mainArmed) {
+                                        item.schedule.toSpec()?.nextAt(now)?.let { times.add(it) }
+                                    }
+                                    item.also.filter { it.armed }.forEach { e ->
+                                        e.schedule.toSpec()?.nextAt(now)?.let { times.add(it) }
+                                    }
+                                    times.minOrNull()
+                                }
                                 Text(
-                                    text  = scheduleSummary(item.schedule) + when {
+                                    text  = reminderTimesSummary(item) + when {
                                         !item.armed    -> " · off"
                                         nextAt != null -> " · next " + formatWaitShort(nextAt - now) +
                                             " (" + timeFmt.format(Date(nextAt)) + ")"
@@ -233,8 +241,8 @@ fun ReminderManagerContent(
                                     modifier      = Modifier.fillMaxWidth(),
                                 )
                                 Spacer(Modifier.height(6.dp))
-                                AlarmScheduleFields(item = item.schedule, verb = "reminds") { block ->
-                                    updateItem { copy(schedule = schedule.block()) }
+                                ReminderTimesFields(item = item, verb = "reminds") { block ->
+                                    updateItem { block() }
                                 }
                                 reminderItemsProblem(listOf(item))?.let { problem ->
                                     Spacer(Modifier.height(4.dp))

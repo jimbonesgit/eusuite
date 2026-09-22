@@ -87,12 +87,16 @@ internal object Eu {
 
 enum class TrayKind { IDLE, SYNCING, ERROR }
 
+/** How a run ended: the line to show, and whether the plane rests as an X. */
+class Outcome(val note: String, val failed: Boolean = false)
+
 /** The tray menu's unclickable first line: what sync is doing, right now.
  *  Menus truncate long lines themselves, but an error note can be a
  *  paragraph — cap it so the menu stays a menu (the full text is in the
  *  window, selectable). */
 fun trayStatusText(kind: TrayKind, status: String): String = when (kind) {
-    TrayKind.SYNCING -> "Syncing…"
+    // The live line while carrying — the same words the window shows.
+    TrayKind.SYNCING -> status.ifBlank { "Syncing…" }
     TrayKind.ERROR -> ("Error — " + status.ifBlank { "sync failed" }).take(90)
     TrayKind.IDLE -> status.ifBlank { "Idle" }.take(90)
 }
@@ -103,7 +107,50 @@ class SyncManager {
     val error = MutableStateFlow<String?>(null)
     val kind = MutableStateFlow(TrayKind.IDLE)
     private val activeRuns = java.util.concurrent.atomic.AtomicInteger(0)
-    @Volatile private var sawError = false
+
+    // ONE DOOR FOR EVERY RUN. The icon (kind) and the line (status) are two
+    // views of one fact, and Jim's rule is that they can never disagree.
+    // They used to be written by different code at different moments: each
+    // caller set its own "syncing…" line, syncAll flipped the icon on its
+    // own, and a run that ended after an earlier one had failed inherited
+    // that failure — an X over "record carried"; the generic job wrapper
+    // wrote "idle" under an X; runs that bypassed syncAll never moved the
+    // plane at all. Now every run enters through [carry]: the plane starts
+    // moving and the label goes up in one place, and when the LAST run in
+    // flight ends, the icon and the line take that run's outcome together.
+    // Order matters for the one frame in between: on the way in the kind
+    // is written first (SYNCING shows the live line whatever it says), on
+    // the way out the line is written first (the kind still reads SYNCING
+    // until the note is in place), so no instant shows a resting icon
+    // under a stale label.
+    fun begin(label: String) {
+        activeRuns.incrementAndGet()
+        kind.value = TrayKind.SYNCING
+        status.value = label
+    }
+
+    fun end(outcome: Outcome) {
+        if (activeRuns.decrementAndGet() > 0) return // another run still owns the tray
+        activeRuns.set(0)
+        status.value = outcome.note
+        kind.value = if (outcome.failed) TrayKind.ERROR else TrayKind.IDLE
+    }
+
+    /** Run [block] as one carry: plane + label up, outcome down. The work
+     *  runs on IO and cannot be cancelled half-way — a blocking sync does
+     *  not stop when its effect is re-keyed, so the bookkeeping must not
+     *  either, or the plane would move forever. */
+    suspend fun carry(label: String, block: suspend () -> Outcome): String {
+        begin(label)
+        val outcome = withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
+            runCatching { block() }.getOrElse {
+                error.value = it.message
+                Outcome("sync failed: ${it.message}", failed = true)
+            }
+        }
+        end(outcome)
+        return outcome.note
+    }
 
 
 
@@ -350,7 +397,7 @@ class SyncManager {
                 .onSuccess { DeskPrefs.saveSyncState(room.key, state) }
         }
         val result = quickResult ?: try {
-            progress("comparing every file on both sides")
+            progress("comparing every file here and in the folder")
             MirrorSync(
                 FileTree(File(room.localDir)), endpointFor(room),
                 onProgress = progress,
@@ -490,29 +537,23 @@ class SyncManager {
         return note
     }
 
-    /** Owns the tray state: amber while carrying, red if ANY surface failed
-     *  (a partial failure must never show a calm gold plane).
+    /** Carries everything. The outcome is FAILED if ANY surface failed —
+     *  a partial failure must never rest as a calm plane — and the caller
+     *  hands it to [carry], which owns the tray.
      *
      *  Reports the RECORD and shared rooms separately. Counting them
      *  together produced "synced 1/1 room(s)" for someone in no rooms at
      *  all — the record is not a room, and saying so confused the one
      *  thing most people are actually here for with a feature they may
      *  never use. */
-    fun syncAll(thorough: Boolean = false, quick: Boolean = false): String {
+    fun syncAll(thorough: Boolean = false, quick: Boolean = false): Outcome {
         // ROOMS FIRST, NEWEST FIRST, THE RECORD LAST — a shared room is
         // what another person is waiting on; the record only ever serves
         // this person's other devices. Same order as the phone's worker.
         val all = DeskPrefs.rooms().filter { it.localDir.isNotBlank() }
         val list = all.filter { it.kind != "main" }.asReversed() + all.filter { it.kind == "main" }
-        if (list.isEmpty()) return "nothing set up to carry yet"
-        // COUNT the runs in flight. A press while the heartbeat is carrying
-        // queues behind it (syncRoom is serialised), and when the FIRST run
-        // ended it set the tray to rest while the second was still
-        // working — an idle plane over a sync in progress. Rest only when
-        // the last one is done.
-        activeRuns.incrementAndGet()
+        if (list.isEmpty()) return Outcome("nothing set up to carry yet")
         carryDepth.incrementAndGet()
-        kind.value = TrayKind.SYNCING
         var ok = 0
         var firstError: String? = null
         var recordOk = false
@@ -539,20 +580,19 @@ class SyncManager {
         // The counters come down on EVERY exit, a stop included: returning
         // before them left carryDepth raised for good, so eumeter's arrow
         // saw "running" forever and the tray never came to rest.
-        if (!stopped && ok != list.size) sawError = true
+        val failed = !stopped && ok != list.size
         carryDepth.decrementAndGet()
-        if (activeRuns.decrementAndGet() == 0) {
-            kind.value = if (sawError) TrayKind.ERROR else TrayKind.IDLE
-            sawError = false
-        }
-        if (stopped) return "stopped by you \u2014 the next run carries on"
+        if (stopped) return Outcome("stopped by you \u2014 the next run carries on")
         error.value = firstError
         val parts = mutableListOf<String>()
         if (hasRecord) parts += if (recordOk) "record carried" else "record FAILED"
         if (roomsTotal > 0) parts += "$roomsOk/$roomsTotal shared room" +
             (if (roomsTotal == 1) "" else "s")
-        return parts.joinToString(", ").ifBlank { "nothing to carry" } +
-            (firstError?.let { " — $it" } ?: "")
+        return Outcome(
+            parts.joinToString(", ").ifBlank { "nothing to carry" } +
+                (firstError?.let { " — $it" } ?: ""),
+            failed,
+        )
     }
 
     private fun mirrorDirFor(name: String): File {
@@ -1247,10 +1287,8 @@ private fun runApp(args: Array<String>) = application {
             manager.status.value = "no room called \u201C$name\u201D is carried here"
             return@LaunchedEffect
         }
-        manager.status.value = "syncing \u201C${room.name}\u201D\u2026"
-        manager.status.value = withContext(Dispatchers.IO) {
-            runCatching { manager.syncSharedRoom(room, thorough = false) }
-                .getOrElse { "sync failed: ${it.message}" }
+        manager.carry("syncing \u201C${room.name}\u201D\u2026") {
+            Outcome(manager.syncSharedRoom(room, thorough = false))
         }
     }
     // THE RECORD ALONE, from eumeter's home arrow.
@@ -1260,10 +1298,8 @@ private fun runApp(args: Array<String>) = application {
         val main = DeskPrefs.rooms().firstOrNull { it.kind == "main" && it.localDir.isNotBlank() }
         if (main == null) { manager.status.value = "your record isn't carried yet"; return@LaunchedEffect }
         val quick = recordSyncRequest.second
-        manager.status.value = if (quick) "syncing your record\u2026" else "full check of your record\u2026"
-        manager.status.value = withContext(Dispatchers.IO) {
-            runCatching { manager.syncRoom(main, thorough = !quick, quick = quick) }
-                .getOrElse { "sync failed: ${it.message}" }
+        manager.carry(if (quick) "syncing your record\u2026" else "full check of your record\u2026") {
+            Outcome(manager.syncRoom(main, thorough = !quick, quick = quick))
         }
     }
     val syncRequest by syncRequests.collectAsState()
@@ -1272,18 +1308,13 @@ private fun runApp(args: Array<String>) = application {
         // SAY SO WHILE IT RUNS, and say how it ended. This path is now what
         // the tray's "Sync now" uses too, and a press that left the status
         // line reading whatever it said before looked like a dead button.
-        manager.status.value = "syncing…"
-        val note = withContext(Dispatchers.IO) {
-            runCatching {
-                manager.syncAll(
-                    thorough = !syncRequest.second,
-                    // true = the quick pass: journals both ways, no walk.
-                    quick = syncRequest.second,
-                )
-            }
-                .getOrElse { "sync failed: ${it.message}" }
+        manager.carry("syncing…") {
+            manager.syncAll(
+                thorough = !syncRequest.second,
+                // true = the quick pass: journals both ways, no walk.
+                quick = syncRequest.second,
+            )
         }
-        manager.status.value = note
         // LINGER after a hand-asked quick sync. The phone's push is not
         // instant: its eusync is WorkManager work, scheduled seconds (on a
         // bad day, tens of seconds) after eumeter asks. So "tap Quick sync
@@ -1297,11 +1328,7 @@ private fun runApp(args: Array<String>) = application {
         if (syncRequest.second) {
             for (wait in listOf(30_000L, 90_000L)) {
                 delay(wait)
-                val again = withContext(Dispatchers.IO) {
-                    runCatching { manager.syncAll(quick = true) }
-                        .getOrElse { "sync failed: ${it.message}" }
-                }
-                manager.status.value = again
+                manager.carry("syncing…") { manager.syncAll(quick = true) }
             }
         }
     }
@@ -1363,14 +1390,9 @@ private fun runApp(args: Array<String>) = application {
             if (changed && pendingSince == 0L) pendingSince = System.currentTimeMillis()
             if (pendingSince != 0L && System.currentTimeMillis() - pendingSince > 60_000L) {
                 pendingSince = 0L
-                manager.status.value = "carrying changes…"
-                val note = withContext(Dispatchers.IO) {
-                    // eumeter wrote (a journal append) — the quick pass is
-                    // exactly what this moment needs.
-                    runCatching { manager.syncAll(quick = true) }
-                        .getOrElse { "sync failed: ${it.message}" }
-                }
-                manager.status.value = note
+                // eumeter wrote (a journal append) — the quick pass is
+                // exactly what this moment needs.
+                manager.carry("carrying changes…") { manager.syncAll(quick = true) }
             }
         }
     }
@@ -1390,12 +1412,9 @@ private fun runApp(args: Array<String>) = application {
                 it.localDir.isNotBlank() &&
                     com.eumeter.eusync.core.WalkSchedule.due(DeskPrefs.lastFullWalkAt(it.key))
             }
-            manager.status.value = if (walkDue) "full check…" else "syncing…"
-            val note = withContext(Dispatchers.IO) {
-                runCatching { manager.syncAll(quick = !walkDue) }
-                    .getOrElse { "sync failed: ${it.message}" }
+            manager.carry(if (walkDue) "full check…" else "syncing…") {
+                manager.syncAll(quick = !walkDue)
             }
-            manager.status.value = note
         }
     }
 
@@ -1503,6 +1522,13 @@ private fun runApp(args: Array<String>) = application {
             // cannot load: a matching menu is not worth having no tray.
             dorkbox.systemTray.SystemTray.FORCE_TRAY_TYPE =
                 dorkbox.systemTray.SystemTray.TrayType.AppIndicator
+            // NO LEGACY GHOST. The wait above holds and the ghost still came
+            // back (2026-09-21): libayatana falls back to an XEmbed icon on
+            // more triggers than an absent watcher, and only its own next
+            // successful registration removes it. So the fallback hook is
+            // cleared on the class BEFORE the indicator exists — see
+            // TrayFallback — and the tray's fate is written to eusync.log.
+            Forensics.note(TrayFallback.disable())
             val t = runCatching { dorkbox.systemTray.SystemTray.get() }.getOrNull()
                 ?: run {
                     dorkbox.systemTray.SystemTray.FORCE_TRAY_TYPE =
@@ -1510,6 +1536,7 @@ private fun runApp(args: Array<String>) = application {
                     runCatching { dorkbox.systemTray.SystemTray.get() }.getOrNull()
                 }
                 ?: return@runCatching null
+            TrayFallback.observe(t) { Forensics.note(it) }
             t.setImage(javaClass.getResource("/tray-idle.png"))
             // WHAT'S UP, first — an unclickable line saying syncing / done /
             // error (Jim), so opening the menu answers the question the
@@ -1588,6 +1615,9 @@ private fun runApp(args: Array<String>) = application {
                     else name.removeSuffix(".png") + "-2.png"
                 var shown: String? = null
                 var restingBeats = 0
+                fun isFrame(name: String?) = name?.startsWith("tray-sync-") == true
+                fun settledName(): String =
+                    trayIconName().takeUnless { it.startsWith("tray-sync-") } ?: "tray-idle.png"
                 while (true) {
                     val next = kotlinx.coroutines.withTimeoutOrNull(1_200L) { iconLane.receive() }
                     if (next != null) {
@@ -1603,9 +1633,23 @@ private fun runApp(args: Array<String>) = application {
                         // actually running. One arriving after the state has
                         // settled is the stale tick described above — show
                         // where we really are instead of what it asked for.
-                        if (latest.startsWith("tray-sync-") && kindNow() != TrayKind.SYNCING) {
-                            latest = trayIconName().takeUnless { it.startsWith("tray-sync-") }
-                                ?: "tray-idle.png"
+                        if (isFrame(latest) && kindNow() != TrayKind.SYNCING) latest = settledName()
+                        // THE LANDING. The end of a carry is the one moment
+                        // the shell is still busy: the appindicator extension
+                        // loads each icon file asynchronously and cancels the
+                        // load in flight when the next name arrives. A resting
+                        // icon sent hard on the heels of the last frame is the
+                        // one that gets cancelled — and the frame it was meant
+                        // to replace stays up, "stable on the dots" under a
+                        // "record carried" tooltip (Jim, many times). So the
+                        // last frame is given time to land before the resting
+                        // icon goes up, with nothing in flight to race it.
+                        if (isFrame(shown) && !isFrame(latest)) {
+                            delay(500L)
+                            while (true) {
+                                latest = iconLane.tryReceive().getOrNull() ?: break
+                            }
+                            if (isFrame(latest) && kindNow() != TrayKind.SYNCING) latest = settledName()
                         }
                         apply(latest)
                         shown = latest
@@ -1625,27 +1669,39 @@ private fun runApp(args: Array<String>) = application {
                     // artwork under a "record carried" label. If we are at
                     // rest (the lane has been quiet for 1.2s) and the icon is
                     // still an animation frame, put the real resting icon up.
-                    if (at.startsWith("tray-sync-")) {
-                        val settled = trayIconName().takeUnless { it.startsWith("tray-sync-") }
-                            ?: "tray-idle.png"
+                    if (isFrame(at)) {
+                        val settled = settledName()
                         apply(settled)
                         shown = settled
                         restingBeats = 0
                         continue
                     }
-                    if (restingBeats >= 2) continue
+                    // NEVER STABLE ON THE WRONG PICTURE. Two beats of the
+                    // twin-name nudge used to be the end of it: whatever the
+                    // shell showed after that stood all day, and when a nudge
+                    // itself lost the extension's race the intermediate frame
+                    // it should have replaced became permanent. The rule
+                    // Jim has set is binary — moving, or the finished icon
+                    // — so the resting look is re-asserted under alternating
+                    // names for as long as we rest: quickly at first, then
+                    // once every ~20 s. Identical pixels, so nothing visible
+                    // changes when the shell was already right; a stale
+                    // frame cannot outlive the next beat when it was not.
+                    restingBeats++
+                    if (restingBeats > 3 && restingBeats % 16 != 0) continue
                     val alias = twin(at)
                     apply(alias)
                     shown = alias
-                    restingBeats++
                 }
             }
         }
         var lastTooltip by remember { mutableStateOf("") }
         var lastMenuText by remember { mutableStateOf("") }
         LaunchedEffect(status, kind) {
-            val tooltip = "eusync — $status"
+            // The SAME words in the tooltip and the menu line — one status,
+            // derived once from the one state the icon is drawn from.
             val menuText = trayStatusText(kind, status)
+            val tooltip = "eusync — $menuText"
             if (tooltip == lastTooltip && menuText == lastMenuText) return@LaunchedEffect
             lastTooltip = tooltip
             lastMenuText = menuText
@@ -1659,7 +1715,7 @@ private fun runApp(args: Array<String>) = application {
     } else {
         Tray(
             icon = painterResource(trayIconName()),
-            tooltip = "eusync — $status",
+            tooltip = "eusync — ${trayStatusText(kind, status)}",
             menu = {
                 Item(trayStatusText(kind, status), enabled = false) {}
                 Item("Quick sync") { doQuickSync() }
@@ -1752,22 +1808,18 @@ private fun EusyncWindow(manager: SyncManager) {
     var showConnectDrive by remember { mutableStateOf(false) }
     var showDavForm by remember { mutableStateOf(false) }
 
-    fun job(label: String, block: suspend () -> Unit) {
-        manager.status.value = label
+    // Through the one door like every run. A block that hands back a note
+    // (or an Outcome) has it shown; anything else rests as "idle".
+    fun job(label: String, block: suspend () -> Any?) {
         manager.error.value = null
-        manager.kind.value = TrayKind.SYNCING
         scope.launch {
-            runCatching { withContext(Dispatchers.IO) { block() } }
-                .onFailure {
-                    manager.error.value = it.message
-                    manager.kind.value = TrayKind.ERROR
+            manager.carry(label) {
+                when (val result = block()) {
+                    is Outcome -> result
+                    is String -> Outcome(result)
+                    else -> Outcome("idle")
                 }
-                .onSuccess {
-                    if (manager.kind.value != TrayKind.ERROR) {
-                        manager.kind.value = TrayKind.IDLE
-                    }
-                }
-            manager.status.value = "idle"
+            }
             manager.refresh()
         }
     }
@@ -2587,8 +2639,10 @@ private fun MainView(
             // conflicts were easy not to notice.
             val toDecide = conflicts.count { it.needsChoice || it.soleSurvivor }
             TextButton(onClick = {
+                // OPENING IS NOT ASKING FOR A SCAN. The list was counted
+                // when the last sync ended; the person wants to see it,
+                // not start work. "Check again" is there for the re-check.
                 conflictsOpen = !conflictsOpen
-                if (conflictsOpen) rescanConflicts()
             }) {
                 Text(
                     (if (conflictsOpen) "Conflicts ▾" else "Conflicts ▸") +
@@ -2643,6 +2697,10 @@ private fun MainView(
                 shape = RoundedCornerShape(12.dp2p()), color = Eu.SurfaceDark,
                 modifier = Modifier.fillMaxWidth(),
             ) {
+                // COPYABLE, all of it — headings, timestamps, summaries,
+                // paths (Jim: everything copyable). Clicks still expand
+                // a row; a drag selects.
+                SelectionContainer {
                 Column(
                     Modifier.padding(14.dp2p()),
                     verticalArrangement = Arrangement.spacedBy(6.dp2p()),
@@ -2814,8 +2872,8 @@ private fun MainView(
                                                         "matched the last run, so no recursive " +
                                                         "walk was needed."
                                                 } else {
-                                                    "Full pass: every file on both sides was " +
-                                                        "compared" + (
+                                                    "Full pass: every file here and in the folder " +
+                                                        "was compared" + (
                                                         if (e.movedCount > 0) {
                                                             ", ${e.movedCount} needed carrying."
                                                         } else "."
@@ -2832,6 +2890,7 @@ private fun MainView(
                         }
                         Spacer(Modifier.height(4.dp2p()))
                     }
+                }
                 }
             }
         }

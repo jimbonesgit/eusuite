@@ -75,8 +75,12 @@ internal fun ConflictsSection(
         // "sweep" button because there is nothing left that is safe to
         // sweep blindly — that work is done, automatically, every run.
         Card {
+            // A rescan CONFIRMS the list; it never hides it (phone rule).
+            if (scanning && items.isNotEmpty()) {
+                Muted("Checking every room again…")
+            }
             when {
-                scanning -> Text("Checking every room…", color = Eu.OnSurfaceWarm)
+                scanning && items.isEmpty() -> Text("Checking every room…", color = Eu.OnSurfaceWarm)
                 // Record snapshots the merge engine settles on its own are
                 // NOT "to sort out" — with only those present, the headline
                 // stays calm and the quiet card below explains them.

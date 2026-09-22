@@ -1,0 +1,93 @@
+package com.eumeter.ui.time
+
+import com.eumeter.ui.util.ReminderEditItem
+import com.eumeter.ui.util.ReminderExtraTime
+import com.eumeter.ui.util.AlarmEditItem
+import com.eumeter.ui.util.parseReminderEditItems
+import com.eumeter.ui.util.remindersToJson
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** One reminder text, several independent times (Jim, 2026-09-21). */
+class ReminderTimesTest {
+
+    private val cfg = """{"reminders":[
+        {"text":"stretch","anchor":"08:00","armed":true,"mainArmed":true,
+         "also":[{"anchor":"MON,WED 18:00","armed":true},{"anchor":"21:00","once":true,"armed":true}]},
+        {"text":"posture","every":120}
+    ]}"""
+
+    @Test
+    fun `an item carries every time and fires at the earliest live one`() {
+        val items = parseReminders(cfg)
+        assertEquals(2, items.size)
+        assertEquals(3, items[0].schedules.size)
+        assertTrue(items[0].schedules.all { it.armed })
+        val now = System.currentTimeMillis()
+        val next = items[0].nextAt(now)!!
+        val each = items[0].schedules.mapNotNull { it.spec.nextAt(now) }
+        assertEquals(each.min(), next)
+        assertEquals(1, items[1].schedules.size)
+    }
+
+    @Test
+    fun `a one-off among several times stands down alone`() {
+        val patched = configWithReminderScheduleDisarmed(cfg, itemIndex = 0, scheduleIndex = 2)!!
+        val item = parseReminders(patched)[0]
+        assertTrue(item.armed)                 // master untouched
+        assertTrue(item.schedules[0].armed)
+        assertTrue(item.schedules[1].armed)
+        assertFalse(item.schedules[2].armed)
+        // The raw spec text is patched, not re-serialised.
+        val raw = JSONObject(patched).getJSONArray("reminders").getJSONObject(0)
+        assertEquals("MON,WED 18:00", raw.getJSONArray("also").getJSONObject(0).getString("anchor"))
+    }
+
+    @Test
+    fun `the master switch follows the last live time`() {
+        var c: String? = cfg
+        c = configWithReminderScheduleDisarmed(c, 0, 0); c = configWithReminderScheduleDisarmed(c, 0, 1)
+        assertTrue(parseReminders(c)[0].armed)
+        c = configWithReminderScheduleDisarmed(c, 0, 2)
+        assertFalse(parseReminders(c)[0].armed)
+        assertNull(parseReminders(c)[0].nextAt(System.currentTimeMillis()))
+    }
+
+    @Test
+    fun `a lone time is switched off whole - the old behaviour`() {
+        val patched = configWithReminderScheduleDisarmed(cfg, 1, 0)!!
+        assertFalse(parseReminders(patched)[1].armed)
+        assertNull(configWithReminderScheduleDisarmed(cfg, 1, 1))
+    }
+
+    @Test
+    fun `the editor round-trips extra times`() {
+        val items = parseReminderEditItems(cfg)
+        assertEquals(2, items[0].also.size)
+        assertEquals("weekly", items[0].also[0].schedule.type)
+        assertEquals("once", items[0].also[1].schedule.type)
+        val back = JSONObject().put("reminders", remindersToJson(items)).toString()
+        val again = parseReminderEditItems(back)
+        assertEquals(items, again)
+        // The engine reads the same three times back.
+        assertEquals(3, parseReminders(back)[0].schedules.size)
+        // A single-time item writes no "also"/"mainArmed" keys — unchanged shape.
+        val posture = JSONObject(back).getJSONArray("reminders").getJSONObject(1)
+        assertFalse(posture.has("also")); assertFalse(posture.has("mainArmed"))
+    }
+
+    @Test
+    fun `an extra time added in the editor is what fires`() {
+        val item = ReminderEditItem(text = "call", schedule = AlarmEditItem(type = "daily", time = "09:00"),
+            also = listOf(ReminderExtraTime(AlarmEditItem(type = "daily", time = "17:00"))))
+        val json = JSONObject().put("reminders", remindersToJson(listOf(item))).toString()
+        val parsed = parseReminders(json)[0]
+        assertEquals(2, parsed.schedules.size)
+        assertNotNull(parsed.nextAt(System.currentTimeMillis()))
+    }
+}

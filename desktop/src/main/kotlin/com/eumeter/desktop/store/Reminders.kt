@@ -40,9 +40,13 @@ class ReminderTicker(private val store: DesktopStore) {
             .forEach { metric ->
                 val config = metric.optString("config").ifBlank { null }
                 val items = parseReminders(config)
-                val disarm = mutableSetOf<Int>()
+                // (item, schedule) pairs — a one-off among several times
+                // stands down alone (the phone's rule).
+                val disarm = mutableSetOf<Pair<Int, Int>>()
                 items.forEachIndexed { index, item ->
                     if (!item.armed) return@forEachIndexed
+                    item.schedules.forEachIndexed { schedIndex, sched ->
+                    if (!sched.armed) return@forEachIndexed
                     // WALK the occurrences, don't take just the first: the
                     // tick window is normally 30s, but a laptop suspend
                     // stretches it to hours — an every-15-minutes reminder
@@ -54,7 +58,7 @@ class ReminderTicker(private val store: DesktopStore) {
                     var cursor = from
                     var walked = 0
                     while (walked < 64) {
-                        val occurrence = item.spec.nextAt(cursor) ?: break
+                        val occurrence = sched.spec.nextAt(cursor) ?: break
                         if (occurrence > to) break
                         cursor = occurrence
                         walked++
@@ -87,16 +91,17 @@ class ReminderTicker(private val store: DesktopStore) {
                             notify(item.text, "${metric.optString("name")} · ${fmt.format(Date(occurrence))}")
                         }
                         fired++
-                        if (item.spec is AlarmSpec.Once) {
-                            disarm += index
+                        if (sched.spec is AlarmSpec.Once) {
+                            disarm += index to schedIndex
                             break
                         }
+                    }
                     }
                 }
                 if (disarm.isNotEmpty()) {
                     // Patch armed flags in the RAW config — re-serialising
                     // the specs rewrote "3 weeks" as "21 days".
-                    com.eumeter.ui.time.configWithRemindersDisarmed(config, disarm)?.let { next ->
+                    com.eumeter.ui.time.configWithReminderSchedulesDisarmed(config, disarm)?.let { next ->
                         store.editRow(T.METRICS, metric.optString("uid")) {
                             put("config", next)
                         }

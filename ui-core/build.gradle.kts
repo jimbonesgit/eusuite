@@ -35,6 +35,10 @@ kotlin {
 
 dependencies {
     compileOnly(libs.org.json)
+    // The diff colour grammar (note/DiffColors) is keyed by the merge
+    // engine's piece kinds, so the two apps cannot colour a change
+    // differently. :app compiles these sources itself and already has it.
+    implementation(project(":core-sync"))
 
     implementation(compose.runtime)
     implementation(compose.foundation)

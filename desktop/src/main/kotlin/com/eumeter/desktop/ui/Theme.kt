@@ -69,7 +69,7 @@ val GoalSatisfied = Color(0xFF8FD46A)
 val WarmError = Color(0xFFCF4A35)
 val OutlineSubtle = Color(0xFF2A2420)
 
-private val EumeterColors = darkColorScheme(
+internal val EumeterColors = darkColorScheme(
     primary = AmberGlow,
     onPrimary = BackgroundDeep,
     secondary = GoldBright,
@@ -151,7 +151,7 @@ private fun style(
     fontSize = size, lineHeight = height, letterSpacing = spacing,
 )
 
-private val EumeterTypography = Typography(
+internal val EumeterTypography = Typography(
     displayMedium = style(FontWeight.W300, 45.sp, 52.sp, 0.sp),
     headlineMedium = style(FontWeight.W400, 28.sp, 36.sp, 0.sp),
     titleLarge = style(FontWeight.W500, 22.sp, 28.sp, 0.sp),

@@ -97,11 +97,26 @@ class SyncIngestUseCase @Inject constructor(
         // screens that would write into the record wait rather than
         // pretending to work. An ordinary run moves a handful of rows and
         // must stay completely invisible.
-        val incoming = foreign.values.sumOf { it.size }
-        val heavy = incoming >= HEAVY_INGEST_ROWS
-        if (heavy) heavyIngest.setHeavyIngest(true)
+        //
+        // JUDGED ON WHAT WILL BE APPLIED, NOT ON WHAT WAS READ. `foreign`
+        // is every row of every copy in the folder — the whole record,
+        // this device's own rows echoed back included — plus every journal
+        // line, so its size is the size of the record, not of the change.
+        // Counting it flipped the stand-down on EVERY folder read of a
+        // ~12 MB data.json with one device in use and nothing new for
+        // hours ("catching up on a big change from another device" on
+        // every open, Jim 2026-09-21). Only the plan knows how many rows
+        // are actually newer than ours; the flag waits for it.
+        var heavy = false
         try {
-            val result = db.withTransaction { applyAll(foreign, scopeRoomUid) }
+            val result = db.withTransaction {
+                applyAll(foreign, scopeRoomUid) { applying ->
+                    if (applying >= HEAVY_INGEST_ROWS) {
+                        heavy = true
+                        heavyIngest.setHeavyIngest(true)
+                    }
+                }
+            }
             if (result.maxForeignStamp > 0) SyncStamp.observe(result.maxForeignStamp)
             return result
         } finally {
@@ -177,6 +192,9 @@ class SyncIngestUseCase @Inject constructor(
     private suspend fun applyAll(
         foreign: Map<String, List<JSONObject>>,
         scopeRoomUid: String?,
+        /** Told how many rows the plan will insert or update, before any
+         *  of them lands — the heavy-ingest gate (see invoke). */
+        onPlanned: (Int) -> Unit = {},
     ): Result {
         // ── Local state, tombstones included ─────────────────────────────
         val pulses = pulseDao.getAllForBackup()
@@ -240,6 +258,7 @@ class SyncIngestUseCase @Inject constructor(
         )
 
         val plan = IngestPlanner.plan(foreign, local)
+        onPlanned(plan.tables.sumOf { it.inserts.size + it.updates.size })
 
         // uid → local id, per table, growing as inserts land.
         val uidId: Map<String, MutableMap<String, Long>> = local.mapValues { (_, rows) ->
@@ -622,8 +641,10 @@ class SyncIngestUseCase @Inject constructor(
             "ROOM_SESSION" to "roomSessions",
         )
 
-        /** Rows in one ingest past which the app is not usable until it
-         *  finishes — see [IngestBusy]. An ordinary sync is far below it. */
+        /** Rows one ingest will actually INSERT OR UPDATE past which the
+         *  app is not usable until it finishes — see [IngestBusy]. An
+         *  ordinary sync is far below it; the size of the record itself
+         *  never counts (a read-back of unchanged rows applies nothing). */
         const val HEAVY_INGEST_ROWS = 400
     }
 }

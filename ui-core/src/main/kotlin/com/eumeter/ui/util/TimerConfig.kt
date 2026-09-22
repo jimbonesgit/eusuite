@@ -194,6 +194,20 @@ data class ReminderEditItem(
     val text: String = "",
     val armed: Boolean = true,
     val schedule: AlarmEditItem = AlarmEditItem(),
+    /** The main schedule's own switch (matters only with [also] present). */
+    val mainArmed: Boolean = true,
+    /** MORE TIMES for the same text (Jim, 2026-09-21) — each with its
+     *  own switch, stored under "also" on the same item. */
+    val also: List<ReminderExtraTime> = emptyList(),
+) {
+    /** Every schedule in the engine's index order: main first. */
+    val allSchedules: List<AlarmEditItem> get() = listOf(schedule) + also.map { it.schedule }
+}
+
+/** One extra time on a reminder item. */
+data class ReminderExtraTime(
+    val schedule: AlarmEditItem = AlarmEditItem(),
+    val armed: Boolean = true,
 )
 
 /** Parses the `reminders` config array — spec fields per the alarms grammar,
@@ -210,7 +224,19 @@ fun parseReminderEditItems(config: String?): List<ReminderEditItem> {
         val schedule = parseAlarmEditItems(
             JSONObject().put("alarms", JSONArray().put(o)).toString(),
         ).firstOrNull() ?: return@mapNotNull null
-        ReminderEditItem(text = text, armed = o.optBoolean("armed", true), schedule = schedule)
+        val also = o.optJSONArray("also")?.let { arr ->
+            (0 until arr.length()).mapNotNull { k ->
+                val e = arr.optJSONObject(k) ?: return@mapNotNull null
+                val s = parseAlarmEditItems(
+                    JSONObject().put("alarms", JSONArray().put(e)).toString(),
+                ).firstOrNull() ?: return@mapNotNull null
+                ReminderExtraTime(schedule = s, armed = e.optBoolean("armed", true))
+            }
+        } ?: emptyList()
+        ReminderEditItem(
+            text = text, armed = o.optBoolean("armed", true), schedule = schedule,
+            mainArmed = o.optBoolean("mainArmed", true), also = also,
+        )
     }
 }
 
@@ -223,10 +249,11 @@ fun reminderItemsProblem(items: List<ReminderEditItem>): String? {
     items.forEachIndexed { i, item ->
         val which = if (items.size > 1) "Reminder ${i + 1}" else "The reminder"
         if (item.text.isBlank()) return "$which needs its text."
-        if (item.schedule.type == "interval" &&
-            (item.schedule.everyValue.toIntOrNull() ?: 0) <= 0
-        ) {
-            return "$which needs a number in “Every”."
+        item.allSchedules.forEachIndexed { k, s ->
+            if (s.type == "interval" && (s.everyValue.toIntOrNull() ?: 0) <= 0) {
+                return if (k == 0) "$which needs a number in “Every”."
+                else "$which, time ${k + 1}, needs a number in “Every”."
+            }
         }
     }
     return null
@@ -238,7 +265,17 @@ fun remindersToJson(items: List<ReminderEditItem>): JSONArray {
     items.forEach { item ->
         if (item.text.isBlank()) return@forEach
         val spec = alarmsToJson(listOf(item.schedule)).optJSONObject(0) ?: return@forEach
-        arr.put(spec.put("text", item.text.trim()).put("armed", item.armed))
+        spec.put("text", item.text.trim()).put("armed", item.armed)
+        if (item.also.isNotEmpty()) {
+            spec.put("mainArmed", item.mainArmed)
+            val also = JSONArray()
+            item.also.forEach { extra ->
+                alarmsToJson(listOf(extra.schedule)).optJSONObject(0)
+                    ?.let { also.put(it.put("armed", extra.armed)) }
+            }
+            spec.put("also", also)
+        }
+        arr.put(spec)
     }
     return arr
 }

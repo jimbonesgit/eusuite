@@ -56,6 +56,55 @@ That's it. Four leaf outcomes: **fixed reset**, **rolling window**, **until chan
 
 ---
 
+## 1b. Which period an entry is in: the wall-clock rule (2026-09-21)
+
+A **fixed** reset ("resets at 04:00") is a time **on the clock**. The rule for
+whether an entry is in the current period is the one a person would state:
+
+> The reset is at 04:00. An entry is in today's period if the clock it was
+> logged under had passed 04:00, and the clock where you are now has not
+> passed the next 04:00. If you move to a zone whose clock is past 04:00,
+> you've passed it; if it is before 04:00, you haven't.
+
+Concretely: every entry stores `tzOffsetMin`, the offset of the place it was
+logged. Membership compares the entry's **recorded local time** with the
+anchor's local time (`PeriodStart` in `ui-core/.../time/PeriodUtils.kt`,
+used by `PanelValueEngine`, `ObservePanelsWithLatestEntriesUseCase`,
+`ResetMetricsUseCase`, desktop `ResetTicker`, and both `GoalExprEvaluator`s).
+
+- Logged 09:00 at UTC+2, phone later set back to UTC−4 (reads 06:00, same
+  date): still today's period. Setting a clock back never passes 04:00.
+- Logged 02:00 at UTC−4, clock set forward to UTC+2 (reads 08:00): a new
+  period. 02:00 → 08:00 crossed 04:00.
+- Set back past the anchor (05:00 → 23:00 the day before): the entry keeps
+  its own day, and when the clock reaches 04:00 again it is still that same
+  day's period — no second reset for one calendar day.
+
+A **rolling** window ("last 24 hours") is **elapsed time**: instants compare
+directly, in any zone.
+
+**Ordering is never a wall-clock question.** Which entry is newest is always
+decided by instant; only period membership uses the recorded clock.
+
+**Reset rows.** Automatic boundary rows (derived uid, `SyncStamp.resetUid`)
+are written when the newest user entry's *wall clock* is before the current
+anchor. The display trusts a hand-written reset (a note "submit") absolutely;
+an automatic one is only as good as the boundary it claims, so the display
+judges the period from the newest user entry instead. A boundary row that
+separates nothing — its preceding user entry already belongs to the period
+it opens — is retired as a tombstone on every device (same verdict from the
+same recorded offsets, so it converges instead of ping-ponging).
+
+The old code compared instants: "today's 04:00" recomputed in a new zone was
+an instant later than the one the morning's entries had been measured
+against, so a travel day's morning read as yesterday, a true switch showed
+unlit, and the tap meant to confirm it logged a false.
+
+Not yet converted: `LogPeriodSummariesUseCase` and `GeneratePeriodReportsUseCase`
+still bucket by instant (they query the DB by range).
+
+---
+
 ## 2. Additional dimension: accumulation within a reset period
 
 When a metric has a fixed reset or rolling window, there is a second choice for **NUMERIC and INTEGER**

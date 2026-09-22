@@ -6,6 +6,8 @@ import com.eumeter.desktop.model.isLive
 import com.eumeter.ui.model.PanelInputType
 import com.eumeter.ui.model.effectiveResetMode
 import com.eumeter.ui.time.periodAnchorMs
+import com.eumeter.ui.time.wallClockMs
+import com.eumeter.ui.time.wallClockPeriodOf
 import org.json.JSONObject
 import java.util.TimeZone
 
@@ -37,22 +39,28 @@ class ResetTicker(private val store: DesktopStore) {
             val cfg = runCatching { JSONObject(metric.optString("config").ifBlank { "{}" }) }
                 .getOrDefault(JSONObject())
             val rows = byMetricUid[uid].orEmpty()
-            val live = rows.filter { it.isLive }
             if (!needsResetEntries(type, cfg)) {
+                val live = rows.filter { it.isLive }
                 // Resets withdrawn on either device: take back the automatic
                 // boundaries (derived uids only — a hand "submit" stays).
                 live.filter { it.optBoolean("isReset") && SyncStamp.isResetUid(it.optString("uid")) }
                     .forEach { store.tombstone(T.ENTRIES, it.optString("uid")) }
                 continue
             }
+            val fixedAnchor = if (effectiveResetMode(cfg, type) == "fixed")
+                cfg.optString("periodResetAnchor", "04:00") else null
+            val retired = if (fixedAnchor != null) retireSpuriousResets(uid, type, fixedAnchor, rows.filter { it.isLive }) else emptySet()
+            val live = rows.filter { it.isLive && it.optString("uid") !in retired }
             val lastUser = live.filter { !it.optBoolean("isSummary") && !it.optBoolean("isReset") }
                 .maxByOrNull { it.optLong("timestamp") } ?: continue
             val lastReset = live.filter { it.optBoolean("isReset") }.maxByOrNull { it.optLong("timestamp") }
-            val resetTs = computeResetTimestamp(cfg, type, lastUser.optLong("timestamp"), now) ?: continue
+            val resetTs = computeResetTimestamp(cfg, type, lastUser, now) ?: continue
             if (resetTs > now) continue
             if (lastReset != null && lastReset.optLong("timestamp") >= resetTs) continue
             // A backfill describes the past; it must not arm a present reset.
             if (lastUser.optBoolean("isBackfill") && lastUser.optLong("timestamp") < resetTs) continue
+            if (fixedAnchor != null && lastUser.optBoolean("isBackfill") &&
+                wallClockMs(lastUser.optLong("timestamp"), lastUser.tzOffsetMinOrNull()) < resetTs) continue
             val offMin = TimeZone.getDefault().getOffset(resetTs) / 60_000
             val derived = SyncStamp.resetUid(uid, resetTs, offMin)
             if (live.any { it.optString("uid") == derived }) continue
@@ -157,13 +165,55 @@ class ResetTicker(private val store: DesktopStore) {
         return mode == "fixed"
     }
 
-    private fun computeResetTimestamp(cfg: JSONObject, type: PanelInputType, lastUserTs: Long, now: Long): Long? {
+    private fun computeResetTimestamp(cfg: JSONObject, type: PanelInputType, lastUser: JSONObject, now: Long): Long? {
+        val lastUserTs = lastUser.optLong("timestamp")
         if (type.isNoteLike && effectiveResetMode(cfg, type) == "rolling") {
             val windowMs = (cfg.optDouble("periodHours", 24.0) * 3_600_000.0).toLong()
             return lastUserTs + windowMs
         }
         val anchor = cfg.optString("periodResetAnchor", "04:00")
         val latestAnchor = periodAnchorMs(anchor, now)
-        return if (lastUserTs < latestAnchor) latestAnchor else null
+        // BY WALL CLOCK (see PeriodStart): the anchor is a time on the clock
+        // the entry was logged under, so the entry's recorded local time is
+        // what stands against it — never the bare instant, which a zone
+        // change re-files.
+        val lastClock = wallClockMs(lastUserTs, lastUser.tzOffsetMinOrNull())
+        return if (lastClock < latestAnchor) latestAnchor else null
+    }
+
+    private fun JSONObject.tzOffsetMinOrNull(): Int? =
+        if (isNull("tzOffsetMin")) null else optInt("tzOffsetMin")
+
+    /**
+     * Withdraw automatic boundaries that SEPARATE NOTHING — the phone's rule,
+     * verbatim (ResetMetricsUseCase.retireSpuriousResets): a derived reset row
+     * whose immediately preceding user entry already belongs to the period it
+     * opens (same derived identity for that entry's wall-clock day) was
+     * conjured by a clock set back after the day's entries. Both apps reach
+     * the same verdict from the same recorded offsets, so the tombstone
+     * converges. A to-do's carry-over row (boundary + 1) goes with it.
+     */
+    private fun retireSpuriousResets(metricUid: String, type: PanelInputType, anchor: String, live: List<JSONObject>): Set<String> {
+        val users = live.filter { !it.optBoolean("isReset") && !it.optBoolean("isSummary") }
+            .sortedBy { it.optLong("timestamp") }
+        if (users.isEmpty()) return emptySet()
+        val retired = mutableSetOf<String>()
+        for (r in live) {
+            val rUid = r.optString("uid")
+            if (!r.optBoolean("isReset") || !SyncStamp.isResetUid(rUid)) continue
+            val rTs = r.optLong("timestamp")
+            val before = users.lastOrNull { it.optLong("timestamp") < rTs } ?: continue
+            val periodOfBefore = wallClockPeriodOf(anchor, before.optLong("timestamp"), before.tzOffsetMinOrNull())
+            val uidForThatPeriod = SyncStamp.resetUid(
+                metricUid, periodOfBefore, TimeZone.getDefault().getOffset(periodOfBefore) / 60_000,
+            )
+            if (rUid != uidForThatPeriod) continue
+            store.tombstone(T.ENTRIES, rUid); retired += rUid
+            if (type == PanelInputType.TODO) {
+                users.firstOrNull { it.optLong("timestamp") == rTs + 1 && !SyncStamp.isResetUid(it.optString("uid")) }
+                    ?.let { store.tombstone(T.ENTRIES, it.optString("uid")); retired += it.optString("uid") }
+            }
+        }
+        return retired
     }
 }

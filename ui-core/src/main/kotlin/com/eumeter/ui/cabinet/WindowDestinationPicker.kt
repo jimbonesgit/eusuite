@@ -1,30 +1,88 @@
 package com.eumeter.ui.cabinet
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 /**
- * Somewhere a WINDOW can be placed: the record's home, a drawer or cabinet
- * surface, or a room (where a window onto a general note is a super-room
- * window — the note stays general). The host names them; [key] is its own
- * handle back.
+ * Somewhere a WINDOW can be placed, or a note filed: the record's home, a
+ * drawer or cabinet surface, or a room (where a window onto a general note
+ * is a super-room window — the note stays general). The host names them;
+ * [key] is its own handle back.
+ *
+ * The destinations form a TREE (FILING_CABINET_SPEC.md §16: "Home, then
+ * Unsorted, then the other cabinets, each with its drawers beneath").
+ * [label] is the node's OWN name — never a joined chain — and [parentKey]
+ * links it to the node above; the picker draws the nesting, collapsed
+ * until you go looking (things in drawers are findable AND out of sight).
  */
 data class WindowDestination(
     val key: String,
     val label: String,
     val detail: String = "",
+    /** The node above this one; null = top level (Home, Unsorted, a cabinet, a room). */
+    val parentKey: String? = null,
+    /**
+     * Where the thing already is. Shown in its place and expanded so the
+     * tree opens on it, greyed and not pickable — filing something where it
+     * is means nothing — except as the parent of a NEW drawer.
+     */
+    val current: Boolean = false,
+    /**
+     * A recently used destination (File-in's device-local ledger): a copy
+     * of a tree row, lifted into the small group above the tree. Its tree
+     * row stays where it belongs, so the tree never has holes.
+     */
+    val recent: Boolean = false,
 )
+
+/** "Work › Invoices" — the labels down the chain to [key]; null if [key] is not here. */
+fun List<WindowDestination>.pathLabel(key: String): String? {
+    val byKey = filter { !it.recent }.associateBy { it.key }
+    var cur = byKey[key] ?: firstOrNull { it.key == key } ?: return null
+    val parts = ArrayDeque<String>()
+    var hops = 0
+    while (true) {
+        parts.addFirst(cur.label)
+        val p = cur.parentKey ?: break
+        if (hops++ >= 32) break
+        cur = byKey[p] ?: break
+    }
+    return parts.joinToString(" › ")
+}
+
+/** The keys of every node above [key] (nearest first), for opening the path to it. */
+internal fun List<WindowDestination>.ancestorKeys(key: String): List<String> {
+    val byKey = filter { !it.recent }.associateBy { it.key }
+    val out = mutableListOf<String>()
+    var cur = byKey[key]?.parentKey
+    var hops = 0
+    while (cur != null && hops++ < 32) { out += cur; cur = byKey[cur]?.parentKey }
+    return out
+}
 
 /**
  * "Add a window" — from the note itself (Jim): pick where the window
@@ -84,24 +142,107 @@ fun WindowDestinationDialog(
                         )
                     }
                 }
-                destinations.forEach { d ->
-                    TextButton(
-                        onClick = { if (making) onPickNewDrawer!!(d, newName.trim()) else onPick(d) },
-                        modifier = Modifier.fillMaxWidth(),
+                // The tree: top-level rows (Home, Unsorted, rooms, cabinets)
+                // with their drawers folded beneath — closed until opened,
+                // except the path to where the thing is now and to the
+                // recent picks, so the current place is in view at once.
+                val tree = remember(destinations) { destinations.filter { !it.recent } }
+                val recents = remember(destinations) { destinations.filter { it.recent } }
+                val treeKeys = remember(tree) { tree.map { it.key }.toSet() }
+                val children = remember(tree) { tree.groupBy { it.parentKey } }
+                val roots = remember(tree) { tree.filter { it.parentKey == null || it.parentKey !in treeKeys } }
+                var expanded by remember(destinations) {
+                    mutableStateOf(
+                        buildSet {
+                            tree.filter { it.current }.forEach { addAll(destinations.ancestorKeys(it.key)) }
+                            recents.forEach { addAll(destinations.ancestorKeys(it.key)) }
+                        },
+                    )
+                }
+                fun choose(d: WindowDestination) {
+                    if (making) onPickNewDrawer!!(d, newName.trim()) else onPick(d)
+                }
+
+                @Composable
+                fun DestinationRow(d: WindowDestination, depth: Int, kids: Int, open: Boolean, subtitle: String) {
+                    val pickable = making || !d.current
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(if (pickable) Modifier.clickable { choose(d) } else Modifier)
+                            .padding(start = (depth * 16).dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
                     ) {
-                        Column(Modifier.fillMaxWidth()) {
+                        // The fold: a chevron only where there is something beneath.
+                        if (kids > 0) {
                             Text(
-                                if (making) "${d.label}  ›  ${newName.trim()}" else d.label,
+                                if (open) "▾" else "▸",
                                 style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .clickable { expanded = if (open) expanded - d.key else expanded + d.key }
+                                    .padding(horizontal = 6.dp),
                             )
-                            if (d.detail.isNotBlank()) {
+                        } else {
+                            Spacer(Modifier.width(24.dp))
+                        }
+                        // COPYABLE — a tap still chooses; a long-press (touch)
+                        // or drag (mouse) selects the name instead.
+                        SelectionContainer(Modifier.weight(1f)) {
+                            Column(Modifier.fillMaxWidth()) {
                                 Text(
-                                    d.detail,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    if (making) "${d.label}  ›  ${newName.trim()}" else d.label,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = if (pickable) MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 )
+                                if (subtitle.isNotBlank()) {
+                                    Text(
+                                        subtitle,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
+                    }
+                }
+
+                @Composable
+                fun Node(d: WindowDestination, depth: Int) {
+                    val kids = children[d.key].orEmpty()
+                    val open = d.key in expanded
+                    DestinationRow(
+                        d, depth, kids.size, open,
+                        subtitle = if (d.current) listOf("here now", d.detail).filter { it.isNotBlank() }.joinToString(" · ")
+                                   else d.detail,
+                    )
+                    if (open) kids.forEach { Node(it, depth + 1) }
+                }
+
+                if (recents.isNotEmpty()) {
+                    Text(
+                        "Recent",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
+                    )
+                    recents.forEach { r ->
+                        // Its place in the tree, so "Invoices" reads as "Work › Invoices".
+                        val path = destinations.pathLabel(r.key)
+                        val where = path?.takeIf { it != r.label } ?: r.detail
+                        DestinationRow(r, depth = 0, kids = 0, open = false, subtitle = where)
+                    }
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                        modifier = Modifier.padding(vertical = 4.dp),
+                    )
+                }
+                Box(Modifier.fillMaxWidth()) {
+                    Column(Modifier.fillMaxWidth()) {
+                        roots.forEach { Node(it, depth = 0) }
                     }
                 }
             }

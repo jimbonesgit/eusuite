@@ -6,7 +6,7 @@ import com.eumeter.app.domain.repository.MetricRepository
 import com.eumeter.app.domain.sync.SyncStamp
 import com.eumeter.app.domain.usecase.LogMetricEntryUseCase
 import com.eumeter.app.domain.usecase.ResolvedSession
-import com.eumeter.ui.time.configWithRemindersDisarmed
+import com.eumeter.ui.time.configWithReminderSchedulesDisarmed
 import com.eumeter.ui.time.AlarmSpec
 import com.eumeter.ui.time.nextReminderAt
 import com.eumeter.ui.time.parseReminders
@@ -109,10 +109,14 @@ class ReminderEngine @Inject constructor(
         val lookback = if (recorded > 0) 1_000L else 10 * 60_000L
 
         val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
-        val disarm = mutableSetOf<Int>()
+        // (item index, schedule index) pairs — a one-off among an item's
+        // several times stands down alone; see configWithReminderScheduleDisarmed.
+        val disarm = mutableSetOf<Pair<Int, Int>>()
         items.forEachIndexed { index, item ->
             if (!item.armed) return@forEachIndexed
-            val occurrence = item.spec.nextAt(scheduledAt - lookback) ?: return@forEachIndexed
+            item.schedules.forEachIndexed { schedIndex, sched ->
+            if (!sched.armed) return@forEachIndexed
+            val occurrence = sched.spec.nextAt(scheduledAt - lookback) ?: return@forEachIndexed
             if (occurrence > scheduledAt + 60_000L) return@forEachIndexed
 
             val fireUid = SyncStamp.reminderFireUid(metricUid, occurrence, item.text)
@@ -150,12 +154,13 @@ class ReminderEngine @Inject constructor(
             // One-offs disarm themselves — the row stays on the panel with
             // its switch off, ready to tap back on (James: nothing silently
             // disappears).
-            if (item.spec is AlarmSpec.Once) disarm += index
+            if (sched.spec is AlarmSpec.Once) disarm += index to schedIndex
+            }
         }
         if (disarm.isNotEmpty()) {
             // Patch armed flags in the RAW config — never re-serialise the
             // specs (that rewrote "3 weeks" as "21 days" and dropped keys).
-            configWithRemindersDisarmed(metric.config, disarm)?.let { next ->
+            configWithReminderSchedulesDisarmed(metric.config, disarm)?.let { next ->
                 metricRepository.updateMetric(metric.copy(config = next))
             }
         }

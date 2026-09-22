@@ -1570,10 +1570,13 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                     contentStore,
                     roomName = if (inRoom) room?.name else null,
                     // HOME means the record's home, not the room's. Inside
-                    // a room the logo leaves the room as well as returning
-                    // to the grid — "take me home" should not strand you
-                    // one level in.
-                    onGoHome = if (tab != Tab.HOME || inRoom) {
+                    // a room OR a drawer the logo leaves it as well as
+                    // returning to the grid — "take me home" should not
+                    // strand you one level in. Only at the top-level home
+                    // itself (no room, no drawer — the drawer's search view
+                    // lives under the drawer, so it closes with it) does
+                    // the button fall back to its resting meaning.
+                    onGoHome = if (tab != Tab.HOME || inRoom || openDrawer != null) {
                         { goTo(Tab.HOME, room = null) }
                     } else null,
                     recent = recent,

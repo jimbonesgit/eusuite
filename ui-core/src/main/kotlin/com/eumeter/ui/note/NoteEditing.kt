@@ -18,6 +18,7 @@ import androidx.compose.material.icons.outlined.Title
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -93,15 +94,43 @@ class NoteEditHistory {
     }
 }
 
+/**
+ * THE ICON'S NAME, ON DEMAND. An icon-only button carries its label as a
+ * contentDescription that only a screen reader ever hears; the person
+ * looking at seven glyphs in a row had no way to ask what one does (Jim,
+ * 2026-09-21). This puts the same label in a small plain tooltip: a long
+ * press on the phone, a hover on the desktop — Material's TooltipBox does
+ * both, so one helper serves both platforms and the labels cannot drift.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun LabelTooltip(
+    label: String,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    androidx.compose.material3.TooltipBox(
+        positionProvider = androidx.compose.material3.TooltipDefaults.rememberPlainTooltipPositionProvider(),
+        // PlainTooltip is an extension on TooltipScope (imported), called
+        // on the lambda's receiver — a qualified name cannot reach it.
+        tooltip = { PlainTooltip { androidx.compose.material3.Text(label) } },
+        state = androidx.compose.material3.rememberTooltipState(),
+        modifier = modifier,
+        content = content,
+    )
+}
+
 @Composable
 private fun ToolbarButton(icon: ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
-    IconButton(onClick = onClick, enabled = enabled) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                .copy(alpha = if (enabled) 1f else 0.35f),
-        )
+    LabelTooltip(label) {
+        IconButton(onClick = onClick, enabled = enabled) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    .copy(alpha = if (enabled) 1f else 0.35f),
+            )
+        }
     }
 }
 

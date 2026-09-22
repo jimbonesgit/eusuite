@@ -69,3 +69,129 @@ class TextPiecesTest {
         assertTrue(picked.contains("their line"))
     }
 }
+
+/**
+ * With the base known, a piece says what HAPPENED — added here, removed
+ * there — and starts ticked or not to match. The old two-way picker called a
+ * deletion "only on this device" and kept the deleted lines by default
+ * (2026-09-21).
+ */
+class TextPiecesThreeWayTest {
+
+    private fun doc(vararg lines: String) = lines.joinToString("\n")
+    private val base = doc("a", "b", "c", "d")
+
+    @Test
+    fun `a deletion is labelled removed and starts unticked`() {
+        val p = TextPieces.threeWay(base, mine = doc("a", "d"), theirs = doc("a", "b", "c", "d", "e"))
+        val removed = p.single { it.kind == TextPieces.Kind.REMOVED }
+        assertEquals(listOf("b", "c"), removed.lines)
+        assertFalse(removed.chosen)
+        // The deleter was MINE; THEIRS still holds the lines.
+        assertEquals(TextPieces.Side.MINE, removed.removedBy)
+        assertEquals(TextPieces.Side.THEIRS, removed.side)
+        val added = p.single { it.kind == TextPieces.Kind.ADDED }
+        assertEquals(listOf("e"), added.lines)
+        assertEquals(TextPieces.Side.THEIRS, added.side)
+        assertTrue(added.chosen)
+    }
+
+    @Test
+    fun `untouched defaults ARE the automatic merge`() {
+        val mine = doc("a", "d", "mine-new")
+        val theirs = doc("a", "b", "c", "d", "theirs-new")
+        val p = TextPieces.threeWay(base, mine, theirs)
+        assertEquals(TextMerge.merge(base, mine, theirs).merged, TextPieces.apply(p))
+    }
+
+    @Test
+    fun `each side can still be reconstructed exactly`() {
+        val mine = doc("a", "d", "mine-new")
+        val theirs = doc("a", "b", "c", "d", "theirs-new")
+        val p = TextPieces.threeWay(base, mine, theirs)
+        assertEquals(mine, TextPieces.apply(TextPieces.keepOnly(p, TextPieces.Side.MINE)))
+        assertEquals(theirs, TextPieces.apply(TextPieces.keepOnly(p, TextPieces.Side.THEIRS)))
+    }
+
+    @Test
+    fun `everything restores the deletion, merged drops it again`() {
+        val p = TextPieces.threeWay(base, mine = doc("a", "d"), theirs = base)
+        assertEquals(doc("a", "d"), TextPieces.apply(p))
+        assertEquals(base, TextPieces.apply(TextPieces.keepEverything(p)))
+        assertEquals(doc("a", "d"), TextPieces.apply(TextPieces.keepMerged(TextPieces.keepEverything(p))))
+    }
+
+    @Test
+    fun `a conflict keeps both readings, marked as such`() {
+        val p = TextPieces.threeWay(base, doc("a", "B!", "c", "d"), doc("a", "B?", "c", "d"))
+        val clash = p.filter { it.kind == TextPieces.Kind.CONFLICT }
+        assertEquals(2, clash.size)
+        assertTrue(clash.all { it.chosen })
+        assertEquals(1, TextPieces.summarize(p).conflicts)
+    }
+
+    @Test
+    fun `the summary says what the other version does in words`() {
+        val p = TextPieces.threeWay(base, mine = base, theirs = doc("a", "d", "e", "f"))
+        val s = TextPieces.summarize(p)
+        assertEquals(2, s.theirsAdded)
+        assertEquals(2, s.theirsRemoved)
+        assertEquals(0, s.conflicts)
+        assertEquals("adds 2 lines and removes 2 lines", TextPieces.describeTheirs(s))
+    }
+
+    @Test
+    fun `no base falls back to the two-way split`() {
+        val p = TextPieces.best(null, "a\nb", "a\nc")
+        assertTrue(p.all { it.kind != TextPieces.Kind.REMOVED })
+        assertTrue(p.filter { it.side != TextPieces.Side.BOTH }.all { it.chosen })
+    }
+}
+
+/** The per-hunk rulings: tick applies a change, cross rejects it, editing
+ *  in place is allowed first, and a review is done when nothing waits. */
+class TextPiecesRulingTest {
+    private fun doc(vararg lines: String) = lines.joinToString("\n")
+    private val base = doc("a", "b", "c")
+    private val pieces = TextPieces.threeWay(base, mine = doc("a", "c", "d"), theirs = base)
+
+    @Test fun `agreed text never waits, changes do`() {
+        assertEquals(2, TextPieces.unresolvedCount(pieces))
+        assertTrue(pieces.filter { it.side == TextPieces.Side.BOTH }.all { it.resolved })
+    }
+
+    @Test fun `accepting a removal drops the lines, rejecting it restores them`() {
+        val i = pieces.indexOfFirst { it.kind == TextPieces.Kind.REMOVED }
+        assertEquals(doc("a", "c", "d"), TextPieces.apply(TextPieces.accept(pieces, i)))
+        assertEquals(doc("a", "b", "c", "d"), TextPieces.apply(TextPieces.reject(pieces, i)))
+        assertTrue(TextPieces.accept(pieces, i)[i].resolved)
+    }
+
+    @Test fun `accepting an addition keeps it, rejecting drops it`() {
+        val i = pieces.indexOfFirst { it.kind == TextPieces.Kind.ADDED }
+        assertEquals(doc("a", "c", "d"), TextPieces.apply(TextPieces.accept(pieces, i)))
+        assertEquals(doc("a", "c"), TextPieces.apply(TextPieces.reject(pieces, i)))
+    }
+
+    @Test fun `both readings of a conflict can be accepted`() {
+        val p = TextPieces.threeWay(base, doc("a", "B!", "c"), doc("a", "B?", "c"))
+        var r = p
+        p.forEachIndexed { i, x -> if (x.kind == TextPieces.Kind.CONFLICT) r = TextPieces.accept(r, i) }
+        assertEquals(doc("a", "B!", "B?", "c"), TextPieces.apply(r))
+        assertEquals(0, TextPieces.unresolvedCount(r))
+    }
+
+    @Test fun `a line can be edited in place then accepted`() {
+        val p = TextPieces.threeWay(base, doc("a", "B!", "c"), doc("a", "B?", "c"))
+        val i = p.indexOfFirst { it.kind == TextPieces.Kind.CONFLICT }
+        var r = TextPieces.edit(p, i, "B, settled")
+        r = TextPieces.accept(r, i)
+        r = TextPieces.reject(r, i + 1)
+        assertEquals(doc("a", "B, settled", "c"), TextPieces.apply(r))
+    }
+
+    @Test fun `whole-note answers rule on everything`() {
+        assertEquals(0, TextPieces.unresolvedCount(TextPieces.keepMerged(pieces)))
+        assertEquals(0, TextPieces.unresolvedCount(TextPieces.keepOnly(pieces, TextPieces.Side.THEIRS)))
+    }
+}

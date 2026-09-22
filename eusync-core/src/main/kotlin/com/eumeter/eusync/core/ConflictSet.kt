@@ -52,6 +52,16 @@ object ConflictSet {
      * (FILING_CABINET_SPEC.md §4): `cabinets/<cabinet>/<drawer…>/<note>.md`,
      * at the record's top level or inside a room. Regenerated from the
      * record on every backup, so a conflict here resolves by regeneration.
+     *
+     * HOME IS THE TOP OF THE TREE (FILING_CABINET_SPEC.md §16, 2026-09-15):
+     * a note filed AT HOME projects to `cabinets/<note>.md`, directly under
+     * the cabinets root with no cabinet folder between. That is a
+     * projection like any other — and until 2026-09-21 this predicate
+     * demanded a folder segment, so a home-filed note was the ONE
+     * projection MirrorSync would push. Every device rendered and pushed
+     * its own copy over the other's, the signatures flipped on every run,
+     * and a note nobody had touched for months was "updated" by every
+     * backup (Jim). Any `.md` under `cabinets/` is a projection.
      */
     fun isCabinetNote(path: String): Boolean {
         if (!path.endsWith(".md")) return false
@@ -61,7 +71,8 @@ object ConflictSet {
         // Inside a room: rooms/<name>/cabinets/… ; at top level: cabinets/…
         val topLevel = i == 0
         val inRoom = i >= 2 && segs[i - 2] == "rooms"
-        return (topLevel || inRoom) && segs.size >= i + 3
+        // At least one segment after cabinets/ — the note itself.
+        return (topLevel || inRoom) && segs.size >= i + 2
     }
 
     /**

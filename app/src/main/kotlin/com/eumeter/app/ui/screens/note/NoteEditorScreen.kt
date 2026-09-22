@@ -11,6 +11,10 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,6 +30,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -44,6 +49,8 @@ import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material.icons.outlined.Sell
 import androidx.compose.material.icons.outlined.DataObject
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.outlined.FormatBold
 import androidx.compose.material.icons.outlined.FormatItalic
 import androidx.compose.material.icons.outlined.Title
@@ -148,44 +155,6 @@ fun NoteEditorScreen(
     var showHistory       by remember { mutableStateOf(false) }
     var showSubmitDialog  by remember { mutableStateOf(false) }
 
-    // ── STAND DOWN WHILE THE RECORD IS BEING REWRITTEN ──────────────────
-    // A big ingest replaces rows wholesale; text typed into an editor over
-    // it can be overwritten by the version that lands. Rather than take an
-    // edit we might lose (2026-09-10), say plainly what is happening and
-    // come back by ourselves when it is done — no action needed, and no
-    // pretending the app is ready when it is not.
-    if (ingestBusy) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(24.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            androidx.compose.material3.CircularProgressIndicator()
-            Spacer(Modifier.height(16.dp))
-            Text(
-                "Catching up on a big change from another device",
-                style = MaterialTheme.typography.titleMedium,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "Your notes open again the moment it lands. Nothing is lost — " +
-                    "this waits so an edit made now can't be overwritten by what " +
-                    "is arriving.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            )
-            Spacer(Modifier.height(20.dp))
-            TextButton(onClick = onBack) { Text("Back") }
-        }
-        return
-    }
-
     // Autosave on app-switch and on leaving the screen by any route.
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -208,6 +177,14 @@ fun NoteEditorScreen(
 
     // Surface (not a bare Column) so LocalContentColor is onSurface — without
     // it, text renders black-on-black in dark mode.
+    //
+    // The stand-down notice (below) is an OVERLAY on the editor, not a
+    // replacement for it. It used to `return` early and the editor was
+    // rebuilt when the ingest finished — every `remember` gone, the caret
+    // back at the end of the note, the undo history empty (Jim,
+    // 2026-09-21). The editor stays composed underneath; only touches and
+    // the keyboard are taken away while the record is being rewritten.
+    Box(Modifier.fillMaxSize()) {
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Column(
             modifier = Modifier
@@ -320,24 +297,28 @@ fun NoteEditorScreen(
                 // DISCARD, for an untitled note: the explicit way out for the
                 // nervous (Jim). Leaving it empty already discards; this
                 // does it on purpose, text or not.
+                // A red bin, not a word: the "Discard" label was the child
+                // that squashed Save on a phone-width row (Jim); the icon
+                // says the same thing in 36dp and names itself on long press.
                 if (com.eumeter.app.domain.model.Filing.isUntitled(metric?.config)) {
-                    TextButton(
+                    CompactIconButton(
+                        icon = Icons.Outlined.Delete, label = "Discard",
+                        tint = MaterialTheme.colorScheme.error,
                         onClick = { viewModel.discardUntitled(); onBack() },
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
-                    ) {
-                        Text("Discard", color = MaterialTheme.colorScheme.error, maxLines = 1, softWrap = false)
-                    }
+                    )
                 }
                 // SAVE MUST NEVER BE SQUASHED. Seven 48dp icon buttons plus
                 // the title left this last child whatever was left of the
                 // row, and "Save" wrapped into a smear (Jim). The icons
                 // above are compact for that reason; the label itself is
                 // held to one line so it can only ever be roomy or absent.
-                FilledTonalButton(
-                    onClick = { viewModel.saveIfDirty(explicit = true); onBack() },
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
-                ) {
-                    Text("Save", maxLines = 1, softWrap = false)
+                LabelTooltip("Save") {
+                    FilledTonalButton(
+                        onClick = { viewModel.saveIfDirty(explicit = true); onBack() },
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
+                    ) {
+                        Text("Save", maxLines = 1, softWrap = false)
+                    }
                 }
             }
 
@@ -419,13 +400,15 @@ fun NoteEditorScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 4.dp),
                 ) {
-                    Text(
-                        text = "Merged with another device's edits — both versions " +
-                            "are kept in history.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(12.dp),
-                    )
+                    SelectionContainer {
+                        Text(
+                            text = "Merged with another device's edits — both versions " +
+                                "are kept in history.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(12.dp),
+                        )
+                    }
                 }
             }
 
@@ -442,92 +425,8 @@ fun NoteEditorScreen(
             // side has is a tick; the note is saved as exactly what is
             // ticked, so no merge bookkeeping ever lands in the prose.
             val pick by viewModel.picking.collectAsStateWithLifecycle()
-            pick?.let { p ->
-                androidx.compose.material3.AlertDialog(
-                    onDismissRequest = { viewModel.cancelPicking() },
-                    title = { Text("What should this note keep?") },
-                    text = {
-                        Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 420.dp)
-                                .verticalScroll(rememberScrollState()),
-                        ) {
-                            Text(
-                                "Everything is kept by default. Untick anything " +
-                                    "that shouldn't be in the note.",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier.padding(vertical = 4.dp),
-                            ) {
-                                TextButton(onClick = { viewModel.pickAll() }) {
-                                    Text("All", style = MaterialTheme.typography.labelMedium)
-                                }
-                                TextButton(onClick = { viewModel.pickSide(mine = true) }) {
-                                    Text("Only this one",
-                                        style = MaterialTheme.typography.labelMedium)
-                                }
-                                TextButton(onClick = { viewModel.pickSide(mine = false) }) {
-                                    Text("Only ${p.fork.deviceName}'s",
-                                        style = MaterialTheme.typography.labelMedium)
-                                }
-                            }
-                            p.pieces.forEachIndexed { i, piece ->
-                                when (piece.side) {
-                                    com.eumeter.app.domain.sync.TextPieces.Side.BOTH ->
-                                        piece.lines.forEach { line ->
-                                            Text(
-                                                line.ifBlank { " " },
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme
-                                                    .onSurfaceVariant,
-                                                modifier = Modifier.padding(start = 40.dp),
-                                            )
-                                        }
-                                    else -> Row(
-                                        verticalAlignment = Alignment.Top,
-                                        modifier = Modifier.fillMaxWidth()
-                                            .padding(vertical = 2.dp),
-                                    ) {
-                                        androidx.compose.material3.Checkbox(
-                                            checked = piece.chosen,
-                                            onCheckedChange = {
-                                                viewModel.togglePiece(i, it)
-                                            },
-                                        )
-                                        Column(Modifier.weight(1f)) {
-                                            Text(
-                                                if (piece.side == com.eumeter.app.domain.sync
-                                                        .TextPieces.Side.MINE
-                                                ) "only here"
-                                                else "only on ${p.fork.deviceName}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.primary,
-                                            )
-                                            piece.lines.forEach { line ->
-                                                Text(
-                                                    line.ifBlank { " " },
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    },
-                    confirmButton = {
-                        TextButton(onClick = { viewModel.commitPicking() }) { Text("Save") }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { viewModel.cancelPicking() }) { Text("Cancel") }
-                    },
-                )
-            }
-            forkVersions.forEach { fork ->
+            // The review itself lives in the document slot below (MergeReviewView).
+            if (pick == null) forkVersions.forEach { fork ->
                 var expanded by remember(fork.uid) { mutableStateOf(false) }
                 androidx.compose.material3.Surface(
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
@@ -548,36 +447,52 @@ fun NoteEditorScreen(
                                 ).format(java.util.Date(fork.timestamp))
                             }.getOrDefault("")
                         }
-                        Text(
-                            text = "Another version of this note was written on " +
-                                "${fork.deviceName} at $whenText, and edits the same " +
-                                "lines as the one here. Both are saved — keep one, or " +
-                                "put them side by side to edit down.",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            text = fork.text,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = if (expanded) Int.MAX_VALUE else 4,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .padding(top = 6.dp)
-                                .clickable { expanded = !expanded },
-                        )
+                        // COPYABLE — the other version is the person's own
+                        // text too; a tap still expands it.
+                        SelectionContainer {
+                            Column {
+                                // WHAT IT DOES, in words, before what it
+                                // says. An excerpt of the other version told
+                                // the reader nothing about the difference;
+                                // "adds 3 lines and removes 12" does. The
+                                // full text stays a tap away below.
+                                Text(
+                                    text = buildString {
+                                        append("Two versions of this note. The one shown was ")
+                                        append("written on ${fork.mineWho}; another was written on ")
+                                        append("${fork.theirsWho} at $whenText")
+                                        if (fork.summary.isNotBlank()) append(" — it ${fork.summary}")
+                                        append(". The parts that don't clash merge on their own; ")
+                                        append("the rest is yours to pick. Both stay in history.")
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = fork.text,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = if (expanded) Int.MAX_VALUE else 4,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .padding(top = 6.dp)
+                                        .clickable { expanded = !expanded },
+                                )
+                            }
+                        }
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            modifier = Modifier.padding(top = 4.dp),
+                            modifier = Modifier.padding(top = 4.dp)
+                                .horizontalScroll(rememberScrollState()),
                         ) {
                             TextButton(onClick = { viewModel.resolveForkTakeTheirs(fork) }) {
                                 Text(
-                                    "Keep ${fork.deviceName}'s",
+                                    "Keep ${fork.theirsWho}'s",
                                     style = MaterialTheme.typography.labelMedium,
                                 )
                             }
                             TextButton(onClick = { viewModel.resolveForkKeepMine(fork) }) {
-                                Text("Keep this one", style = MaterialTheme.typography.labelMedium)
+                                Text("Keep ${fork.mineWho}'s", style = MaterialTheme.typography.labelMedium)
                             }
                             TextButton(onClick = { viewModel.openForkPicker(fork) }) {
                                 Text("Pick what to keep",
@@ -608,7 +523,32 @@ fun NoteEditorScreen(
                     )
                 }
             }
-            NoteLiveEditor(
+            // REVIEWING A FORK: the note itself, with the changes shown in
+            // it — green added, red removed, amber rewritten, undo/redo on
+            // each — in place of the editor, not a dialog over it.
+            val review = pick
+            if (review != null) {
+                com.eumeter.ui.note.MergeReviewView(
+                    pieces = review.pieces,
+                    threeWay = review.fork.baseText != null,
+                    mineWho = review.fork.mineWho,
+                    theirsWho = review.fork.theirsWho,
+                    mineIsSelf = review.fork.mineIsSelf,
+                    theirsIsSelf = review.fork.theirsIsSelf,
+                    textStyle = MaterialTheme.typography.bodyLarge,
+                    onAccept = { viewModel.acceptPiece(it) },
+                    onReject = { viewModel.rejectPiece(it) },
+                    onReopen = { viewModel.reopenPiece(it) },
+                    onEdit = { i, t -> viewModel.editPiece(i, t) },
+                    onAcceptAll = { viewModel.pickMerged() },
+                    onKeepEverything = { viewModel.pickAll() },
+                    onOnlyMine = { viewModel.pickSide(mine = true) },
+                    onOnlyTheirs = { viewModel.pickSide(mine = false) },
+                    onDone = { viewModel.commitPicking() },
+                    onCancel = { viewModel.cancelPicking() },
+                    modifier = Modifier.weight(1f),
+                )
+            } else NoteLiveEditor(
                 content         = currentPage.content,
                 pageKey         = selectedIndex,
                 foldKey         = "${metric?.id ?: 0L}:$selectedIndex",
@@ -624,6 +564,21 @@ fun NoteEditorScreen(
             )
         }
     }
+    // ── STAND DOWN WHILE THE RECORD IS BEING REWRITTEN ──────────────────
+    // A big ingest replaces rows wholesale; text typed into an editor over
+    // it can be overwritten by the version that lands. Rather than take an
+    // edit we might lose (2026-09-10), say plainly what is happening and
+    // come back by ourselves when it is done — no action needed, and no
+    // pretending the app is ready when it is not.
+    if (ingestBusy) {
+        IngestStandDown(
+            body = "Your notes open again the moment it lands. Nothing is lost — " +
+                "this waits so an edit made now can't be overwritten by what " +
+                "is being applied.",
+            onBack = onBack,
+        )
+    }
+    } // end Box
 
     // ── Submit dialog: logs & clears. With multiple pages the intent is
     // ambiguous — ask which; with one page just confirm.
@@ -663,8 +618,11 @@ fun NoteEditorScreen(
     // submit) with the content that stood at it; All edits is every version.
     if (showHistory) {
         val history by viewModel.history.collectAsStateWithLifecycle()
-        var showSubmits by remember { mutableStateOf(true) }
-        var openText by remember { mutableStateOf<Pair<String, String>?>(null) }
+        // ALL EDITS FIRST: the versions are what people come here for;
+        // submits are the rarer question (Jim, 2026-09-21). Chip order
+        // is unchanged.
+        var showSubmits by remember { mutableStateOf(false) }
+        var openText by remember { mutableStateOf<Triple<String, String, MetricEntry>?>(null) }
         AlertDialog(
             onDismissRequest = { showHistory = false },
             title            = { Text("History") },
@@ -685,7 +643,7 @@ fun NoteEditorScreen(
                     Spacer(Modifier.height(6.dp))
                     val entries = history
                     if (entries == null) {
-                        Text("Loading…", style = MaterialTheme.typography.bodySmall)
+                        SelectionContainer { Text("Loading…", style = MaterialTheme.typography.bodySmall) }
                     } else {
                         val rows: List<Triple<MetricEntry, String, String>> = if (showSubmits) {
                             entries.filter { it.isReset }.map { r ->
@@ -704,13 +662,15 @@ fun NoteEditorScreen(
                             }
                         }
                         if (rows.isEmpty()) {
-                            Text(
-                                text  = if (showSubmits)
-                                    "No submits yet — the Submit button and period resets land here."
-                                else "No saved versions yet.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            SelectionContainer {
+                                Text(
+                                    text  = if (showSubmits)
+                                        "No submits yet — the Submit button and period resets land here."
+                                    else "No saved versions yet.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                         LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
                             items(rows, key = { it.first.id }) { (entry, rowLabel, content) ->
@@ -719,24 +679,31 @@ fun NoteEditorScreen(
                                     Modifier
                                         .fillMaxWidth()
                                         .clickable {
-                                            openText = (if (rowLabel.isBlank()) dateStr
-                                                        else "$rowLabel · $dateStr") to content
+                                            openText = Triple(
+                                                if (rowLabel.isBlank()) dateStr else "$rowLabel · $dateStr",
+                                                content, entry,
+                                            )
                                         }
                                         .padding(vertical = 6.dp),
                                 ) {
-                                    Text(
-                                        text  = if (rowLabel.isBlank()) dateStr else "$dateStr · $rowLabel",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                    Text(
-                                        text     = content.lineSequence().firstOrNull { it.isNotBlank() }
-                                            ?: "(empty)",
-                                        style    = MaterialTheme.typography.bodySmall,
-                                        color    = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                                    // COPYABLE (long press); a tap still opens.
+                                    SelectionContainer {
+                                        Column {
+                                            Text(
+                                                text  = if (rowLabel.isBlank()) dateStr else "$dateStr · $rowLabel",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                            Text(
+                                                text     = content.lineSequence().firstOrNull { it.isNotBlank() }
+                                                    ?: "(empty)",
+                                                style    = MaterialTheme.typography.bodySmall,
+                                                color    = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
                                 }
                                 HorizontalDivider(
                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
@@ -748,13 +715,18 @@ fun NoteEditorScreen(
             },
             confirmButton    = { TextButton(onClick = { showHistory = false }) { Text("Close") } },
         )
-        openText?.let { (titleStr, content) ->
+        openText?.let { (titleStr, content, entry) ->
+            // A MERGE can be reviewed again: it lists both tips as parents,
+            // so the whole screen — both sides, the base, every hunk — is
+            // rebuilt from the record, and a new ruling saves on top.
+            val isMerge = com.eumeter.app.domain.sync.VersionGraph
+                .parentsOf(entry.basedOnUids).size >= 2
             AlertDialog(
                 onDismissRequest = { openText = null },
                 title            = { Text(titleStr, style = MaterialTheme.typography.titleSmall) },
                 text             = {
                     // COPYABLE — every version is the person's own text.
-                    androidx.compose.foundation.text.selection.SelectionContainer {
+                    SelectionContainer {
                         Column(Modifier.verticalScroll(rememberScrollState())) {
                             Text(
                                 text  = content.ifBlank { "(empty)" },
@@ -766,10 +738,17 @@ fun NoteEditorScreen(
                 // RESTORE: this version becomes the text again, saved as a
                 // new version on top (history is never rewritten).
                 confirmButton    = {
-                    TextButton(
-                        enabled = content.isNotBlank(),
-                        onClick = { viewModel.restoreVersion(content); openText = null; showHistory = false },
-                    ) { Text("Restore this version") }
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (isMerge) {
+                            TextButton(onClick = {
+                                viewModel.reopenReview(entry); openText = null; showHistory = false
+                            }) { Text("Re-review merge") }
+                        }
+                        TextButton(
+                            enabled = content.isNotBlank(),
+                            onClick = { viewModel.restoreVersion(content); openText = null; showHistory = false },
+                        ) { Text("Restore this version") }
+                    }
                 },
                 dismissButton    = { TextButton(onClick = { openText = null }) { Text("Close") } },
             )
@@ -828,11 +807,31 @@ private object NoteFoldPrefs {
     }
 }
 
+/** Where the caret (and the scroll) last stood in a note, on THIS device —
+ *  the desktop's Prefs.noteCaret, as SharedPreferences. Null = never opened
+ *  here, so the editor opens at the end. Device-local like the folds: where
+ *  you were reading is a view, never synced. Keyed like the folds
+ *  (metricId:page). */
+private object NoteCaretPrefs {
+    private fun prefs(context: android.content.Context) =
+        context.getSharedPreferences("note_carets", android.content.Context.MODE_PRIVATE)
+    fun load(context: android.content.Context, key: String): Pair<Int, Int>? {
+        val raw = prefs(context).getString(key, null) ?: return null
+        val parts = raw.split(':')
+        val caret = parts.getOrNull(0)?.toIntOrNull() ?: return null
+        val scroll = parts.getOrNull(1)?.toIntOrNull() ?: 0
+        return caret to scroll
+    }
+    fun save(context: android.content.Context, key: String, caret: Int, scroll: Int) {
+        prefs(context).edit().putString(key, "$caret:$scroll").apply()
+    }
+}
+
 @Composable
 private fun NoteLiveEditor(
     content: String,
     pageKey: Int,
-    /** Identity for this device's fold state: the note's uid and page. */
+    /** Identity for this device's fold state (and caret): the note's uid and page. */
     foldKey: String,
     showSource: Boolean,
     onContentChange: (String) -> Unit,
@@ -847,12 +846,29 @@ private fun NoteLiveEditor(
     // Resync ONLY on genuinely external content changes (the async initial
     // load, mainly). Our own edits round-trip through the VM and arrive equal
     // to what we already hold, so typing is never clobbered.
+    // KEEPS THE CARET (the desktop's setDoc rule). Rebuilding the field
+    // from a bare string threw the selection away, which the text field
+    // renders as caret-to-the-end: an auto-merge, a reload after sync, or
+    // the round-trip after this editor's own save yanked the cursor to
+    // the bottom mid-sentence (Jim, 2026-09-21). The text may be
+    // replaced wholesale; the place in it survives, clamped to the new
+    // length. Undo history is kept too: what stood before the reload is
+    // recorded as a step, so undo can bring it back — the same thing the
+    // desktop does before it merges. (A blank editor filling on first
+    // load records nothing; there is nothing to go back to.)
     var lastSeenContent by remember(pageKey) { mutableStateOf(content) }
     if (content != lastSeenContent) {
         lastSeenContent = content
         if (content != fieldValue.text) {
-            fieldValue = TextFieldValue(content, TextRange(content.length))
-            history.clear()
+            if (fieldValue.text.isNotEmpty()) history.recordEdit(fieldValue)
+            val keep = fieldValue.selection
+            fieldValue = TextFieldValue(
+                content,
+                TextRange(
+                    keep.start.coerceIn(0, content.length),
+                    keep.end.coerceIn(0, content.length),
+                ),
+            )
         }
     }
 
@@ -967,16 +983,26 @@ private fun NoteLiveEditor(
     }
     fun lineIndexOf(fold: com.eumeter.ui.note.FoldHit): Int =
         fieldValue.text.take(fold.origLineStart.coerceIn(0, fieldValue.text.length)).count { it == '\n' }
-    // Opening a note (or switching pages) starts writing immediately: cursor
-    // at the end of the existing text, keyboard up, and the end of the
-    // document scrolled into view above the keyboard.
+    // Opening a note (or switching pages) starts writing immediately:
+    // keyboard up, and the cursor WHERE YOU LEFT OFF (the desktop's rule).
+    // A note opened fresh on this device lands at the end, the usual place
+    // to continue; one opened here before lands where the caret last
+    // stood, scrolled to where you were reading — clamped to the text as
+    // it is now, so a shorter note lands at the closest place that still
+    // exists, and a blank one at its start (which is its end). Remembered
+    // per note and page, on this device only (a caret is a view, like a
+    // fold — never synced).
     var openedThisPage by remember(pageKey) { mutableStateOf(false) }
     var openPinActive  by remember(pageKey) { mutableStateOf(false) }
     val imeNowVisible  by rememberUpdatedState(WindowInsets.isImeVisible)
+    var rememberedScroll by remember(pageKey) { mutableStateOf<Int?>(null) }
     LaunchedEffect(contentLoaded, pageKey) {
         if (!contentLoaded || openedThisPage) return@LaunchedEffect
         openedThisPage = true
-        fieldValue = fieldValue.copy(selection = TextRange(fieldValue.text.length))
+        val remembered = NoteCaretPrefs.load(foldContext, foldKey)
+        rememberedScroll = remembered?.second
+        val caret = remembered?.first?.coerceIn(0, fieldValue.text.length) ?: fieldValue.text.length
+        fieldValue = fieldValue.copy(selection = TextRange(caret))
         focusRequester.requestFocus()
         keyboard?.show()
         if (fieldValue.text.isNotEmpty()) {
@@ -1005,40 +1031,85 @@ private fun NoteLiveEditor(
                 // field's height can exceed its text, so scrolling to the
                 // bottom overshot into blank space with the cursor stranded
                 // at the top of the viewport. Same math as the typing
-                // follower below.
-                val pinTarget = layoutResult?.let { layout ->
-                    val offset = fieldValue.selection.end
-                        .coerceIn(0, layout.layoutInput.text.length)
-                    runCatching { layout.getCursorRect(offset).bottom }.getOrNull()?.let { cursorBottom ->
-                        with(editorDensity) {
-                            (cursorBottom + 12.dp.toPx() + 48.dp.toPx() - editorViewportPx).toInt()
-                        }
+                // follower below. A remembered scroll is honoured as long
+                // as the caret stays on screen; the caret wins otherwise.
+                val cursor = layoutResult?.let { layout ->
+                    val offset = runCatching {
+                        renderedRef.value?.mapping?.originalToTransformed(fieldValue.selection.end)
+                    }.getOrNull() ?: fieldValue.selection.end
+                    runCatching { layout.getCursorRect(offset.coerceIn(0, layout.layoutInput.text.length)) }.getOrNull()
+                }
+                val pinTarget = cursor?.let { rect ->
+                    with(editorDensity) {
+                        (rect.bottom + 12.dp.toPx() + 48.dp.toPx() - editorViewportPx).toInt()
                     }
                 } ?: scrollState.maxValue
-                scrollState.scrollTo(pinTarget.coerceIn(0, scrollState.maxValue))
+                val cursorTopMax = cursor?.let { rect ->
+                    with(editorDensity) { (rect.top + 12.dp.toPx() - 48.dp.toPx()).toInt() }
+                } ?: Int.MAX_VALUE
+                val target = (rememberedScroll ?: pinTarget).coerceAtLeast(pinTarget).coerceAtMost(cursorTopMax)
+                scrollState.scrollTo(target.coerceIn(0, scrollState.maxValue))
             }
             openPinActive = false
         }
     }
+    // Remember where the caret and the page are, a beat after they settle
+    // (the desktop's 400 ms) — and on the way out, whatever stood last —
+    // so the next open of this note lands here. Nothing is written before
+    // the restore above has run: a save fired off the placeholder value
+    // would overwrite the remembered place with 0.
+    LaunchedEffect(fieldValue.selection, scrollState.value) {
+        if (!openedThisPage || openPinActive) return@LaunchedEffect
+        kotlinx.coroutines.delay(400)
+        NoteCaretPrefs.save(foldContext, foldKey, fieldValue.selection.end, scrollState.value)
+    }
+    DisposableEffect(foldKey) {
+        onDispose {
+            if (openedThisPage) {
+                NoteCaretPrefs.save(foldContext, foldKey, fieldValue.selection.end, scrollState.value)
+            }
+        }
+    }
 
-    // Cursor follower: as typing pushes the cursor toward the keyboard, ease
-    // the scroll down line by line so the caret always stays comfortably above
-    // it. Only ever scrolls DOWN in small animated steps — never fights a
-    // manual scroll up to re-read, and stays out of the open-time pin's way.
-    LaunchedEffect(fieldValue.selection, fieldValue.text, layoutResult, imeNowVisible) {
-        if (openPinActive || !imeNowVisible || editorViewportPx <= 0) return@LaunchedEffect
+    // Cursor follower: WHAT YOU ARE TYPING IS ALWAYS ON SCREEN, in both
+    // directions (the desktop's rule). As typing pushes the caret toward
+    // the keyboard the page eases down; a caret that moved ABOVE the
+    // viewport (undo, a tap on a fold arrow, arrowing up, a restored
+    // place) brings the page back up with the same margin — it used to
+    // scroll down only, and typing at the top of a scrolled note wrote
+    // into a line you could not see (Jim, 2026-09-21). Keyed on the
+    // selection and text ONLY — never on the layout or the scroll — so a
+    // manual scroll to re-read is never fought; the layout for a fresh
+    // edit lands a frame later, so it waits two frames before looking.
+    LaunchedEffect(fieldValue.selection, fieldValue.text, imeNowVisible) {
+        if (openPinActive || !imeNowVisible) return@LaunchedEffect
+        withFrameMillis { }
+        withFrameMillis { }
+        if (openPinActive || editorViewportPx <= 0) return@LaunchedEffect
         val layout = layoutResult ?: return@LaunchedEffect
-        val offset = fieldValue.selection.end.coerceIn(0, layout.layoutInput.text.length)
-        val cursorBottom = runCatching { layout.getCursorRect(offset).bottom }.getOrNull() ?: return@LaunchedEffect
+        // The layout is of the RENDERED text; the selection is an original
+        // offset. Map through the transformation, or the caret is looked
+        // up in the wrong string.
+        val offset = (runCatching {
+            renderedRef.value?.mapping?.originalToTransformed(fieldValue.selection.end)
+        }.getOrNull() ?: fieldValue.selection.end).coerceIn(0, layout.layoutInput.text.length)
+        val rect = runCatching { layout.getCursorRect(offset) }.getOrNull() ?: return@LaunchedEffect
         with(editorDensity) {
             val fieldTopPad = 12.dp.toPx()               // the field's vertical padding
             val cushion     = 48.dp.toPx()               // ~1½ lines of breathing room
-            val target = (cursorBottom + fieldTopPad + cushion - editorViewportPx).toInt()
-            if (target > scrollState.value) {
-                scrollState.animateScrollTo(
-                    target.coerceAtMost(scrollState.maxValue),
-                    androidx.compose.animation.core.tween(220),
-                )
+            val bottom = rect.bottom + fieldTopPad
+            val top    = rect.top + fieldTopPad
+            when {
+                bottom + cushion > scrollState.value + editorViewportPx ->
+                    scrollState.animateScrollTo(
+                        (bottom + cushion - editorViewportPx).toInt().coerceIn(0, scrollState.maxValue),
+                        androidx.compose.animation.core.tween(220),
+                    )
+                top - cushion < scrollState.value ->
+                    scrollState.animateScrollTo(
+                        (top - cushion).toInt().coerceIn(0, scrollState.maxValue),
+                        androidx.compose.animation.core.tween(220),
+                    )
             }
         }
     }
@@ -1235,37 +1306,41 @@ private fun NoteLiveEditor(
             Spacer(Modifier.weight(1f))
             // Standard undo/redo over the edit history (typing coalesces into
             // pause-sized steps; toolbar ops and checkbox taps are steps too).
-            IconButton(
-                enabled = history.canUndo,
-                onClick = {
-                    history.undo(fieldValue)?.let {
-                        fieldValue = it
-                        onContentChange(it.text)
-                    }
-                },
-            ) {
-                Icon(
-                    imageVector        = Icons.AutoMirrored.Outlined.Undo,
-                    contentDescription = "Undo",
-                    tint               = MaterialTheme.colorScheme.onSurfaceVariant
-                        .copy(alpha = if (history.canUndo) 1f else 0.35f),
-                )
+            LabelTooltip("Undo") {
+                IconButton(
+                    enabled = history.canUndo,
+                    onClick = {
+                        history.undo(fieldValue)?.let {
+                            fieldValue = it
+                            onContentChange(it.text)
+                        }
+                    },
+                ) {
+                    Icon(
+                        imageVector        = Icons.AutoMirrored.Outlined.Undo,
+                        contentDescription = "Undo",
+                        tint               = MaterialTheme.colorScheme.onSurfaceVariant
+                            .copy(alpha = if (history.canUndo) 1f else 0.35f),
+                    )
+                }
             }
-            IconButton(
-                enabled = history.canRedo,
-                onClick = {
-                    history.redo(fieldValue)?.let {
-                        fieldValue = it
-                        onContentChange(it.text)
-                    }
-                },
-            ) {
-                Icon(
-                    imageVector        = Icons.AutoMirrored.Outlined.Redo,
-                    contentDescription = "Redo",
-                    tint               = MaterialTheme.colorScheme.onSurfaceVariant
-                        .copy(alpha = if (history.canRedo) 1f else 0.35f),
-                )
+            LabelTooltip("Redo") {
+                IconButton(
+                    enabled = history.canRedo,
+                    onClick = {
+                        history.redo(fieldValue)?.let {
+                            fieldValue = it
+                            onContentChange(it.text)
+                        }
+                    },
+                ) {
+                    Icon(
+                        imageVector        = Icons.AutoMirrored.Outlined.Redo,
+                        contentDescription = "Redo",
+                        tint               = MaterialTheme.colorScheme.onSurfaceVariant
+                            .copy(alpha = if (history.canRedo) 1f else 0.35f),
+                    )
+                }
             }
         }
     }
@@ -1287,25 +1362,86 @@ private fun CompactIconButton(
     androidx.compose.runtime.CompositionLocalProvider(
         androidx.compose.material3.LocalMinimumInteractiveComponentSize provides androidx.compose.ui.unit.Dp.Unspecified,
     ) {
-        IconButton(onClick = onClick, modifier = Modifier.size(36.dp)) {
-            Icon(
-                imageVector        = icon,
-                contentDescription = label,
-                tint               = tint,
-                modifier           = Modifier.size(20.dp),
-            )
+        // Long press names the icon (LabelTooltip) — the same label a
+        // screen reader gets, shown to everyone else on request.
+        LabelTooltip(label) {
+            IconButton(onClick = onClick, modifier = Modifier.size(36.dp)) {
+                Icon(
+                    imageVector        = icon,
+                    contentDescription = label,
+                    tint               = tint,
+                    modifier           = Modifier.size(20.dp),
+                )
+            }
         }
     }
 }
 
 @Composable
 private fun ToolbarButton(icon: ImageVector, label: String, onClick: () -> Unit) {
-    IconButton(onClick = onClick) {
-        Icon(
-            imageVector        = icon,
-            contentDescription = label,
-            tint               = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+    LabelTooltip(label) {
+        IconButton(onClick = onClick) {
+            Icon(
+                imageVector        = icon,
+                contentDescription = label,
+                tint               = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/**
+ * THE STAND-DOWN NOTICE, laid OVER an editor rather than in place of it.
+ * A big ingest is rewriting the record (IngestBusy); the editor underneath
+ * stays composed — caret, scroll, undo history, all of it — while this
+ * takes the touches (a Surface blocks them) and the keyboard, so no edit
+ * can be made that the arriving rows would overwrite. Neutral wording: it
+ * is a large sync being applied, whatever produced it — it was blamed on
+ * "another device" while one device was in use for hours (2026-09-21).
+ * The whole notice is copyable, like every other shown text.
+ */
+@Composable
+internal fun IngestStandDown(body: String, onBack: () -> Unit) {
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(Unit) {
+        runCatching { focusManager.clearFocus(force = true) }
+        keyboard?.hide()
+    }
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(24.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            androidx.compose.material3.CircularProgressIndicator()
+            Spacer(Modifier.height(16.dp))
+            SelectionContainer {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        "Applying a large sync…",
+                        style = MaterialTheme.typography.titleMedium,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        body,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    )
+                }
+            }
+            Spacer(Modifier.height(20.dp))
+            TextButton(onClick = onBack) { Text("Back") }
+        }
     }
 }
 

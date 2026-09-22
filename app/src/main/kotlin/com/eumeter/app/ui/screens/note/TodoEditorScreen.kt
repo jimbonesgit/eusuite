@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -386,38 +387,6 @@ fun TodoEditorScreen(
     val ingestBusy by viewModel.ingestBusy.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
 
-    // Stand down while the record is being rewritten — a tick taken now can
-    // be overwritten by the version landing (see IngestBusy, 2026-09-10).
-    if (ingestBusy) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(24.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            androidx.compose.material3.CircularProgressIndicator()
-            Spacer(Modifier.height(16.dp))
-            Text(
-                "Catching up on a big change from another device",
-                style = MaterialTheme.typography.titleMedium,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "Your list opens again the moment it lands. Nothing is lost.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            )
-            Spacer(Modifier.height(20.dp))
-            TextButton(onClick = onBack) { Text("Back") }
-        }
-        return
-    }
-
     val rows = parseTodoRows(lines)
 
     var newTask      by remember { mutableStateOf("") }
@@ -451,6 +420,10 @@ fun TodoEditorScreen(
         }
     }
 
+    // The stand-down notice is an OVERLAY (IngestStandDown), not an early
+    // return: returning rebuilt the list afterwards with its scroll and
+    // half-typed task gone. The list stays composed underneath.
+    Box(Modifier.fillMaxSize()) {
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Column(
             modifier = Modifier
@@ -758,12 +731,22 @@ fun TodoEditorScreen(
             Spacer(Modifier.height(96.dp))
         }
     }
+    // Stand down while the record is being rewritten — a tick taken now can
+    // be overwritten by the version landing (see IngestBusy, 2026-09-10).
+    if (ingestBusy) {
+        IngestStandDown(
+            body = "Your list opens again the moment it lands. Nothing is lost.",
+            onBack = onBack,
+        )
+    }
+    } // end Box
 
     // ── History: completions chronologically (when each task was checked
     // off), plus every saved version of the list.
     if (showHistory) {
         val history by viewModel.history.collectAsStateWithLifecycle()
-        var showCompleted by remember { mutableStateOf(true) }
+        // ALL EDITS FIRST, as in the note editor's history (2026-09-21).
+        var showCompleted by remember { mutableStateOf(false) }
         var openVersion by remember { mutableStateOf<MetricEntry?>(null) }
         AlertDialog(
             onDismissRequest = { showHistory = false },
@@ -785,28 +768,33 @@ fun TodoEditorScreen(
                     Spacer(Modifier.height(6.dp))
                     val h = history
                     when {
-                        h == null -> Text("Loading…", style = MaterialTheme.typography.bodySmall)
+                        h == null -> SelectionContainer { Text("Loading…", style = MaterialTheme.typography.bodySmall) }
                         showCompleted -> {
                             if (h.completions.isEmpty()) {
-                                Text(
-                                    text  = "Nothing completed yet — checked-off tasks land here with their moment.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                                SelectionContainer {
+                                    Text(
+                                        text  = "Nothing completed yet — checked-off tasks land here with their moment.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
                             LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
                                 items(h.completions, key = { "${it.timestamp}·${it.label}" }) { c ->
-                                    Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
-                                        Text(
-                                            text  = c.label,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                        )
-                                        Text(
-                                            text  = formatAtRecordedOffset(c.timestamp, c.tzOffsetMin),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
+                                    // COPYABLE — every shown text is.
+                                    SelectionContainer {
+                                        Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                                            Text(
+                                                text  = c.label,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                            Text(
+                                                text  = formatAtRecordedOffset(c.timestamp, c.tzOffsetMin),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
                                     }
                                     HorizontalDivider(
                                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
@@ -823,19 +811,24 @@ fun TodoEditorScreen(
                                             .clickable { openVersion = v }
                                             .padding(vertical = 5.dp),
                                     ) {
-                                        Text(
-                                            text  = formatAtRecordedOffset(v.timestamp, v.tzOffsetMin),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                        )
-                                        Text(
-                                            text     = v.valueText?.lineSequence()
-                                                ?.firstOrNull { it.isNotBlank() } ?: "(empty)",
-                                            style    = MaterialTheme.typography.bodySmall,
-                                            color    = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
+                                        // COPYABLE (long press); a tap still opens.
+                                        SelectionContainer {
+                                            Column {
+                                                Text(
+                                                    text  = formatAtRecordedOffset(v.timestamp, v.tzOffsetMin),
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                )
+                                                Text(
+                                                    text     = v.valueText?.lineSequence()
+                                                        ?.firstOrNull { it.isNotBlank() } ?: "(empty)",
+                                                    style    = MaterialTheme.typography.bodySmall,
+                                                    color    = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
                                     }
                                     HorizontalDivider(
                                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
@@ -858,11 +851,14 @@ fun TodoEditorScreen(
                     )
                 },
                 text             = {
-                    Column(Modifier.verticalScroll(rememberScrollState())) {
-                        Text(
-                            text  = v.valueText.orEmpty().ifBlank { "(empty)" },
-                            style = MaterialTheme.typography.bodySmall,
-                        )
+                    // COPYABLE — every version is the person's own text.
+                    SelectionContainer {
+                        Column(Modifier.verticalScroll(rememberScrollState())) {
+                            Text(
+                                text  = v.valueText.orEmpty().ifBlank { "(empty)" },
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
                     }
                 },
                 confirmButton    = { TextButton(onClick = { openVersion = null }) { Text("Close") } },

@@ -5,6 +5,10 @@ import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.MetricEntry
 import com.eumeter.app.domain.periodAnchorMs
 import com.eumeter.app.domain.repository.MetricRepository
+import com.eumeter.app.domain.sync.SyncStamp
+import com.eumeter.ui.time.isAutomaticResetUid
+import com.eumeter.ui.time.wallClockMs
+import com.eumeter.ui.time.wallClockPeriodOf
 import kotlinx.coroutines.flow.first
 import org.json.JSONObject
 import javax.inject.Inject
@@ -86,7 +90,12 @@ class ResetMetricsUseCase @Inject constructor(
                 continue
             }
 
-            val metricEntries  = byMetric[metric.id] ?: emptyList()
+            val fixedAnchor = if (effectiveResetMode(cfg, metric.inputType) == "fixed")
+                cfg.optString("periodResetAnchor", "04:00") else null
+            val retired = if (fixedAnchor != null)
+                retireSpuriousResets(metric, fixedAnchor, metricUids[metric.id], byMetric[metric.id].orEmpty())
+            else emptySet()
+            val metricEntries  = byMetric[metric.id].orEmpty().filterNot { it.id in retired }
             val lastUserEntry  = metricEntries
                 .filter { !it.isSummary && !it.isReset }
                 .maxByOrNull { it.timestamp }
@@ -116,6 +125,11 @@ class ResetMetricsUseCase @Inject constructor(
             // an entry actually LOGGED in the flow of time arms the
             // boundary; the next live entry resumes normal resets.
             if (lastUserEntry.isBackfill && lastUserEntry.timestamp < resetTs) continue
+            // ...and by WALL CLOCK for a fixed anchor: a backfill logged at
+            // 09:00 under another zone's clock is in today's period even if
+            // the boundary's instant, recomputed here, sits after it.
+            if (fixedAnchor != null && lastUserEntry.isBackfill &&
+                wallClockMs(lastUserEntry.timestamp, lastUserEntry.tzOffsetMin) < resetTs) continue
 
             // ...and the same check by IDENTITY, which is what catches the
             // cross-device case the timestamp test cannot see.
@@ -165,6 +179,9 @@ class ResetMetricsUseCase @Inject constructor(
                     metricId  = metric.id,
                     timestamp = resetTs,
                     uid       = resetUid,
+                    // The zone AT THE BOUNDARY, matching the identity above,
+                    // so the row's own wall clock reads as the anchor time.
+                    tzOffsetMin = boundaryOffsetMin,
                     // Reset value: read from config if the user has set one; otherwise
                     // use the type default (false for BOOLEAN, null for all other types).
                     valueBool    = if (metric.inputType == Metric.InputType.BOOLEAN)
@@ -205,6 +222,52 @@ class ResetMetricsUseCase @Inject constructor(
         }
 
         cleanupTodos(metrics, byMetric, now)
+    }
+
+    /**
+     * Withdraw automatic boundaries that SEPARATE NOTHING.
+     *
+     * A reset row for a period must come after the previous period's last
+     * entry. When the user entry immediately before it (by instant) already
+     * belongs to the very period the row opens — same metric, same
+     * wall-clock day, so the same derived identity — the row is a boundary
+     * conjured by a clock that was set back after the morning's entries (the
+     * instant test this code used before the wall-clock rule). It hides a
+     * true switch as off, breaks sub-period counts, and once synced does so
+     * on every device. Every device computes the same verdict from the same
+     * recorded offsets, so the tombstone converges rather than ping-pongs.
+     *
+     * A to-do list's carry-over row (written at boundary + 1 with the ticked
+     * tasks dropped) goes with its boundary; the full list is still the
+     * newest real entry before it.
+     */
+    private suspend fun retireSpuriousResets(
+        metric : Metric,
+        anchor : String,
+        metricUid: String?,
+        entries: List<MetricEntry>,
+    ): Set<Long> {
+        val uid = metricUid?.takeIf { it.isNotBlank() } ?: return emptySet()
+        val users = entries.filter { !it.isReset && !it.isSummary }.sortedBy { it.timestamp }
+        if (users.isEmpty()) return emptySet()
+        val retired = mutableSetOf<Long>()
+        for (r in entries) {
+            if (!r.isReset || !isAutomaticResetUid(r.uid)) continue
+            val before = users.lastOrNull { it.timestamp < r.timestamp } ?: continue
+            val periodOfBefore = wallClockPeriodOf(anchor, before.timestamp, before.tzOffsetMin)
+            val uidForThatPeriod = SyncStamp.resetUid(
+                uid, periodOfBefore, com.eumeter.app.domain.currentTzOffsetMin(periodOfBefore),
+            )
+            if (r.uid != uidForThatPeriod) continue
+            runCatching { metricRepository.deleteEntry(r) }.onSuccess { retired += r.id }
+            if (metric.inputType == Metric.InputType.TODO) {
+                users.firstOrNull { it.timestamp == r.timestamp + 1 && !isAutomaticResetUid(it.uid) }
+                    ?.let { carried ->
+                        runCatching { metricRepository.deleteEntry(carried) }.onSuccess { retired += carried.id }
+                    }
+            }
+        }
+        return retired
     }
 
     /**
@@ -310,8 +373,14 @@ class ResetMetricsUseCase @Inject constructor(
         // Otherwise only "fixed" reaches here — rolling is excluded before this point.
         val anchor       = cfg.optString("periodResetAnchor", "04:00")
         val latestAnchor = periodAnchorMs(anchor, now)
-        // Only reset if the last user entry predates the current period start.
-        return if (lastUserEntry.timestamp < latestAnchor) latestAnchor else null
+        // Only reset if the last user entry predates the current period start
+        // — BY WALL CLOCK (see PeriodStart). The entry was logged under the
+        // clock of wherever the person was; "04:00" is a time on that clock.
+        // Comparing instants instead is what made a phone set six hours back
+        // after a morning of logging decide the morning was yesterday, write
+        // a boundary after it, and show every switch off.
+        val lastClock = wallClockMs(lastUserEntry.timestamp, lastUserEntry.tzOffsetMin)
+        return if (lastClock < latestAnchor) latestAnchor else null
     }
 
     private fun safeCfg(config: String?): JSONObject =

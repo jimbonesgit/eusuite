@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -25,6 +26,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -71,7 +74,13 @@ enum class DrawerSort(val label: String) {
     }
 }
 
-/** Drawers first (the spec), then the chosen attribute, name as the tie-break. */
+/**
+ * Drawers first (the spec), then the chosen attribute, name as the tie-break.
+ * Sorting BY KIND is the one exception: there the kind order itself is the
+ * whole point (cabinet, drawer, note, panel, file), so the folders-first
+ * pin steps aside and flipping the direction really does put notes above
+ * drawers — pinned, the arrow changed nothing anyone could see.
+ */
 fun sortDrawerItems(items: List<DrawerListItem>, sort: DrawerSort, ascending: Boolean): List<DrawerListItem> {
     val kindOrder = listOf(
         DrawerListItem.Kind.CABINET, DrawerListItem.Kind.DRAWER, DrawerListItem.Kind.NOTE,
@@ -86,8 +95,11 @@ fun sortDrawerItems(items: List<DrawerListItem>, sort: DrawerSort, ascending: Bo
         DrawerSort.SIZE     -> compareBy { sizeKey(it) }
     }
     val directed = if (ascending) attribute else attribute.reversed()
+    val foldersFirst: Comparator<DrawerListItem> =
+        if (sort == DrawerSort.KIND) Comparator { _, _ -> 0 }
+        else compareBy { if (it.isFolder) 0 else 1 }
     return items.sortedWith(
-        compareBy<DrawerListItem> { if (it.isFolder) 0 else 1 }
+        foldersFirst
             .then(directed)
             .thenBy { it.name.lowercase() },
     )
@@ -154,6 +166,7 @@ fun DrawerListView(
                     expanded = menuFor == item.key,
                     actions = actionsFor?.invoke(item).orEmpty(),
                     onDismiss = { menuFor = null },
+                    copyText = item.name,
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -175,18 +188,19 @@ fun DrawerListView(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.width(12.dp))
+                    // COPYABLE — the name is the person's own. A row with a
+                    // menu copies from it ("Copy name": its long-press is
+                    // taken); a row without one selects in place, and a tap
+                    // still opens it (the sticky-note card's arrangement).
+                    Copyable(enabled = actionsFor == null, modifier = Modifier.weight(1f)) {
                     if (wide) {
                         Text(
                             item.name, style = MaterialTheme.typography.bodyLarge,
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.fillMaxWidth(),
                         )
-                        Cell(item.detail, KIND_W)
-                        Cell(formatListDate(item.modifiedAt), DATE_W)
-                        Cell(formatListDate(item.openedAt), DATE_W)
-                        Cell(sizeText(item), SIZE_W, alignEnd = true)
                     } else {
-                        Column(Modifier.weight(1f)) {
+                        Column(Modifier.fillMaxWidth()) {
                             Text(item.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
                                 text = listOfNotNull(
@@ -201,6 +215,13 @@ fun DrawerListView(
                             )
                         }
                     }
+                    }
+                    if (wide) {
+                        Cell(item.detail, KIND_W)
+                        Cell(formatListDate(item.modifiedAt), DATE_W)
+                        Cell(formatListDate(item.openedAt), DATE_W)
+                        Cell(sizeText(item), SIZE_W, alignEnd = true)
+                    }
                 }
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
@@ -209,10 +230,15 @@ fun DrawerListView(
     }
 }
 
-/** The row's menu, anchored at the row's start — the same DropdownMenu on both platforms. */
+/**
+ * The row's menu, anchored at the row's start — the same DropdownMenu on
+ * both platforms. [copyText] adds "Copy name" last: the row's long-press
+ * belongs to this menu, so copying its text lives here too.
+ */
 @Composable
-internal fun RowMenu(expanded: Boolean, actions: List<RowAction>, onDismiss: () -> Unit) {
+internal fun RowMenu(expanded: Boolean, actions: List<RowAction>, onDismiss: () -> Unit, copyText: String? = null) {
     if (actions.isEmpty()) return
+    val clipboard = LocalClipboardManager.current
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         actions.forEach { a ->
             DropdownMenuItem(
@@ -225,7 +251,25 @@ internal fun RowMenu(expanded: Boolean, actions: List<RowAction>, onDismiss: () 
                 onClick = { onDismiss(); a.onPick() },
             )
         }
+        if (copyText != null) {
+            DropdownMenuItem(
+                text = { Text("Copy name") },
+                onClick = { onDismiss(); clipboard.setText(AnnotatedString(copyText)) },
+            )
+        }
     }
+}
+
+/**
+ * Selectable text inside a tappable row (COPYABLE, Jim): the selection
+ * container sits INSIDE the clickable, so a tap still opens the row and a
+ * long-press (touch) or drag (mouse) selects the words. Off when the row's
+ * long-press already means something — then the menu carries "Copy name".
+ */
+@Composable
+internal fun Copyable(enabled: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    if (enabled) SelectionContainer(modifier) { content() }
+    else Box(modifier) { content() }
 }
 
 private val KIND_W = 76.dp

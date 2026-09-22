@@ -563,8 +563,7 @@ fun HomeScreen(
                     )
                     Spacer(Modifier.width(10.dp))
                     Text(
-                        "Catching up on a big change from another device — " +
-                            "recording is paused until it lands.",
+                        "Applying a large sync — recording is paused until it lands.",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                     )
@@ -5052,12 +5051,17 @@ private fun RoomSettingsDialog(
                     selectedHex = colorHex.ifBlank { null },
                     onSelectHex = { hex -> colorHex = hex ?: "" },
                 )
-                // LAYOUT FROM ANOTHER PARTICIPANT: a shared room can have
-                // many people in it, so there is no "the" layout — each
-                // arrangement is named by whoever made it and adopted only
-                // on request. Taking one is a one-time copy: from then on
-                // yours and theirs drift apart freely, which is a perfectly
-                // good way to use the same shared data differently.
+                // HOW THIS ROOM IS ARRANGED. With the room's follow switch
+                // ON (the default, below) nothing is asked of anyone: the
+                // newest arrangement from ANY participant is carried to
+                // every device automatically, in both directions
+                // (RoomLayoutUseCase.followNewest) — so this section only
+                // SAYS so, and names the newest one when it is known. OFF,
+                // arrangements are personal copies: a shared room can have
+                // MANY people in it, so there is no "the" layout — each is
+                // named by whoever made it and taken only on request, a
+                // one-time copy after which they drift apart freely.
+                // Strings identical to the desktop's RoomSettingsDialog.
                 if (isShared && onAdoptLayout != null) {
                     LaunchedEffect(room.id) { onLoadLayouts?.invoke() }
                     Text(
@@ -5065,19 +5069,32 @@ private fun RoomSettingsDialog(
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (layoutOffers.isEmpty()) {
+                    if (followLayout) {
+                        val newest = layoutOffers.firstOrNull()
                         Text(
-                            text  = "Only your own arrangement so far. When someone " +
-                                "else in this room syncs theirs, you can take a copy " +
+                            text  = "This room's arrangement and colours follow the newest " +
+                                "change from anyone in it." +
+                                (newest?.let { o ->
+                                    "\nNewest arrangement: ${o.by ?: "another participant"} · " +
+                                        java.text.SimpleDateFormat("MMM d, HH:mm", java.util.Locale.getDefault())
+                                            .format(java.util.Date(o.updatedAt))
+                                } ?: ""),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else if (layoutOffers.isEmpty()) {
+                        Text(
+                            text  = "Only your own arrangement so far. When another " +
+                                "participant syncs theirs, you can take a copy " +
                                 "of it from here.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     } else {
                         Text(
-                            text  = "Take a copy of someone else's arrangement of this " +
+                            text  = "Take a copy of another participant's arrangement of this " +
                                 "room. Yours is replaced; nothing recorded changes, and " +
-                                "the two drift apart from then on.",
+                                "arrangements drift apart from then on.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -5093,10 +5110,10 @@ private fun RoomSettingsDialog(
                                     if (confirm) {
                                         "Tap again — replaces your arrangement of this room"
                                     } else if (offer.isOwnDevice) {
-                                        "Match your ${offer.by ?: "other device"} " +
-                                            "(${offer.panelCount} panels)"
+                                        (offer.by?.let { "Match your $it" } ?: "Match the newest arrangement") +
+                                            " (${offer.panelCount} panels)"
                                     } else {
-                                        "Use ${offer.by ?: "someone else"}'s arrangement " +
+                                        "Use ${offer.by ?: "another participant"}'s arrangement " +
                                             "(${offer.panelCount} panels)"
                                     },
                                     style = MaterialTheme.typography.labelMedium,
@@ -5147,7 +5164,7 @@ private fun RoomSettingsDialog(
                             text  = if (followLayout)
                                         "Layout and colours follow the newest change from anyone in this room, on any device — the room looks the same wherever the change came from."
                                     else
-                                        "Each device keeps its own arrangement of this room; copy one by hand from “Import a layout”.",
+                                        "Each device keeps its own arrangement of this room; take a copy by hand from “How this room is arranged” above.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                         )

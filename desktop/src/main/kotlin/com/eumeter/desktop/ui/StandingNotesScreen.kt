@@ -44,6 +44,9 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.input.TextFieldValue
 import com.eumeter.ui.note.NoteEditHistory
 import com.eumeter.ui.note.NoteFormattingToolbar
+import com.eumeter.ui.note.LabelTooltip
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -529,6 +532,7 @@ private fun StandingEditor(
                 PanelInputType.valueOf(metric.optString("inputType").uppercase())
             }.getOrDefault(PanelInputType.NOTE),
             timestamp = newest.timestampMs,
+            tzOffsetMin = if (newest.isNull("tzOffsetMin")) null else newest.optInt("tzOffsetMin"),
         )
     }
     val current: String = if (headIsCurrent) head?.strOrNull("valueText") ?: "" else ""
@@ -609,8 +613,10 @@ private fun StandingEditor(
     // Undo is per page, as on the phone (pageKey).
     val history = remember(metric.rowUid, selectedPage) { NoteEditHistory() }
     var showHistory by remember(metric.rowUid) { mutableStateOf(false) }
-    /** The other version being picked apart (its text, and who wrote it). */
-    var picking by remember(metric.rowUid) { mutableStateOf<Pair<String, String>?>(null) }
+    /** The other version being picked apart: its text, who wrote it, the
+     *  version both grew from (so a run is "added" or "removed", not just
+     *  "theirs"), and who wrote the text on screen. */
+    var picking by remember(metric.rowUid) { mutableStateOf<Picking?>(null) }
     var showSource by remember(metric.rowUid) { mutableStateOf(false) }
     var showSubmit by remember(metric.rowUid) { mutableStateOf(false) }
     var showAddPage by remember(metric.rowUid) { mutableStateOf(false) }
@@ -776,12 +782,8 @@ private fun StandingEditor(
     // differently are left for the user. Offered as one click rather than
     // applied silently — on desktop the text is right there in an editor
     // the user may be looking at.
-    val autoMerge: Pair<String, JSONObject>? = remember(versions.size, current) {
-        val currentUid = analysis.currentUid
-        val fork = buried.firstOrNull()
-        val forkUid = fork?.strOrNull("uid")
-        if (currentUid == null || fork == null || forkUid == null) return@remember null
-        val graph = versions.filter { it.strOrNull("uid") != null }.map { v ->
+    val graph = remember(versions) {
+        versions.filter { it.strOrNull("uid") != null }.map { v ->
             com.eumeter.app.domain.sync.VersionGraph.V(
                 uid = v.optString("uid"),
                 parents = com.eumeter.app.domain.sync.VersionGraph.parentsOf(v.strOrNull("basedOnUids")),
@@ -790,6 +792,20 @@ private fun StandingEditor(
                 syncStamp = v.optLong("updatedAt"),
             )
         }
+    }
+    /** The version [forkUid] and the current one both grew from — null for
+     *  history that predates parent tracking. */
+    fun baseTextFor(forkUid: String): String? {
+        val currentUid = analysis.currentUid ?: return null
+        val baseUid = com.eumeter.app.domain.sync.VersionGraph
+            .commonAncestor(graph, currentUid, forkUid) ?: return null
+        return versions.firstOrNull { it.strOrNull("uid") == baseUid }?.strOrNull("valueText") ?: ""
+    }
+    val autoMerge: Pair<String, JSONObject>? = remember(versions.size, current) {
+        val currentUid = analysis.currentUid
+        val fork = buried.firstOrNull()
+        val forkUid = fork?.strOrNull("uid")
+        if (currentUid == null || fork == null || forkUid == null) return@remember null
         // No shared ancestor = the empty document (two chain roots — both
         // wrote the note's first lines). See the phone's tryAutoMerge.
         val baseUid = com.eumeter.app.domain.sync.VersionGraph
@@ -987,8 +1003,20 @@ private fun StandingEditor(
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
+                    // WHAT it does, in words — "adds 3 lines and removes
+                    // 12" — not a bare "new version arrived".
+                    val offerSummary = remember(offer.uid, offer.theirs) {
+                        com.eumeter.app.domain.sync.TextPieces.describeTheirs(
+                            com.eumeter.app.domain.sync.TextPieces.summarize(
+                                com.eumeter.app.domain.sync.TextPieces.threeWay(
+                                    baseText, docNow(), offer.theirs,
+                                ),
+                            ),
+                        )
+                    }
                     Text(
-                        "Nothing you have typed can be lost either way.",
+                        "Against what you had saved, it $offerSummary. " +
+                            "Nothing you have typed can be lost either way.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 2.dp),
@@ -1019,7 +1047,11 @@ private fun StandingEditor(
                             // whether it is noticed before or after a save.
                             Button(onClick = {
                                 mergedInUids += offer.uid
-                                picking = offer.theirs to offer.who
+                                picking = Picking(
+                                    theirs = offer.theirs, theirWho = offer.who,
+                                    base = baseText, mineWho = "this device",
+                                    mineIsSelf = true, theirsIsSelf = offer.who == "this device",
+                                )
                                 mergeOffer = null
                             }) { Text("Combine…") }
                         }
@@ -1051,11 +1083,13 @@ private fun StandingEditor(
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
             ) {
-                Text(
-                    "Merged with $who's edits — both versions are in history.",
-                    style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier.padding(12.dp),
-                )
+                SelectionContainer {
+                    Text(
+                        "Merged with $who's edits — both versions are in history.",
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.padding(12.dp),
+                    )
+                }
             }
         }
         // Two readings of the same lines — a normal decision, not an error,
@@ -1068,8 +1102,21 @@ private fun StandingEditor(
         // note held hostage by questions about itself. Any single answer
         // here lists EVERY buried tip as a parent, so one click settles
         // them all; the count just says so honestly.
-        buried.take(1).forEach { fork ->
+        if (picking == null) buried.take(1).forEach { fork ->
             val forkText = fork.strOrNull("valueText") ?: ""
+            val forkUid = fork.optString("uid")
+            val forkBase = remember(forkUid, versions.size) { baseTextFor(forkUid) }
+            val mineWho = store.displayNameFor(head?.strOrNull("writerId"))
+            // WHAT THE OTHER VERSION DOES, in words. The old banner showed
+            // 240 characters of it — a reader could not tell whether it
+            // added a paragraph or deleted the note (2026-09-21).
+            val forkSummary = remember(forkUid, current, forkBase) {
+                if (forkBase == null) "" else com.eumeter.app.domain.sync.TextPieces.describeTheirs(
+                    com.eumeter.app.domain.sync.TextPieces.summarize(
+                        com.eumeter.app.domain.sync.TextPieces.threeWay(forkBase, current, forkText),
+                    ),
+                )
+            }
             Surface(
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                 shape = RoundedCornerShape(10.dp),
@@ -1078,15 +1125,18 @@ private fun StandingEditor(
                 Column(Modifier.padding(12.dp)) {
                     Text(
                         buildString {
-                            append("A second version of this note exists (")
+                            append("Two versions of this note. The one shown was written on ")
+                            append(mineWho)
+                            append("; another was written on ")
                             append(store.displayNameFor(fork.strOrNull("writerId")))
-                            append(", ")
+                            append(" at ")
                             append(formatAt(fork.timestampMs, fork.intOrNull("tzOffsetMin")))
-                            append(")")
+                            if (forkSummary.isNotBlank()) append(" — it $forkSummary")
                             if (buried.size > 1) {
                                 append(" — and ${buried.size - 1} more; one choice settles them all")
                             }
-                            append(". Your text below is safe either way.")
+                            append(". The parts that don't clash merge on their own; ")
+                            append("the rest is yours to pick. Both versions stay in history.")
                         },
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -1115,7 +1165,7 @@ private fun StandingEditor(
                         // button at all.
                         Button(onClick = {
                             resolveWith(docNow())
-                        }) { Text("Keep mine") }
+                        }) { Text("Keep $mineWho's") }
                         Button(onClick = {
                             history.recordEdit(field)
                             setDoc(forkText)
@@ -1127,7 +1177,12 @@ private fun StandingEditor(
                         // picker offers each side's lines as a tick and
                         // writes only what was kept.
                         Button(onClick = {
-                            picking = forkText to forkWho
+                            picking = Picking(
+                                theirs = forkText, theirWho = forkWho,
+                                base = forkBase, mineWho = mineWho,
+                                mineIsSelf = head?.strOrNull("writerId") == store.writerId,
+                                theirsIsSelf = fork.strOrNull("writerId") == store.writerId,
+                            )
                         }) { Text("Pick what to keep") }
                     }
                 }
@@ -1237,43 +1292,52 @@ private fun StandingEditor(
                     onDismiss = { showFileIn = false },
                 )
             }
-            IconButton(onClick = { showFileIn = true }, modifier = Modifier.handCursor()) {
-                Icon(
-                    Icons.Outlined.FolderOpen,
-                    contentDescription = "File in\u2026",
-                    tint = if (filing.loose) MaterialTheme.colorScheme.tertiary
-                           else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            // HOVER NAMES THE ICON (LabelTooltip): the phone's long-press
+            // label, the same strings, so the row explains itself on both.
+            LabelTooltip("File in\u2026") {
+                IconButton(onClick = { showFileIn = true }, modifier = Modifier.handCursor()) {
+                    Icon(
+                        Icons.Outlined.FolderOpen,
+                        contentDescription = "File in\u2026",
+                        tint = if (filing.loose) MaterialTheme.colorScheme.tertiary
+                               else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
             fileNote?.let { note ->
-                Text(
-                    note, style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.clickable { fileNote = null },
-                )
+                SelectionContainer {
+                    Text(
+                        note, style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.clickable { fileNote = null },
+                    )
+                }
             }
             // Add a window: another panel onto this note, wherever you like
             // (the phone's OpenInNew in the same row).
-            IconButton(onClick = { showAddWindow = true }, modifier = Modifier.handCursor()) {
-                Icon(
-                    Icons.Outlined.OpenInNew,
-                    contentDescription = "Add a window",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            LabelTooltip("Add a window") {
+                IconButton(onClick = { showAddWindow = true }, modifier = Modifier.handCursor()) {
+                    Icon(
+                        Icons.Outlined.OpenInNew,
+                        contentDescription = "Add a window",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
             if (showAddWindow) {
                 val drawers = com.eumeter.desktop.store.CabinetOps.drawersLive(store)
-                fun chain(uid: String) = com.eumeter.desktop.store.CabinetOps.chain(uid, drawers)
-                    .joinToString(" › ") { it.optString("name") }
+                // The record's tree: home, then its cabinets with their
+                // drawers linked beneath (parentKey) — the picker folds them.
                 val destinations = buildList {
                     add(com.eumeter.ui.cabinet.WindowDestination(
                         "home", if (store.roomMode) "This room's home" else "Home",
                         if (store.roomMode) "" else "the main home screen",
                     ))
-                    drawers.sortedBy { chain(it.optString("uid")).lowercase() }.forEach { d ->
+                    drawers.sortedBy { it.optString("name").lowercase() }.forEach { d ->
                         add(com.eumeter.ui.cabinet.WindowDestination(
-                            "drawer:" + d.optString("uid"), chain(d.optString("uid")),
+                            "drawer:" + d.optString("uid"), d.optString("name"),
                             if (d.strOrNull("parentUid") == null) "cabinet" else "drawer",
+                            parentKey = d.strOrNull("parentUid")?.let { "drawer:$it" },
                         ))
                     }
                     if (!store.roomMode) {
@@ -1312,31 +1376,39 @@ private fun StandingEditor(
                 )
             }
             windowNote?.let { note ->
-                Text(
-                    note, style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.clickable { windowNote = null },
-                )
+                SelectionContainer {
+                    Text(
+                        note, style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.clickable { windowNote = null },
+                    )
+                }
             }
             // It's all logged anyway — let the user see it from here.
-            IconButton(onClick = { showHistory = true }) {
-                Icon(
-                    Icons.Outlined.History,
-                    contentDescription = "History",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            LabelTooltip("History") {
+                IconButton(onClick = { showHistory = true }) {
+                    Icon(
+                        Icons.Outlined.History,
+                        contentDescription = "History",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
-            IconButton(onClick = { showAddPage = true }) {
-                Icon(Icons.Outlined.Add, contentDescription = "Add page",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            LabelTooltip("Add page") {
+                IconButton(onClick = { showAddPage = true }) {
+                    Icon(Icons.Outlined.Add, contentDescription = "Add page",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
-            IconButton(onClick = { showSource = !showSource }) {
-                Icon(
-                    Icons.Outlined.DataObject,
-                    contentDescription = if (showSource) "Rendered view" else "View source",
-                    tint = if (showSource) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            LabelTooltip(if (showSource) "Rendered view" else "View source") {
+                IconButton(onClick = { showSource = !showSource }) {
+                    Icon(
+                        Icons.Outlined.DataObject,
+                        contentDescription = if (showSource) "Rendered view" else "View source",
+                        tint = if (showSource) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
             // Submit: a quiet icon in this row — an occasional act that must
             // not shout over the writing.
@@ -1344,12 +1416,14 @@ private fun StandingEditor(
             // at the far right where the eye ends up and the hand expects
             // it. Submit stays a quiet icon beside it.
             if (metric.optString("inputType") == "NOTE") {
-                IconButton(onClick = { showSubmit = true }) {
-                    Icon(
-                        Icons.AutoMirrored.Outlined.Send,
-                        contentDescription = "Submit",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                LabelTooltip("Submit") {
+                    IconButton(onClick = { showSubmit = true }) {
+                        Icon(
+                            Icons.AutoMirrored.Outlined.Send,
+                            contentDescription = "Submit",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
             // A press ANSWERS. "Saved ✓" for a moment after each save —
@@ -1370,16 +1444,28 @@ private fun StandingEditor(
             val untitled = remember(metric.rowUid, storeRev) {
                 runCatching { JSONObject(metric.optString("config").ifBlank { "{}" }).optBoolean("untitled", false) }.getOrDefault(false)
             }
+            // A red bin, not a word — the phone's Discard, ported: the label
+            // was the child that squashed Save in a narrow window; the icon
+            // says the same thing and names itself on hover.
             if (untitled) {
-                TextButton(
-                    onClick = {
-                        discarded = true
-                        Ops.deleteMetricPermanently(store, metric)
-                        onDiscarded()
-                    },
-                    modifier = Modifier.handCursor(),
-                ) { Text("Discard", maxLines = 1, softWrap = false, color = MaterialTheme.colorScheme.error) }
+                LabelTooltip("Discard") {
+                    IconButton(
+                        onClick = {
+                            discarded = true
+                            Ops.deleteMetricPermanently(store, metric)
+                            onDiscarded()
+                        },
+                        modifier = Modifier.handCursor(),
+                    ) {
+                        Icon(
+                            Icons.Outlined.Delete,
+                            contentDescription = "Discard",
+                            tint = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
             }
+            LabelTooltip("Save") {
             TextButton(enabled = canSave || savedFlash, onClick = { doSave(); onSavedByHand() }) {
                 Text(
                     if (savedFlash) "Saved ✓" else "Save",
@@ -1393,6 +1479,7 @@ private fun StandingEditor(
                     color = if (savedFlash) MaterialTheme.colorScheme.primary
                     else androidx.compose.ui.graphics.Color.Unspecified,
                 )
+            }
             }
             // No "Ctrl+S saves" hint. The Save button is right there, and a
             // permanent reminder of a shortcut the user already knows is
@@ -1458,7 +1545,60 @@ private fun StandingEditor(
             }
         }
         val viewportHolder = remember { mutableStateOf(0) }
-        Box(
+        // REVIEWING A FORK: the note itself with the changes shown in it —
+        // green added, red removed, amber rewritten, undo/redo on each —
+        // in the editor's place, at the editor's width. The phone's view,
+        // shared (MergeReviewView).
+        val review = picking
+        if (review != null) {
+            var reviewPieces by remember(review) {
+                mutableStateOf(
+                    com.eumeter.app.domain.sync.TextPieces.best(
+                        review.base, review.mine ?: field.text, review.theirs,
+                    ),
+                )
+            }
+            com.eumeter.ui.note.MergeReviewView(
+                pieces = reviewPieces,
+                threeWay = review.base != null,
+                mineWho = review.mineWho,
+                theirsWho = review.theirWho,
+                mineIsSelf = review.mineIsSelf,
+                theirsIsSelf = review.theirsIsSelf,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(
+                    lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified,
+                    letterSpacing = 0.sp,
+                ),
+                onAccept = { reviewPieces = com.eumeter.app.domain.sync.TextPieces.accept(reviewPieces, it) },
+                onReject = { reviewPieces = com.eumeter.app.domain.sync.TextPieces.reject(reviewPieces, it) },
+                onReopen = { reviewPieces = com.eumeter.app.domain.sync.TextPieces.unresolve(reviewPieces, it) },
+                onEdit = { i, t -> reviewPieces = com.eumeter.app.domain.sync.TextPieces.edit(reviewPieces, i, t) },
+                onAcceptAll = { reviewPieces = com.eumeter.app.domain.sync.TextPieces.keepMerged(reviewPieces) },
+                onKeepEverything = { reviewPieces = com.eumeter.app.domain.sync.TextPieces.keepEverything(reviewPieces) },
+                onOnlyMine = {
+                    reviewPieces = com.eumeter.app.domain.sync.TextPieces.keepOnly(
+                        reviewPieces, com.eumeter.app.domain.sync.TextPieces.Side.MINE,
+                    )
+                },
+                onOnlyTheirs = {
+                    reviewPieces = com.eumeter.app.domain.sync.TextPieces.keepOnly(
+                        reviewPieces, com.eumeter.app.domain.sync.TextPieces.Side.THEIRS,
+                    )
+                },
+                onDone = {
+                    val chosen = com.eumeter.app.domain.sync.TextPieces.apply(reviewPieces)
+                    history.recordEdit(field)
+                    setDoc(chosen)
+                    picking = null
+                    // The review IS the answer — write it. Leaving it as an
+                    // unsaved edit kept the conflict banner standing over a
+                    // question the user had just finished answering.
+                    resolveWith(chosen)
+                },
+                onCancel = { picking = null },
+                modifier = Modifier.fillMaxWidth().widthIn(max = EDITOR_MEASURE).weight(1f),
+            )
+        } else Box(
             Modifier.fillMaxWidth().weight(1f)
                 .onGloballyPositioned { viewportHolder.value = it.size.height },
         ) {
@@ -1847,23 +1987,7 @@ private fun StandingEditor(
             onBeforeEdit = { runCatching { editorFocusRequester.requestFocus() } },
         )
 
-        picking?.let { (forkText, forkWho) ->
-            PiecePickerDialog(
-                mine = text,
-                theirs = forkText,
-                theirWho = forkWho,
-                onDismiss = { picking = null },
-                onKeep = { chosen ->
-                    history.recordEdit(field)
-                    setDoc(chosen)
-                    picking = null
-                    // The pick IS the answer — write it. Leaving it as an
-                    // unsaved edit kept the conflict banner standing over a
-                    // question the user had just finished answering.
-                    resolveWith(chosen)
-                },
-            )
-        }
+        // The review lives in the document slot (MergeReviewView), not a dialog.
 
         if (showSubmit) {
             SubmitDialog(
@@ -1928,8 +2052,9 @@ private fun StandingEditor(
 
         // ── History — the phone's dialog: Submits / All edits, tap to open.
         if (showHistory) {
-            var showSubmits by remember { mutableStateOf(true) }
-            var openText by remember { mutableStateOf<Pair<String, String>?>(null) }
+            // ALL EDITS FIRST (the phone's default, 2026-09-21); chip order unchanged.
+            var showSubmits by remember { mutableStateOf(false) }
+            var openText by remember { mutableStateOf<Triple<String, String, JSONObject>?>(null) }
             val entries = allRows.sortedByDescending { it.timestampMs }
             val rows: List<Triple<JSONObject, String, String>> = if (showSubmits) {
                 entries.filter { it.optBoolean("isReset") }.map { r ->
@@ -1965,13 +2090,15 @@ private fun StandingEditor(
                         }
                         Spacer(Modifier.height(6.dp))
                         if (rows.isEmpty()) {
-                            Text(
-                                if (showSubmits)
-                                    "No submits yet — the Submit button and period resets land here."
-                                else "No saved versions yet.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            SelectionContainer {
+                                Text(
+                                    if (showSubmits)
+                                        "No submits yet — the Submit button and period resets land here."
+                                    else "No saved versions yet.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                         LazyColumn(Modifier.heightIn(max = 420.dp)) {
                             items(rows, key = { it.first.rowUid }) { (entry, rowLabel, content) ->
@@ -1979,22 +2106,29 @@ private fun StandingEditor(
                                 Column(
                                     Modifier.fillMaxWidth().handCursor()
                                         .clickable {
-                                            openText = (if (rowLabel.isBlank()) dateStr
-                                            else "$rowLabel · $dateStr") to content
+                                            openText = Triple(
+                                                if (rowLabel.isBlank()) dateStr else "$rowLabel · $dateStr",
+                                                content, entry,
+                                            )
                                         }
                                         .padding(vertical = 6.dp),
                                 ) {
-                                    Text(
-                                        if (rowLabel.isBlank()) dateStr else "$dateStr · $rowLabel",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                    Text(
-                                        content.lineSequence().firstOrNull { it.isNotBlank() } ?: "(empty)",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                    )
+                                    // COPYABLE; a click still opens.
+                                    SelectionContainer {
+                                        Column {
+                                            Text(
+                                                if (rowLabel.isBlank()) dateStr else "$dateStr · $rowLabel",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                            Text(
+                                                content.lineSequence().firstOrNull { it.isNotBlank() } ?: "(empty)",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
                                 }
                                 HorizontalDivider(
                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
@@ -2005,7 +2139,50 @@ private fun StandingEditor(
                 },
                 confirmButton = { TextButton(onClick = { showHistory = false }) { Text("Close") } },
             )
-            openText?.let { (titleStr, content) ->
+            openText?.let { (titleStr, content, entry) ->
+                // A MERGE can be reviewed again (phone rule): both parents
+                // and their common ancestor rebuild the whole screen, and a
+                // new ruling saves on top — history is never rewritten.
+                val parentUids = com.eumeter.app.domain.sync.VersionGraph
+                    .parentsOf(entry.strOrNull("basedOnUids"))
+                val reReview: (() -> Unit)? = if (parentUids.size < 2) null else {
+                    {
+                        val rows = allRows.filter { !it.optBoolean("isReset") && !it.optBoolean("isSummary") }
+                        val byUid = rows.associateBy { it.strOrNull("uid") }
+                        val a = byUid[parentUids[0]]
+                        val b = byUid[parentUids[1]]
+                        if (a != null && b != null) {
+                            val self = store.writerId
+                            val (mineRow, theirsRow) =
+                                if (a.strOrNull("writerId") != self && b.strOrNull("writerId") == self) b to a else a to b
+                            val fullGraph = rows.filter { it.strOrNull("uid") != null }.map { v ->
+                                com.eumeter.app.domain.sync.VersionGraph.V(
+                                    uid = v.optString("uid"),
+                                    parents = com.eumeter.app.domain.sync.VersionGraph.parentsOf(v.strOrNull("basedOnUids")),
+                                    stamp = v.timestampMs,
+                                    writerId = v.strOrNull("writerId") ?: "",
+                                    syncStamp = v.optLong("updatedAt"),
+                                )
+                            }
+                            val baseUid = com.eumeter.app.domain.sync.VersionGraph
+                                .commonAncestor(fullGraph, mineRow.optString("uid"), theirsRow.optString("uid"))
+                            val mineName = store.displayNameFor(mineRow.strOrNull("writerId"))
+                            val theirsName = store.displayNameFor(theirsRow.strOrNull("writerId"))
+                            val clash = mineName == theirsName
+                            picking = Picking(
+                                theirs = theirsRow.strOrNull("valueText") ?: "",
+                                theirWho = if (clash) "$theirsName, ${formatAt(theirsRow.timestampMs, theirsRow.intOrNull("tzOffsetMin"), "HH:mm")}" else theirsName,
+                                base = baseUid?.let { byUid[it]?.strOrNull("valueText") ?: "" },
+                                mineWho = if (clash) "$mineName, ${formatAt(mineRow.timestampMs, mineRow.intOrNull("tzOffsetMin"), "HH:mm")}" else mineName,
+                                mine = mineRow.strOrNull("valueText") ?: "",
+                                mineIsSelf = mineRow.strOrNull("writerId") == self,
+                                theirsIsSelf = theirsRow.strOrNull("writerId") == self,
+                            )
+                        }
+                        openText = null
+                        showHistory = false
+                    }
+                }
                 AlertDialog(
                     onDismissRequest = { openText = null },
                     title = { Text(titleStr, style = MaterialTheme.typography.titleSmall) },
@@ -2020,17 +2197,24 @@ private fun StandingEditor(
                     // RESTORE: this version becomes the text again, saved as a
                     // new version on top (history is never rewritten).
                     confirmButton = {
-                        TextButton(
-                            enabled = content.isNotBlank(),
-                            onClick = {
-                                setDoc(content)
-                                userEdited = true
-                                saveWith(content)
-                                openText = null
-                                showHistory = false
-                            },
-                            modifier = Modifier.handCursor(),
-                        ) { Text("Restore this version") }
+                        Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp)) {
+                            if (reReview != null) {
+                                TextButton(onClick = reReview, modifier = Modifier.handCursor()) {
+                                    Text("Re-review merge")
+                                }
+                            }
+                            TextButton(
+                                enabled = content.isNotBlank(),
+                                onClick = {
+                                    setDoc(content)
+                                    userEdited = true
+                                    saveWith(content)
+                                    openText = null
+                                    showHistory = false
+                                },
+                                modifier = Modifier.handCursor(),
+                            ) { Text("Restore this version") }
+                        }
                     },
                     dismissButton = { TextButton(onClick = { openText = null }) { Text("Close") } },
                 )
@@ -2088,157 +2272,24 @@ private fun SubmitDialog(onSubmit: () -> Unit, onDismiss: () -> Unit) {
 }
 
 
-/**
- * PICK WHAT THE NOTE KEEPS.
- *
- * Two versions, split into runs of lines: what both say is simply shown,
- * what only one says gets a tick box. The note is written as exactly what
- * is ticked — so resolving never leaves merge bookkeeping behind in the
- * user's own writing.
- */
-@Composable
-private fun PiecePickerDialog(
-    mine: String,
-    theirs: String,
-    theirWho: String,
-    onDismiss: () -> Unit,
-    onKeep: (String) -> Unit,
-) {
-    var pieces by remember(mine, theirs) {
-        mutableStateOf(com.eumeter.app.domain.sync.TextPieces.of(mine, theirs))
-    }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Two versions of this note") },
-        text = {
-            Column(
-                Modifier.fillMaxWidth().heightIn(max = 440.dp)
-                    .verticalScroll(rememberScrollState()),
-            ) {
-                // SAY WHAT IS HAPPENING AND WHAT A CLICK DOES. The old copy
-                // dumped straight into a wall of lines under an ambiguous
-                // question — no what, no why, no consequence. Three facts
-                // fix that: where the two versions came from, that ticked
-                // means kept, and that Save writes one settled note.
-                Text(
-                    "This note was edited here and on $theirWho at the same " +
-                        "time, on the same lines. Both versions are safe in " +
-                        "history — this only decides what the note says now.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    "Grey lines are in both versions and stay. Green blocks " +
-                        "are yours, blue are $theirWho's — ticked is kept, " +
-                        "unticked goes. Save writes one note and settles the " +
-                        "conflict.",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
-                Row(Modifier.padding(vertical = 4.dp)) {
-                    TextButton(onClick = {
-                        pieces = com.eumeter.app.domain.sync.TextPieces
-                            .keepEverything(pieces)
-                    }) { Text("Keep both") }
-                    TextButton(onClick = {
-                        pieces = com.eumeter.app.domain.sync.TextPieces.keepOnly(
-                            pieces, com.eumeter.app.domain.sync.TextPieces.Side.MINE,
-                        )
-                    }) { Text("Only mine") }
-                    TextButton(onClick = {
-                        pieces = com.eumeter.app.domain.sync.TextPieces.keepOnly(
-                            pieces, com.eumeter.app.domain.sync.TextPieces.Side.THEIRS,
-                        )
-                    }) { Text("Only $theirWho's") }
-                }
-                // THE ESTABLISHED DIFF IDIOM, not an invented one (Jim:
-                // "we've been here endlessly as app developers — use git-type
-                // stuff"). Every merge editor people already know renders
-                // this the same way: shared lines plain, YOUR side green,
-                // the INCOMING side blue, each block behind a coloured
-                // gutter bar and a tinted background. Reusing that grammar
-                // means the screen explains itself to anyone who has ever
-                // resolved a conflict anywhere else.
-                val mineTint = androidx.compose.ui.graphics.Color(0xFF8FD46A)
-                val theirsTint = androidx.compose.ui.graphics.Color(0xFF64A8D8)
-                pieces.forEachIndexed { i, piece ->
-                    when (piece.side) {
-                        com.eumeter.app.domain.sync.TextPieces.Side.BOTH ->
-                            piece.lines.forEach { line ->
-                                Text(
-                                    line.ifBlank { " " },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(start = 40.dp),
-                                )
-                            }
-                        else -> {
-                            val mine = piece.side ==
-                                com.eumeter.app.domain.sync.TextPieces.Side.MINE
-                            val tint = if (mine) mineTint else theirsTint
-                            Row(
-                                verticalAlignment = Alignment.Top,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 2.dp)
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(tint.copy(alpha = if (piece.chosen) 0.10f else 0.04f)),
-                            ) {
-                                // The gutter bar — the diff convention's own
-                                // "this block is one side's change" marker.
-                                Box(
-                                    Modifier
-                                        .width(3.dp)
-                                        .fillMaxHeight()
-                                        .background(tint.copy(alpha = if (piece.chosen) 0.9f else 0.35f)),
-                                )
-                                Checkbox(
-                                    checked = piece.chosen,
-                                    onCheckedChange = { on ->
-                                        pieces = pieces.toMutableList().also {
-                                            it[i] = it[i].copy(chosen = on)
-                                        }
-                                    },
-                                )
-                                Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
-                                    Text(
-                                        if (mine) "yours" else "$theirWho's",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = tint,
-                                    )
-                                    piece.lines.forEach { line ->
-                                        Text(
-                                            line.ifBlank { " " },
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = if (piece.chosen) {
-                                                MaterialTheme.colorScheme.onSurface
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                            },
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                onKeep(com.eumeter.app.domain.sync.TextPieces.apply(pieces))
-            }) { Text("Save & settle") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Not now") } },
-    )
-}
-
 /** Holds the newest save-if-dirty closure for one note, so leaving it —
  *  switching note, switching tab — can persist what was typed. */
 private class LeaveGuard {
     var saveIfDirty: () -> Unit = {}
 }
+
+/** The other version being reviewed — see MergeReviewView. */
+private data class Picking(
+    val theirs: String,
+    val theirWho: String,
+    val base: String?,
+    val mineWho: String,
+    /** The "mine" text; null = the editor's own text right now. Set when
+     *  a merge is re-reviewed from history, where mine is a past version. */
+    val mine: String? = null,
+    val mineIsSelf: Boolean = true,
+    val theirsIsSelf: Boolean = false,
+)
 
 /** A newer version that landed while this editor had unsaved edits. */
 private data class MergeOffer(

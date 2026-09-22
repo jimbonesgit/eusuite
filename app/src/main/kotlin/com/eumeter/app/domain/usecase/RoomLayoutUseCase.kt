@@ -18,16 +18,19 @@ import javax.inject.Singleton
 /**
  * ROOM LAYOUTS ACROSS PEOPLE (Jim): the same way a new device can adopt
  * another device's home grid, a participant in a shared room can adopt how
- * someone else arranged THAT room — a one-time copy, never a live link.
+ * someone else arranged THAT room.
  *
- * The difference from the home grid, and the whole reason this needs an
- * explicit choice: a room can have MANY participants, so there is no
- * sensible "the" layout to adopt. Every offer is named by who arranged it
- * and when; nothing is ever applied without being asked for.
+ * Two modes, chosen per room by its "follow" switch (config `followLayout`,
+ * absent = ON):
  *
- * Two people using one shared room with completely different arrangements
- * is a legitimate, expected way to work — the data is shared, the view is
- * personal. Adoption exists for when you WANT to see it their way.
+ * - FOLLOWING (default): the room looks the same for everyone in it. The
+ *   newest arrangement from ANY participant wins and every device adopts
+ *   it automatically on sync, in both directions — see [followNewest].
+ * - OFF: arrangements are personal copies. A room can have MANY
+ *   participants, so there is no "the" layout; every offer is named by
+ *   who arranged it and when, and taking one is a one-time copy, chosen
+ *   by hand ([offersFor] + [adopt]). From then on they drift apart, which
+ *   is a legitimate way to use the same shared data differently.
  */
 @Singleton
 class RoomLayoutUseCase @Inject constructor(
@@ -64,6 +67,11 @@ class RoomLayoutUseCase @Inject constructor(
     suspend fun offersFor(roomId: Long, knownWriters: String): List<Offer> {
         val room = roomDao.getRoomById(roomId) ?: return emptyList()
         val record = readRoomRecord(room.uid) ?: return emptyList()
+        return offersFrom(record, room.uid, knownWriters)
+    }
+
+    /** The offers in an already-read room record — see [offersFor]. */
+    private suspend fun offersFrom(record: JSONObject, roomUid: String, knownWriters: String): List<Offer> {
         val arr = record.optJSONArray("roomLayouts") ?: return emptyList()
         val known = runCatching { JSONObject(knownWriters) }.getOrDefault(JSONObject())
         val own = com.eumeter.app.domain.sync.SyncStamp.writerId
@@ -73,10 +81,10 @@ class RoomLayoutUseCase @Inject constructor(
             val writer = row.optString("writerId").takeIf { it.isNotBlank() }
                 ?: return@mapNotNull null
             if (writer == own) return@mapNotNull null
-            if (row.optString("roomUid") != room.uid) return@mapNotNull null
+            if (row.optString("roomUid") != roomUid) return@mapNotNull null
             Offer(
                 writerId = writer,
-                roomUid = room.uid,
+                roomUid = roomUid,
                 updatedAt = MergeCore.stampOf(row),
                 by = RoomSyncSupport.writerDisplay(known, writer),
                 panelCount = row.optJSONArray("panels")?.length() ?: 0,
@@ -186,17 +194,35 @@ class RoomLayoutUseCase @Inject constructor(
      * your general space, and the devices that hold one meet in data.json.
      */
     /**
-     * FOLLOW THE NEWEST ARRANGEMENT from your other devices — home and
-     * every room — when the setting is on. Called after every ingest.
+     * FOLLOW THE NEWEST ARRANGEMENT — home from your other devices, every
+     * room from ANY participant — when the setting is on. Called after
+     * every run that read the folder (BackupUseCase), whether or not the
+     * ingest changed a row: layout rows are not ingested tables, so a run
+     * that only pulled someone's rearrangement used to count as "nothing
+     * changed" and never got here (2026-09-21).
      *
-     * Adopts only when the newest offer is (a) one of your own devices,
-     * (b) stamped newer than this device's own layout, and (c) a different
-     * arrangement (LayoutFingerprint) from both what we have and what we
-     * last adopted. (c) is what stops two following devices ping-ponging:
-     * adopting re-stamps our row, which the other device would otherwise
-     * read as fresh news and adopt back, forever.
+     * AUTOMATIC AND BIDIRECTIONAL. With a room's switch on (absent = on)
+     * nobody has to do anything: whoever rearranged last wins by stamp
+     * (LWW on updatedAt), and every other participant's device adopts it
+     * on its next sync — then re-exports the same arrangement under its
+     * own row, which is how the change reaches participants who only see
+     * that device's row. Three guards keep that from looping:
+     * (a) newer than this device's own row, (b) a DIFFERENT arrangement
+     * (LayoutFingerprint) from the one this device last adopted, and (c) a
+     * different arrangement from what this device already has — the
+     * desktop's rule (HomeScreen), so the originator does not re-adopt its
+     * own layout when a follower's copy comes back with a newer stamp.
+     *
+     * [mainRecord] is the already-parsed main data.json when the caller
+     * has one (the ingest does) — the record is ~12 MB and must not be
+     * read twice in one run. [home]/[rooms] let the two ingest passes each
+     * follow the surface whose folder they just read.
      */
-    suspend fun followNewest(): Int {
+    suspend fun followNewest(
+        home: Boolean = true,
+        rooms: Boolean = true,
+        mainRecord: JSONObject? = null,
+    ): Int {
         val known = settings.knownWriters.first()
         val sigs = runCatching { JSONObject(settings.followedLayoutSigs.first()) }.getOrDefault(JSONObject())
         val ownStamp = settings.layoutSnapshotStamp.first()
@@ -204,32 +230,44 @@ class RoomLayoutUseCase @Inject constructor(
         // FOLLOWING IS THE DEFAULT (Jim, 2026-09-15): the home screen by
         // the Settings switch, each room by its own "followLayout" in room
         // settings (absent = on) — the same look wherever the change came from.
-        val homeFollows = settings.followLayouts.first()
+        val homeFollows = home && settings.followLayouts.first()
         // Home.
-        if (homeFollows) homeOffersFor(known).firstOrNull { it.isOwnDevice }?.let { offer ->
-            val sig = com.eumeter.app.domain.sync.LayoutFingerprint.of(offer.raw())
-            if (offer.updatedAt > ownStamp && sig != sigs.optString("home")) {
-                adoptHome(offer)
-                settings.setFollowedLayoutSig("home", sig)
-                adopted++
+        if (homeFollows) {
+            val record = mainRecord ?: readMainRecord()
+            if (record != null) homeOffersFrom(record, known).firstOrNull { it.isOwnDevice }?.let { offer ->
+                val sig = com.eumeter.app.domain.sync.LayoutFingerprint.of(offer.raw())
+                if (offer.updatedAt > ownStamp && sig != sigs.optString("home")) {
+                    adoptHome(offer)
+                    settings.setFollowedLayoutSig("home", sig)
+                    adopted++
+                }
             }
         }
         // Rooms.
-        for (room in roomDao.getAllRoomsForBackup().filter { it.deletedAt == null }) {
+        if (rooms) for (room in roomDao.getAllRoomsForBackup().filter { it.deletedAt == null }) {
             val follows = runCatching { JSONObject(room.config).optBoolean("followLayout", true) }.getOrDefault(true)
             if (!follows) continue
+            // One read of the room's record for both questions below.
+            val record = readRoomRecord(room.uid) ?: continue
             // ANY PARTICIPANT, newest first (offers are sorted so) — not just
             // your own devices: a shared room looks the same for everyone in
             // it, wherever the change came from (Jim).
-            val offer = offersFor(room.id, known).firstOrNull() ?: continue
+            val offer = offersFrom(record, room.uid, known).firstOrNull() ?: continue
             val sig = com.eumeter.app.domain.sync.LayoutFingerprint.of(offer.raw())
             if (sig == sigs.optString(room.uid)) continue
-            // Own room arrangement's stamp: the freshest row of ours, if any.
-            val mine = readRoomRecord(room.uid)?.optJSONArray("roomLayouts")?.let { arr ->
+            // Own row in the room's record: its stamp, and what it looks like.
+            val mineRow = record.optJSONArray("roomLayouts")?.let { arr ->
                 (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
                     .firstOrNull { it.optString("writerId") == com.eumeter.app.domain.sync.SyncStamp.writerId }
-            }?.let { MergeCore.stampOf(it) } ?: 0L
+            }
+            val mine = mineRow?.let { MergeCore.stampOf(it) } ?: 0L
             if (offer.updatedAt <= mine) continue
+            if (mineRow != null && com.eumeter.app.domain.sync.LayoutFingerprint.of(mineRow) == sig) {
+                // Already looks like this — a follower's copy of OUR
+                // arrangement coming back newer. Remember it, adopt nothing.
+                settings.setFollowedLayoutSig(room.uid, sig)
+                continue
+            }
             adopt(room.id, offer)
             settings.setFollowedLayoutSig(room.uid, sig)
             adopted++
@@ -239,6 +277,11 @@ class RoomLayoutUseCase @Inject constructor(
 
     suspend fun homeOffersFor(knownWriters: String): List<Offer> {
         val record = readMainRecord() ?: return emptyList()
+        return homeOffersFrom(record, knownWriters)
+    }
+
+    /** The home-grid offers in an already-parsed main record. */
+    private suspend fun homeOffersFrom(record: JSONObject, knownWriters: String): List<Offer> {
         val arr = record.optJSONArray("layouts") ?: return emptyList()
         val known = runCatching { JSONObject(knownWriters) }.getOrDefault(JSONObject())
         val own = com.eumeter.app.domain.sync.SyncStamp.writerId
@@ -386,12 +429,26 @@ class RoomLayoutUseCase @Inject constructor(
         return cfg.toString()
     }
 
-    /** The room's own record, from wherever this device reaches that room. */
+    /**
+     * The room's own record, from wherever this device reaches that room.
+     *
+     * TWO PLACES a room folder can be. A JOINED room's folder is a linked
+     * SAF tree (sharedRoomSync.links()). Every other room this device holds
+     * — including one the owner shared IN PLACE (config `sharedLive`, an
+     * eusync carry of `rooms/<name>/`) — lives inside the record folder at
+     * `rooms/<name>/` (nested: `rooms/A/rooms/B/`), the same path
+     * BackupUseCase writes (RoomSyncSupport.roomDirPath). Until 2026-09-21
+     * only the first was resolved, so the OWNER of a shared room saw "Only
+     * your own arrangement so far" forever and never followed anyone —
+     * while the joiners followed the owner. Following has to be
+     * bidirectional, so both places are read.
+     */
     private suspend fun readRoomRecord(roomUid: String): JSONObject? {
-        val dir = sharedRoomSync.links().firstOrNull { it.roomUid == roomUid }
+        val linked = sharedRoomSync.links().firstOrNull { it.roomUid == roomUid }
             ?.let { link ->
                 runCatching { DocumentFile.fromTreeUri(context, Uri.parse(link.uri)) }.getOrNull()
-            } ?: return null
+            }
+        val dir = linked ?: inRecordRoomDir(roomUid) ?: return null
         val file = dir.listFiles().firstOrNull { !it.isDirectory && it.name == "data.json" }
             ?: return null
         return runCatching {
@@ -400,5 +457,26 @@ class RoomLayoutUseCase @Inject constructor(
                 ?.let { JSONObject(it) }
                 ?.takeIf { it.optString("kind") == "eumeter-room-data" }
         }.getOrNull()
+    }
+
+    /** `rooms/<a>/rooms/<b>/…` under the record folder, READ-ONLY — never
+     *  created here; a room with no folder yet simply has no offers. */
+    private suspend fun inRecordRoomDir(roomUid: String): DocumentFile? {
+        val folder = settings.storageFolderUri.first() ?: return null
+        val root = runCatching { DocumentFile.fromTreeUri(context, Uri.parse(folder)) }
+            .getOrNull() ?: return null
+        val liveRooms = roomDao.getAllRoomsForBackup().filter { it.deletedAt == null }
+        val room = liveRooms.firstOrNull { it.uid == roomUid } ?: return null
+        val segments = RoomSyncSupport.roomDirPath(room.id, liveRooms)
+        if (segments.isEmpty()) return null
+        fun DocumentFile.sub(name: String): DocumentFile? =
+            runCatching { listFiles() }.getOrDefault(emptyArray())
+                .firstOrNull { it.isDirectory && it.name == name }
+        var dir: DocumentFile = root.sub("rooms") ?: return null
+        segments.forEachIndexed { i, seg ->
+            dir = dir.sub(seg) ?: return null
+            if (i < segments.lastIndex) dir = dir.sub("rooms") ?: return null
+        }
+        return dir
     }
 }

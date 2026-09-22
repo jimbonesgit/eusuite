@@ -718,24 +718,28 @@ class HomeViewModel @Inject constructor(
     }
 
     /**
-     * Where a drawer can move: the drawers of its own record, minus itself,
-     * everything under it, where it already is, and Unsorted. A cabinet
+     * Where a drawer can move: the drawers of its own record as a tree
+     * (parentKey links, the picker folds them), minus itself, everything
+     * under it, and Unsorted. Where it already is stays in the tree but
+     * marked current — unpickable, and the tree opens on it. A cabinet
      * has nowhere to go (it IS the top), so this is empty for one.
      */
     fun drawerDestinations(drawerUid: String): List<com.eumeter.ui.cabinet.WindowDestination> {
         val all = drawers.value.values.toList()
         val d = drawers.value[drawerUid] ?: return emptyList()
         if (d.parentUid == null) return emptyList()
-        val excluded = subtree(drawerUid, all).map { it.uid }.toSet() + drawerUid + d.parentUid
+        val excluded = subtree(drawerUid, all).map { it.uid }.toSet() + drawerUid
         val roomUid = RoomSyncSupport.cabinetOf(drawerUid, all)?.roomUid
         return all
             .filter { it.uid !in excluded && RoomSyncSupport.cabinetOf(it.uid, all)?.roomUid == roomUid }
-            .filter { !com.eumeter.app.domain.sync.SyncStamp.isUnsortedUid(it.uid, it.roomUid) }
-            .sortedBy { placeOf(it.uid).lowercase() }
+            .filter { it.uid == d.parentUid || !com.eumeter.app.domain.sync.SyncStamp.isUnsortedUid(it.uid, it.roomUid) }
+            .sortedBy { it.name.lowercase() }
             .map {
                 com.eumeter.ui.cabinet.WindowDestination(
-                    com.eumeter.ui.cabinet.FilingKeys.drawer(it.uid), placeOf(it.uid),
+                    com.eumeter.ui.cabinet.FilingKeys.drawer(it.uid), it.name,
                     if (it.parentUid == null) "cabinet" else "drawer",
+                    parentKey = it.parentUid?.let { p -> com.eumeter.ui.cabinet.FilingKeys.drawer(p) },
+                    current = it.uid == d.parentUid,
                 )
             }
     }
