@@ -410,7 +410,37 @@ class MirrorSync(
             // The remote may have moved too. A quick push must never
             // clobber that — leave it to a full run, which knows how to
             // keep both versions.
-            if (known != null && existing.sig != known.remoteSig) return null
+            if (known != null && existing.sig != known.remoteSig) {
+                // A JOURNAL NEVER DECLINES. It has one writer and is
+                // append-only, so "moved on both sides" is never a real
+                // conflict: the far copy is an older or a unioned one
+                // (another device's walk put it back). Declining here sent
+                // the WHOLE quick pass to a full walk — and the other
+                // device's walk had just touched this very file, so one
+                // walk begot the next (Jim, 2026-09-22). Line-union both
+                // copies, keep the union here, send it, agree. One download
+                // and one upload, never a walk.
+                if (!ConflictSet.isJournalPath(path)) return null
+                val theirs = runCatching { endpoint.download(existing.ref) }.getOrNull() ?: return null
+                val fused = selfResolve(path, localBytes, theirs) ?: return null
+                val grew = !fused.contentEquals(localBytes)
+                if (grew) local.write(path, fused)
+                val fusedMd5 = Digest.md5(fused)
+                val fusedSig = runCatching { endpoint.uploadUpdate(existing.ref, fused) }
+                    .getOrElse { return null }
+                state[path] = FileState(
+                    existing.ref, fusedSig ?: "", fusedMd5,
+                    localStat = if (grew) local.stat(path) ?: statBefore else statBefore,
+                )
+                checkpoint(state)
+                return Result(
+                    pulled = if (grew) 1 else 0, pushed = 1, conflicts = 0, deleted = 0,
+                    pulledPaths = if (grew) listOf(path) else emptyList(),
+                    pushedPaths = listOf(path),
+                    listMs = listMs, listRequests = requests,
+                    transferMs = System.currentTimeMillis() - t1,
+                )
+            }
             ref = existing.ref
             sig = runCatching { endpoint.uploadUpdate(existing.ref, localBytes) }
                 .getOrElse { return null }

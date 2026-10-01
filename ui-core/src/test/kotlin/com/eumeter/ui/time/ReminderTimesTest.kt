@@ -35,6 +35,27 @@ class ReminderTimesTest {
         assertEquals(1, items[1].schedules.size)
     }
 
+    /** A "this day" event with no clock time, reminded at a specific time
+     *  by a separate reminder: the day is kept, only the timed one fires. */
+    @Test
+    fun `a day without a time fires only through its separate reminder`() {
+        val edit = ReminderEditItem(
+            text = "dentist", schedule = AlarmEditItem(type = "none", date = "2099-03-04"),
+            also = listOf(ReminderExtraTime(AlarmEditItem(type = "once", time = "16:30", date = "2099-03-04"))),
+        )
+        val json = JSONObject().put("reminders", remindersToJson(listOf(edit))).toString()
+        val back = parseReminderEditItems(json).single()
+        assertEquals("2099-03-04", back.schedule.date)
+        assertEquals("none", back.schedule.type)
+        val item = parseReminders(json).single()
+        assertNull(item.spec)
+        assertEquals(1, item.schedules.size)
+        assertNotNull(item.nextAt(System.currentTimeMillis()))
+        // Standing the timed reminder down stands the item down: nothing left to fire.
+        val patched = configWithReminderScheduleDisarmed(json, 0, 0)!!
+        assertFalse(parseReminders(patched).single().armed)
+    }
+
     @Test
     fun `a one-off among several times stands down alone`() {
         val patched = configWithReminderScheduleDisarmed(cfg, itemIndex = 0, scheduleIndex = 2)!!
@@ -89,5 +110,19 @@ class ReminderTimesTest {
         val parsed = parseReminders(json)[0]
         assertEquals(2, parsed.schedules.size)
         assertNotNull(parsed.nextAt(System.currentTimeMillis()))
+    }
+
+    /** ONE FIELD NAMES THE PANEL (Jim, 2026-10-01). */
+    @Test
+    fun `a single reminder is named by its words, or its time`() {
+        assertEquals("call mom", singleReminderName("  call mom ", "17:00"))
+        assertEquals("Reminder 17:00", singleReminderName("", "17:00"))
+        assertEquals("Reminder", singleReminderName(null, null))
+        assertTrue(isSingleReminderName("call mom", "call mom", "17:00"))
+        assertTrue(isSingleReminderName("call mom (2)", "call mom", null))
+        assertTrue(isSingleReminderName("Reminder 17:00", "", "17:00"))
+        assertFalse(isSingleReminderName("Chores", "call mom", "17:00"))
+        assertFalse(reminderClearsWhenPassed("""{"reminderMode":"single"}"""))
+        assertTrue(reminderClearsWhenPassed("""{"reminderMode":"single","clearWhenPassed":true}"""))
     }
 }

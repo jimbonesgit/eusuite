@@ -50,6 +50,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForwardIos
 import androidx.compose.material.icons.filled.Pause
@@ -71,6 +73,7 @@ import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.IconButton
@@ -192,7 +195,10 @@ fun LogScreen(
         HorizontalDivider()
 
         when (val state = uiState) {
-            is LogUiState.Loading -> {}
+            // A blank page read as a dead one while the record loaded.
+            is LogUiState.Loading -> Box(Modifier.fillMaxWidth().padding(top = 64.dp), contentAlignment = Alignment.TopCenter) {
+                CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
+            }
             is LogUiState.Error   -> {
                 Spacer(Modifier.height(16.dp))
                 Text(state.message, color = MaterialTheme.colorScheme.error)
@@ -213,6 +219,12 @@ fun LogScreen(
                         onOpenMetric    = onOpenMetricData,
                         modifier        = Modifier.weight(1f),
                     )
+                } else if (state.entriesPartial) {
+                    // The full rows (text, tags, lock state) are on their way
+                    // for the first timeline or grid; Browse never needed them.
+                    Box(Modifier.fillMaxWidth().padding(top = 64.dp), contentAlignment = Alignment.TopCenter) {
+                        CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
+                    }
                 } else if (state.viewMode == LogViewMode.GRID) {
                     HabitGridView(
                         grid         = state.grid,
@@ -1903,6 +1915,45 @@ private fun formatDateRange(startMs: Long?, endMs: Long?): String {
 
 // ── Habit grid (data view) ──────────────────────────────────────────────────────
 
+/** One folding section head: title, count, and a chevron that says which
+ *  way it goes. The whole row toggles. */
+@Composable
+private fun BrowseSectionHeader(
+    title   : String,
+    count   : String?,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier          = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onToggle)
+            .padding(vertical = 6.dp),
+    ) {
+        Icon(
+            imageVector        = if (expanded) Icons.Outlined.KeyboardArrowDown
+                                 else Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+            contentDescription = if (expanded) "Collapse" else "Expand",
+            tint               = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier           = Modifier.size(20.dp),
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(
+            text     = title,
+            style    = MaterialTheme.typography.titleMedium,
+            color    = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        if (count != null) Text(
+            text  = count,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    Spacer(Modifier.height(2.dp))
+}
+
 @Composable
 private fun BrowseView(
     categories     : List<BrowseCategory>,
@@ -1938,27 +1989,17 @@ private fun BrowseView(
         // ── YOUR data types — the metrics you defined. Front and centre.
         // Every section header is a COLLAPSE toggle (state survives leaving
         // the screen): a long metric list must never bury the rooms below.
+        // CLOSED BY DEFAULT (Jim, 2026-09-23): three folded headers —
+        // Your data, Rooms, Captures — fit one screen, so the section you
+        // came for is one tap away rather than below a long metric list.
         val allMetricRows = metricCat?.metrics.orEmpty()
-        var metricsExpanded by rememberSaveable { mutableStateOf(true) }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier          = Modifier
-                .fillMaxWidth()
-                .clickable { metricsExpanded = !metricsExpanded },
-        ) {
-            Text(
-                text     = "Your data",
-                style    = MaterialTheme.typography.titleMedium,
-                color    = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text  = "${allMetricRows.size}   ${if (metricsExpanded) "\u25be" else "\u25b8"}",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Spacer(Modifier.height(6.dp))
+        var metricsExpanded by rememberSaveable { mutableStateOf(false) }
+        BrowseSectionHeader(
+            title    = "Your data",
+            count    = allMetricRows.size.toString(),
+            expanded = metricsExpanded,
+            onToggle = { metricsExpanded = !metricsExpanded },
+        )
         if (metricsExpanded) {
         var browseQuery by remember { mutableStateOf("") }
         if (allMetricRows.size > 6) {
@@ -2029,26 +2070,13 @@ private fun BrowseView(
         // ── Rooms — sub-apps, each a folder into its own data space. ──
         if (rooms.isNotEmpty()) {
             Spacer(Modifier.height(18.dp))
-            var roomsExpanded by rememberSaveable { mutableStateOf(true) }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier          = Modifier
-                    .fillMaxWidth()
-                    .clickable { roomsExpanded = !roomsExpanded },
-            ) {
-                Text(
-                    text     = "Rooms",
-                    style    = MaterialTheme.typography.titleMedium,
-                    color    = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    text  = "${rooms.size}   ${if (roomsExpanded) "\u25be" else "\u25b8"}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Spacer(Modifier.height(6.dp))
+            var roomsExpanded by rememberSaveable { mutableStateOf(false) }
+            BrowseSectionHeader(
+                title    = "Rooms",
+                count    = rooms.size.toString(),
+                expanded = roomsExpanded,
+                onToggle = { roomsExpanded = !roomsExpanded },
+            )
             if (roomsExpanded) rooms.forEach { room ->
                 Surface(
                     shape    = MaterialTheme.shapes.medium,
@@ -2094,31 +2122,19 @@ private fun BrowseView(
         // ── Captures + system streams — compact, one line each. ──
         if (streams.isNotEmpty()) {
             Spacer(Modifier.height(18.dp))
-            var streamsExpanded by rememberSaveable { mutableStateOf(true) }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier          = Modifier
-                    .fillMaxWidth()
-                    .clickable { streamsExpanded = !streamsExpanded },
-            ) {
-                Text(
-                    text     = "Captures",
-                    style    = MaterialTheme.typography.titleMedium,
-                    color    = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    text  = if (streamsExpanded) "\u25be" else "\u25b8",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Text(
+            var streamsExpanded by rememberSaveable { mutableStateOf(false) }
+            BrowseSectionHeader(
+                title    = "Captures",
+                count    = null,
+                expanded = streamsExpanded,
+                onToggle = { streamsExpanded = !streamsExpanded },
+            )
+            if (streamsExpanded) Text(
                 text  = "One door per stream — everything of that kind, in one place.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 2.dp),
             )
-            Spacer(Modifier.height(2.dp))
             if (streamsExpanded) streams.forEach { cat ->
                 Row(
                     verticalAlignment = Alignment.CenterVertically,

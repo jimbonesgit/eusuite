@@ -86,7 +86,8 @@ class ManageViewModel @Inject constructor(
                 allPanels.forEach { pwm ->
                     if (pwm.metrics.any { it.id == metric.id }) {
                         val remaining = pwm.metrics.map { it.id }.filter { it != metric.id }
-                        if (remaining.isEmpty()) {
+                        // A DRAWER is a panel in its own right: it stays, empty.
+                        if (remaining.isEmpty() && !com.eumeter.ui.model.DrawerPanel.isDrawer(pwm.panel.displayConfig)) {
                             panelRepository.deletePanel(pwm.panel)
                         } else {
                             panelRepository.updatePanelMetrics(pwm.panel.id, remaining)

@@ -15,6 +15,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.NetworkType
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.eumeter.eusync.core.DriveEndpoint
@@ -110,14 +111,16 @@ class EusyncWorker(
         // the lock anyway); an unattended tick just goes away, as its
         // busy-skip always did, and comes round again.
         if (RoomSync.runningSince != 0L) {
-            if (isPeriodic()) return Result.success()
+            // A catch-up that finds a run going has nothing to add: that run
+            // is the carry it was waiting to make.
+            if (isUnattended()) return Result.success()
             while (RoomSync.runningSince != 0L) kotlinx.coroutines.delay(500)
         }
         com.eumeter.eusync.core.SyncInterrupt.reset()
         // PAUSED = the timers return at once. Only the unattended runs:
         // a hand-pressed button is the person asking, and they can see
         // the switch on the same screen.
-        if (isPeriodic() && store.paused) return Result.success()
+        if (isUnattended() && store.paused) return Result.success()
         // THE SIX-HOURLY PASS IS QUICK TOO, unless a proper walk is due.
         // It used to be the one unattended run that was NOT quick, so it
         // walked the whole record whenever the fingerprint had been
@@ -160,6 +163,10 @@ class EusyncWorker(
                     waiting = true,
                 )
             }
+            // "Carries itself when the network is back" has to be TRUE: the
+            // network this run saw already satisfied the constraint, so
+            // ending here left nothing queued for the moment it works.
+            queueCatchUp()
             return Result.success()
         }
         // ASK EUMETER FOR ANYTHING NEW, first — but only on the UNPROMPTED
@@ -176,7 +183,7 @@ class EusyncWorker(
         // carries KEY_THOROUGH or a changed path or is the quick one-shot):
         // it has just written, so asking it to write again is a wakeup for
         // nothing. Only the periodic passes go through here.
-        if (isPeriodic()) {
+        if (isUnattended()) {
             runCatching {
                 applicationContext.sendBroadcast(
                     android.content.Intent("com.eumeter.app.action.EUSYNC_FLUSH")
@@ -441,7 +448,61 @@ class EusyncWorker(
         // for free, and a retry timer would only wake the phone to
         // rediscover there is no network (see the note at the top).
         if (permanentFailed && !anyFailed && !networkFailed) return Result.success()
-        return if (networkFailed || anyFailed) Result.retry() else Result.success()
+        // THE NETWORK NEVER GOES ON A BACKOFF LADDER (Jim, 2026-09-24:
+        // "away from internet a few hours, reconnected, and hours later no
+        // push had happened"). Result.retry() on a network failure put this
+        // work — the 15-minute pass included, whose period a retry REPLACES
+        // — on WorkManager's exponential backoff: 1, 2, 4, 8… minutes, up
+        // to five hours, reset only by a success. A few hours of patchy
+        // signal pushed the next try hours past the reconnection. Instead:
+        // this run ends, and a CATCH-UP quick sync waits on the network
+        // constraint (JobScheduler holds it for a VALIDATED network), so it
+        // fires the moment the phone is properly online — its own delay is
+        // capped at 15 minutes and has long elapsed after any real outage.
+        if (networkFailed) {
+            queueCatchUp()
+            return Result.success()
+        }
+        // A carry went through: an earlier catch-up has nothing left to do.
+        if (anySucceeded && !isCatchUp()) runCatching {
+            WorkManager.getInstance(applicationContext).cancelUniqueWork(CATCHUP_WORK)
+        }
+        // Timers keep their period: a retry would replace it with a backoff.
+        if (isPeriodic()) return Result.success()
+        return if (anyFailed) Result.retry() else Result.success()
+    }
+
+    /** This run is a catch-up queued by an earlier network failure. */
+    private fun isCatchUp(): Boolean = inputData.getInt(KEY_CATCHUP, 0) > 0
+
+    /** Nobody pressed anything: a timer or a catch-up. */
+    private fun isUnattended(): Boolean = isPeriodic() || isCatchUp()
+
+    /**
+     * Queue the next catch-up after a network failure. Its delay grows
+     * 1, 2, 4, 8, then 15 minutes at most, so flaky signal cannot spin it;
+     * the network constraint does the real waiting. One at a time: a
+     * pending catch-up is kept rather than pushed back by a second failure,
+     * except when THIS run is the catch-up, which chains the next one.
+     */
+    private fun queueCatchUp() = runCatching {
+        val attempt = inputData.getInt(KEY_CATCHUP, 0) + 1
+        val delayMin = minOf(15L, 1L shl minOf(attempt - 1, 4))
+        WorkManager.getInstance(applicationContext).enqueueUniqueWork(
+            CATCHUP_WORK,
+            if (isCatchUp()) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.KEEP,
+            OneTimeWorkRequestBuilder<EusyncWorker>()
+                .addTag(ONESHOT_TAG)
+                .setConstraints(NET)
+                .setInitialDelay(delayMin, TimeUnit.MINUTES)
+                .setInputData(
+                    androidx.work.Data.Builder()
+                        .putBoolean(KEY_QUICK, true)
+                        .putInt(KEY_CATCHUP, attempt)
+                        .build(),
+                )
+                .build(),
+        )
     }
 
     /**
@@ -611,6 +672,10 @@ class EusyncWorker(
          *  flight after the screen goes off. */
         const val MANUAL_WORK = "eusync-manual"
         const val QUICK_WORK = "eusync-quick"
+        /** The quick sync that waits for the network after a failure. */
+        const val CATCHUP_WORK = "eusync-catchup"
+        /** Input: which catch-up this is (1, 2, …); 0/absent = not one. */
+        const val KEY_CATCHUP = "catchup"
 
         /** Input flag: skip the cheap unchanged-check and walk properly. */
         const val KEY_THOROUGH = "thorough"
@@ -651,7 +716,12 @@ class EusyncWorker(
         /** A run older than this is promoted to a foreground job (see the
          *  watchdog in doWork): long before the ten-minute limit, and
          *  long after the quick tick has finished. */
-        private const val FOREGROUND_AFTER_MS = 20_000L
+        // 90 s, not 20: the foreground line exists to keep a run alive past
+        // Android's ten-minute limit, so only a run that is plainly long
+        // needs it. At 20 s every boot-time walk and every slow quick tick
+        // put a "Syncing" line in the shade until it finished (Jim,
+        // 2026-09-23: "persistent notif until first sync done? Not needed").
+        private const val FOREGROUND_AFTER_MS = 90_000L
 
         /** A real failure (server down, half-finished transfer) IS worth
          *  retrying on a timer — unlike being offline, which the network
@@ -749,10 +819,17 @@ class EusyncWorker(
          *  behind the run in flight instead: it costs one extra cheap
          *  pass, and nothing is ever abandoned or dropped. */
         fun requestNow(context: Context, changedPath: String? = null) {
+            // ONE WAITING RUN AT MOST. A run that has not started yet will
+            // carry everything written before it starts, so a second
+            // queued behind it can only repeat it. Appending without this
+            // built a chain of 13+ runs overnight that played out back to
+            // back when the network returned (2026-09-26).
+            if (hasWaiting(context, "eusync-requested")) return
             WorkManager.getInstance(context).enqueueUniqueWork(
                 "eusync-requested",
                 ExistingWorkPolicy.APPEND_OR_REPLACE,
                 OneTimeWorkRequestBuilder<EusyncWorker>()
+                    .addTag(ONESHOT_TAG)
                     .setConstraints(NET).gentleRetry()
                     .setInputData(
                         androidx.work.Data.Builder()
@@ -771,6 +848,28 @@ class EusyncWorker(
                     )
                     .build(),
             )
+        }
+
+        /** Tag on every one-time run, so Stop can clear the queue too. */
+        const val ONESHOT_TAG = "eusync-oneshot"
+
+        /** A run under [name] that has not started yet (waiting on its
+         *  turn, the network, or the OS). */
+        private fun hasWaiting(context: Context, name: String): Boolean = runCatching {
+            WorkManager.getInstance(context).getWorkInfosForUniqueWork(name).get()
+                .any { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.BLOCKED }
+        }.getOrDefault(false)
+
+        /**
+         * STOP MEANS STOP. The button used to only interrupt the run in
+         * flight; the next queued run then started and cleared the stop,
+         * so each press cost exactly one run (2026-09-26: ten runs, Stop
+         * "did nothing"). Now the run stops at its next safe point AND
+         * every queued one-time run is dropped. The periodic timers stay.
+         */
+        fun stopAll(context: Context) {
+            com.eumeter.eusync.core.SyncInterrupt.request()
+            runCatching { WorkManager.getInstance(context).cancelAllWorkByTag(ONESHOT_TAG) }
         }
 
         /** True while a hand-asked sync is enqueued or running — the UI
@@ -804,6 +903,7 @@ class EusyncWorker(
          * to be worth offering as its own button.
          */
         fun quickSyncNow(context: Context, changedPath: String? = null, append: Boolean = false) {
+            if (append && hasWaiting(context, QUICK_WORK)) return
             WorkManager.getInstance(context).enqueueUniqueWork(
                 QUICK_WORK,
                 // A late flush (eumeter wrote after the carrier had read)
@@ -811,6 +911,7 @@ class EusyncWorker(
                 // cancelling a press the user is waiting on.
                 if (append) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE,
                 OneTimeWorkRequestBuilder<EusyncWorker>()
+                    .addTag(ONESHOT_TAG)
                     .setConstraints(NET)
                     .gentleRetry()
                     .setInputData(
@@ -845,12 +946,15 @@ class EusyncWorker(
             /** One subtree of the room's mirror (`rooms/Gym`) — see MirrorSync.scope. */
             scope: String? = null,
         ) {
+            val roomWork = "eusync-room-$roomKey" + (scope?.let { ":$it" } ?: "")
+            if (!thorough && hasWaiting(context, roomWork)) return
             WorkManager.getInstance(context).enqueueUniqueWork(
-                "eusync-room-$roomKey" + (scope?.let { ":$it" } ?: ""),
+                roomWork,
                 // A press queues behind one still going rather than
                 // cancelling it: the earlier press's file must still land.
                 ExistingWorkPolicy.APPEND_OR_REPLACE,
                 OneTimeWorkRequestBuilder<EusyncWorker>()
+                    .addTag(ONESHOT_TAG)
                     .setConstraints(NET)
                     .gentleRetry()
                     .setInputData(
@@ -872,6 +976,7 @@ class EusyncWorker(
                 MANUAL_WORK,
                 ExistingWorkPolicy.REPLACE,
                 OneTimeWorkRequestBuilder<EusyncWorker>()
+                    .addTag(ONESHOT_TAG)
                     .setConstraints(NET)
                     .gentleRetry()
                     // Hand-asked = thorough. Never let the cheap metadata

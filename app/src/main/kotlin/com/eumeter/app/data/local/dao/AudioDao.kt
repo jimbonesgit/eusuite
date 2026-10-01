@@ -48,6 +48,10 @@ interface AudioDao {
     @Query("SELECT * FROM audio_recordings ORDER BY timestamp DESC")
     suspend fun getAllForBackup(): List<AudioEntity>
 
+    /** Session ids in use — a set of numbers, not the rows. */
+    @Query("SELECT DISTINCT sessionId FROM audio_recordings WHERE sessionId IS NOT NULL")
+    suspend fun linkedSessionIds(): List<Long>
+
     /** Rows stamped after [stamp] — edits AND tombstones (a delete restamps).
      *  The quick push's query: what changed, never the whole table. */
     @Query("SELECT * FROM audio_recordings WHERE updatedAt > :stamp ORDER BY timestamp DESC")

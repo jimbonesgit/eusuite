@@ -36,6 +36,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.FolderOpen
@@ -185,7 +186,11 @@ fun NoteEditorScreen(
     // 2026-09-21). The editor stays composed underneath; only touches and
     // the keyboard are taken away while the record is being rewritten.
     Box(Modifier.fillMaxSize()) {
-    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+    // THE PAGE, a step lighter than the chrome; the ink a step dimmer than
+    // the record's off-white — the Obsidian/VS Code pair (ui-core
+    // NoteColors), shared with the desktop so both editors are as gentle
+    // on the eyes for an hour's writing (Jim, 2026-09-22).
+    Surface(modifier = Modifier.fillMaxSize(), color = com.eumeter.ui.theme.notePaperColor()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -256,7 +261,7 @@ fun NoteEditorScreen(
                         title = "File in\u2026",
                         destinations = dests,
                         blurb = "Now in ${filing?.text ?: "Home"}. Its panel moves with it; any windows stay where they are.",
-                        newDrawerHint = "name a drawer to make",
+                        newDrawerHint = "name a cabinet to make",
                         onPick = { d -> viewModel.fileAt(d.key) { toast(it) } },
                         onPickNewDrawer = { parent, name -> viewModel.fileAt(parent.key, name) { toast(it) } },
                         onDismiss = { viewModel.closeFileIn() },
@@ -400,14 +405,22 @@ fun NoteEditorScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 4.dp),
                 ) {
-                    SelectionContainer {
-                        Text(
-                            text = "Merged with another device's edits — both versions " +
-                                "are kept in history.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(12.dp),
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 4.dp)) {
+                        SelectionContainer(Modifier.weight(1f)) {
+                            Text(
+                                text = "Merged with another device's edits — both versions " +
+                                    "are kept in history.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(12.dp),
+                            )
+                        }
+                        androidx.compose.material3.IconButton(onClick = { mergeNoticeVisible = false }, modifier = Modifier.size(28.dp)) {
+                            androidx.compose.material3.Icon(
+                                Icons.Outlined.Close, contentDescription = "Dismiss",
+                                modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }
@@ -426,7 +439,10 @@ fun NoteEditorScreen(
             // ticked, so no merge bookkeeping ever lands in the prose.
             val pick by viewModel.picking.collectAsStateWithLifecycle()
             // The review itself lives in the document slot below (MergeReviewView).
-            if (pick == null) forkVersions.forEach { fork ->
+            // Forks put aside for this sitting (✕): the record still holds
+            // them, and the banner returns when a new fork arrives.
+            var dismissedForks by remember { mutableStateOf<Set<String>>(emptySet()) }
+            if (pick == null) forkVersions.filter { it.uid !in dismissedForks }.forEach { fork ->
                 var expanded by remember(fork.uid) { mutableStateOf(false) }
                 androidx.compose.material3.Surface(
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
@@ -436,6 +452,15 @@ fun NoteEditorScreen(
                         .padding(horizontal = 16.dp, vertical = 4.dp),
                 ) {
                     Column(Modifier.padding(12.dp)) {
+                        Row(Modifier.fillMaxWidth()) {
+                            Spacer(Modifier.weight(1f))
+                            androidx.compose.material3.IconButton(onClick = { dismissedForks = dismissedForks + fork.uid }, modifier = Modifier.size(28.dp)) {
+                            androidx.compose.material3.Icon(
+                                Icons.Outlined.Close, contentDescription = "Dismiss",
+                                modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        }
                         // WHO and WHEN, not "yours" and "theirs". These are
                         // usually the same person's own two devices, so the
                         // only facts that identify a version are where it
@@ -946,7 +971,29 @@ private fun NoteLiveEditor(
     }
 
     val renderedRef = remember { RenderedMarkdownRef() }
-    val transformation = remember(showSource, revealRange, caretRange, foldedKeys, colors.primary, colors.onSurface, colors.surfaceVariant) {
+    val editorTextStyle = MaterialTheme.typography.bodyLarge.copy(
+        color = com.eumeter.ui.theme.noteInkColor(),
+        // Per-line height must follow the font (headings render
+        // large in place); a fixed paragraph lineHeight clips them.
+        lineHeight = TextUnit.Unspecified,
+    )
+    // HANGING INDENTS (shared renderer): the width of each line's prefix in
+    // the font on screen, measured once per distinct prefix and cached.
+    val prefixDensity = androidx.compose.ui.platform.LocalDensity.current
+    val prefixMeasurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val prefixCache = remember(editorTextStyle, prefixDensity) {
+        HashMap<androidx.compose.ui.text.AnnotatedString, Float>()
+    }
+    val prefixWidthSp: (androidx.compose.ui.text.AnnotatedString) -> Float = remember(prefixCache) {
+        { prefix ->
+            prefixCache.getOrPut(prefix) {
+                with(prefixDensity) {
+                    prefixMeasurer.measure(prefix, editorTextStyle, softWrap = false).size.width.toSp().value
+                }
+            }
+        }
+    }
+    val transformation = remember(showSource, revealRange, caretRange, foldedKeys, prefixWidthSp, colors.primary, colors.onSurface, colors.surfaceVariant) {
         if (showSource) {
             renderedRef.value = null
             MarkdownTransformation(colors.primary, colors.onSurface, colors.surfaceVariant)
@@ -957,11 +1004,16 @@ private fun NoteLiveEditor(
                 // when the caret is IN it, the way Obsidian does it.
                 caretRange = caretRange,
                 foldedKeys = foldedKeys,
+                prefixWidthSp = prefixWidthSp,
             ) { renderedRef.value = it }
         }
     }
 
     var layoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
+    // A tap whose layout answer is one line too far (caretOffsetForTap):
+    // (where the field will put the caret → where it belongs), applied
+    // when the field reports that placement, then forgotten.
+    var pendingCaretFix by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     val scrollState = rememberScrollState()
     val editorDensity = androidx.compose.ui.platform.LocalDensity.current
     var editorViewportPx by remember { mutableStateOf(0) }
@@ -1001,7 +1053,13 @@ private fun NoteLiveEditor(
         openedThisPage = true
         val remembered = NoteCaretPrefs.load(foldContext, foldKey)
         rememberedScroll = remembered?.second
-        val caret = remembered?.first?.coerceIn(0, fieldValue.text.length) ?: fieldValue.text.length
+        // Landing is not reaching: a caret that would fall inside a fold
+        // lands on the fold's line, and the fold stays shut (shared rule).
+        val caret = com.eumeter.ui.note.caretClearOfFolds(
+            fieldValue.text,
+            remembered?.first?.coerceIn(0, fieldValue.text.length) ?: fieldValue.text.length,
+            foldedKeys,
+        )
         fieldValue = fieldValue.copy(selection = TextRange(caret))
         focusRequester.requestFocus()
         keyboard?.show()
@@ -1161,7 +1219,7 @@ private fun NoteLiveEditor(
                                 return@detectTapGestures
                             }
                         }
-                        val t = layout.getOffsetForPosition(local)
+                        val t = com.eumeter.ui.note.caretOffsetForTap(layout, local)
                         val orig = runCatching { renderedRef.value?.mapping?.transformedToOriginal(t) ?: t }
                             .getOrDefault(t).coerceIn(0, fieldValue.text.length)
                         fieldValue = fieldValue.copy(selection = TextRange(orig))
@@ -1175,7 +1233,14 @@ private fun NoteLiveEditor(
             Box(Modifier.fillMaxWidth()) {
                 BasicTextField(
                     value         = fieldValue,
-                    onValueChange = { applyEdit(autoContinueList(fieldValue, it)) },
+                    onValueChange = { next ->
+                        val fix = pendingCaretFix
+                        pendingCaretFix = null
+                        val placed = if (fix != null && next.text == fieldValue.text &&
+                            next.selection.collapsed && next.selection.start == fix.first
+                        ) next.copy(selection = TextRange(fix.second)) else next
+                        applyEdit(autoContinueList(fieldValue, placed))
+                    },
                     modifier      = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp, vertical = 12.dp)
@@ -1205,6 +1270,14 @@ private fun NoteLiveEditor(
                                     return@awaitEachGesture
                                 }
                                 val tapped = layout.getOffsetForPosition(down.position)
+                                // The end of a hanging line: the field is about
+                                // to put the caret one line down; correct it
+                                // when it does (see caretOffsetForTap).
+                                val wanted = com.eumeter.ui.note.caretOffsetForTap(layout, down.position)
+                                if (wanted != tapped) {
+                                    pendingCaretFix = rendered.mapping.transformedToOriginal(tapped) to
+                                        rendered.mapping.transformedToOriginal(wanted)
+                                }
                                 // A LINK UNDER THE FINGER WINS. There is no
                                 // ctrl+click on a phone, so a tap on a link
                                 // follows it; the rest of the line still
@@ -1245,12 +1318,7 @@ private fun NoteLiveEditor(
                             }
                         },
                     onTextLayout  = { layoutResult = it },
-                    textStyle     = MaterialTheme.typography.bodyLarge.copy(
-                        color = colors.onSurface,
-                        // Per-line height must follow the font (headings render
-                        // large in place); a fixed paragraph lineHeight clips them.
-                        lineHeight = TextUnit.Unspecified,
-                    ),
+                    textStyle     = editorTextStyle,
                     cursorBrush          = SolidColor(colors.primary),
                     visualTransformation = transformation,
                     keyboardOptions      = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),

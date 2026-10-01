@@ -1,6 +1,8 @@
 # eumeter — filing cabinet specification
 
-> **Status:** v3.3 2026-09-15 — §16 (home is the top of the tree, Unsorted,
+> **Status:** v4 2026-09-22 — §17 (the house model: rooms separate,
+> cabinets house any metric type, drawers = compound panels, housing is
+> a record fact not layout) APPROVED, UNBUILT. v3.3 2026-09-15 — §16 (home is the top of the tree, Unsorted,
 > the compose button, File-in) APPROVED and BUILT; it supersedes the parts
 > of §3 and §13 that forced a default cabinet. v3.2 2026-09-08 — steps 1
 > and 2 built (see "As built" for the deviations). §15 records the settled
@@ -753,3 +755,178 @@ text above:
   `PanelGestureEvent.AltOpen` through the injected `LocalAltOpen`, so the
   shared panels carry no desktop parameter; touch never produces it.
 
+
+## 17. The house model (v4, 2026-09-22) — cabinets house, rooms separate
+
+**Status:** APPROVED by Jim 2026-09-22 after a design thread; UNBUILT.
+This section supersedes the *words* "cabinet" and "drawer" as levels of
+nesting (§3) and the note-only scope of filing (§3, §10). Rows, uids,
+paths, ownership and the archive invariant are unchanged.
+
+### 17.1 The problem
+
+Home gets dense. The user needs to move things into containers to
+organise, without changing whose data it is. Rooms are the wrong tool
+for that: putting a metric inside a room claims it and its history into
+the room's folder, hides it from the general log, and adds a sync
+surface. Cabinets already do the right thing — for notes only — and the
+cabinet/drawer split in the rows had become "a level of nesting at best,
+confusion at worst".
+
+### 17.2 Four words, three concepts
+
+- **Room** is the ONLY data separation: a different record — its own
+  file, folder, journal, log, audience and sessions. Personal or shared;
+  sharing is a property of a room, not its definition. Unchanged.
+- **Cabinet** is how a thing is HOUSED within a record. Housing is one
+  field on the metric row (today's `drawerUid` in config, via `Filing`)
+  plus small cabinet rows (today's `drawers` table: uid, name,
+  parentUid, roomUid). A cabinet is NOT a boundary: same record, same
+  log, same owner. **Cabinets nest** — a child row is simply a cabinet
+  inside a cabinet; the chooser inside a cabinet says "New cabinet".
+  **Every metric type can be housed**, not just NOTE/TODO.
+- **Drawer** is the compound panel, renamed — it slides open. Nothing
+  else about compounds changes. A drawer is not a navigable space and
+  never houses anything.
+- **Folder** is reserved for the generic and file-system sense ("import
+  a folder of notes", "the room's folder"). Never an in-app level.
+
+Tags remain the analytic grouping. *Rooms separate, cabinets house, tags
+classify.*
+
+### 17.3 Housing versus arrangement
+
+Two things that both used to answer to "layout" are distinct:
+
+- **Housing** — which cabinet a thing is in, and the cabinet tree itself —
+  is a RECORD FACT, like a metric's name. It travels in the metric row
+  through the journal, always, on every device and for every participant
+  of the room the cabinet stands in. It drives the folder layout on disk
+  (`cabinets/<cabinet>/…/<name>.md`, and housed metrics' export
+  projections under the same path) and the scope of search, as a
+  surplus. Analysis may read it later as a grouping.
+- **Arrangement** — where panels sit, pages, sizes, which doors are out —
+  is LAYOUT. The follow-layouts toggle governs it and nothing else.
+
+Consequence: the toggle never decides whether a thing is in a cabinet,
+only whether this device shows it *where the other device put its
+panel*. Follow on: the adopted layout carries the panel into the cabinet
+and off home, as it did there. Follow off: the thing is still housed in
+the cabinet, its projection still lands under the cabinet's folder,
+search still finds it there, and this device's own home panel of it is
+a derived **window** (§3) — the user chose to keep their own arrangement.
+
+**Repairs only add.** The cabinet repair places a housed thing's panel
+inside its cabinet if one is missing, so every cabinet interior is
+complete on every device. It NEVER removes a panel elsewhere: with follow
+on the adopted layout already moved it; with follow off, removing it
+would impose the other device's arrangement, which is exactly what "off"
+means not to do.
+
+### 17.4 Ownership (unchanged rule, stated for everything)
+
+A thing housed in a cabinet belongs to the record its cabinet stands in
+(`RoomSyncSupport.roomOwned` decides housed metrics by their cabinet
+first; it is already type-agnostic). A plain panel of it inside a room
+is a window. Things on the floor — no cabinet — keep the any-panel-in-a-
+room rule. "Put it in a room" therefore always means the row moved,
+never that a panel happened to land there.
+
+### 17.5 Gestures and choosers
+
+- **Drop on a cabinet door** = house it there. Same record: silent; the
+  filing panel travels (first free slot), windows stay. Cross-record: the
+  informed `AddToRoomDialog`, landing in the chosen cabinet on Move.
+  Anywhere on the door's FACE is the drop (its footprint less a 20 %
+  rim; `GridEdit.DOOR_FACE_MARGIN`); only a brush past its rim bumps the
+  door aside. The compound centre rule (0.3 of a cell) stays for
+  compounds, where a merge must be deliberate — on a 36 dp row it was an
+  11 dp target, and the door drop mostly displaced the door instead
+  (2026-09-23).
+- **Drop on a room door** = the informed dialog, as today.
+- **Drop on a drawer** = compound merge, as today.
+- **Displacement inside a cabinet** counts ONE surface, ONE page — the
+  cabinet's own panels — never home's or another cabinet's. It counted
+  every top-level panel on that page number across every surface, so a
+  bump inside a cabinet landed below everything on home and each filing
+  went below that; a one-time pull-up per device closes the empty rows
+  that left (`RepairCabinetsUseCase` step 1b, `CabinetOps.closeDrawerGaps`).
+- **Add chooser**, in this order (Jim, 2026-09-23): New metric, New
+  standing note, New to-do list, New reminder, New alarm, New drawer (an
+  EMPTY compound — `DrawerPanel`'s flag keeps it a drawer while it holds
+  nothing or one thing), New cabinet, New room, New window, New spacer,
+  "Refile items here" (the housing row moves to the surface you stand on
+  — a cabinet, a room's home, home; plain, because the stakes are low;
+  into a room from outside it is the informed dialog), "Import a folder
+  of notes here" (into this cabinet, or a new cabinet on this surface).
+  Every entry on every surface. A window onto a cabinet IS its door: "New window" lists
+  the record's cabinets alongside metrics and notes, and there is no
+  separate "Door to an existing cabinet" entry. Windows carry a subtle
+  mark; cross-record windows keep the hard-cut corners.
+- **Row menu "Move to…"** works for housed metrics as it does for notes.
+
+### 17.6 Home as a cabinet
+
+Home is the top of the tree (§16), so it gets the cabinet's two views
+without clutter: a **search** button on the home header (the useful one),
+and **"View home as a list"** behind the gear beside "Recent notes". Both
+reuse `CabinetSearchView` / `DrawerListView` with home as the root. Nothing
+else is added to home.
+
+### 17.7 What changes in code
+
+- Remove the `isNoteLike` guards on housing: `RepairCabinetsUseCase`,
+  `FileNoteUseCase`, `HomeViewModel.dropPanelOnDrawer` /
+  `moveNoteToDrawer` / `searchEntries`, `CreateMetricViewModel` (a metric
+  made inside a cabinet is housed there); desktop `CabinetOps` likewise.
+- Housed metrics' export projections move under the cabinet path
+  (regenerated, manifest-pruned — no migration).
+- Wording: child rows read "cabinet" (no "drawer" in the storage tree);
+  the compound panel reads "drawer". No sweep of the words users like.
+- Home header search; gear "View home as a list".
+- Rows, migrations, merge identities, on-disk root names: none.
+
+### 17.8 Unsorted stays (Jim, 2026-09-22)
+
+Unsorted is still hugely useful and §16's "filed at home by default" is
+adjusted: **a note is Unsorted until it is put in a cabinet.** A note made
+on a floor — home or a room's home, from the add chooser or the compose
+button — goes where "New notes go to" says, and that setting defaults to
+Unsorted; **Home is a valid destination, but a choice** (the setting, the
+File-in chip, Move to…), never the default. A room's floor always means
+the room's Unsorted. The note's floor panel is then a window and the
+repair supplies its filing panel in Unsorted, which still has no door
+unasked. Metrics of other types made on a floor simply live on the floor.
+
+### 17.9 As built (2026-09-22, both platforms, uncommitted)
+
+- Housing generalised: `RepairCabinetsUseCase` rule 1, `FileNoteUseCase`
+  (label, fileAt, move), `HomeViewModel` (moveNoteToDrawer,
+  dropPanelOnDrawer, searchEntries, drawerContents, isFilingPanel,
+  drawerDoorInfos), `CreateMetricViewModel` (housed where made; floor
+  notes per §17.8); desktop `CabinetOps` (searchEntries, drawerContents,
+  fileAt, ensure, new `housePanelInDrawer`), `HomeAdapter.drawerDoorInfo`,
+  the desktop save path.
+- `dropPanelOnDrawer` takes the door panel id; a drop into a ROOM's
+  cabinet from outside it opens `AddToRoomDialog` with
+  `AddToRoomRequest.drawerUid`, and Move houses the metric there. The
+  desktop store is one record, so its drop is always same-record.
+- Home search: phone `HomeViewModel.searchHomeEntries`, desktop
+  `CabinetOps.searchHomeEntries`; magnifier on the phone header and the
+  desktop strip (`openSearch`). "View home as a list" behind the gear:
+  `SettingsDataStore.homeListView` / `Prefs.homeListView`.
+- Search hits and list rows for metrics carry keys `metric:<id|uid>`
+  (kind PANEL); Open goes to the data view, the row menu offers Rename
+  and Move to….
+- Backup: housed metrics' `exportAsFile` projections land under their
+  cabinet path (`cabinetTargetOf`), pruned by the manifest as notes are.
+- Wording: the storage tree reads "cabinet" at every level; the compound
+  panel reads "drawer" (Drawer, "Make a drawer of them"). Row names in
+  code (`drawers`, `drawerUid`, `DrawerListView`) are unchanged on purpose.
+
+### 17.10 Rejected along the way (do not re-propose)
+
+Sweeping cabinet/drawer → "folder"; softening rooms into folders; the
+cabinet as a data boundary ("reinventing rooms"); a layout-only "drawer"
+space; "windows never inside a cabinet"; a residue rule removing former
+filing panels on other devices; keeping a cabinet/drawer split in the rows.

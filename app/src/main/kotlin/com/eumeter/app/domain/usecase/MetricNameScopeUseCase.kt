@@ -69,4 +69,15 @@ class MetricNameScopeUseCase @Inject constructor(
 
     /** The scope a metric lives in right now — its room id, or null for the personal record. */
     suspend fun scopeRoomIdOf(metricId: Long): Long? = snapshot().scopeRoomId(metricId)
+
+    /** [base] if it is free in [roomId], else "base (2)", "base (3)", … —
+     *  the automatic name of an unnamed alarm ("Alarm 07:30"), which two
+     *  alarms at the same time would otherwise share. */
+    suspend fun freeName(base: String, roomId: Long?, exceptId: Long? = null): String {
+        val snap = snapshot()
+        if (snap.clash(base.trim(), roomId, exceptId) == null) return base.trim()
+        var n = 2
+        while (snap.clash("${base.trim()} ($n)", roomId, exceptId) != null) n++
+        return "${base.trim()} ($n)"
+    }
 }

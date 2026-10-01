@@ -46,6 +46,7 @@ sealed class Screen(val route: String) {
 
     // ── Settings sub-routes ──────────────────────────────────────────────────
     data object ManageTags : Screen("settings/tags")
+    data object ManageCabinets : Screen("settings/cabinets")
 
     /** Power-user docs: exactly how each metric type records its rows. */
     data object DataDocs : Screen("settings/how-data-is-recorded")

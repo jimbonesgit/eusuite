@@ -170,6 +170,34 @@ object SyncStamp {
         return REMINDER_PREFIX + body.substring(0, 30)
     }
 
+    private const val IMPORT_PREFIX = "i0"
+
+    /**
+     * The identity of a row IMPORTED from somewhere else — derived, like a
+     * reset's, from the facts that define it where it came from: [source]
+     * names the importer ("habits-import") and [facts] what the row is
+     * there (a habit's name; a habit's name and a calendar date).
+     *
+     * An export is a file a person can import twice, or once on the phone
+     * and once on the desktop before the two have synced. With random uids
+     * each run would add the whole history again; derived, the same fact
+     * is the same row everywhere and the merge sees one arrival.
+     *
+     * The facts are joined by a separator no name can contain, so
+     * ("a", "b") and ("a@b") can never seed the same uid.
+     */
+    fun importUid(source: String, vararg facts: String): String {
+        val seed = (listOf(source) + facts).joinToString("\u001F")
+        var h1 = -0x340d631b_7bdd_2c77L
+        var h2 = 0x100000001b3L
+        for (c in seed) {
+            h1 = (h1 xor c.code.toLong()) * 0x100000001b3L
+            h2 = (h2 + c.code.toLong()) * -0x61c8864680b583ebL
+        }
+        val body = "%016x%016x".format(h1, h2)
+        return IMPORT_PREFIX + body.substring(0, 30)
+    }
+
     private const val CABINET_PREFIX = "c0"
 
     /**

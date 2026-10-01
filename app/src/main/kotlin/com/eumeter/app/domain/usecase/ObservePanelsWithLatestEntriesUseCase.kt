@@ -731,6 +731,8 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 
-    private fun safeCfg(config: String?): JSONObject =
-        try { JSONObject(config ?: "{}") } catch (_: Exception) { JSONObject() }
+    // Shared, read-only parse (ConfigCache): this transform reads each
+    // metric's config five or six times per emission and never writes to
+    // it — effectivePeriodCfg copies before it merges.
+    private fun safeCfg(config: String?): JSONObject = com.eumeter.ui.model.ConfigCache.parse(config)
 }

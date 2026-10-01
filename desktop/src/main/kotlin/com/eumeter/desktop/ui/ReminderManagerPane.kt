@@ -7,7 +7,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import com.eumeter.desktop.model.T
 import com.eumeter.desktop.store.DesktopStore
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import com.eumeter.desktop.model.isLive
+import com.eumeter.desktop.model.timestampMs
+import com.eumeter.ui.reminder.ReminderFiring
 import com.eumeter.ui.reminder.ReminderManagerContent
+import com.eumeter.ui.reminder.rebaseReminderItems
 import com.eumeter.ui.time.configWithReminderArmed
 import com.eumeter.ui.util.parseReminderEditItems
 import org.json.JSONObject
@@ -31,21 +37,75 @@ internal fun ReminderManagerPane(
     val uid = metric.optString("uid")
     val config = metric.optString("config").ifBlank { null }
     val items = remember(config) { parseReminderEditItems(config) }
+    // Past firings, newest first — the rows the ticker (or the phone) wrote.
+    val rev by store.revision.collectAsState()
+    val history = remember(rev, uid) {
+        store.entriesOf(uid)
+            .filter { it.isLive && !it.optBoolean("isReset") && !it.optBoolean("isSummary") }
+            .sortedByDescending { it.timestampMs }
+            .take(40)
+            .map { ReminderFiring(it.timestampMs, it.optString("valueText"), !it.isNull("valueInt")) }
+    }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         ReminderManagerContent(
             title = metric.optString("name").ifBlank { "Reminders" },
             items = items,
-            onItemsChange = { next ->
-                val out = com.eumeter.ui.time.configWithReminders(config, next)
-                if (out != config) store.editRow(T.METRICS, uid) { put("config", out) }
+            // BOTH WRITES READ THE ROW AS IT IS NOW, under the store's lock —
+            // never the config this composition was built from. A second
+            // write in the same event (the flush, then the switch), the
+            // leave-save of a pane composed long ago, a sync that landed
+            // since: each used to put an older config back. The manager's
+            // change is carried onto whatever the row holds at that instant,
+            // and a change that comes to nothing writes nothing.
+            onItemsChange = { base, next ->
+                synchronized(store) {
+                    val now = store.row(T.METRICS, uid)?.optString("config")?.ifBlank { null }
+                    val merged = rebaseReminderItems(base, next, parseReminderEditItems(now))
+                    val out = com.eumeter.ui.time.configWithReminders(now, merged)
+                    if (out != now) store.editRow(T.METRICS, uid) { put("config", out) }
+                }
             },
             onToggleArmed = { index, armed ->
-                configWithReminderArmed(config, index, armed)?.let { next ->
-                    store.editRow(T.METRICS, uid) { put("config", next) }
+                synchronized(store) {
+                    val now = store.row(T.METRICS, uid)?.optString("config")?.ifBlank { null }
+                    configWithReminderArmed(now, index, armed)?.takeIf { it != now }?.let { out ->
+                        store.editRow(T.METRICS, uid) { put("config", out) }
+                    }
+                }
+            },
+            // DONE IS A RECORD: the completion is written as a row of the
+            // metric — a firing answered by hand, which is what the history
+            // shows as "done". Taking the reminder out of the set is the
+            // manager's own commit, the same as ✕.
+            onDone = { index ->
+                synchronized(store) {
+                    val now = store.row(T.METRICS, uid)?.optString("config")?.ifBlank { null }
+                    val at = System.currentTimeMillis()
+                    val text = com.eumeter.ui.time.parseReminders(now).getOrNull(index)?.text ?: return@synchronized
+                    val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
+                    store.newRow(T.ENTRIES) {
+                        put("timestamp", at)
+                        put("tzOffsetMin", java.util.TimeZone.getDefault().getOffset(at) / 60_000)
+                        put("tzId", java.util.TimeZone.getDefault().id)
+                        put("metricId", metric.optLong("id"))
+                        put("metricUid", uid)
+                        put("valueText", text)
+                        put("valueInt", 0L)
+                        put("note", "✓ done " + fmt.format(java.util.Date(at)))
+                        put("isSummary", false)
+                        put("isReset", false)
+                        put("isBackfill", false)
+                        put("inRoomOnly", false)
+                    }
                 }
             },
             onBack = onBack,
             onOpenSettings = onOpenSettings,
+            history = history,
+            // The tabs are the way out; a half-typed reminder waits for the
+            // tab to come back.
+            showBack = false,
+            draftKey = "d:$uid",
             modifier = Modifier.fillMaxSize(),
         )
     }

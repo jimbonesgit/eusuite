@@ -33,6 +33,7 @@ class MetricDetailViewModel @Inject constructor(
     private val metricEntryDao  : MetricEntryDao,
     private val nameScope       : com.eumeter.app.domain.usecase.MetricNameScopeUseCase,
     private val roomDao         : com.eumeter.app.data.local.dao.RoomDao,
+    private val exactAlarmAsk   : com.eumeter.app.data.time.ExactAlarmAsk,
     surveyRepository            : SurveyRepository,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
@@ -87,14 +88,35 @@ class MetricDetailViewModel @Inject constructor(
 
     fun save() {
         val state = _uiState.value
-        if (state.name.isBlank()) {
+        // An alarm may be unnamed: cleared, it goes back to "Alarm 07:30".
+        val unnamedAlarm = state.inputType == Metric.InputType.ALARM && state.name.isBlank()
+        if (state.name.isBlank() && !unnamedAlarm && !state.isSingleReminder) {
             _uiState.value = state.copy(error = "Name is required")
             return
+        }
+        if (state.inputType == Metric.InputType.ALARM) {
+            com.eumeter.ui.util.alarmItemsProblem(state.alarmItems)?.let { why ->
+                _uiState.value = state.copy(error = why)
+                return
+            }
         }
         viewModelScope.launch {
             _uiState.value = state.copy(isSaving = true, error = null)
             try {
-                val trimmedName = state.name.trim()
+                // A single reminder's name follows its words, every save.
+                val state = if (state.isSingleReminder) state.withSingleReminderNamed() else state
+                val trimmedName = when {
+                    unnamedAlarm -> nameScope.freeName(
+                        com.eumeter.ui.time.alarmAutoName(
+                            com.eumeter.ui.util.firstAlarmTime(state.alarmItems),
+                        ),
+                        roomId = nameScope.scopeRoomIdOf(metricId), exceptId = metricId,
+                    )
+                    state.isSingleReminder -> nameScope.freeName(
+                        state.name, roomId = nameScope.scopeRoomIdOf(metricId), exceptId = metricId,
+                    )
+                    else -> state.name.trim()
+                }
                 // Unique within this metric's own record (its room, or the
                 // personal record), not across the whole device.
                 if (nameScope.nameTaken(trimmedName, roomId = nameScope.scopeRoomIdOf(metricId), exceptId = metricId)) {
@@ -111,7 +133,11 @@ class MetricDetailViewModel @Inject constructor(
                         return@launch
                     }
                 }
-                val config = buildConfig(state)
+                // SETTINGS ARE NOT THE MANAGER: a reminder manager's set is
+                // whatever the record holds NOW, not this form's snapshot.
+                val config = com.eumeter.ui.time.configKeepingStoredReminders(
+                    buildConfig(state), metricRepository.getMetricById(metricId)?.config,
+                )
                 // INTEGER = no decimal precision; NUMERIC = allows decimals.
                 // accumulate is now stored separately in config, orthogonal to storage type.
                 val effectiveInputType = if (
@@ -137,7 +163,7 @@ class MetricDetailViewModel @Inject constructor(
                 } else orig?.lifecycleLog
                 val updated = Metric(
                     id               = metricId,
-                    name             = state.name.trim(),
+                    name             = trimmedName,
                     inputType        = effectiveInputType,
                     surveyId         = state.surveyId.takeIf { it > 0 && state.inputType == Metric.InputType.SURVEY },
                     config           = config,
@@ -160,6 +186,9 @@ class MetricDetailViewModel @Inject constructor(
                 )
                 metricRepository.updateMetric(updated)
                 original = updated
+                // An armed alarm just saved wants to ring on time: ask now,
+                // not on some later panel tap.
+                if (effectiveInputType == Metric.InputType.ALARM && com.eumeter.ui.time.alarmsOn(config)) exactAlarmAsk.requestForAlarm()
                 _uiState.value = _uiState.value.copy(isSaving = false, savedSuccessfully = true)
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(isSaving = false, error = e.message)
@@ -354,6 +383,7 @@ class MetricDetailViewModel @Inject constructor(
             alarmItems            = if (effectiveInputType == Metric.InputType.ALARM) com.eumeter.ui.util.parseAlarmEditItems(config) else emptyList(),
             reminderItems         = if (effectiveInputType == Metric.InputType.REMINDER) com.eumeter.ui.util.parseReminderEditItems(config) else emptyList(),
             reminderMode          = com.eumeter.ui.time.reminderMode(config),
+            reminderClearWhenPassed = com.eumeter.ui.time.reminderClearsWhenPassed(config),
             alarmsOn              = cfg.optBoolean("alarmsOn", true),
             alarmMessage          = cfg.optString("alarmMessage", ""),
             alarmSound            = cfg.optString("alarmSound", ""),

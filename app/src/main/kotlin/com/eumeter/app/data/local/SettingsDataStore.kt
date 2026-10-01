@@ -489,6 +489,17 @@ class SettingsDataStore @Inject constructor(
         context.dataStore.edit { it[lastFullSyncAtKey] = at }
     }
 
+    /** Hash of which room each metric, filed note and drawer belongs to, as
+     *  of the last full pass — a change means the room records are stale. */
+    private val roomShapeSigKey = stringPreferencesKey("room_shape_sig")
+
+    val roomShapeSig: Flow<String> = context.dataStore.data
+        .map { prefs -> prefs[roomShapeSigKey] ?: "" }
+
+    suspend fun setRoomShapeSig(sig: String) {
+        context.dataStore.edit { it[roomShapeSigKey] = sig }
+    }
+
     // Layout snapshot bookkeeping: the exported layouts row must carry a NEW
     // stamp only when the layout actually changed — otherwise every backup
     // would churn the file and win LWW races it has no business winning.
@@ -610,6 +621,15 @@ class SettingsDataStore @Inject constructor(
     // note is not a fact about the note.
 
     private val cabinetListViewKey = booleanPreferencesKey("cabinet_list_view")
+    private val homeListViewKey    = booleanPreferencesKey("home_list_view")
+
+    /** Home shown as a cabinet's list (FILING_CABINET_SPEC.md §17.6) — behind the gear. */
+    val homeListView: Flow<Boolean> = context.dataStore.data
+        .map { prefs -> prefs[homeListViewKey] ?: false }
+
+    suspend fun setHomeListView(list: Boolean) {
+        context.dataStore.edit { it[homeListViewKey] = list }
+    }
     private val cabinetSortKey     = stringPreferencesKey("cabinet_sort")
     private val cabinetOpenedKey   = stringPreferencesKey("cabinet_opened")
 
@@ -648,6 +668,26 @@ class SettingsDataStore @Inject constructor(
 
     suspend fun setCabinetHomeTransitionDone() {
         context.dataStore.edit { it[cabinetHomeTransitionKey] = true }
+    }
+
+    /** The one-time move of alarms on the old pre-filled calm tone to RANDOM. */
+    private val alarmSoundRandomKey = booleanPreferencesKey("alarm_sound_random_migrated")
+
+    val alarmSoundRandomMigrated: Flow<Boolean> = context.dataStore.data
+        .map { prefs -> prefs[alarmSoundRandomKey] ?: false }
+
+    suspend fun setAlarmSoundRandomMigrated() {
+        context.dataStore.edit { it[alarmSoundRandomKey] = true }
+    }
+
+    /** The one-time pull-up of panels a cross-surface displacement stranded far down a cabinet — run once per device. */
+    private val cabinetGapsClosedKey = booleanPreferencesKey("cabinet_gaps_closed")
+
+    val cabinetGapsClosed: Flow<Boolean> = context.dataStore.data
+        .map { prefs -> prefs[cabinetGapsClosedKey] ?: false }
+
+    suspend fun setCabinetGapsClosed() {
+        context.dataStore.edit { it[cabinetGapsClosedKey] = true }
     }
 
     /**

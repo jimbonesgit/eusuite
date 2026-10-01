@@ -16,6 +16,7 @@ import androidx.lifecycle.viewModelScope
 import com.eumeter.app.data.time.ReminderEngine
 import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.repository.MetricRepository
+import com.eumeter.ui.reminder.ReminderFiring
 import com.eumeter.ui.reminder.ReminderManagerContent
 import com.eumeter.ui.util.ReminderEditItem
 import com.eumeter.ui.util.parseReminderEditItems
@@ -41,15 +42,19 @@ fun ReminderManagerScreen(
     viewModel: ReminderManagerViewModel = hiltViewModel(),
 ) {
     val metric by viewModel.metric.collectAsStateWithLifecycle()
+    val history by viewModel.history.collectAsStateWithLifecycle()
     val items = metric?.let { parseReminderEditItems(it.config) } ?: emptyList()
     Surface(Modifier.fillMaxSize()) {
         ReminderManagerContent(
             title         = metric?.name ?: "Reminders",
             items         = items,
-            onItemsChange = { viewModel.replaceItems(it) },
+            onItemsChange = { base, next -> viewModel.replaceItems(base, next) },
             onToggleArmed = { index, armed -> viewModel.setArmed(index, armed) },
+            onDone        = { index -> viewModel.markDone(index) },
             onBack        = onBack,
             onOpenSettings = { onOpenMetricSettings(viewModel.metricId) },
+            history       = history,
+            draftKey      = "m:" + viewModel.metricId,
             modifier      = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
@@ -73,8 +78,22 @@ class ReminderManagerViewModel @Inject constructor(
         .map { list -> list.firstOrNull { it.id == metricId } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    fun replaceItems(items: List<ReminderEditItem>) {
-        viewModelScope.launch { reminderEngine.replaceItems(metricId, items) }
+    /** Past firings of this set, newest first (the engine's rows). */
+    val history: StateFlow<List<ReminderFiring>> = metricRepository.observeEntriesForMetric(metricId)
+        .map { rows ->
+            rows.filter { !it.isReset && !it.isSummary }
+                .sortedByDescending { it.timestamp }
+                .take(40)
+                .map { ReminderFiring(it.timestamp, it.valueText.orEmpty(), it.valueInt != null) }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun markDone(index: Int) {
+        viewModelScope.launch { reminderEngine.markDone(metricId, index) }
+    }
+
+    fun replaceItems(base: List<ReminderEditItem>, items: List<ReminderEditItem>) {
+        viewModelScope.launch { reminderEngine.replaceItems(metricId, base, items) }
     }
 
     fun setArmed(index: Int, armed: Boolean) {

@@ -1,5 +1,6 @@
 package com.eumeter.app.domain.sync
 
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -117,48 +118,66 @@ object MergeCore {
         if (olds.isEmpty()) return
         for ((arrayName, keyFields) in MERGE_IDENTITY) {
             val freshArr = fresh.optJSONArray(arrayName) ?: continue
-            val byUid = HashMap<String, Int>()
-            val seenLegacy = mutableSetOf<String>()
+            val retain = Retention(freshArr, keyFields)
+            for (old in olds) {
+                val oldArr = old.optJSONArray(arrayName) ?: continue
+                for (i in 0 until oldArr.length()) {
+                    oldArr.optJSONObject(i)?.let(retain::offer)
+                }
+            }
+        }
+    }
+
+    /**
+     * [mergeRetainedEntries] for ONE array, fed a row at a time — so an old
+     * copy can be merged while it is streamed off disk, never held whole.
+     * Two parsed copies of a ~14 MB record do not fit a phone's heap
+     * together (the 2026-09-26 crash loop: a conflict copy appeared, every
+     * backup died parsing both, and the merge that would have removed the
+     * copy never ran).
+     */
+    class Retention(private val freshArr: JSONArray, private val keyFields: List<String>) {
+        private val byUid = HashMap<String, Int>()
+        private val seenLegacy = HashSet<String>()
+
+        init {
             for (i in 0 until freshArr.length()) {
                 freshArr.optJSONObject(i)?.let { row ->
                     uidOf(row)?.let { byUid[it] = i }
                     seenLegacy += identityKey(row, keyFields)
                 }
             }
-            for (old in olds) {
-                val oldArr = old.optJSONArray(arrayName) ?: continue
-                for (i in 0 until oldArr.length()) {
-                    val entry = oldArr.optJSONObject(i) ?: continue
-                    val uid = uidOf(entry)
-                    if (uid != null) {
-                        val at = byUid[uid]
-                        if (at != null) {
-                            val cur = freshArr.optJSONObject(at)
-                            if (cur != null && stampOf(entry) > stampOf(cur)) {
-                                freshArr.put(at, entry)
-                            }
-                            continue
-                        }
-                        // A row WITH a uid is a distinct row, full stop. It is
-                        // deliberately not legacy-deduped: the legacy key is a
-                        // compound of local fields (notes key on id+timestamp),
-                        // and two writers who have not yet seen each other mint
-                        // the same next id independently. Two such rows made in
-                        // the same millisecond collide on that key while being
-                        // genuinely different captures — dropping one here lost
-                        // a note that had already been written to the folder.
-                        // Uid-less rows still dedupe by legacy key below, which
-                        // is the case that rule was written for.
-                        byUid[uid] = freshArr.length()
-                        seenLegacy += identityKey(entry, keyFields)
-                        freshArr.put(entry)
-                    } else {
-                        val key = identityKey(entry, keyFields)
-                        if (key in seenLegacy) continue
-                        seenLegacy += key
-                        freshArr.put(entry)
+        }
+
+        fun offer(entry: JSONObject) {
+            val uid = uidOf(entry)
+            if (uid != null) {
+                val at = byUid[uid]
+                if (at != null) {
+                    val cur = freshArr.optJSONObject(at)
+                    if (cur != null && stampOf(entry) > stampOf(cur)) {
+                        freshArr.put(at, entry)
                     }
+                    return
                 }
+                // A row WITH a uid is a distinct row, full stop. It is
+                // deliberately not legacy-deduped: the legacy key is a
+                // compound of local fields (notes key on id+timestamp),
+                // and two writers who have not yet seen each other mint
+                // the same next id independently. Two such rows made in
+                // the same millisecond collide on that key while being
+                // genuinely different captures — dropping one here lost
+                // a note that had already been written to the folder.
+                // Uid-less rows still dedupe by legacy key below, which
+                // is the case that rule was written for.
+                byUid[uid] = freshArr.length()
+                seenLegacy += identityKey(entry, keyFields)
+                freshArr.put(entry)
+            } else {
+                val key = identityKey(entry, keyFields)
+                if (key in seenLegacy) return
+                seenLegacy += key
+                freshArr.put(entry)
             }
         }
     }

@@ -1,5 +1,8 @@
 package com.eumeter.desktop.store
 
+import com.eumeter.ui.model.isSingleReminder
+import com.eumeter.ui.model.withSingleReminderNamed
+
 import com.eumeter.desktop.model.T
 import com.eumeter.ui.model.toConfigJson
 import com.eumeter.desktop.model.isLive
@@ -161,11 +164,30 @@ object Ops {
         existing: JSONObject? = null,
     ): JSONObject {
         val now = System.currentTimeMillis()
+        // A SINGLE REMINDER IS NAMED BY ITS WORDS (or its time, when it has
+        // none), deduped — never typed twice (Jim, 2026-10-01).
+        val form = if (form.isSingleReminder) form.withSingleReminderNamed() else form
         val storedType = form.storedInputType.name
-        val config = form.toConfigJson()
+        // SETTINGS ARE NOT THE MANAGER: a reminder manager's set is whatever
+        // the row holds NOW, never this form's snapshot (see
+        // configKeepingStoredReminders).
+        val config = com.eumeter.ui.time.configKeepingStoredReminders(
+            form.toConfigJson(), existing?.optString("config"),
+        )
+        // An alarm left unnamed is called after its time, deduped —
+        // "just an alarm at that time" (Jim).
+        val name = when {
+            form.inputType == com.eumeter.ui.model.PanelInputType.ALARM && form.name.isBlank() -> freeMetricName(
+                store,
+                com.eumeter.ui.time.alarmAutoName(com.eumeter.ui.util.firstAlarmTime(form.alarmItems)),
+                exceptUid = existing?.optString("uid"),
+            )
+            form.isSingleReminder -> freeMetricName(store, form.name, exceptUid = existing?.optString("uid"))
+            else -> form.name.trim()
+        }
 
         fun JSONObject.applyForm() {
-            put("name", form.name.trim())
+            put("name", name)
             put("inputType", storedType)
             put("config", config)
             if (form.unit.isBlank()) remove("unit") else put("unit", form.unit.trim())
@@ -224,6 +246,20 @@ object Ops {
         return saved
     }
 
+    /** [base] if no other live metric is called that, else "base (2)",
+     *  "base (3)", … — the automatic name of an unnamed alarm. */
+    fun freeMetricName(store: DesktopStore, base: String, exceptUid: String? = null): String {
+        val taken = store.rows(T.METRICS)
+            .filter { it.isLive && it.optString("uid") != exceptUid }
+            .map { it.optString("name").trim().lowercase() }
+            .toSet()
+        val b = base.trim()
+        if (b.lowercase() !in taken) return b
+        var n = 2
+        while ("$b ($n)".lowercase() in taken) n++
+        return "$b ($n)"
+    }
+
     /** The `goalExpr` object of a config blob, as text, or null when there
      *  is none. Matches the phone's goalExprJsonFrom exactly — the two must
      *  agree on what counts as "the goal changed". */
@@ -274,17 +310,45 @@ object Ops {
         val links: List<JSONObject> = linkArr?.let { arr ->
             (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
         }.orEmpty()
+        val panelRows = PanelOps.panelsOf(store.ownLayoutOrRoom())
         links.filter { it.optString("metricUid") == uid }.map { it.optLong("panelId") }.distinct()
             .forEach { pid ->
-                // A compound keeps its other metrics; a lone panel goes.
+                // A compound keeps its other metrics; a lone panel goes — a
+                // DRAWER stays, empty (DrawerPanel).
                 val others = links.filter { it.optLong("panelId") == pid && it.optString("metricUid") != uid }
-                if (others.isEmpty()) PanelOps.removePanel(store, pid)
+                val isDrawer = panelRows.firstOrNull { it.optLong("id") == pid }
+                    ?.let { com.eumeter.ui.model.DrawerPanel.isDrawer(it.optString("displayConfig")) } ?: false
+                if (others.isEmpty() && !isDrawer) PanelOps.removePanel(store, pid)
                 else PanelOps.setMetrics(
                     store, pid, others.map { it.optString("metricUid") },
                     others.associate { it.optString("metricUid") to it.optLong("metricId") },
                 )
             }
         store.tombstone(T.METRICS, uid)
+    }
+
+    /**
+     * Takes a metric off this device's grid: a lone panel goes, a compound
+     * keeps its other metrics, a drawer stays empty (DrawerPanel). What
+     * deleting and archiving both do to the layout.
+     */
+    fun removePanelsOf(store: DesktopStore, uid: String) {
+        val linkArr = store.ownLayoutOrRoom()?.optJSONArray("panelMetrics")
+        val links: List<JSONObject> = linkArr?.let { arr ->
+            (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+        }.orEmpty()
+        val panelRows = PanelOps.panelsOf(store.ownLayoutOrRoom())
+        links.filter { it.optString("metricUid") == uid }.map { it.optLong("panelId") }.distinct()
+            .forEach { pid ->
+                val others = links.filter { it.optLong("panelId") == pid && it.optString("metricUid") != uid }
+                val isDrawer = panelRows.firstOrNull { it.optLong("id") == pid }
+                    ?.let { com.eumeter.ui.model.DrawerPanel.isDrawer(it.optString("displayConfig")) } ?: false
+                if (others.isEmpty() && !isDrawer) PanelOps.removePanel(store, pid)
+                else PanelOps.setMetrics(
+                    store, pid, others.map { it.optString("metricUid") },
+                    others.associate { it.optString("metricUid") to it.optLong("metricId") },
+                )
+            }
     }
 
     /** Archive / unarchive, logged in the metric's own lifecycle. */

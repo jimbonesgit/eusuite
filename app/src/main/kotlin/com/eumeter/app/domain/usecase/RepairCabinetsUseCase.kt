@@ -17,23 +17,26 @@ import org.json.JSONObject
 import javax.inject.Inject
 
 /**
- * Keeps the filing cabinet whole (FILING_CABINET_SPEC.md §3, §16).
+ * Keeps the filing cabinet whole (FILING_CABINET_SPEC.md §3, §16, §17).
  * Idempotent; runs at startup (before the archive invariant) and after
  * every ingest.
  *
- * HOME IS THE TOP OF THE TREE (§16). A note with no drawer is filed at
- * home and its home panel is its filing panel, so nothing here files an
- * unfiled note anywhere: the archive invariant places a home note with no
- * panel on home, as it does every other metric. What this repair keeps:
+ * HOME IS THE TOP OF THE TREE (§16). A thing with no cabinet lives on the
+ * floor of its record and its home panel is its filing panel, so nothing
+ * here houses an unhoused thing anywhere: the archive invariant places a
+ * home metric with no panel on home. What this repair keeps:
  *
- *  1. Every note filed IN A DRAWER has its FILING PANEL on that drawer's
- *     surface — the panel that makes it reachable; every other panel of it
- *     is a window.
+ *  1. Every metric HOUSED IN A CABINET — any type, not just notes (§17) —
+ *     has its FILING PANEL on that cabinet's surface: the panel that makes
+ *     it reachable; every other panel of it is a window. This repair only
+ *     ever ADDS inside a cabinet; it never removes a panel elsewhere
+ *     (§17.3 — with layout-follow off, the old panel is the user's own
+ *     arrangement and becomes a window).
  *  2. Doors, SCOPED exactly like room doors: only cabinets/drawers created
  *     in this run or named in [newDrawerIds] get a door (a cabinet's on its
  *     record's home, a drawer's on its parent's surface). Never all of
  *     them — a door the user removed stays removed — and never Unsorted's:
- *     a door for it is the user's choice ("Door to an existing cabinet").
+ *     a door for it is the user's choice ("New window", picking the cabinet).
  *
  * The UNSORTED cabinet ([ensureUnsorted]) is minted lazily, the first time
  * a loose note needs it, under a derived uid so two devices converge.
@@ -78,7 +81,6 @@ class RepairCabinetsUseCase @Inject constructor(
         var created = 0
         val filedNow = metricDao.getAllForBackup().filter { it.deletedAt == null && !it.isArchived }
         for (m in filedNow) {
-            if (!m.isNoteLike()) continue
             val d = Filing.drawerUidOf(m.config) ?: continue
             val cabinet = RoomSyncSupport.cabinetOf(d, drawers) ?: continue
             if (d in surfacesOfMetric[m.id].orEmpty()) continue
@@ -93,6 +95,25 @@ class RepairCabinetsUseCase @Inject constructor(
             created++
         }
 
+        // 1b. THE ONE-TIME PULL-UP. Displacement used to count every
+        // surface's panels as a cabinet's occupancy, so a bumped panel
+        // landed rows below the last real one and each filing went below
+        // that: dead space, then a cliff. Close the empty rows of every
+        // cabinet surface once — columns and order untouched, only the
+        // vertical gaps nobody occupies go. Never a standing rule: a row
+        // someone leaves empty on purpose afterwards is theirs.
+        if (!settings.cabinetGapsClosed.first()) {
+            panels.filter { it.parentPanelId == null && it.drawerUid != null }
+                .groupBy { Triple(it.roomId, it.drawerUid, it.gridPage) }
+                .values.forEach { group ->
+                    val moves = com.eumeter.ui.grid.GridEdit.closeEmptyRows(
+                        group.map { com.eumeter.ui.grid.GridEdit.Box(it.id, it.gridCol, it.gridRow, it.gridColSpan, it.gridRowSpan) },
+                    )
+                    group.forEach { p -> moves[p.id]?.let { panelDao.updatePanel(p.copy(gridRow = it)) } }
+                }
+            settings.setCabinetGapsClosed()
+        }
+
         // 2. Doors, scoped.
         val wanted = newDrawerIds.toSet()
         if (wanted.isNotEmpty()) {
@@ -101,9 +122,9 @@ class RepairCabinetsUseCase @Inject constructor(
                 if (dr.id !in wanted || dr.uid in doored) continue
                 // UNSORTED GETS NO DOOR UNASKED (and neither does a legacy
                 // default cabinet): a panel for it on the home screen is
-                // the user's choice — "Door to an existing cabinet" in the
-                // add chooser puts one there (Jim: cabinets are not
-                // forced onto the home screen).
+                // the user's choice — "New window" in the add chooser,
+                // picking the cabinet, puts one there (Jim: cabinets are
+                // not forced onto the home screen).
                 if (isSystemCabinet(dr)) continue
                 val cabinet = RoomSyncSupport.cabinetOf(dr.uid, drawers) ?: continue
                 val roomId = cabinet.roomUid?.let { roomIdByUid[it] }

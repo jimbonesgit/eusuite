@@ -232,8 +232,8 @@ fun BooleanPanelContent(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(start = 10.dp, end = 10.dp, bottom = 12.dp),
+                        .align(Alignment.TopStart)
+                        .padding(start = 10.dp, end = 10.dp, top = 10.dp),
                 )
             }
         } else {
@@ -265,8 +265,8 @@ fun BooleanPanelContent(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(start = 10.dp, end = 10.dp, bottom = 12.dp),
+                        .align(Alignment.TopStart)
+                        .padding(start = 10.dp, end = 10.dp, top = 10.dp),
                 )
             }
         }

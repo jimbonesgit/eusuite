@@ -124,8 +124,11 @@ fun parseTimerEditItems(config: String?): List<TimerEditItem> {
  * interval ("rolling" analogue — every N minutes/hours).
  */
 data class AlarmEditItem(
-    val type       : String = "once",            // "once" | "daily" | "weekly" | "monthly" | "interval"
+    val type       : String = "once",            // "none" | "once" | "daily" | "weekly" | "monthly" | "interval"
     val time       : String = "08:00",           // HH:mm for anchored types
+    /** A one-off's DAY, "YYYY-MM-DD" — blank means "the next time the clock
+     *  reads [time]" (the original one-off, the plain alarm). */
+    val date       : String = "",
     val weekdays   : List<String> = listOf("MON"),
     val daysOfMonth: List<Int> = listOf(1),
     val everyValue : String = "2",
@@ -152,8 +155,15 @@ fun parseAlarmEditItems(config: String?): List<AlarmEditItem> {
                 else            -> AlarmEditItem(type = "interval", everyValue = every.toString(), everyUnit = "minutes")
             }
         }
+        // NO TIME AT ALL — a reminder that is only its text (Jim: "a
+        // reminder that doesn't even have time/date, they just added one
+        // line to say remember this, is fine"). Never fires; never dropped.
+        // A DAY WITHOUT A TIME is kept ("Wed 24 Sep", nothing to fire at yet).
+        if (o.optBoolean("none", false)) return@mapNotNull AlarmEditItem(type = "none", date = o.optString("date", ""))
         if (o.optBoolean("once", false)) {
-            return@mapNotNull AlarmEditItem(type = "once", time = o.optString("anchor", "08:00"))
+            return@mapNotNull AlarmEditItem(
+                type = "once", time = o.optString("anchor", "08:00"), date = o.optString("date", ""),
+            )
         }
         // Anchored (or legacy) — normalise to the anchor grammar first.
         val anchor = o.optString("anchor", "").ifBlank {
@@ -193,7 +203,9 @@ fun parseAlarmEditItems(config: String?): List<AlarmEditItem> {
 data class ReminderEditItem(
     val text: String = "",
     val armed: Boolean = true,
-    val schedule: AlarmEditItem = AlarmEditItem(),
+    /** NO TIME by default: a wrong time is worse than no time (Jim). The
+     *  person adds a time when the reminder needs one. */
+    val schedule: AlarmEditItem = AlarmEditItem(type = "none"),
     /** The main schedule's own switch (matters only with [also] present). */
     val mainArmed: Boolean = true,
     /** MORE TIMES for the same text (Jim, 2026-09-21) — each with its
@@ -299,9 +311,14 @@ fun alarmsToJson(items: List<AlarmEditItem>): JSONArray {
                     else    -> obj.put("every", v)
                 }
             }
+            "none"    -> {
+                obj.put("none", true)
+                if (item.date.isNotBlank()) obj.put("date", item.date.trim())
+            }
             "once"    -> {
                 obj.put("anchor", item.time.trim())
                 obj.put("once", true)
+                if (item.date.isNotBlank()) obj.put("date", item.date.trim())
             }
             "weekly"  -> obj.put("anchor",
                 ALARM_DAY_KEYS.filter { it in item.weekdays }.joinToString(",") + " " + item.time.trim())
@@ -313,3 +330,25 @@ fun alarmsToJson(items: List<AlarmEditItem>): JSONArray {
     }
     return arr
 }
+
+/** Why [items] cannot be saved as an alarm, or null when they can. An
+ *  alarm is a time: a row still blank ("Pick a time") or an interval
+ *  without its number would serialise to nothing that rings. */
+fun alarmItemsProblem(items: List<AlarmEditItem>): String? {
+    if (items.isEmpty()) return "Pick a time."
+    items.forEachIndexed { i, s ->
+        val which = if (items.size > 1) "Time ${i + 1}" else "The alarm"
+        if (s.type == "none") return if (items.size > 1) "$which needs a time." else "Pick a time."
+        if (s.type == "interval" && (s.everyValue.toIntOrNull() ?: 0) <= 0) {
+            return "$which needs a number in “Every”."
+        }
+    }
+    return null
+}
+
+/** The "HH:mm" of the first row that has a time of day — the form-side
+ *  twin of alarmFirstTime (config-side); the two must agree, since the
+ *  automatic name is derived from one at save and checked with the other. */
+fun firstAlarmTime(items: List<AlarmEditItem>): String? = items.firstOrNull { s ->
+    s.type != "none" && (s.type != "interval" || s.everyUnit == "days" || s.everyUnit == "weeks")
+}?.time?.trim()?.ifBlank { null }

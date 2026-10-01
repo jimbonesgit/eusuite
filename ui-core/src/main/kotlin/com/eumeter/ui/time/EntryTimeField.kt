@@ -15,6 +15,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -309,6 +315,25 @@ private fun Wheel(
 
     var lastAgreed by remember(n) { mutableIntStateOf(-1) }
     val selNow by rememberUpdatedState(sel)
+    // TYPE IT INSTEAD. The wheel scrolls well, but a value three screens
+    // away should not have to be scrolled to: a click on the centre row
+    // opens a small field over it; type the value, Enter commits, Escape
+    // or leaving cancels (Jim, 2026-09-23). A click on a neighbouring
+    // row simply selects that row. Months match by their first letters.
+    var typing by remember(n) { mutableStateOf(false) }
+    var typed by remember(n) { mutableStateOf("") }
+    val typeFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    fun indexTyped(text: String): Int? {
+        val t = text.trim()
+        if (t.isEmpty()) return null
+        val asNumber = t.toIntOrNull()
+        if (asNumber != null) {
+            items.indexOfFirst { it.trimStart('0').ifEmpty { "0" } == asNumber.toString() }
+                .takeIf { it >= 0 }?.let { return it }
+        }
+        return items.indexOfFirst { it.equals(t, ignoreCase = true) }.takeIf { it >= 0 }
+            ?: items.indexOfFirst { it.startsWith(t, ignoreCase = true) }.takeIf { it >= 0 }
+    }
     // ALWAYS THE CURRENT CALLBACK — the collector below is keyed on the
     // list state, not on the caller's lambdas, so capturing [onSelect]
     // directly would freeze the first composition's commit closure (which
@@ -415,14 +440,58 @@ private fun Wheel(
         ) {
             items(count) { i ->
                 val isCentre = i == state.firstVisibleItemIndex && !state.isScrollInProgress
-                Box(Modifier.fillMaxWidth().height(WHEEL_ITEM), contentAlignment = Alignment.Center) {
-                    Text(
-                        text      = items[i % n],
-                        style     = MaterialTheme.typography.bodyMedium,
-                        textAlign = TextAlign.Center,
-                        color     = if (isCentre) MaterialTheme.colorScheme.primary
-                                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
-                    )
+                fun commitTyped() {
+                    val idx = indexTyped(typed)
+                    typing = false
+                    if (idx != null && idx != sel) { lastAgreed = -1; select(idx) }
+                }
+                Box(
+                    Modifier.fillMaxWidth().height(WHEEL_ITEM)
+                        .clickable(
+                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            indication = null,
+                        ) {
+                            if (isCentre) { typed = ""; typing = true }
+                            else scope.launch { state.animateScrollToItem(i.coerceIn(0, count - 1)) }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (isCentre && typing) {
+                        androidx.compose.foundation.text.BasicTextField(
+                            value = typed,
+                            onValueChange = { typed = it.take(12) },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center,
+                            ),
+                            cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                imeAction = androidx.compose.ui.text.input.ImeAction.Done,
+                            ),
+                            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { commitTyped() }),
+                            modifier = Modifier.fillMaxWidth()
+                                .focusRequester(typeFocus)
+                                .onFocusChanged { if (!it.isFocused && typing) typing = false }
+                                .onPreviewKeyEvent { ev ->
+                                    if (ev.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) false
+                                    else when (ev.key) {
+                                        androidx.compose.ui.input.key.Key.Enter,
+                                        androidx.compose.ui.input.key.Key.NumPadEnter -> { commitTyped(); true }
+                                        androidx.compose.ui.input.key.Key.Escape -> { typing = false; true }
+                                        else -> false
+                                    }
+                                },
+                        )
+                        LaunchedEffect(Unit) { runCatching { typeFocus.requestFocus() } }
+                    } else {
+                        Text(
+                            text      = items[i % n],
+                            style     = MaterialTheme.typography.bodyMedium,
+                            textAlign = TextAlign.Center,
+                            color     = if (isCentre) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                        )
+                    }
                 }
             }
         }

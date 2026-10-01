@@ -26,6 +26,12 @@ class TimeSignalReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val metricId = intent.getLongExtra(EXTRA_METRIC_ID, -1L)
         val action   = intent.action ?: return
+        // OFF / SNOOZE SILENCE THE RING RIGHT HERE, synchronously, before
+        // anything that could wait or fail (see AlarmRingService).
+        if (action == ACTION_ALARM_RESPOND || action == ACTION_ALARM_SNOOZE_REQUEST) {
+            AlarmRingService.stop(context)
+            AlarmSoundPlayer.stop()
+        }
         val pending  = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
@@ -37,6 +43,7 @@ class TimeSignalReceiver : BroadcastReceiver() {
                         val mins = intent.getIntExtra(EXTRA_SNOOZE_MINUTES, 0)
                         if (metricId > 0 && mins > 0) alarmEngine.snooze(metricId, mins)
                     }
+                    ACTION_ALARM_RESPOND -> if (metricId > 0) alarmEngine.respond(metricId)
                     ACTION_REMINDER_FIRE -> if (metricId > 0) reminderEngine.onFired(metricId)
                     ACTION_REMINDER_DONE -> intent.getStringExtra(EXTRA_REMINDER_UID)
                         ?.takeIf { it.isNotBlank() }
@@ -53,6 +60,7 @@ class TimeSignalReceiver : BroadcastReceiver() {
         const val ACTION_ALARM_FIRE           = "com.eumeter.app.ALARM_FIRE"
         const val ACTION_ALARM_SNOOZE_FIRE    = "com.eumeter.app.ALARM_SNOOZE_FIRE"
         const val ACTION_ALARM_SNOOZE_REQUEST = "com.eumeter.app.ALARM_SNOOZE_REQUEST"
+        const val ACTION_ALARM_RESPOND        = "com.eumeter.app.ALARM_RESPOND"
         const val ACTION_REMINDER_FIRE        = "com.eumeter.app.REMINDER_FIRE"
         const val ACTION_REMINDER_DONE        = "com.eumeter.app.REMINDER_DONE"
         const val EXTRA_METRIC_ID             = "metricId"

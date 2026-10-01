@@ -3,6 +3,7 @@ package com.eumeter.ui.panel
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.eumeter.ui.gesture.PanelGestureEvent
@@ -83,13 +85,13 @@ fun ReminderPanelContent(
         }
     }
 
-    val anyArmed = items.any { it.armed }
+    // ILLUMINATED like a note with words in it: lit the moment at least one
+    // reminder is armed, unlit when nothing is (Jim, 2026-09-23: "grey"
+    // read as dead). A reminder with no time has nothing to arm and does
+    // not count.
+    val anyArmed = items.any { it.armed && it.schedules.isNotEmpty() }
     val bgColor by animateColorAsState(
-        targetValue   = when {
-            recentlyLogged -> metric.completeColor()
-            !anyArmed      -> metric.incompleteColor().copy(alpha = 0.55f)
-            else           -> metric.incompleteColor()
-        },
+        targetValue   = if (recentlyLogged || anyArmed) metric.completeColor() else metric.incompleteColor(),
         animationSpec = tween(if (recentlyLogged) 2500 else 300),
         label         = "reminder_bg",
     )
@@ -112,8 +114,17 @@ fun ReminderPanelContent(
                 }
             },
     ) {
+        // A single reminder named by its own words does not print them twice.
+        val ownName = remember(metric.config, metric.label()) {
+            single && items.isNotEmpty() && com.eumeter.ui.time.isSingleReminderName(
+                metric.label(), items[0].text,
+                com.eumeter.ui.util.firstAlarmTime(
+                    com.eumeter.ui.util.parseReminderEditItems(metric.config).firstOrNull()?.allSchedules.orEmpty(),
+                ),
+            )
+        }
         Column(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            if (!ownName) Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     imageVector        = Icons.Outlined.Notifications,
                     contentDescription = null,
@@ -158,9 +169,10 @@ fun ReminderPanelContent(
                     )
                     Text(
                         text  = when {
+                            item.schedules.isEmpty() -> ""
                             !item.armed    -> "off · tap to arm"
                             nextAt != null -> "in ${formatWaitShort(nextAt - now)} · " + timeFmt.format(Date(nextAt))
-                            else           -> "nothing scheduled"
+                            else           -> "nothing coming up"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = contentColor.copy(alpha = 0.6f),
@@ -168,60 +180,62 @@ fun ReminderPanelContent(
                 }
                 return@Column
             }
-            // Rows scroll when the list outgrows the panel — buttons and
-            // rows must never sit trapped below the panel edge.
+            // THE PREVIEW — one line per reminder, the to-do tile's shape:
+            // dot, words, and when it next fires at the right. Rows scroll
+            // when the list outgrows the panel.
+            val dayFmt = remember { SimpleDateFormat("EEE HH:mm", Locale.US) }
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                items.forEachIndexed { index, item ->
+                items.take(PREVIEW_MAX_LINES).forEachIndexed { index, item ->
+                    val hasTime = item.schedules.isNotEmpty()
                     val nextAt = item.nextAt(now)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier          = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 30.dp)
-                            .padding(vertical = 2.dp),
+                        modifier          = Modifier.fillMaxWidth().padding(vertical = 1.dp),
                     ) {
-                        // The arm switch: a generous hit box around a small dot.
-                        Surface(
-                            color    = androidx.compose.ui.graphics.Color.Transparent,
-                            shape    = CircleShape,
-                            onClick  = { onToggleItem(index) },
-                            modifier = Modifier.size(28.dp),
+                        // The arm switch: a generous hit box around a small
+                        // dot — ghosted, and inert, when there is no time to arm.
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier         = Modifier.size(24.dp).let { m ->
+                                if (hasTime) m.clip(CircleShape).clickable { onToggleItem(index) } else m
+                            },
                         ) {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Box(
-                                    Modifier
-                                        .size(8.dp)
-                                        .background(
-                                            color = if (item.armed) accent
-                                                    else contentColor.copy(alpha = 0.25f),
-                                            shape = CircleShape,
-                                        ),
-                                )
-                            }
+                            Box(
+                                Modifier
+                                    .size(8.dp)
+                                    .background(
+                                        color = when {
+                                            !hasTime   -> contentColor.copy(alpha = 0.12f)
+                                            item.armed -> accent
+                                            else       -> contentColor.copy(alpha = 0.25f)
+                                        },
+                                        shape = CircleShape,
+                                    ),
+                            )
                         }
                         Spacer(Modifier.width(4.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    text     = item.text,
-                                    style    = MaterialTheme.typography.bodySmall,
-                                    color    = contentColor.copy(
-                                        alpha = if (item.armed) 0.95f else 0.55f,
-                                    ),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text  = when {
-                                        !item.armed     -> "off · tap the dot to arm"
-                                        nextAt != null  ->
-                                            "in ${formatWaitShort(nextAt - now)} · " +
-                                                timeFmt.format(Date(nextAt))
-                                        else            -> "nothing scheduled"
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = contentColor.copy(alpha = 0.5f),
-                                )
-                            }
+                        Text(
+                            text     = item.text,
+                            style    = MaterialTheme.typography.bodySmall,
+                            color    = contentColor.copy(alpha = if (!hasTime || item.armed) 0.95f else 0.55f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        val right = when {
+                            !hasTime       -> ""
+                            !item.armed    -> "off"
+                            nextAt != null ->
+                                if (nextAt - now < 24 * 3_600_000L) timeFmt.format(Date(nextAt))
+                                else dayFmt.format(Date(nextAt))
+                            else           -> "—"
+                        }
+                        if (right.isNotEmpty()) Text(
+                            text  = right,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = contentColor.copy(alpha = 0.55f),
+                            modifier = Modifier.padding(start = 6.dp),
+                        )
                     }
                 }
             }

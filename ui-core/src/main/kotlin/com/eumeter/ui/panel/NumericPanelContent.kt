@@ -606,7 +606,7 @@ private fun NumericOrIntegerContent(
             // the value's own background covers it naturally.
             Box(
                 modifier         = Modifier.fillMaxSize().padding(horizontal = 8.dp),
-                contentAlignment = Alignment.BottomStart,
+                contentAlignment = Alignment.TopStart,
             ) {
                 // The power-user text overrides (PanelTextStyle) — absent by
                 // default, so this draws exactly as it always did unless the
@@ -620,7 +620,10 @@ private fun NumericOrIntegerContent(
                     ),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(bottom = 12.dp),
+                    // NAME TOP-LEFT, on every kind of panel (Jim, 2026-09-23:
+                    // "name top left seems universally achievable, contents
+                    // then can vary"). Notes, timers and alarms already did.
+                    modifier = Modifier.padding(top = 10.dp),
                 )
             }
             // Value — centered, alpha-driven; overlays name on small panels

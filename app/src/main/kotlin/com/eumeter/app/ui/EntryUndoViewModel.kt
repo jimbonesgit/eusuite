@@ -4,8 +4,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.eumeter.app.data.local.dao.AnnotationDao
 import com.eumeter.app.data.local.entity.AnnotatedKind
+import com.eumeter.app.domain.model.MetricEntry
 import com.eumeter.app.domain.repository.MetricRepository
 import com.eumeter.app.domain.repository.TagRepository
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -17,9 +19,11 @@ import javax.inject.Inject
 
 /** An entry being edited from a chip's "Edit" action — the full entry and
  *  its metric so the editor offers value/time/note/tags, plus the registry
- *  annotation (edit houses annotate). */
+ *  annotation (edit houses annotate). [chip] is the chip it was opened from,
+ *  off screen for the duration: its entry ids are what Undo and Discard
+ *  delete, and it is what comes back when the sheet closes. */
 data class AnnotateTarget(
-    val chipId      : Long,
+    val chip        : UndoChip,
     val entry       : com.eumeter.app.domain.model.MetricEntry,
     val metric      : com.eumeter.app.domain.model.Metric,
     val existingNote: String,
@@ -79,33 +83,18 @@ class EntryUndoViewModel @Inject constructor(
         store.remove(chipId)
     }
 
-    // ── Annotate ("＋ Annotate" beside Undo) ────────────────────────────────
+    // ── Edit ("✎ Edit" beside Undo) ─────────────────────────────────────────
 
-    private val _annotateTarget = MutableStateFlow<AnnotateTarget?>(null)
-    val annotateTarget: StateFlow<AnnotateTarget?> = _annotateTarget.asStateFlow()
+    private val edit = ChipEdit(store, metricRepository, annotationDao, viewModelScope)
+    val annotateTarget: StateFlow<AnnotateTarget?> = edit.target
 
-    /** Opens the annotate dialog for the chip's most recent entry, prefilled
+    /** Opens the edit sheet for the chip's most recent entry, prefilled
      *  with any existing annotation so a second pass edits rather than clobbers. */
-    fun requestAnnotate(chipId: Long) {
-        val chip    = store.chips.value.firstOrNull { it.id == chipId } ?: return
-        val pending = chip.phase as? UndoChip.Phase.Pending ?: return
-        val entryId = pending.entryIds.lastOrNull() ?: return
-        viewModelScope.launch {
-            val entry  = metricRepository.getEntryById(entryId) ?: return@launch
-            val metric = metricRepository.getMetricById(entry.metricId) ?: return@launch
-            val existing = annotationDao
-                .getFor(AnnotatedKind.METRIC_ENTRY.name, entryId)
-                ?.takeIf { it.deletedAt == null }?.text ?: ""
-            _annotateTarget.value = AnnotateTarget(chipId, entry, metric, existing)
-        }
-    }
+    fun requestAnnotate(chipId: Long) = edit.open(chipId)
 
     /** Full edit save (value/time/note/tags) through the identity-preserving
      *  repository path. */
-    fun saveEdited(entry: com.eumeter.app.domain.model.MetricEntry) {
-        _annotateTarget.value = null
-        viewModelScope.launch { metricRepository.updateEntry(entry) }
-    }
+    fun saveEdited(entry: com.eumeter.app.domain.model.MetricEntry) = edit.save(entry)
 
     /** Registry annotation text (the pencil layer). */
     fun saveAnnotationText(entryId: Long, text: String, hadExisting: Boolean) {
@@ -118,18 +107,86 @@ class EntryUndoViewModel @Inject constructor(
         }
     }
 
-    /**
-     * "Discard observation" from the annotate dialog: identical to tapping
-     * Undo on the chip — the whole observation is tossed (tombstoned; the
-     * chip flips to "Undone — tap to redo" so a slip is recoverable).
-     */
-    fun discardObservation() {
-        val target = _annotateTarget.value ?: return
-        _annotateTarget.value = null
-        undo(target.chipId)
+    /** "Discard observation" from the edit sheet. */
+    fun discardObservation() = edit.discard()
+
+    fun dismissAnnotate() = edit.dismiss()
+}
+
+/**
+ * The round trip of an edit made from a chip: open, then save, discard or
+ * dismiss. A plain class (its scope handed in) so the rules run in a JVM
+ * test without a ViewModel.
+ *
+ * The chip leaves the screen while the sheet is open — its 4 s cannot run
+ * out underneath the edit — and the target carries it, so every way out of
+ * the sheet has what it needs without a live chip.
+ */
+internal class ChipEdit(
+    private val store: EntryUndoStore,
+    private val metricRepository: MetricRepository,
+    private val annotationDao: AnnotationDao,
+    private val scope: CoroutineScope,
+) {
+    private val _target = MutableStateFlow<AnnotateTarget?>(null)
+    val target: StateFlow<AnnotateTarget?> = _target.asStateFlow()
+
+    fun open(chipId: Long) {
+        val chip    = store.chips.value.firstOrNull { it.id == chipId } ?: return
+        val pending = chip.phase as? UndoChip.Phase.Pending ?: return
+        val entryId = pending.entryIds.lastOrNull() ?: return
+        store.remove(chipId)
+        scope.launch {
+            val entry  = metricRepository.getEntryById(entryId)
+            val metric = entry?.let { metricRepository.getMetricById(it.metricId) }
+            if (entry == null || metric == null) {
+                store.restore(chip)
+                return@launch
+            }
+            val existing = annotationDao
+                .getFor(AnnotatedKind.METRIC_ENTRY.name, entryId)
+                ?.takeIf { it.deletedAt == null }?.text ?: ""
+            // One sheet at a time; a target it would replace gets its chip back.
+            _target.value?.let { store.restore(it.chip) }
+            _target.value = AnnotateTarget(chip, entry, metric, existing)
+        }
     }
 
-    fun dismissAnnotate() {
-        _annotateTarget.value = null
+    /**
+     * Saves, then raises a replacement chip marked saved, with a fresh 4 s:
+     * it acknowledges the edit and keeps Edit and Undo in reach, in case
+     * there is one more thing to change.
+     */
+    fun save(entry: MetricEntry) {
+        val target = _target.value
+        _target.value = null
+        scope.launch {
+            metricRepository.updateEntry(entry)
+            target?.let { store.restore(it.chip.copy(isSaved = true, isRedo = false)) }
+        }
+    }
+
+    /**
+     * "Discard observation": the same deletion as Undo on the chip — the
+     * whole observation is tossed (tombstoned), and an "Undone — tap to
+     * redo" chip is raised so a slip is recoverable.
+     */
+    fun discard() {
+        val target = _target.value ?: return
+        _target.value = null
+        val ids = (target.chip.phase as? UndoChip.Phase.Pending)?.entryIds.orEmpty()
+        scope.launch {
+            val entries = ids.mapNotNull { metricRepository.getEntryById(it) }
+            entries.forEach { metricRepository.deleteEntry(it) }
+            store.restore(target.chip.copy(phase = UndoChip.Phase.Undone(entries), isSaved = false))
+        }
+    }
+
+    /** Closed without saving: as if Edit had not been tapped — the chip is
+     *  back as it was, with a fresh 4 s. */
+    fun dismiss() {
+        val target = _target.value ?: return
+        _target.value = null
+        store.restore(target.chip)
     }
 }

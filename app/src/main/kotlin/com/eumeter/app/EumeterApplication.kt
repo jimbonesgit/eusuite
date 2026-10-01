@@ -204,15 +204,33 @@ class EumeterApplication : Application() {
         // this process too, so they're covered either way). collectLatest +
         // delay debounces bursts; updateAll is a no-op with zero widgets.
         appScope.launch {
+            // No widget placed, nothing to keep in sync: this flow rebuilt
+            // every panel's metrics on each change, in every process —
+            // background ones woken just to flush a journal included. A
+            // newly placed widget renders through its own receiver.
+            // BOTH widget kinds: the metric widget was left out of this loop
+            // and only redrew on its own taps or the launcher's half-hour.
+            val manager = androidx.glance.appwidget.GlanceAppWidgetManager(this@EumeterApplication)
+            val hasWidgets = runCatching {
+                manager.getGlanceIds(PanelWidget::class.java).isNotEmpty() ||
+                    manager.getGlanceIds(com.eumeter.app.widget.MetricWidget::class.java).isNotEmpty()
+            }.getOrDefault(true)
+            if (!hasWidgets) return@launch
             merge(
                 // A change SIGNAL — the old form materialised the whole
                 // entries table, every note version included, on every write
                 // just to learn that something changed.
                 metricRepository.observeEntriesChanged().map { },
                 panelRepository.observePanelsWithMetrics().map { },
+                // The newer machinery moves without an entry: an alarm armed
+                // or disarmed, a reminder edited (both live in the metric's
+                // config), a stopwatch started or stopped.
+                metricRepository.observeActive().map { },
+                timeKeeper.runs.map { },
             ).collectLatest {
                 delay(500L)
                 runCatching { PanelWidget().updateAll(this@EumeterApplication) }
+                runCatching { com.eumeter.app.widget.MetricWidget().updateAll(this@EumeterApplication) }
             }
         }
     }

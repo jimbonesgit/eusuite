@@ -151,13 +151,30 @@ class JournalDigestTest {
         )
     }
 
-    @Test fun `an offset beyond the file counts nothing rather than everything`() {
+    @Test fun `a journal shorter than its mark was rolled, and everything in it is news`() {
+        // A journal only ever shrinks when its writer rolls it: the old
+        // lines go to that device's archive and the file starts again. The
+        // mark from before the roll is beyond the new file's end, and the
+        // lines now in it all postdate it. Counting nothing here left every
+        // pull right after a roll with no digest at all (2026-09-22).
+        val bytes = (entry("m1") + "\n").toByteArray()
+        assertEquals(
+            "1 entry",
+            JournalDigest.ofBytes(
+                listOf("journal/w.jsonl"),
+                { bytes },
+                offsets = mapOf("journal/w.jsonl" to bytes.size + 500L),
+            ),
+        )
+    }
+
+    @Test fun `a mark exactly at the end means nothing was appended`() {
         val bytes = (entry("m1") + "\n").toByteArray()
         assertNull(
             JournalDigest.ofBytes(
                 listOf("journal/w.jsonl"),
                 { bytes },
-                offsets = mapOf("journal/w.jsonl" to bytes.size + 500L),
+                offsets = mapOf("journal/w.jsonl" to bytes.size.toLong()),
             ),
         )
     }

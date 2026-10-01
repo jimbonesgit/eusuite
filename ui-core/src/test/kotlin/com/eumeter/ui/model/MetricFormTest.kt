@@ -423,4 +423,23 @@ class MetricFormTest {
         )
     }
 
+
+    @Test
+    fun `a single reminder's one field is its name, and the panel option round-trips`() {
+        val form = MetricForm(
+            inputType = PanelInputType.REMINDER, reminderMode = "single", reminderClearWhenPassed = true,
+            reminderItems = listOf(com.eumeter.ui.util.ReminderEditItem(
+                text = "", schedule = com.eumeter.ui.util.AlarmEditItem(type = "once", time = "17:00"),
+            )),
+        )
+        val named = form.withSingleReminderNamed()
+        assertEquals("Reminder 17:00", named.name)
+        assertEquals("Reminder 17:00", named.reminderItems.single().text)
+        val back = roundTrip(named)
+        assertTrue(back.reminderClearWhenPassed)
+        assertEquals("Reminder 17:00", back.reminderItems.single().text)
+        assertFalse(roundTrip(MetricForm(inputType = PanelInputType.REMINDER)).reminderClearWhenPassed)
+        // A set behind a door is named by the person, as before.
+        assertFalse(MetricForm(inputType = PanelInputType.REMINDER, reminderMode = "manager").isSingleReminder)
+    }
 }

@@ -53,21 +53,21 @@ import com.eumeter.ui.gesture.PointerDialect
 
 // Mirrors app/src/main/kotlin/com/eumeter/app/ui/theme/Color.kt exactly —
 // the desktop should feel like the same instrument, not a port.
-val BackgroundDeep = Color(0xFF0D0A08)
-val SurfaceDark = Color(0xFF161210)
-val SurfaceElevated = Color(0xFF1E1916)
-val SurfaceOverlay = Color(0xFF252018)
+val BackgroundDeep = Color(0xFF14110E)
+val SurfaceDark = Color(0xFF1C1815)
+val SurfaceElevated = Color(0xFF262119)
+val SurfaceOverlay = Color(0xFF2E2820)
 val AmberGlow = Color(0xFFD4860A)
 val AmberGlowDim = Color(0xFF8A5500)
 val GoldBright = Color(0xFFE8B84B)
 val ArcLow = Color(0xFFB84A12)
 val ArcMid = Color(0xFFD4A017)
 val ArcHigh = Color(0xFFFDD835)
-val OnSurfaceWarm = Color(0xFFF2E8DC)
+val OnSurfaceWarm = Color(0xFFE4DACD)
 val OnSurfaceMuted = Color(0xFF9A8878)
 val GoalSatisfied = Color(0xFF8FD46A)
 val WarmError = Color(0xFFCF4A35)
-val OutlineSubtle = Color(0xFF2A2420)
+val OutlineSubtle = Color(0xFF332C26)
 
 internal val EumeterColors = darkColorScheme(
     primary = AmberGlow,
@@ -247,6 +247,13 @@ object ThemeAccent {
         set(v) { state.value = v }
 }
 
+/** A bring-into-view spec that never scrolls — see [EumeterTheme]. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+internal val NoAutoScroll = object : androidx.compose.foundation.gestures.BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = 0f
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun EumeterTheme(content: @Composable () -> Unit) {
     MaterialTheme(
@@ -262,6 +269,15 @@ fun EumeterTheme(content: @Composable () -> Unit) {
                 unhoverColor = OutlineSubtle.copy(alpha = 0.9f),
                 hoverColor = AmberGlowDim,
             ),
+            // NO SNAP ON CLICK, anywhere. A clickable or focusable thing
+            // takes the focus when clicked, and every scrollable above it
+            // then "brings it into view" — so starting a text selection in
+            // a list jumped the list to wherever it thought you wanted
+            // (Jim: "impossible to highlight what one wants"). On a
+            // desktop with a mouse the thing you clicked is on screen by
+            // definition; nothing is ever brought. The note editor keeps
+            // its own caret-follow, which scrolls only when the caret moves.
+            androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides NoAutoScroll,
             // This is a mouse, not a thumb: same gesture meanings, timings
             // and slop suited to the device (see PointerDialect).
             LocalPointerDialect provides PointerDialect.Mouse,

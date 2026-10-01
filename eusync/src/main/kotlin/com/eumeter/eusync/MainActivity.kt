@@ -3116,6 +3116,7 @@ private fun FootLink(label: String, color: Color = EuColors.OnSurfaceMuted, onCl
 
 @Composable
 internal fun StatusLines(busy: String?, error: String?, queuedNote: String? = null) {
+    val stopCtx = androidx.compose.ui.platform.LocalContext.current
     busy?.let {
         Row(verticalAlignment = Alignment.CenterVertically) {
             CircularProgressIndicator(Modifier.size(16.dp))
@@ -3125,7 +3126,7 @@ internal fun StatusLines(busy: String?, error: String?, queuedNote: String? = nu
             // stop at its next safe point (between files), losing nothing
             // — the next run carries on from where this one left off.
             if (RoomSync.runningSince != 0L) {
-                TextButton(onClick = { com.eumeter.eusync.core.SyncInterrupt.request() }) {
+                TextButton(onClick = { EusyncWorker.stopAll(stopCtx) }) {
                     Text(
                         if (com.eumeter.eusync.core.SyncInterrupt.isRequested) "Stopping…" else "Stop",
                         style = MaterialTheme.typography.labelSmall,

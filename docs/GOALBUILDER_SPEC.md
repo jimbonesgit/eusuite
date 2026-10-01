@@ -301,3 +301,11 @@ The `GoalExprHistoryDao` (already exists) should be injected into `GoalBuilderVi
 - **`nthOccurrence` exclude filter** (§1.4): the ExcludeFilter component only surfaces `daysOfWeek` in V1. `nthOccurrence` is JSON-writable by hand and evaluated correctly by `GoalExprEvaluator` — it just has no UI yet.
 - **`subPeriod: "week"` and `"month"`** in the sub-period unit picker: include `"day"` and `"hours:N"` in V1. Week and month sub-periods are evaluated correctly by the evaluator; they just need to be wired into the UI dropdown.
 - **Deep tree validation warnings (depth > 5)**: implement as a cosmetic advisory chip; it does not block save.
+
+---
+
+## See also (2026-09-23)
+
+`SATURATION_SPEC.md` › "Noted for later: fill and saturation as two separable
+channels" — if a goal panel ever shows a proportional fill as well as colour
+saturation, the choice of what each channel encodes belongs here.

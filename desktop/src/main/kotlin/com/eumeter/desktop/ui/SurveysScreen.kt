@@ -70,6 +70,11 @@ fun SurveysScreen(
     store: DesktopStore,
     initialSurveyId: Long? = null,
     onConsumedInitial: () -> Unit = {},
+    /** The survey being taken or read, as a restorable token
+     *  ("survey:<id>", "responses:<uid>"); see HomeScreen. */
+    onDeepChanged: (String?) -> Unit = {},
+    initialDeep: String? = null,
+    onConsumedDeep: () -> Unit = {},
     /** "+ New survey" from a room's settings or a survey metric's form. */
     openBuilder: Boolean = false,
     onConsumedBuilder: () -> Unit = {},
@@ -87,6 +92,22 @@ fun SurveysScreen(
     // A survey panel on the home grid asks for one specific survey.
     androidx.compose.runtime.LaunchedEffect(initialSurveyId) {
         initialSurveyId?.let { route = SurveyRoute.Take(it); onConsumedInitial() }
+    }
+    androidx.compose.runtime.LaunchedEffect(initialDeep) {
+        val d = initialDeep ?: return@LaunchedEffect
+        when {
+            d.startsWith("survey:") -> d.removePrefix("survey:").toLongOrNull()?.let { route = SurveyRoute.Take(it) }
+            d.startsWith("responses:") -> route = SurveyRoute.Responses(d.removePrefix("responses:"))
+        }
+        onConsumedDeep()
+    }
+    val deep: String? = when (val r = route) {
+        is SurveyRoute.Take -> "survey:${r.surveyId}"
+        is SurveyRoute.Responses -> "responses:${r.surveyUid}"
+        else -> null
+    }
+    androidx.compose.runtime.LaunchedEffect(deep, initialDeep, initialSurveyId) {
+        if (initialDeep == null && initialSurveyId == null) onDeepChanged(deep)
     }
     androidx.compose.runtime.LaunchedEffect(openBuilder) {
         if (openBuilder) { route = SurveyRoute.Build(null); onConsumedBuilder() }

@@ -101,6 +101,9 @@ data class MetricForm(
     val reminderItems: List<com.eumeter.ui.util.ReminderEditItem> = emptyList(),
     /** "single" (one reminder, the panel IS it) | "manager" (a set behind a door). */
     val reminderMode: String = "single",
+    /** A single reminder's panel goes once it has fired and nothing is
+     *  coming up — the firing stays in the record (Jim, 2026-10-01). */
+    val reminderClearWhenPassed: Boolean = false,
 
     // ── Note / to-do ────────────────────────────────────────────────────────
     /** "auto" | "lit" | "unlit" | "length" | "checkDone" | "checkProgress" */
@@ -279,6 +282,7 @@ fun MetricForm.toConfigJson(): String {
                 obj.put("reminders", com.eumeter.ui.util.remindersToJson(kept))
             }
             obj.put("reminderMode", if (reminderMode == "manager") "manager" else "single")
+            if (reminderClearWhenPassed) obj.put(com.eumeter.ui.time.REMINDER_CLEAR_WHEN_PASSED, true)
         }
 
         PanelInputType.BOOLEAN -> {
@@ -396,7 +400,7 @@ private val KNOWN_CONFIG_KEYS: Set<String> = setOf(
     // alarm
     "alarms", "alarmsOn", "alarmMessage", "alarmSound", "snoozeMinutes",
     // reminders
-    "reminders", "reminderMode",
+    "reminders", "reminderMode", "clearWhenPassed",
     // periods
     "resetMode", "resetValue", "entryBehavior", "periodHours", "periodResetAnchor",
     "goalPeriodMode", "goalPeriodHours", "goalPeriodAnchor",
@@ -541,6 +545,7 @@ fun metricFormOf(
         alarmItems = parseAlarmEditItems(cfg.toString()),
         reminderItems = parseReminderEditItems(cfg.toString()),
         reminderMode = com.eumeter.ui.time.reminderMode(cfg.toString()),
+        reminderClearWhenPassed = com.eumeter.ui.time.reminderClearsWhenPassed(cfg.toString()),
         alarmsOn = cfg.optBoolean("alarmsOn", true),
         alarmMessage = cfg.optString("alarmMessage", ""),
         alarmSound = cfg.optString("alarmSound", ""),
@@ -641,4 +646,20 @@ private fun Double.trimNumber(): String =
 private fun JSONArray?.toStringList(): List<String> {
     if (this == null) return emptyList()
     return (0 until length()).map { optString(it) }
+}
+
+/** A reminder panel that IS one reminder (not a manager of a set). */
+val MetricForm.isSingleReminder: Boolean
+    get() = inputType == PanelInputType.REMINDER && reminderMode != "manager"
+
+/**
+ * The single reminder's words carried into its name, and its automatic
+ * name into its words when there are none — so the one field is both,
+ * and the engines (which drop a wordless item) always have words to show.
+ */
+fun MetricForm.withSingleReminderNamed(): MetricForm {
+    val item = reminderItems.firstOrNull() ?: com.eumeter.ui.util.ReminderEditItem()
+    val time = com.eumeter.ui.util.firstAlarmTime(item.allSchedules)
+    val words = com.eumeter.ui.time.singleReminderName(item.text, time)
+    return copy(name = words, reminderItems = listOf(item.copy(text = words)))
 }

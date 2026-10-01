@@ -97,6 +97,8 @@ fun PanelCard(
     onAlarmDismiss: (metricId: Long) -> Unit = {},
     onAlarmToggle: (metricId: Long) -> Unit = {},
     onAlarmSnooze: (metricId: Long, minutes: Int) -> Unit = { _, _ -> },
+    /** The alarm panel's hold: set its time (and arm it). Null = no writer here. */
+    onAlarmSetTime: ((metricId: Long, time: String) -> Unit)? = null,
     onLogDuration: (metricId: Long, secs: Long) -> Unit = { _, _ -> },
     onViewMetric: (metricId: Long) -> Unit = {},
     onViewedChildChanged: (label: String?) -> Unit = {},
@@ -177,9 +179,22 @@ fun PanelCard(
         return
     }
 
-    if (metrics.isEmpty()) return
+    // A DRAWER stays a drawer while empty or holding one thing (DrawerPanel):
+    // its front face, never nothing, never the lone metric's own face.
+    val isDrawer = com.eumeter.ui.model.DrawerPanel.isDrawer(panelWithMetrics.panel.displayConfig)
+    if (metrics.isEmpty() && isDrawer && panelWithMetrics.childPanels.isEmpty()) {
+        CompoundFrontFace(
+            panelWithMetrics = panelWithMetrics,
+            displayConfig    = panelWithMetrics.panel.displayConfig,
+            onLongPress      = onLongPress,
+            onTap            = onCompoundTap,
+            modifier         = modifier,
+        )
+        return
+    }
+    if (metrics.isEmpty() && !isDrawer) return
 
-    if (metrics.size == 1) {
+    if (metrics.size == 1 && !isDrawer) {
         SingleMetricPanel(
             metric         = metrics[0],
             latestEntry    = panelWithMetrics.latestEntries[metrics[0].id],
@@ -211,6 +226,7 @@ fun PanelCard(
             onAlarmDismiss = { onAlarmDismiss(metrics[0].id) },
             onAlarmToggle  = { onAlarmToggle(metrics[0].id) },
             onAlarmSnooze  = { mins -> onAlarmSnooze(metrics[0].id, mins) },
+            onAlarmSetTime = onAlarmSetTime?.let { f -> { t: String -> f(metrics[0].id, t) } },
             onLogDuration  = onLogDuration,
             onViewData     = { onViewMetric(metrics[0].id) },
             onOpenNote    = onOpenNote,
@@ -252,6 +268,7 @@ fun PanelCard(
                 onAlarmDismiss = onAlarmDismiss,
                 onAlarmToggle  = onAlarmToggle,
                 onAlarmSnooze  = onAlarmSnooze,
+                onAlarmSetTime = onAlarmSetTime,
                 onLogDuration  = onLogDuration,
                 onViewMetric   = onViewMetric,
                 onViewedChildChanged = onViewedChildChanged,
@@ -306,6 +323,7 @@ private fun CompoundSlidingPanel(
     onAlarmDismiss: (metricId: Long) -> Unit = {},
     onAlarmToggle : (metricId: Long) -> Unit = {},
     onAlarmSnooze : (metricId: Long, minutes: Int) -> Unit = { _, _ -> },
+    onAlarmSetTime: ((metricId: Long, time: String) -> Unit)? = null,
     onLogDuration : (metricId: Long, secs: Long) -> Unit = { _, _ -> },
     onViewMetric  : (metricId: Long) -> Unit = {},
     onViewedChildChanged: (label: String?) -> Unit = {},
@@ -486,6 +504,7 @@ private fun CompoundSlidingPanel(
                             onAlarmDismiss = { onAlarmDismiss(item.metric.id) },
                             onAlarmToggle  = { onAlarmToggle(item.metric.id) },
                             onAlarmSnooze  = { mins -> onAlarmSnooze(item.metric.id, mins) },
+                            onAlarmSetTime = onAlarmSetTime?.let { f -> { t: String -> f(item.metric.id, t) } },
                             onLogDuration  = onLogDuration,
                             onViewData     = { onViewMetric(item.metric.id) },
                             onOpenNote    = onOpenNote,
@@ -1024,6 +1043,7 @@ internal fun SingleMetricPanel(
     onAlarmDismiss: () -> Unit = {},
     onAlarmToggle : () -> Unit = {},
     onAlarmSnooze : (minutes: Int) -> Unit = {},
+    onAlarmSetTime: ((time: String) -> Unit)? = null,
     onLogDuration : (metricId: Long, secs: Long) -> Unit = { _, _ -> },
     onViewData    : () -> Unit = {},
     goalSatisfied    : Boolean? = null,
@@ -1111,6 +1131,7 @@ internal fun SingleMetricPanel(
                 onDismissMissed = onAlarmDismiss,
                 onToggle        = onAlarmToggle,
                 onSnooze        = onAlarmSnooze,
+                onSetTime       = onAlarmSetTime,
                 onViewData      = onViewData,
                 onLongPress     = onLongPress,
                 modifier        = modifier,

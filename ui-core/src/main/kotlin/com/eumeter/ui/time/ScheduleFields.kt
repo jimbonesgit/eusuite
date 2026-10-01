@@ -96,33 +96,129 @@ fun TimePickerField(
             )
         }
     }
-    if (open) {
-        val parts = value.split(":")
-        val pickerState = rememberTimePickerState(
-            initialHour   = parts.getOrNull(0)?.toIntOrNull()?.coerceIn(0, 23) ?: 8,
-            initialMinute = parts.getOrNull(1)?.toIntOrNull()?.coerceIn(0, 59) ?: 0,
-            is24Hour      = true,
-        )
-        var typeMode by remember { mutableStateOf(false) }
-        AlertDialog(
-            onDismissRequest = { open = false },
-            text             = {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    if (typeMode) TimeInput(state = pickerState)
-                    else          TimePicker(state = pickerState)
-                    TextButton(onClick = { typeMode = !typeMode }) {
-                        Text(if (typeMode) "Use dial" else "Type instead")
-                    }
+    if (open) TimePickerDialog(value = value, onPick = onChange, onDismiss = { open = false })
+}
+
+/** The DRAG DIAL (with "type instead") as a dialog on its own, so the
+ *  quiet typed fields can offer it behind a chevron. [onPick] receives "HH:mm". */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TimePickerDialog(value: String, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+    val parts = value.split(":")
+    val pickerState = rememberTimePickerState(
+        initialHour   = parts.getOrNull(0)?.toIntOrNull()?.coerceIn(0, 23) ?: 8,
+        initialMinute = parts.getOrNull(1)?.toIntOrNull()?.coerceIn(0, 59) ?: 0,
+        is24Hour      = true,
+    )
+    var typeMode by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        text             = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                if (typeMode) TimeInput(state = pickerState)
+                else          TimePicker(state = pickerState)
+                TextButton(onClick = { typeMode = !typeMode }) {
+                    Text(if (typeMode) "Use dial" else "Type instead")
                 }
-            },
-            confirmButton    = {
-                TextButton(onClick = {
-                    onChange("%02d:%02d".format(pickerState.hour, pickerState.minute))
-                    open = false
-                }) { Text("OK") }
-            },
-            dismissButton    = { TextButton(onClick = { open = false }) { Text("Cancel") } },
+            }
+        },
+        confirmButton    = {
+            TextButton(onClick = {
+                onPick("%02d:%02d".format(pickerState.hour, pickerState.minute))
+                onDismiss()
+            }) { Text("OK") }
+        },
+        dismissButton    = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** "YYYY-MM-DD" ⇄ the UTC-midnight millis Material's date picker speaks. */
+fun isoDateToUtcMillis(s: String): Long? = runCatching {
+    val p = s.trim().split("-").map { it.toInt() }
+    java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
+        clear(); set(p[0], p[1] - 1, p[2])
+    }.timeInMillis
+}.getOrNull()
+
+fun utcMillisToIsoDate(ms: Long): String =
+    java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply { timeInMillis = ms }.let {
+        "%04d-%02d-%02d".format(
+            it.get(java.util.Calendar.YEAR), it.get(java.util.Calendar.MONTH) + 1,
+            it.get(java.util.Calendar.DAY_OF_MONTH),
         )
+    }
+
+/** Today's local date as "YYYY-MM-DD". */
+fun todayIsoDate(): String = java.util.Calendar.getInstance().let {
+    "%04d-%02d-%02d".format(
+        it.get(java.util.Calendar.YEAR), it.get(java.util.Calendar.MONTH) + 1,
+        it.get(java.util.Calendar.DAY_OF_MONTH),
+    )
+}
+
+/** "Wed 24 Sep" for an ISO date, or the raw string if it does not parse. */
+fun isoDateLabel(s: String): String {
+    val ms = isoDateToUtcMillis(s) ?: return s
+    val fmt = java.text.SimpleDateFormat("EEE d MMM", java.util.Locale.getDefault())
+    fmt.timeZone = java.util.TimeZone.getTimeZone("UTC")
+    return fmt.format(java.util.Date(ms))
+}
+
+/**
+ * THE DAY of a one-off — a calendar, in the same shape as [TimePickerField].
+ * Blank means "the next time the clock reads the time", the original
+ * one-off; the manager had no way to say "on the 24th" at all (Jim:
+ * "the reminder manager doesn't even have dates").
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DatePickerField(
+    label   : String?,
+    value   : String,          // "YYYY-MM-DD" or blank
+    onChange: (String) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (label != null) {
+            Text(label, style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.weight(1f))
+        if (value.isNotBlank()) {
+            TextButton(onClick = { onChange("") }) {
+                Text("Clear", style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        TextButton(onClick = { open = true }) {
+            Text(
+                text  = if (value.isBlank()) "Pick a day" else isoDateLabel(value),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+    }
+    if (open) DatePickDialog(value = value, onPick = onChange, onDismiss = { open = false })
+}
+
+/** The CALENDAR as a dialog on its own; [onPick] receives "YYYY-MM-DD". */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DatePickDialog(value: String, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+    val state = androidx.compose.material3.rememberDatePickerState(
+        initialSelectedDateMillis = isoDateToUtcMillis(value) ?: isoDateToUtcMillis(todayIsoDate()),
+    )
+    androidx.compose.material3.DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(onClick = {
+                state.selectedDateMillis?.let { onPick(utcMillisToIsoDate(it)) }
+                onDismiss()
+            }) { Text("OK") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    ) {
+        androidx.compose.material3.DatePicker(state = state)
     }
 }
 
@@ -146,49 +242,21 @@ fun AlarmScheduleFields(
         onSelect = { t -> updateItem { copy(type = t) } },
     )
     if (item.type == "once") {
+        DatePickerField(
+            label    = "On",
+            value    = item.date,
+            onChange = { v -> updateItem { copy(date = v) } },
+        )
         Text(
-            text  = "${verb.replaceFirstChar { it.uppercase() }} at the next occurrence, then switches off — tap the panel to arm it again.",
+            text  = if (item.date.isBlank())
+                        "${verb.replaceFirstChar { it.uppercase() }} the next time the clock reads this, then switches off."
+                    else "${verb.replaceFirstChar { it.uppercase() }} once on that day, then switches off.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
         )
     }
     if (item.type == "interval") {
-        OutlinedTextField(
-            value         = item.everyValue,
-            onValueChange = { v -> updateItem { copy(everyValue = v) } },
-            label         = { Text("Every") },
-            singleLine    = true,
-            modifier      = Modifier.fillMaxWidth(),
-        )
-        Spacer(Modifier.height(6.dp))
-        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-            listOf("minutes" to "Min", "hours" to "Hours", "days" to "Days", "weeks" to "Weeks")
-                .forEachIndexed { i, (v, lbl) ->
-                    SegmentedButton(
-                        selected = item.everyUnit == v,
-                        onClick  = { updateItem { copy(everyUnit = v) } },
-                        shape    = SegmentedButtonDefaults.itemShape(index = i, count = 4),
-                        label    = { Text(lbl) },
-                    )
-                }
-        }
-        if (item.everyUnit == "days" || item.everyUnit == "weeks") {
-            Spacer(Modifier.height(6.dp))
-            TimePickerField(
-                label    = "At time",
-                value    = item.time,
-                onChange = { v -> updateItem { copy(time = v) } },
-            )
-        }
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text  = if (item.everyUnit == "days" || item.everyUnit == "weeks")
-                        "Every 2 days at 08:00, every 3 weeks — $verb at the set time on the repeating day."
-                    else
-                        "Repeats through the day from midnight — every 2 hours $verb at 02:00, 04:00, …",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        IntervalFields(item = item, verb = verb, updateItem = updateItem)
     } else {
         TimePickerField(
             label    = "At time",
@@ -197,54 +265,115 @@ fun AlarmScheduleFields(
         )
         if (item.type == "weekly") {
             Spacer(Modifier.height(4.dp))
-            val weekDays = listOf(
-                "MON" to "Mo", "TUE" to "Tu", "WED" to "We", "THU" to "Th",
-                "FRI" to "Fr", "SAT" to "Sa", "SUN" to "Su"
-            )
-            MultiChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                weekDays.forEachIndexed { i, (value, lbl) ->
-                    SegmentedButton(
-                        checked         = value in item.weekdays,
-                        onCheckedChange = {
-                            updateItem {
-                                val newDays = if (value in weekdays)
-                                    (weekdays - value).ifEmpty { listOf(value) }
-                                else weekdays + value
-                                copy(weekdays = newDays)
-                            }
-                        },
-                        shape = SegmentedButtonDefaults.itemShape(index = i, count = weekDays.size),
-                        icon  = {},
-                        label = { Text(lbl) },
-                    )
-                }
-            }
+            WeekdayRow(item = item, updateItem = updateItem)
         }
         if (item.type == "monthly") {
             Spacer(Modifier.height(4.dp))
-            Text("Days", style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(4.dp))
-            androidx.compose.foundation.layout.FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalArrangement   = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                (1..31).forEach { day ->
-                    FilterChip(
-                        selected = day in item.daysOfMonth,
-                        onClick  = {
-                            updateItem {
-                                val newDays = if (day in daysOfMonth)
-                                    (daysOfMonth - day).ifEmpty { listOf(day) }
-                                else daysOfMonth + day
-                                copy(daysOfMonth = newDays)
-                            }
-                        },
-                        label    = { Text(day.toString()) },
-                    )
-                }
+            MonthDaysRow(item = item, updateItem = updateItem)
+        }
+    }
+}
+
+/** "Every N minutes/hours/days/weeks" — the interval's own fields, time
+ *  included for the day-sized units. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun IntervalFields(
+    item      : AlarmEditItem,
+    verb      : String,
+    updateItem: (AlarmEditItem.() -> AlarmEditItem) -> Unit,
+) {
+    OutlinedTextField(
+        value         = item.everyValue,
+        onValueChange = { v -> updateItem { copy(everyValue = v) } },
+        label         = { Text("Every") },
+        singleLine    = true,
+        modifier      = Modifier.fillMaxWidth(),
+    )
+    Spacer(Modifier.height(6.dp))
+    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+        listOf("minutes" to "Min", "hours" to "Hours", "days" to "Days", "weeks" to "Weeks")
+            .forEachIndexed { i, (v, lbl) ->
+                SegmentedButton(
+                    selected = item.everyUnit == v,
+                    onClick  = { updateItem { copy(everyUnit = v) } },
+                    shape    = SegmentedButtonDefaults.itemShape(index = i, count = 4),
+                    label    = { Text(lbl) },
+                )
             }
+    }
+    if (item.everyUnit == "days" || item.everyUnit == "weeks") {
+        Spacer(Modifier.height(6.dp))
+        TimePickerField(
+            label    = "At time",
+            value    = item.time,
+            onChange = { v -> updateItem { copy(time = v) } },
+        )
+    }
+    Spacer(Modifier.height(2.dp))
+    Text(
+        text  = if (item.everyUnit == "days" || item.everyUnit == "weeks")
+                    "Every 2 days at 08:00, every 3 weeks — $verb at the set time on the repeating day."
+                else
+                    "Repeats through the day from midnight — every 2 hours $verb at 02:00, 04:00, …",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+/** Mo … Su, multi-choice; never lets the last day go. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun WeekdayRow(item: AlarmEditItem, updateItem: (AlarmEditItem.() -> AlarmEditItem) -> Unit) {
+    val weekDays = listOf(
+        "MON" to "Mo", "TUE" to "Tu", "WED" to "We", "THU" to "Th",
+        "FRI" to "Fr", "SAT" to "Sa", "SUN" to "Su"
+    )
+    MultiChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+        weekDays.forEachIndexed { i, (value, lbl) ->
+            SegmentedButton(
+                checked         = value in item.weekdays,
+                onCheckedChange = {
+                    updateItem {
+                        val newDays = if (value in weekdays)
+                            (weekdays - value).ifEmpty { listOf(value) }
+                        else weekdays + value
+                        copy(weekdays = newDays)
+                    }
+                },
+                shape = SegmentedButtonDefaults.itemShape(index = i, count = weekDays.size),
+                icon  = {},
+                label = { Text(lbl) },
+            )
+        }
+    }
+}
+
+/** 1 … 31 as chips; never lets the last day go. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+fun MonthDaysRow(item: AlarmEditItem, updateItem: (AlarmEditItem.() -> AlarmEditItem) -> Unit) {
+    Text("Days", style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Spacer(Modifier.height(4.dp))
+    androidx.compose.foundation.layout.FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement   = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        (1..31).forEach { day ->
+            FilterChip(
+                selected = day in item.daysOfMonth,
+                onClick  = {
+                    updateItem {
+                        val newDays = if (day in daysOfMonth)
+                            (daysOfMonth - day).ifEmpty { listOf(day) }
+                        else daysOfMonth + day
+                        copy(daysOfMonth = newDays)
+                    }
+                },
+                label    = { Text(day.toString()) },
+            )
         }
     }
 }
@@ -262,7 +391,9 @@ fun scheduleSummary(item: AlarmEditItem): String {
         "FRI" to "Fr", "SAT" to "Sa", "SUN" to "Su",
     )
     return when (item.type) {
-        "once"    -> "Once at ${item.time}"
+        "none"    -> if (item.date.isBlank()) "" else isoDateLabel(item.date)
+        "once"    -> if (item.date.isBlank()) "Once at ${item.time}"
+                     else "${isoDateLabel(item.date)} at ${item.time}"
         "daily"   -> "Daily at ${item.time}"
         "weekly"  -> "Weekly " + item.weekdays.mapNotNull { short[it] }.joinToString(", ") + " at ${item.time}"
         "monthly" -> "Monthly " + item.daysOfMonth.sorted().joinToString(", ") + " at ${item.time}"
@@ -272,5 +403,25 @@ fun scheduleSummary(item: AlarmEditItem): String {
             "Every $n $unit" +
                 (if (item.everyUnit == "days" || item.everyUnit == "weeks") " at ${item.time}" else "")
         }
+    }
+}
+
+/** The recurrence alone, no time: "Daily", "Weekly Mo, We", "Monthly 1, 15",
+ *  "Every 2 hours"; "" for a one-off or a time-less item. */
+fun repeatLabel(item: AlarmEditItem): String {
+    val short = mapOf(
+        "MON" to "Mo", "TUE" to "Tu", "WED" to "We", "THU" to "Th",
+        "FRI" to "Fr", "SAT" to "Sa", "SUN" to "Su",
+    )
+    return when (item.type) {
+        "daily"   -> "Daily"
+        "weekly"  -> "Weekly " + item.weekdays.mapNotNull { short[it] }.joinToString(", ")
+        "monthly" -> "Monthly " + item.daysOfMonth.sorted().joinToString(", ")
+        "interval" -> {
+            val n = item.everyValue.trim()
+            val unit = if (n == "1") item.everyUnit.removeSuffix("s") else item.everyUnit
+            "Every $n $unit"
+        }
+        else      -> ""
     }
 }

@@ -95,7 +95,8 @@ class PanelWidget : GlanceAppWidget() {
                     .getOrDefault(emptyList())
             panels.firstOrNull { it.panel.id == pid }
         }
-        provideContent { WidgetContent(pwm) }
+        val live = WidgetLive.now(entry)
+        provideContent { WidgetContent(pwm, live) }
     }
 
     companion object {
@@ -116,6 +117,23 @@ interface WidgetEntryPoint {
     fun panelRepository(): PanelRepository
     fun metricRepository(): MetricRepository
     fun logMetricEntry(): LogMetricEntryUseCase
+    fun timeKeeper(): com.eumeter.app.data.time.TimeKeeper
+}
+
+/**
+ * WHAT IS MOVING RIGHT NOW, read once per render: the stopwatches and
+ * countdowns running, by metric — the one thing a cell shows that is not
+ * in the record yet. A widget is a still picture, so "▶ 12m" is the
+ * elapsed time at the moment it was drawn; the next refresh redraws it.
+ */
+internal class WidgetLive(val runningMs: Map<Long, Long> = emptyMap()) {
+    companion object {
+        fun now(entry: WidgetEntryPoint, at: Long = System.currentTimeMillis()): WidgetLive = WidgetLive(
+            runCatching { entry.timeKeeper().runs.value }.getOrDefault(emptyMap())
+                .filterValues { it.isRunning }
+                .mapValues { (_, run) -> run.elapsedMs(at) },
+        )
+    }
 }
 
 internal fun widgetEntryPoint(context: Context): WidgetEntryPoint =
@@ -149,7 +167,7 @@ internal fun panelDisplayName(pwm: PanelWithMetrics): String =
         .getOrDefault("")
 
 @Composable
-private fun WidgetContent(pwm: PanelWithMetrics?) {
+private fun WidgetContent(pwm: PanelWithMetrics?, live: WidgetLive) {
     val size = LocalSize.current
     Box(
         modifier = GlanceModifier
@@ -219,6 +237,7 @@ private fun WidgetContent(pwm: PanelWithMetrics?) {
                             metric   = metric,
                             big      = single,
                             modifier = GlanceModifier.defaultWeight().fillMaxHeight(),
+                            live     = live,
                         )
                     }
                 }
@@ -233,6 +252,7 @@ internal fun WidgetMetricCell(
     metric: Metric,
     modifier: GlanceModifier,
     big: Boolean = false,
+    live: WidgetLive = WidgetLive(),
 ) {
     val saturation = owner?.metricSaturation?.get(metric.id)
     val active     = owner?.metricActiveThisPeriod?.get(metric.id) ?: true
@@ -260,7 +280,7 @@ internal fun WidgetMetricCell(
             ),
         )
         Text(
-            text     = widgetValueText(owner, metric),
+            text     = widgetValueText(owner, metric, live),
             maxLines = if (big) 2 else 1,
             style    = TextStyle(
                 color      = ColorProvider(fg),
@@ -274,7 +294,12 @@ internal fun WidgetMetricCell(
 private fun safeCfg(config: String?): JSONObject =
     try { JSONObject(config ?: "{}") } catch (_: Exception) { JSONObject() }
 
-internal fun widgetValueText(owner: PanelWithMetrics?, metric: Metric): String = when (metric.inputType) {
+internal fun widgetValueText(
+    owner: PanelWithMetrics?,
+    metric: Metric,
+    live: WidgetLive = WidgetLive(),
+    now: Long = System.currentTimeMillis(),
+): String = when (metric.inputType) {
     Metric.InputType.BOOLEAN ->
         if (owner?.latestEntries?.get(metric.id)?.valueBool == true) "✓" else "—"
 
@@ -292,29 +317,60 @@ internal fun widgetValueText(owner: PanelWithMetrics?, metric: Metric): String =
 
     Metric.InputType.SURVEY -> "survey ▸"
 
+    // A clock that is running shows that it is running, with the time it
+    // had reached when the widget was drawn; at rest, the last duration
+    // logged (Jim, 2026-09-30: the widgets must know the newer machinery).
     Metric.InputType.DURATION -> {
-        val secs = owner?.latestEntries?.get(metric.id)?.let { it.valueInt ?: it.valueNumeric?.toLong() }
-        if (secs == null) "—" else {
-            val h = secs / 3600; val m = (secs % 3600) / 60; val sec = secs % 60
-            if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%02d:%02d".format(m, sec)
+        val running = live.runningMs[metric.id]
+        if (running != null) "▶ " + shortElapsed(running) else {
+            val secs = owner?.latestEntries?.get(metric.id)?.let { it.valueInt ?: it.valueNumeric?.toLong() }
+            if (secs == null) "—" else {
+                val h = secs / 3600; val m = (secs % 3600) / 60; val sec = secs % 60
+                if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%02d:%02d".format(m, sec)
+            }
         }
     }
 
-    Metric.InputType.ALARM -> "alarm ▸"
+    // The next ring while armed — with its day when that is not today —
+    // "off" when disarmed; nothing invented for an alarm with no time.
+    Metric.InputType.ALARM -> {
+        val specs = com.eumeter.ui.time.parseAlarmSpecs(metric.config)
+        val next = com.eumeter.ui.time.nextAlarmAt(specs, now)
+        when {
+            !com.eumeter.ui.time.alarmsOn(metric.config) -> "off"
+            next == null -> "—"
+            else -> clockWithDay(next.first, now)
+        }
+    }
 
-    // Next armed firing, or a quiet dash — the panel face has the detail.
+    // A single reminder is its words and its time; a manager, the next one
+    // due — or how many it holds when nothing is coming up.
     Metric.InputType.REMINDER -> {
-        val next = com.eumeter.ui.time.nextReminderAt(
-            com.eumeter.ui.time.parseReminders(metric.config),
-        )
-        if (next == null) "—"
-        else java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
-            .format(java.util.Date(next.first))
+        val items = com.eumeter.ui.time.parseReminders(metric.config)
+        val next = com.eumeter.ui.time.nextReminderAt(items, now)
+        val single = com.eumeter.ui.time.reminderMode(metric.config) == "single"
+        when {
+            next != null -> next.third.text.take(18) + " · " + clockWithDay(next.first, now)
+            single && items.isNotEmpty() -> items[0].text.take(22)
+            items.isEmpty() -> "—"
+            else -> "${items.size} reminder" + if (items.size == 1) "" else "s"
+        }
+    }
+
+    // What is left to do, and the first of it: "3 · buy milk". Nothing
+    // open reads as done.
+    Metric.InputType.TODO -> {
+        val lines = owner?.latestEntries?.get(metric.id)?.valueText?.lines()
+        if (lines == null) "to-do ▸" else {
+            val open = com.eumeter.ui.note.parseTodoRows(lines)
+                .filterIsInstance<com.eumeter.ui.note.TodoTaskRow>().filter { !it.checked }
+            if (open.isEmpty()) "all done" else "${open.size} · " + open[0].label.replace(Regex("""[*`]"""), "").take(18)
+        }
     }
 
     // First real line of the note, markers stripped — a glanceable preview
     // instead of the old say-nothing "note ▸".
-    Metric.InputType.NOTE, Metric.InputType.TODO -> {
+    Metric.InputType.NOTE -> {
         owner?.latestEntries?.get(metric.id)?.valueText
             ?.lineSequence()
             ?.map { it.trim() }
@@ -330,6 +386,26 @@ internal fun widgetValueText(owner: PanelWithMetrics?, metric: Metric): String =
 
     Metric.InputType.SPACER -> ""
     Metric.InputType.ROOM   -> ""
+}
+
+/** "07:30" today, "Thu 07:30" any other day — the alarm panel's rule. */
+internal fun clockWithDay(at: Long, now: Long): String {
+    val ring = java.util.Calendar.getInstance().apply { timeInMillis = at }
+    val today = java.util.Calendar.getInstance().apply { timeInMillis = now }
+    val sameDay = ring.get(java.util.Calendar.YEAR) == today.get(java.util.Calendar.YEAR) &&
+        ring.get(java.util.Calendar.DAY_OF_YEAR) == today.get(java.util.Calendar.DAY_OF_YEAR)
+    val time = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(at))
+    return if (sameDay) time else java.text.SimpleDateFormat("EEE", java.util.Locale.US).format(java.util.Date(at)) + " " + time
+}
+
+/** "12m", "1h 05m", "45s" — coarse, for a picture that is not ticking. */
+internal fun shortElapsed(ms: Long): String {
+    val s = ms / 1000
+    return when {
+        s >= 3600 -> "%dh %02dm".format(s / 3600, s % 3600 / 60)
+        s >= 60   -> "${s / 60}m"
+        else      -> "${s}s"
+    }
 }
 
 internal fun Metric.widgetCellAction(): Action = when (inputType) {
@@ -355,6 +431,18 @@ internal fun Metric.widgetCellAction(): Action = when (inputType) {
             actionParametersOf(ActionParameters.Key<Long>(MainActivity.EXTRA_OPEN_SURVEY_ID) to sid)
         )
     } ?: actionStartActivity<MainActivity>()
+
+    // A note or a to-do opens in its editor; a reminder in its manager —
+    // the same doors a tap on the home panel opens. The id rides as an
+    // intent extra, like the survey's, so each cell is its own tap.
+    Metric.InputType.NOTE, Metric.InputType.TODO ->
+        actionStartActivity<MainActivity>(
+            actionParametersOf(ActionParameters.Key<Long>(MainActivity.EXTRA_OPEN_NOTE_METRIC_ID) to id)
+        )
+    Metric.InputType.REMINDER ->
+        actionStartActivity<MainActivity>(
+            actionParametersOf(ActionParameters.Key<Long>(MainActivity.EXTRA_OPEN_REMINDERS_METRIC_ID) to id)
+        )
 
     else -> actionStartActivity<MainActivity>()
 }

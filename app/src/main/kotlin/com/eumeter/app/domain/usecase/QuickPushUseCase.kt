@@ -348,7 +348,7 @@ class QuickPushUseCase @Inject constructor(
             com.eumeter.app.FreezeWatch.note("push($reason): journal write FAILED")
             return@withLock false
         }
-        runCatching { mirror.writeText(content) }
+        backupUseCase.writeMirror(mirror, content)
         lastPushAt = now
         com.eumeter.app.FreezeWatch.note("push($reason): wrote ${rows.size} rows, waking eusync")
         // ROOM ROWS GO TO THE ROOM JOURNALS NOW, not on the next full

@@ -22,7 +22,19 @@ const val TIME_CHANNEL_ID = "time-signals"
  * by [AlarmSoundPlayer] on the ALARM audio stream (USAGE_ALARM), which is what
  * makes it audible on silent/vibrate, at alarm volume, like a real alarm clock.
  */
-const val ALARM_CHANNEL_ID = "alarm-rings"
+const val ALARM_CHANNEL_ID = "alarm-rings-v2"
+
+/**
+ * A snoozed alarm waiting to ring again: QUIET on purpose. It is there to be
+ * seen — on the lock screen too — never heard; the ring that follows it is
+ * the one that makes noise.
+ */
+const val ALARM_SNOOZED_CHANNEL_ID = "alarm-snoozed"
+
+/** The first alarm channel. Replaced, not edited: a channel's importance
+ *  can never be raised after creation, so one that was lowered (by the
+ *  person or the maker's defaults) kept alarms out of the heads-up slot. */
+private const val OLD_ALARM_CHANNEL_ID = "alarm-rings"
 
 /**
  * Reminder nudges: DEFAULT importance on purpose — a reminder is the thing
@@ -51,6 +63,9 @@ fun ensureTimeChannel(context: Context) {
             ).apply { description = "Reminder nudges" }
         )
     }
+    if (mgr.getNotificationChannel(OLD_ALARM_CHANNEL_ID) != null) {
+        runCatching { mgr.deleteNotificationChannel(OLD_ALARM_CHANNEL_ID) }
+    }
     if (mgr.getNotificationChannel(ALARM_CHANNEL_ID) == null) {
         mgr.createNotificationChannel(
             NotificationChannel(
@@ -61,6 +76,21 @@ fun ensureTimeChannel(context: Context) {
                 description = "Metric alarm rings"
                 setSound(null, null)   // sound comes from AlarmSoundPlayer on the alarm stream
                 enableVibration(true)
+                lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+            }
+        )
+    }
+    if (mgr.getNotificationChannel(ALARM_SNOOZED_CHANNEL_ID) == null) {
+        mgr.createNotificationChannel(
+            NotificationChannel(
+                ALARM_SNOOZED_CHANNEL_ID,
+                "Snoozed alarms",
+                // LOW, not MIN: MIN is kept off the lock screen altogether.
+                NotificationManager.IMPORTANCE_LOW,
+            ).apply {
+                description = "Alarms waiting to ring again"
+                setSound(null, null)
+                enableVibration(false)
                 lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
             }
         )
@@ -141,7 +171,16 @@ class TimeSignalScheduler @Inject constructor(
     private fun schedule(action: String, metricId: Long, atMs: Long) {
         val pi = pendingIntent(action, metricId)
         val canExact = Build.VERSION.SDK_INT < 31 || alarmManager.canScheduleExactAlarms()
-        if (canExact) {
+        val isAlarm = action == TimeSignalReceiver.ACTION_ALARM_FIRE ||
+            action == TimeSignalReceiver.ACTION_ALARM_SNOOZE_FIRE
+        if (canExact && isAlarm) {
+            // AN ALARM IS TOLD TO THE SYSTEM AS AN ALARM CLOCK: that is what
+            // puts the next ring on the lock screen and the alarm icon in
+            // the status bar, as any clock app's. A ring and its snooze
+            // only — a countdown or a reminder is not "the next alarm".
+            // Same operation intent as before, so cancel still finds it.
+            alarmManager.setAlarmClock(AlarmManager.AlarmClockInfo(atMs, alarmClockShowIntent()), pi)
+        } else if (canExact) {
             alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, pi)
         } else {
             // No exact-alarm permission: a window keeps it close enough while
@@ -153,6 +192,16 @@ class TimeSignalScheduler @Inject constructor(
     private fun cancel(action: String, metricId: Long) {
         alarmManager.cancel(pendingIntent(action, metricId))
     }
+
+    /** Where a tap on the system's "next alarm" lands: the app, on home.
+     *  One intent for every alarm — it carries nothing, so nothing in it
+     *  can go stale. */
+    private fun alarmClockShowIntent(): PendingIntent =
+        PendingIntent.getActivity(
+            context, ALARM_CLOCK_SHOW_REQUEST,
+            Intent(context, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
 
     private fun pendingIntent(action: String, metricId: Long): PendingIntent {
         val intent = Intent(context, TimeSignalReceiver::class.java)
@@ -174,8 +223,12 @@ class TimeSignalScheduler @Inject constructor(
     }
 }
 
+/** Request code of the alarm clock's show intent — odd, where a countdown's
+ *  own MainActivity intent is always even, and clear of the reminder bit. */
+private const val ALARM_CLOCK_SHOW_REQUEST = 0x30000001
+
 /** Notification ids: distinct per metric, distinct per signal kind. */
-private fun notificationId(metricId: Long, alarm: Boolean): Int =
+internal fun notificationId(metricId: Long, alarm: Boolean): Int =
     ((metricId.toInt() and 0x3FFFFFFF) shl 1) or (if (alarm) 1 else 0)
 
 fun postCountdownDoneNotification(context: Context, metricId: Long, metricName: String, loggedSecs: Long) {
@@ -204,34 +257,39 @@ fun postAlarmNotification(
     message: String? = null,
     snoozeMinutes: List<Int> = emptyList(),
 ) {
+    val n = buildAlarmNotification(context, metricId, metricName, timeLabel, message, snoozeMinutes)
+    runCatching { NotificationManagerCompat.from(context).notify(notificationId(metricId, true), n) }
+}
+
+/** The ringing alarm's notification — posted directly, or as the ring
+ *  service's own foreground notification (AlarmRingService). */
+fun buildAlarmNotification(
+    context: Context,
+    metricId: Long,
+    metricName: String,
+    timeLabel: String,
+    message: String? = null,
+    snoozeMinutes: List<Int> = emptyList(),
+): android.app.Notification {
     ensureTimeChannel(context)
-    // Body tap = respond (an explicit act). The full-screen intent only OPENS
-    // the app over the lock screen — it must never auto-respond.
-    val respond = PendingIntent.getActivity(
-        context, notificationId(metricId, true),
-        Intent(context, MainActivity::class.java)
-            .putExtra(MainActivity.EXTRA_RESPOND_ALARM_METRIC_ID, metricId),
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-    )
-    val fullScreen = PendingIntent.getActivity(
-        context, notificationId(metricId, true) or 0x10000000,
-        Intent(context, MainActivity::class.java)
-            .putExtra(MainActivity.EXTRA_ALARM_RINGING, true),
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-    )
+    val ringScreen = alarmScreenIntent(context, metricId)
+    val off = alarmOffIntent(context, metricId)
     val builder = NotificationCompat.Builder(context, ALARM_CHANNEL_ID)
         .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
         .setContentTitle(metricName)
-        .setContentText(message?.takeIf { it.isNotBlank() } ?: "Alarm $timeLabel — tap to log your response")
-        .setContentIntent(respond)
-        .setFullScreenIntent(fullScreen, true)
-        .setAutoCancel(true)
-        .setOngoing(false)
+        .setContentText(message?.takeIf { it.isNotBlank() } ?: "Alarm $timeLabel")
+        .setContentIntent(ringScreen)
+        .setFullScreenIntent(ringScreen, true)
+        // A RINGING ALARM CANNOT BE SWIPED AWAY: it stays until Off, a
+        // snooze, or "no response" — each cancels it.
+        .setAutoCancel(false)
+        .setOngoing(true)
         .setPriority(NotificationCompat.PRIORITY_MAX)
         .setCategory(NotificationCompat.CATEGORY_ALARM)
         .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+        .addAction(0, "Off", off)
     message?.takeIf { it.isNotBlank() }?.let {
-        builder.setStyle(NotificationCompat.BigTextStyle().bigText("$it\n\nRang $timeLabel — tap to log your response"))
+        builder.setStyle(NotificationCompat.BigTextStyle().bigText("$it\n\nRang $timeLabel"))
     }
     snoozeMinutes.take(3).forEach { mins ->
         val snoozePi = PendingIntent.getBroadcast(
@@ -243,6 +301,66 @@ fun postAlarmNotification(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         builder.addAction(0, "Snooze ${mins}m", snoozePi)
+    }
+    return builder.build()
+}
+
+/** THE ALARM SCREEN (AlarmRingActivity), not the home grid: full screen
+ *  over the lock screen, and where a tap on the heads-up lands. Opening
+ *  it never responds — Off is the response. */
+private fun alarmScreenIntent(context: Context, metricId: Long): PendingIntent =
+    PendingIntent.getActivity(
+        context, notificationId(metricId, true) or 0x10000000,
+        Intent(context, com.eumeter.app.AlarmRingActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_USER_ACTION),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
+/** OFF right on the notification, like any alarm clock's. */
+private fun alarmOffIntent(context: Context, metricId: Long): PendingIntent =
+    PendingIntent.getBroadcast(
+        context, notificationId(metricId, true) or 0x08000000,
+        Intent(context, TimeSignalReceiver::class.java)
+            .setAction(TimeSignalReceiver.ACTION_ALARM_RESPOND)
+            .putExtra(TimeSignalReceiver.EXTRA_METRIC_ID, metricId),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
+/**
+ * A SNOOZED ALARM STAYS IN SIGHT. Snoozing used to clear the ring's
+ * notification and leave nothing: no sign it would ring again, nothing to
+ * turn it off from. This one says when it comes back and carries the same
+ * Off. Silent, no full-screen intent — it is a status, not a ring.
+ *
+ * It takes the RING notification's id on purpose: the ring that ends the
+ * snooze takes its place, and everything that answers the alarm already
+ * cancels that id.
+ */
+fun postSnoozedNotification(
+    context: Context,
+    metricId: Long,
+    metricName: String,
+    untilLabel: String,
+    message: String? = null,
+) {
+    ensureTimeChannel(context)
+    val builder = NotificationCompat.Builder(context, ALARM_SNOOZED_CHANNEL_ID)
+        .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+        .setContentTitle(metricName)
+        .setContentText("Snoozed until $untilLabel")
+        .setContentIntent(alarmScreenIntent(context, metricId))
+        // Like the ring it stands in for, it cannot be swiped away: it
+        // goes when the alarm is answered or rings again.
+        .setAutoCancel(false)
+        .setOngoing(true)
+        .setSilent(true)
+        .setOnlyAlertOnce(true)
+        .setPriority(NotificationCompat.PRIORITY_LOW)
+        .setCategory(NotificationCompat.CATEGORY_ALARM)
+        .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+        .addAction(0, "Off", alarmOffIntent(context, metricId))
+    message?.takeIf { it.isNotBlank() }?.let {
+        builder.setStyle(NotificationCompat.BigTextStyle().bigText("$it\n\nSnoozed until $untilLabel"))
     }
     runCatching { NotificationManagerCompat.from(context).notify(notificationId(metricId, true), builder.build()) }
 }

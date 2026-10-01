@@ -32,7 +32,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import com.eumeter.app.ui.toLogAudios
@@ -96,6 +98,10 @@ sealed class LogUiState {
         val expandedKey: String?,
         /** Key of the entry whose lock confirmation is pending. */
         val pendingLockKey: String?,
+        /** True while the metric rows are the LIGHT projection (no note or
+         *  to-do text, no tags, no lock stamps) — enough for Browse, not for
+         *  a timeline or grid, which wait for the full rows. */
+        val entriesPartial: Boolean = false,
     ) : LogUiState() {
         // Reading through to the state keeps every existing `state.days`,
         // `state.filter`, `state.browse` call site in LogScreen unchanged.
@@ -116,6 +122,7 @@ sealed class LogUiState {
 
 // ── ViewModel ─────────────────────────────────────────────────────────────────
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class LogViewModel @Inject constructor(
     private val pulseRepository : PulseRepository,
@@ -173,6 +180,20 @@ class LogViewModel @Inject constructor(
     private data class Interaction(val expandedKey: String?, val pendingLockKey: String?)
     private val _interaction = MutableStateFlow(Interaction(null, null))
 
+    /**
+     * WHICH ENTRY FEED. The log opens on Browse, which needs every row's
+     * metric, time and flags and none of its writing — yet it observed the
+     * FULL table: every saved version of every standing note and to-do,
+     * megabytes of text hauled through Room and the heap before a single
+     * count could be shown (Jim, 2026-09-23: "really really slow to
+     * load"). Browse now reads the home pipeline's light projection; the
+     * full rows are fetched the first time a timeline or grid is asked for
+     * — those show text, tags and lock state — and kept from then on, so
+     * flipping back and forth never re-reads.
+     */
+    private val _fullEntries = MutableStateFlow(false)
+    private fun wantFullEntries() { _fullEntries.value = true }
+
 
     init {
         viewModelScope.launch {
@@ -194,7 +215,10 @@ class LogViewModel @Inject constructor(
                     Triple(hues, audio, responses to surveys.associate { it.id to it.title })
                 },
                 combine(
-                    metricRepository.observeAllEntries(),
+                    _fullEntries.flatMapLatest { full ->
+                        if (full) metricRepository.observeAllEntries().map { it to false }
+                        else metricRepository.observeAllEntriesLite().map { it to true }
+                    },
                     metricRepository.observeAll(),
                     panelDao.observeAll(),
                     panelDao.observeAllPanelMetrics(),
@@ -229,7 +253,8 @@ class LogViewModel @Inject constructor(
                 val audioList = audioAll.filter { !it.inRoomOnly }
                 val (surveyResponses, surveyTitles) = surveyData
                 val (entriesMetrics, panelData) = entriesAndMetrics
-                val (entries, metrics)          = entriesMetrics
+                val (entryFeed, metrics)        = entriesMetrics
+                val (entries, entriesPartial)   = entryFeed
                 val (panelList, panelMetricLinks) = panelData
                 val (filterAndOffset, modeAndUnit) = filterOffsetMode
                 val (filter, dayOffset)        = filterAndOffset
@@ -309,8 +334,17 @@ class LogViewModel @Inject constructor(
                     state = state,
                     expandedKey = interaction.expandedKey,
                     pendingLockKey = interaction.pendingLockKey,
+                    entriesPartial = entriesPartial,
                 )
-            }.collect { state -> _uiState.value = state }
+            }
+                // OFF MAIN. A combine's transform runs in its collector's
+                // context, and this one is collected in viewModelScope: the
+                // whole log — every entry, note, hue and pulse converted and
+                // grouped by buildLogState — was rebuilt on the main thread
+                // on every database write while the log was open. The same
+                // fix the home grid's use case already carries.
+                .flowOn(kotlinx.coroutines.Dispatchers.Default)
+                .collect { state -> _uiState.value = state }
         }
     }
 
@@ -350,12 +384,14 @@ class LogViewModel @Inject constructor(
             metricIdNarrow = setOf(metricId),
         )
         _viewMode.value = LogViewMode.TIMELINE
+        wantFullEntries()
     }
 
     /** Browse card tap: focus the timeline on one data type. */
     fun browseTo(kind: LogEntryKind) {
         _filter.value = LogFilter(kinds = setOf(kind))
         _viewMode.value = LogViewMode.TIMELINE
+        wantFullEntries()
     }
 
     /** Toggle a specific metric in the per-metric narrow sub-filter (only meaningful when METRIC kind is on). */
@@ -451,7 +487,10 @@ class LogViewModel @Inject constructor(
         _filter.value = _filter.value.copy(from = null, to = null)
     }
 
-    fun setViewMode(mode: LogViewMode) { _viewMode.value = mode }
+    fun setViewMode(mode: LogViewMode) {
+        _viewMode.value = mode
+        if (mode != LogViewMode.BROWSE) wantFullEntries()
+    }
     fun setGridUnit(unit: GridPeriodUnit) { _gridUnit.value = unit }
 
     fun toggleExpanded(key: String) {

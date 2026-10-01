@@ -39,6 +39,14 @@ import javax.inject.Inject
  * tombstone never reaches the shared folder and can never kill the room for
  * everyone else.
  */
+/** Room tables whose rows are filtered by LocalStamps before ingest — the
+ *  bulk ones. Structural rows (rooms, sessions, drawers, metrics, surveys)
+ *  are small and the scope guard needs them whole. */
+private val ROOM_BULK = setOf(
+    "metricEntries", "pulses", "notes", "hues", "audioRecordings",
+    "goalExprHistory", "surveyResponses", "answers", "annotations",
+)
+
 class SharedRoomSyncUseCase @Inject constructor(
     private val settings: SettingsDataStore,
     private val pulseDao: PulseDao,
@@ -56,6 +64,8 @@ class SharedRoomSyncUseCase @Inject constructor(
     private val repairMissingDoors: RepairMissingDoorsUseCase,
     private val drawerDao: com.eumeter.app.data.local.dao.DrawerDao,
     private val repairCabinets: RepairCabinetsUseCase,
+    @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
+    private val syncDao: com.eumeter.app.data.local.dao.SyncDao,
 ) {
 
     // ── Linked-rooms registry (device-local, like the storage URI) ────────
@@ -156,43 +166,54 @@ class SharedRoomSyncUseCase @Inject constructor(
     ): RoomIngestResult {
         val listing = runCatching { dir.listFiles() }.getOrNull()
             ?: return RoomIngestResult(0, emptyList(), 0, false, "folder unreadable")
+        // A room is a self-contained sub-record and gets the SAME care as
+        // the main one: copies and journals STREAMED, only journal lines not
+        // read before, and only rows the ingest could act on held — bulk
+        // rows known here at the same stamp are skipped (the planner would
+        // skip them). Structural rows stay whole: the scope guard reads them
+        // to admit children. A room with nothing new therefore costs a read
+        // and nothing else — the whole-database load below never happens.
+        val stamps = LocalStamps(
+            ROOM_BULK.associateWith { t ->
+                runCatching { syncDao.uidStampsOf(t) }.getOrDefault(emptyList())
+                    .associate { it.uid to it.updatedAt }
+            },
+        )
+        val rows = ForeignRows { t, row -> t !in ROOM_BULK || stamps.isCandidate(t, row) }
+        val roomTables = RoomScope.ROOM_TABLES.toSet()
         val copies = listing
             .filter { !it.isDirectory && (it.name == "data.json" || it.name?.matches(MergeCore.DATA_JSON_CONFLICT) == true) }
             .mapNotNull { f ->
                 runCatching {
-                    cr.openInputStream(f.uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
-                }.getOrNull()?.let { t -> runCatching { JSONObject(t) }.getOrNull() }
+                    cr.openInputStream(f.uri)?.use { RecordStreaming.scanCopy(it, setOf("writers"), roomTables, rows::add) }
+                }.getOrNull()
             }
-        val journalTexts = listing
-            .firstOrNull { it.isDirectory && it.name == Journal.DIR_NAME }
-            ?.let { jd ->
-                runCatching {
-                    jd.listFiles()
-                        .filter { !it.isDirectory && it.name?.endsWith(".jsonl") == true }
-                        .mapNotNull { f ->
-                            runCatching {
-                                cr.openInputStream(f.uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
-                            }.getOrNull()
+        val marks = JournalReadMarks(java.io.File(context.filesDir, "journal-read-marks-room-$roomUid.json"))
+        val seen = marks.load()
+        val reached = HashMap<String, JournalReadMarks.Mark>()
+        val ownJournal = Journal.fileNameFor(settings.getOrCreateInstallId())
+        listing.firstOrNull { it.isDirectory && it.name == Journal.DIR_NAME }?.let { jd ->
+            runCatching { jd.listFiles() }.getOrDefault(emptyArray())
+                .filter { !it.isDirectory && it.name?.endsWith(".jsonl") == true && it.name != ownJournal }
+                .forEach { f ->
+                    runCatching {
+                        cr.openInputStream(f.uri)?.use { raw ->
+                            val rest = JournalReadMarks.resume(java.io.BufferedInputStream(raw, 64 * 1024), seen[f.name])
+                            val complete = RecordStreaming.forEachJournalRow(rest) { table, row ->
+                                if (table in roomTables) rows.add(table, row)
+                            }
+                            if (complete) reached[f.name!!] = rest.mark
                         }
-                }.getOrDefault(emptyList())
-            } ?: emptyList()
-
-        val foreign = mutableMapOf<String, MutableList<JSONObject>>()
-        for (copy in copies) {
-            for (table in RoomScope.ROOM_TABLES) {
-                val arr = copy.optJSONArray(table) ?: continue
-                val dst = foreign.getOrPut(table) { mutableListOf() }
-                for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { dst += it }
-            }
+                    }
+                }
         }
-        for (text in journalTexts) {
-            for ((table, row) in Journal.parse(text)) {
-                if (table in RoomScope.ROOM_TABLES) foreign.getOrPut(table) { mutableListOf() } += row
-            }
-        }
+        val foreign = rows.toMap()
         if (foreign.values.all { it.isEmpty() }) {
+            marks.save(reached)
             return RoomIngestResult(0, emptyList(), 0, false)
         }
+        // Advanced only once this ingest has applied (below).
+        val saveMarks = { marks.save(reached) }
 
         // Local scope partition via the SAME closure the export uses.
         val entities = localEntities()
@@ -222,6 +243,7 @@ class SharedRoomSyncUseCase @Inject constructor(
 
         val guarded = RoomScope.guardForeign(foreign, roomUid, inScope, outside)
         if (guarded.accepted.values.all { it.isEmpty() }) {
+            saveMarks()
             return RoomIngestResult(0, guarded.rejected, 0, false)
         }
 
@@ -233,6 +255,8 @@ class SharedRoomSyncUseCase @Inject constructor(
         // personal record or other rooms.
         val r = runCatching { syncIngest(guarded.accepted, scopeRoomUid = roomUid) }.getOrNull()
             ?: return RoomIngestResult(0, guarded.rejected, 0, false, "ingest failed")
+        // Rows held back for a parent not here yet are read again next time.
+        if (r.skipped.none { "unresolved" in it }) saveMarks()
 
         if (r.newRoomIds.isNotEmpty()) runCatching { repairMissingDoors(r.newRoomIds) }
 

@@ -752,5 +752,7 @@ return merged
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 
-    private fun safeCfg(config: String?): JSONObject =
-try { JSONObject(config ?: "{}") } catch (_: Exception) { JSONObject() }
+    // Shared read-only parse (ConfigCache): the engine reads a metric's
+    // config five or six times per enrich, and never writes to it —
+    // effectivePeriodCfg copies before it merges.
+    private fun safeCfg(config: String?): JSONObject = ConfigCache.parse(config)

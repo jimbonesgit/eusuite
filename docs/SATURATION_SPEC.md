@@ -216,3 +216,33 @@ here — doing so would silently mark partially-met panels as satisfied.
 ---
 
 *Last updated: 2026-05-28*
+
+---
+
+## Noted for later: fill and saturation as two separable channels (2026-09-23)
+
+Not implemented; not to be worried about now. Recorded so it is not forgotten.
+
+A desktop width mockup drew a goal panel as a **hard-edged bar fill** — the
+panel's own background painted from the left edge to the fraction of goal
+reached, the remainder in the plain panel colour; the panel itself is the bar,
+there is no bar widget. Jim liked it and pointed out what it gives us: the
+existing **colour saturation** (`lerp(neutral, satisfied, goalSaturation)`)
+and a **proportional fill** are two independent visual channels that can carry
+two different things at once. Examples he raised:
+
+- the fill runs toward completion while the saturation fades out (e.g. as the
+  period runs down, or as the reading goes stale);
+- or the fill is progress within the period and the saturation is the
+  goal-expression result (an AND/OR over several metrics), so a compound can
+  show "how far" and "whether" separately.
+
+Whatever the pairing, the rule from the mockup is that the fill is a property
+of the panel body, not an overlay: same radius, same padding, label and value
+still bottom-left on top of it. The GoalBuilder (GOALBUILDER_SPEC.md) is the
+natural place for a user to choose what each channel means, if that is ever
+exposed at all; a fixed default pairing may be enough.
+
+The same mockup's boolean panel was a **solid** satisfied-colour tile with the
+ground colour as text — the state is the whole tile — which is close to what
+`BooleanPanelContent` does already and is mentioned only for completeness.

@@ -130,13 +130,13 @@ fun WindowDestinationDialog(
                         value = newName,
                         onValueChange = { v -> newNameState.value = v },
                         singleLine = true,
-                        label = { Text("New drawer") },
+                        label = { Text("New cabinet") },
                         placeholder = { Text(newDrawerHint) },
                         modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp),
                     )
                     if (making) {
                         Text(
-                            "Tap where the new drawer goes.",
+                            "Tap where the new cabinet goes.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary,
                         )

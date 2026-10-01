@@ -33,10 +33,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
@@ -53,6 +53,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
@@ -79,10 +80,12 @@ import com.eumeter.app.domain.model.MetricEntry
 import com.eumeter.app.domain.repository.MetricRepository
 import com.eumeter.app.ui.label
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -98,6 +101,19 @@ import javax.inject.Inject
 // (Event metrics default to their reset period's bucket + Sum; state metrics
 // default to the raw series + Avg when grouped. Never forced — always
 // switchable, per the "let users choose" principle.)
+
+/** One read of a metric's rows. */
+data class MetricRows(
+    /** The data: live entries, newest first. */
+    val entries: List<MetricEntry>,
+    /** Reset boundary rows. They are machinery, not data — excluded from
+     *  [entries] — but the standing-note final-state walk needs them to know
+     *  where each period CLOSED; without them every save collapses into one
+     *  "current" entry and the period history never appears. */
+    val resets: List<MetricEntry>,
+    /** [entries] as the shared (:ui-core) views read them. */
+    val panelEntries: List<com.eumeter.ui.model.PanelEntry>,
+)
 
 @HiltViewModel
 class MetricDataViewModel @Inject constructor(
@@ -176,26 +192,31 @@ class MetricDataViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 4 * 3_600_000L)
 
-    val entries: StateFlow<List<MetricEntry>> = metricRepository.observeAllEntries()
-        .map { all ->
-            all.filter { it.metricId == metricId && !it.isReset && !it.isSummary }
-                .sortedByDescending { it.timestamp }
-        }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    // THIS METRIC'S ROWS ONLY. The full feed materialised every live row
+    // of every metric — every saved version of every note's text — on each
+    // write, twice over (here and for the reset rows), and filtered it on the
+    // main thread. The per-metric query reads what the screen shows.
+    private val ownRows: kotlinx.coroutines.flow.Flow<List<MetricEntry>> =
+        metricRepository.observeEntriesForMetric(metricId)
 
-    /** Reset boundary rows. They are machinery, not data — excluded from
-     *  [entries] — but the standing-note final-state walk needs them to know
-     *  where each period CLOSED; without them every save collapses into one
-     *  "current" entry and the period history never appears. */
-    val resetRows: StateFlow<List<MetricEntry>> = metricRepository.observeAllEntries()
-        .map { all -> all.filter { it.metricId == metricId && it.isReset } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    /** null until the first read lands: "still loading" is a different
+     *  thing from "nothing logged", and the screen must not confuse them.
+     *  Split, sorted and adapted here, off the main thread, once per read. */
+    val rows: StateFlow<MetricRows?> = ownRows
+        .map { all ->
+            val entries = all.filter { !it.isReset && !it.isSummary }
+                .sortedByDescending { it.timestamp }
+            MetricRows(entries, all.filter { it.isReset }, entries.map { it.toPanelEntry() })
+        }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val annotations: StateFlow<Map<Long, AnnotationEntity>> = annotationDao.observeAll()
         .map { list ->
             list.filter { it.entryKind == AnnotatedKind.METRIC_ENTRY.name }
                 .associateBy { it.entryId }
         }
+        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
     val availableTagNames: StateFlow<List<String>> = tagRepository.observeAll()
         .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
@@ -225,198 +246,66 @@ fun MetricDataScreen(
     onOpenTimeline: (Long) -> Unit,
     viewModel     : MetricDataViewModel = hiltViewModel(),
 ) {
-    val metric      by viewModel.metric.collectAsStateWithLifecycle()
-    val entries     by viewModel.entries.collectAsStateWithLifecycle()
-    val resetRows   by viewModel.resetRows.collectAsStateWithLifecycle()
-    val annotations by viewModel.annotations.collectAsStateWithLifecycle()
-    val grouping    by viewModel.grouping.collectAsStateWithLifecycle()
-    val agg         by viewModel.agg.collectAsStateWithLifecycle()
-    val isEvent     by viewModel.isEvent.collectAsStateWithLifecycle()
-    val goal        by viewModel.goal.collectAsStateWithLifecycle()
-    val periodInfo  by viewModel.periodInfo.collectAsStateWithLifecycle()
-    val dayOffsetMs by viewModel.dayOffsetMs.collectAsStateWithLifecycle()
-    val m = metric ?: return
+    val metric        by viewModel.metric.collectAsStateWithLifecycle()
+    val rows          by viewModel.rows.collectAsStateWithLifecycle()
+    val annotations   by viewModel.annotations.collectAsStateWithLifecycle()
+    val grouping      by viewModel.grouping.collectAsStateWithLifecycle()
+    val agg           by viewModel.agg.collectAsStateWithLifecycle()
+    val goal          by viewModel.goal.collectAsStateWithLifecycle()
+    val periodInfo    by viewModel.periodInfo.collectAsStateWithLifecycle()
+    val dayOffsetMs   by viewModel.dayOffsetMs.collectAsStateWithLifecycle()
+    val weekStartDay  by viewModel.weekStartDay.collectAsStateWithLifecycle()
+    val availableTags by viewModel.availableTagNames.collectAsStateWithLifecycle()
+
+    // Either may still be on its way. The page draws regardless: its frame
+    // first, placeholders where the data will be, then the data.
+    val m       = metric
+    val loaded  = rows
+    val entries = loaded?.entries.orEmpty()
 
     val dateFmt     = remember { SimpleDateFormat("MMM d, yyyy", Locale.getDefault()) }
     val dateTimeFmt = remember { SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()) }
-    val isNumeric   = m.inputType == Metric.InputType.NUMERIC || m.inputType == Metric.InputType.INTEGER ||
-                      m.inputType == Metric.InputType.DURATION
-    val isAlarm     = m.inputType == Metric.InputType.ALARM
-    val isBool      = m.inputType == Metric.InputType.BOOLEAN
-    val isTextual   = m.inputType == Metric.InputType.STRING || m.inputType == Metric.InputType.MULTIPLE_CHOICE
-    val isNote      = m.inputType.isNoteLike
+    val inputType   = m?.inputType
+    val isNumeric   = inputType == Metric.InputType.NUMERIC || inputType == Metric.InputType.INTEGER ||
+                      inputType == Metric.InputType.DURATION
+    val isAlarm     = inputType == Metric.InputType.ALARM
+    val isBool      = inputType == Metric.InputType.BOOLEAN
+    val isTextual   = inputType == Metric.InputType.STRING || inputType == Metric.InputType.MULTIPLE_CHOICE
+    val isNote      = inputType?.isNoteLike == true
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp),
-    ) {
-        // ── Header ────────────────────────────────────────────────────────
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
-            }
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text       = m.label(),
-                    style      = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color      = MaterialTheme.colorScheme.onBackground,
-                )
-                Text(
-                    text  = buildString {
-                        append(m.inputType.displayName)
-                        m.unit?.takeIf { it.isNotBlank() }?.let { append(" · $it") }
-                        append(" · ${entries.size} ${if (entries.size == 1) "entry" else "entries"}")
-                        goal?.let { append(" · goal ${it.summary}") }
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            TextButton(onClick = { onOpenTimeline(m.id) }) { Text("Timeline") }
-        }
-        entries.takeIf { it.isNotEmpty() }?.let { list ->
-            Text(
-                text  = "${dateFmt.format(Date(list.last().timestamp))}  →  ${dateFmt.format(Date(list.first().timestamp))}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 48.dp),
-            )
-        }
-        Spacer(Modifier.height(10.dp))
+    val panelEntries = loaded?.panelEntries.orEmpty()
+    val buckets = remember(m?.id, panelEntries, grouping, dayOffsetMs, weekStartDay, periodInfo) {
+        // Not before the metric is here: its own grouping is not chosen yet.
+        if (m == null) emptyList()
+        else buildBuckets(panelEntries, grouping, dayOffsetMs, weekStartDay, periodInfo)
+    }
+    val duration = remember(m?.config, inputType) {
+        inputType != null && isDurationLike(inputType.toPanelInputType())
+    }
+    val isEvent = remember(m?.config, inputType) {
+        inputType != null && runCatching {
+            com.eumeter.app.domain.effectiveEntrySemantics(
+                org.json.JSONObject(m?.config ?: "{}"), inputType,
+            ) == "event"
+        }.getOrDefault(false)
+    }
 
-        if (entries.isEmpty()) {
-            Text(
-                text  = "Nothing logged yet. Every entry lands here, in the timeline, and in your backup.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            return@Column
-        }
+    // ── Standing notes: Final states vs All edits ─────────────────────────
+    // A resetting note's real record is one FINAL state per period (the
+    // essay, the report); the every-save version trail is the working
+    // history behind it. Both are one tap away; final states default.
+    var noteFinalOnly by remember(m?.id) { mutableStateOf(isNote) }
+    val finalsOnly = isNote && noteFinalOnly
 
-        // ── View choice: how to slice the data. Defaults follow the metric's
-        // own semantics (events bucket by their reset period; states show the
-        // raw series) — but the choice is always the user's.
-        if (!isNote) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                DataGrouping.entries
-                    .filter { it != DataGrouping.PERIOD || periodInfo.hasPeriod }
-                    .forEach { g ->
-                        FilterChip(
-                            selected = grouping == g,
-                            onClick  = { viewModel.setGrouping(g) },
-                            label    = { Text(g.label) },
-                        )
-                    }
-            }
-            // Custom timing is never opaque: say exactly how periods split.
-            if (grouping == DataGrouping.PERIOD) {
-                periodInfo.describe()?.let {
-                    Text(
-                        text  = it,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            } else if (grouping != DataGrouping.RAW) {
-                Text(
-                    text  = "global calendar — same day/week boundaries as every other metric",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            if (isNumeric && grouping != DataGrouping.RAW) {
-                Spacer(Modifier.height(4.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    DataAgg.entries.forEach { a ->
-                        FilterChip(
-                            selected = agg == a,
-                            onClick  = { viewModel.setAgg(a) },
-                            label    = { Text(a.label) },
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-        }
-
-        val weekStartDay by viewModel.weekStartDay.collectAsStateWithLifecycle()
-        val buckets = remember(entries, grouping, dayOffsetMs, weekStartDay, periodInfo) {
-            buildBuckets(entries.map { it.toPanelEntry() }, grouping, dayOffsetMs, weekStartDay, periodInfo)
-        }
-
-        val duration = remember(m.config) { isDurationLike(m.inputType.toPanelInputType()) }
-        val isEvent = remember(m.config, m.inputType) {
-            runCatching {
-                com.eumeter.app.domain.effectiveEntrySemantics(
-                    org.json.JSONObject(m.config ?: "{}"), m.inputType,
-                ) == "event"
-            }.getOrDefault(false)
-        }
-        // The per-type views live in :ui-core (MetricDataViews.kt) so the
-        // desktop shows the SAME reading of the same history.
-        MetricDataView(
-            view = dataViewFor(
-                isAlarm = isAlarm, isNumeric = isNumeric, isBool = isBool,
-                isTextual = isTextual, grouping = grouping, isEvent = isEvent,
-            ),
-            entries = entries.map { it.toPanelEntry() },
-            buckets = buckets,
-            agg = agg,
-            goal = goal,
-            unit = m.unit,
-            duration = duration,
-        )
-
-        Spacer(Modifier.height(14.dp))
-        HorizontalDivider()
-        Spacer(Modifier.height(8.dp))
-
-        // ── Standing notes: Final states vs All edits ─────────────────────
-        // A resetting note's real record is one FINAL state per period (the
-        // essay, the report); the every-save version trail is the working
-        // history behind it. Both are one tap away; final states default.
-        var noteFinalOnly by remember(m.id) { mutableStateOf(isNote) }
-        if (isNote) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(
-                    selected = noteFinalOnly,
-                    onClick  = { noteFinalOnly = true },
-                    label    = { Text("Final states") },
-                )
-                FilterChip(
-                    selected = !noteFinalOnly,
-                    onClick  = { noteFinalOnly = false },
-                    label    = { Text("All edits") },
-                )
-            }
-            Spacer(Modifier.height(6.dp))
-        }
-        Text(
-            text  = when {
-                isNote && noteFinalOnly -> "Entries — one final state per period, newest first"
-                isNote                  -> "Versions — every save, newest first"
-                else                    -> "Entries — newest first"
-            },
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        Spacer(Modifier.height(4.dp))
-
-        // Final states: walk oldest→newest; each reset closes a period at the
-        // LAST prior save; the newest non-reset tail is the current entry.
-        val noteFinals: List<Pair<MetricEntry, String>> = if (isNote && noteFinalOnly) {
-            val cfg2 = remember(m.config) {
-                runCatching { org.json.JSONObject(m.config ?: "{}") }.getOrDefault(org.json.JSONObject())
-            }
+    // Final states: walk oldest→newest; each reset closes a period at the
+    // LAST prior save; the newest non-reset tail is the current entry.
+    val noteFinals: List<Pair<MetricEntry, String>> = remember(loaded, m?.config, finalsOnly) {
+        if (!finalsOnly || loaded == null) emptyList() else {
+            val cfg2 = runCatching { org.json.JSONObject(m?.config ?: "{}") }.getOrDefault(org.json.JSONObject())
             val anchor2    = cfg2.optString("periodResetAnchor", "").ifBlank { null }
             val rollingMs2 = cfg2.optDouble("periodHours", Double.NaN)
                 .takeIf { !it.isNaN() }?.let { (it * 3_600_000.0).toLong() }
-            val ordered = (entries + resetRows).filter { !it.isSummary }.sortedBy { it.timestamp }
+            val ordered = (loaded.entries + loaded.resets).filter { !it.isSummary }.sortedBy { it.timestamp }
             buildList {
                 var lastEntry: MetricEntry? = null
                 for (e in ordered) {
@@ -429,42 +318,291 @@ fun MetricDataScreen(
                 }
                 lastEntry?.takeIf { !it.valueText.isNullOrBlank() }?.let { add(it to "current") }
             }.asReversed()
-        } else emptyList()
+        }
+    }
+    val shown = remember(noteFinals, entries, finalsOnly) {
+        if (finalsOnly) noteFinals.map { it.first }.take(300) else entries.take(300)
+    }
+    val noteLabels = remember(noteFinals) { noteFinals.associate { it.first.id to it.second } }
 
-        val shown = if (isNote && noteFinalOnly) noteFinals.map { it.first }.take(300) else entries.take(300)
-        val noteLabels = noteFinals.associate { it.first.id to it.second }
-        shown.forEachIndexed { entryIdx, e ->
-            if (entryIdx > 0) {
-                HorizontalDivider(
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                )
+    // The row dialogs belong to the screen, not the row: a lazy row that
+    // leaves the viewport is disposed, and would take an open editor (and
+    // whatever was typed in it) along.
+    var editingId  by remember { mutableStateOf<Long?>(null) }
+    var deletingId by remember { mutableStateOf<Long?>(null) }
+
+    // Lazy, so only the rows on screen compose; everything above the rows is
+    // an item of the same list, so the page still scrolls as one.
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp),
+    ) {
+        // ── Header ────────────────────────────────────────────────────────
+        // There from the first frame. The texts hold their lines while
+        // empty, so nothing moves when the metric and the count fill in.
+        item(key = "header", contentType = "header") {
+            Column(Modifier.fillMaxWidth()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text       = m?.label().orEmpty(),
+                            style      = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color      = MaterialTheme.colorScheme.onBackground,
+                        )
+                        Text(
+                            text  = if (m == null) "" else buildString {
+                                append(m.inputType.displayName)
+                                m.unit?.takeIf { it.isNotBlank() }?.let { append(" · $it") }
+                                // No count until the rows have landed:
+                                // "0 entries" would be a false reading.
+                                if (loaded != null) {
+                                    append(" · ${entries.size} ${if (entries.size == 1) "entry" else "entries"}")
+                                }
+                                goal?.let { append(" · goal ${it.summary}") }
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    TextButton(onClick = { onOpenTimeline(viewModel.metricId) }) { Text("Timeline") }
+                }
+                if (loaded == null || entries.isNotEmpty()) {
+                    Text(
+                        text  = if (entries.isEmpty()) "" else
+                            "${dateFmt.format(Date(entries.last().timestamp))}  →  ${dateFmt.format(Date(entries.first().timestamp))}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 48.dp),
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
             }
-            if (isNote && noteFinalOnly) {
+        }
+
+        // Still loading is not empty: quiet shapes stand where the data will be.
+        if (m == null || loaded == null) {
+            item(key = "loading", contentType = "loading") { LoadingPlaceholder(chart = !isNote) }
+            return@LazyColumn
+        }
+
+        if (entries.isEmpty()) {
+            item(key = "empty", contentType = "empty") {
                 Text(
-                    text  = noteLabels[e.id].orEmpty() +
-                        (e.note?.takeIf { it.isNotBlank() }?.let { "  ·  $it" } ?: ""),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
+                    text  = "Nothing logged yet. Every entry lands here, in the timeline, and in your backup.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            EntryRow(
-                m, e, dateTimeFmt, annotations[e.id],
-                onSaveEntry   = { viewModel.saveEntry(it) },
-                availableTags = viewModel.availableTagNames.collectAsStateWithLifecycle().value,
-                onCreateTag   = { viewModel.addTag(it) },
-                onDeleteEntry = { viewModel.deleteEntry(it) },
-            )
+            return@LazyColumn
+        }
+
+        item(key = "views", contentType = "views") {
+            Column(Modifier.fillMaxWidth()) {
+                // ── View choice: how to slice the data. Defaults follow the metric's
+                // own semantics (events bucket by their reset period; states show the
+                // raw series) — but the choice is always the user's.
+                if (!isNote) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        DataGrouping.entries
+                            .filter { it != DataGrouping.PERIOD || periodInfo.hasPeriod }
+                            .forEach { g ->
+                                FilterChip(
+                                    selected = grouping == g,
+                                    onClick  = { viewModel.setGrouping(g) },
+                                    label    = { Text(g.label) },
+                                )
+                            }
+                    }
+                    // Custom timing is never opaque: say exactly how periods split.
+                    if (grouping == DataGrouping.PERIOD) {
+                        periodInfo.describe()?.let {
+                            Text(
+                                text  = it,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    } else if (grouping != DataGrouping.RAW) {
+                        Text(
+                            text  = "global calendar — same day/week boundaries as every other metric",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (isNumeric && grouping != DataGrouping.RAW) {
+                        Spacer(Modifier.height(4.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            DataAgg.entries.forEach { a ->
+                                FilterChip(
+                                    selected = agg == a,
+                                    onClick  = { viewModel.setAgg(a) },
+                                    label    = { Text(a.label) },
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                }
+
+                // The per-type views live in :ui-core (MetricDataViews.kt) so the
+                // desktop shows the SAME reading of the same history.
+                MetricDataView(
+                    view = dataViewFor(
+                        isAlarm = isAlarm, isNumeric = isNumeric, isBool = isBool,
+                        isTextual = isTextual, grouping = grouping, isEvent = isEvent,
+                    ),
+                    entries = panelEntries,
+                    buckets = buckets,
+                    agg = agg,
+                    goal = goal,
+                    unit = m.unit,
+                    duration = duration,
+                )
+
+                Spacer(Modifier.height(14.dp))
+                HorizontalDivider()
+                Spacer(Modifier.height(8.dp))
+
+                if (isNote) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(
+                            selected = noteFinalOnly,
+                            onClick  = { noteFinalOnly = true },
+                            label    = { Text("Final states") },
+                        )
+                        FilterChip(
+                            selected = !noteFinalOnly,
+                            onClick  = { noteFinalOnly = false },
+                            label    = { Text("All edits") },
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                }
+                Text(
+                    text  = when {
+                        isNote && noteFinalOnly -> "Entries — one final state per period, newest first"
+                        isNote                  -> "Versions — every save, newest first"
+                        else                    -> "Entries — newest first"
+                    },
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(Modifier.height(4.dp))
+            }
+        }
+
+        itemsIndexed(shown, key = { _, e -> e.id }, contentType = { _, _ -> "entry" }) { entryIdx, e ->
+            Column(Modifier.fillMaxWidth()) {
+                if (entryIdx > 0) {
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    )
+                }
+                if (finalsOnly) {
+                    Text(
+                        text  = noteLabels[e.id].orEmpty() +
+                            (e.note?.takeIf { it.isNotBlank() }?.let { "  ·  $it" } ?: ""),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                EntryRow(
+                    m, e, dateTimeFmt, annotations[e.id],
+                    onEdit   = { editingId = e.id },
+                    onDelete = { deletingId = e.id },
+                )
+            }
         }
         if (entries.size > 300) {
-            Text(
-                text  = "Showing the latest 300 of ${entries.size} — the timeline and your backup hold everything.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(vertical = 8.dp),
-            )
+            item(key = "more", contentType = "more") {
+                Text(
+                    text  = "Showing the latest 300 of ${entries.size} — the timeline and your backup hold everything.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
+            }
         }
-        Spacer(Modifier.height(48.dp))
+        item(key = "foot", contentType = "foot") { Spacer(Modifier.height(48.dp)) }
     }
+
+    if (m == null) return
+    deletingId?.let { id -> entries.firstOrNull { it.id == id } }?.let { e ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { deletingId = null },
+            title            = { Text("Delete entry?") },
+            text             = {
+                Text(
+                    (if (e.editLockedAt != null) "This entry is edit-locked. " else "") +
+                        "Deleting marks, never erases — the row stays in your record as deleted.",
+                )
+            },
+            confirmButton    = {
+                androidx.compose.material3.TextButton(onClick = { viewModel.deleteEntry(e); deletingId = null }) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton    = {
+                androidx.compose.material3.TextButton(onClick = { deletingId = null }) { Text("Cancel") }
+            },
+        )
+    }
+    editingId?.let { id -> entries.firstOrNull { it.id == id } }?.let { e ->
+        com.eumeter.app.ui.components.EntryEditSheet(
+            metric        = m,
+            entry         = e,
+            availableTags = availableTags,
+            onCreateTag   = { viewModel.addTag(it) },
+            onSave        = { viewModel.saveEntry(it) },
+            onDismiss     = { editingId = null },
+        )
+    }
+}
+
+/** Quiet stand-ins while the page loads, shaped like what is coming — the
+ *  view chips, the stats, the chart, the first rows — so a loading page
+ *  never reads as an empty one. Still on purpose: no spinner, no shimmer. */
+@Composable
+private fun LoadingPlaceholder(chart: Boolean) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            repeat(if (chart) 3 else 2) { PlaceholderBlock(Modifier.width(64.dp).height(32.dp)) }
+        }
+        Spacer(Modifier.height(18.dp))
+        if (chart) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                repeat(4) { PlaceholderBlock(Modifier.width(56.dp).height(36.dp)) }
+            }
+            Spacer(Modifier.height(10.dp))
+            PlaceholderBlock(Modifier.fillMaxWidth().height(96.dp))
+            Spacer(Modifier.height(22.dp))
+        }
+        PlaceholderBlock(Modifier.width(140.dp).height(16.dp))
+        Spacer(Modifier.height(10.dp))
+        repeat(5) { i ->
+            Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                PlaceholderBlock(Modifier.width(76.dp).height(12.dp))
+                Spacer(Modifier.width(12.dp))
+                PlaceholderBlock(Modifier.fillMaxWidth(if (i % 2 == 0) 0.7f else 0.45f).height(16.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlaceholderBlock(modifier: Modifier) {
+    Box(
+        modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
+    )
 }
 
 // ── Entry rows ────────────────────────────────────────────────────────────────
@@ -475,44 +613,11 @@ private fun EntryRow(
     e         : MetricEntry,
     dateFmt   : SimpleDateFormat,
     annotation: AnnotationEntity?,
-    onSaveEntry: ((MetricEntry) -> Unit)? = null,
-    availableTags: List<String> = emptyList(),
-    onCreateTag: (String) -> Unit = {},
-    onDeleteEntry: ((MetricEntry) -> Unit)? = null,
+    onEdit    : (() -> Unit)? = null,
+    onDelete  : (() -> Unit)? = null,
 ) {
-    var expanded by remember(e.id) { mutableStateOf(false) }
-    var showEdit by remember(e.id) { mutableStateOf(false) }
-    var confirmDelete by remember(e.id) { mutableStateOf(false) }
-    if (confirmDelete && onDeleteEntry != null) {
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title            = { Text("Delete entry?") },
-            text             = {
-                Text(
-                    (if (e.editLockedAt != null) "This entry is edit-locked. " else "") +
-                        "Deleting marks, never erases — the row stays in your record as deleted.",
-                )
-            },
-            confirmButton    = {
-                androidx.compose.material3.TextButton(onClick = { onDeleteEntry(e); confirmDelete = false }) {
-                    Text("Delete", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton    = {
-                androidx.compose.material3.TextButton(onClick = { confirmDelete = false }) { Text("Cancel") }
-            },
-        )
-    }
-    if (showEdit && onSaveEntry != null) {
-        com.eumeter.app.ui.components.EntryEditSheet(
-            metric        = metric,
-            entry         = e,
-            availableTags = availableTags,
-            onCreateTag   = onCreateTag,
-            onSave        = onSaveEntry,
-            onDismiss     = { showEdit = false },
-        )
-    }
+    // Saveable: a lazy row forgets plain state once it scrolls away.
+    var expanded by rememberSaveable(e.id) { mutableStateOf(false) }
     val isNote = metric.inputType.isNoteLike
     val duration = remember(metric.config) { isDurationLike(metric.inputType.toPanelInputType()) }
     val isAlarmRow = metric.inputType == Metric.InputType.ALARM
@@ -536,7 +641,7 @@ private fun EntryRow(
         Row(verticalAlignment = Alignment.Top) {
             Text(
                 modifier = Modifier
-                    .clickable(enabled = onSaveEntry != null && metric.inputType != Metric.InputType.ALARM) { showEdit = true }
+                    .clickable(enabled = onEdit != null && metric.inputType != Metric.InputType.ALARM) { onEdit?.invoke() }
                     .padding(end = 12.dp, top = 2.dp),
                 // Rendered at the RECORDED offset — the wall-clock the user
                 // lived. Tap the timestamp to edit the entry (lock-aware).
@@ -552,7 +657,7 @@ private fun EntryRow(
                     if (away) "$base (${com.eumeter.app.domain.zoneShortLabel(e.tzId, e.tzOffsetMin, e.timestamp)})" else base
                 },
                 style    = MaterialTheme.typography.labelSmall,
-                color    = if (onSaveEntry != null && metric.inputType != Metric.InputType.ALARM)
+                color    = if (onEdit != null && metric.inputType != Metric.InputType.ALARM)
                                MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
                            else MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -596,9 +701,9 @@ private fun EntryRow(
             // The edit affordance is a BUTTON, not an easter egg: every entry
             // row carries it, lock icon when the entry is edit-locked (the
             // sheet asks before opening a locked one).
-            if (onSaveEntry != null && metric.inputType != Metric.InputType.ALARM) {
+            if (onEdit != null && metric.inputType != Metric.InputType.ALARM) {
                 androidx.compose.material3.IconButton(
-                    onClick  = { showEdit = true },
+                    onClick  = onEdit,
                     modifier = Modifier.size(34.dp),
                 ) {
                     androidx.compose.material3.Icon(
@@ -610,9 +715,9 @@ private fun EntryRow(
                     )
                 }
             }
-            if (onDeleteEntry != null) {
+            if (onDelete != null) {
                 androidx.compose.material3.IconButton(
-                    onClick  = { confirmDelete = true },
+                    onClick  = onDelete,
                     modifier = Modifier.size(34.dp),
                 ) {
                     androidx.compose.material3.Icon(

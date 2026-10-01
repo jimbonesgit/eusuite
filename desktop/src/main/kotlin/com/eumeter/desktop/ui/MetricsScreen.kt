@@ -76,6 +76,11 @@ fun MetricsScreen(
     /** A panel elsewhere asked for this metric's history. */
     initialDataUid: String? = null,
     onConsumedInitial: () -> Unit = {},
+    /** What is open, as a restorable token ("data:", "editor:",
+     *  "reminders:" + uid), so a restart reopens it; see HomeScreen. */
+    onDeepChanged: (String?) -> Unit = {},
+    initialDeep: String? = null,
+    onConsumedDeep: () -> Unit = {},
     /** The Log narrowed to one metric — the data view's "Timeline" button. */
     onOpenTimeline: (metricUid: String) -> Unit = {},
     /**
@@ -93,16 +98,22 @@ fun MetricsScreen(
 
     // Editing state: the uid being edited (null = list), and the live form.
     // Null uid with a non-null form is a metric being created.
-    var editingUid by remember { mutableStateOf<String?>(null) }
-    var editingForm by remember { mutableStateOf<com.eumeter.ui.model.MetricForm?>(null) }
+    // Kept OUTSIDE the composition (EditorDrafts) so a tab switch mid-edit
+    // comes back to the same half-filled form.
+    val draftKey = androidx.compose.runtime.saveable.rememberSaveable { "metrics:" + java.util.UUID.randomUUID() }
+    val draft = remember(draftKey) { EditorDrafts.of(draftKey) }
+    var editingUid by draft.uid
+    var editingForm by draft.form
     // All / Active / Archived — the phone's tabs.
     var selectedTab by remember { mutableStateOf(0) }
     /** A metric awaiting the phone's permanent-delete confirmation. */
     var pendingDelete by remember { mutableStateOf<JSONObject?>(null) }
     // The uid whose history is open, if any.
-    var dataUid by remember { mutableStateOf<String?>(null) }
+    // SAVEABLE: a workspace switch tears this screen down, and a plain
+    // remember came back to the list with the history silently gone.
+    var dataUid by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     // The reminder metric whose manager is open, if any (a tap on its panel).
-    var reminderUid by remember { mutableStateOf<String?>(null) }
+    var reminderUid by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     com.eumeter.ui.LocalDismissHandler.current.Register(reminderUid != null) { reminderUid = null }
     // Hold-to-slide and type-a-value open over the whole surface, so their
     // state lives at screen level rather than inside a panel — a panel that
@@ -124,6 +135,47 @@ fun MetricsScreen(
 
     androidx.compose.runtime.LaunchedEffect(initialDataUid) {
         initialDataUid?.let { dataUid = it; onConsumedInitial() }
+    }
+    // REOPENED AFTER A RESTART: whatever this tab held.
+    androidx.compose.runtime.LaunchedEffect(initialDeep) {
+        val d = initialDeep ?: return@LaunchedEffect
+        when {
+            d.startsWith("data:") -> dataUid = d.removePrefix("data:")
+            d.startsWith("reminders:") -> reminderUid = d.removePrefix("reminders:")
+            d.startsWith("editor:") -> {
+                val uid = d.removePrefix("editor:")
+                store.row(com.eumeter.desktop.model.T.METRICS, uid)?.let { metric ->
+                    editingUid = uid
+                    editingForm = com.eumeter.ui.model.metricFormOf(
+                        name = metric.optString("name"),
+                        inputType = runCatching {
+                            com.eumeter.ui.model.PanelInputType.valueOf(metric.optString("inputType"))
+                        }.getOrDefault(com.eumeter.ui.model.PanelInputType.BOOLEAN),
+                        config = metric.strOrNull("config"),
+                        unit = metric.strOrNull("unit"),
+                        icon = metric.strOrNull("icon"),
+                        completeColorHex = metric.strOrNull("completeColorHex"),
+                        incompleteColorHex = metric.strOrNull("incompleteColorHex"),
+                        description = metric.strOrNull("description"),
+                        groupTag = metric.strOrNull("groupTag"),
+                        tags = metric.strOrNull("tags"),
+                        surveyId = metric.lngOrNull("surveyId"),
+                        editLockMode = metric.strOrNull("editLockMode"),
+                        editGraceMinutes = metric.optInt("editGraceMinutes", 5),
+                    )
+                }
+            }
+        }
+        onConsumedDeep()
+    }
+    val deep: String? = when {
+        editingForm != null && editingUid != null -> "editor:$editingUid"
+        dataUid != null -> "data:$dataUid"
+        reminderUid != null -> "reminders:$reminderUid"
+        else -> null
+    }
+    androidx.compose.runtime.LaunchedEffect(deep, initialDeep, initialDataUid) {
+        if (initialDeep == null && initialDataUid == null) onDeepChanged(deep)
     }
 
     // Report which way is "out" to the app's back button. Keyed on what is
@@ -155,7 +207,7 @@ fun MetricsScreen(
                 metric = metric,
                 onBack = { reminderUid = null },
                 onOpenSettings = {
-                    reminderUid = null
+                    // The editor opens over the manager; Save/Cancel return to it.
                     editingUid = uid
                     editingForm = com.eumeter.ui.model.metricFormOf(
                         name = metric.optString("name"),

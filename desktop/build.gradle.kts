@@ -1,3 +1,5 @@
+import java.text.SimpleDateFormat
+import java.util.Date
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 
 // eumeter desktop (Linux) — file-first client over the SAME backup folder the
@@ -35,6 +37,29 @@ dependencies {
 
     testImplementation(libs.junit)
 }
+
+// Tests that drive the real screens (EditorLeaveHarnessTest and friends)
+// would otherwise write carets and folds into ~/.config/eumeter — the live
+// preferences of whoever runs them. Prefs honours this property for tests only.
+tasks.withType<Test>().configureEach {
+    systemProperty("eumeter.prefsDir", layout.buildDirectory.dir("test-prefs").get().asFile.absolutePath)
+}
+
+// A BUILD STAMP, so what is running can be read off the screen and out of
+// the probe log instead of guessed (Jim, 2026-09-23: a deb with the same
+// version number was silently skipped and an old build was being tested).
+val buildStampDir = layout.buildDirectory.dir("generated/stamp")
+val writeBuildStamp by tasks.registering {
+    val out = buildStampDir.map { it.file("build-stamp.txt") }
+    outputs.file(out)
+    outputs.upToDateWhen { false }
+    doLast {
+        val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm").format(Date())
+        out.get().asFile.apply { parentFile.mkdirs(); writeText("1.5.30 \u00b7 built $stamp") }
+    }
+}
+sourceSets["main"].resources.srcDir(buildStampDir)
+tasks.named("processResources") { dependsOn(writeBuildStamp) }
 
 // jpackage's generated .desktop entry lacks StartupWMClass, so GNOME cannot
 // match the running window (WM_CLASS "eumeter") to the launcher entry — the
@@ -110,3 +135,13 @@ compose.desktop {
     }
 }
 
+
+// THE SIDESCROLL PROBE (SwipeProbe.kt): a window that shows every pointer
+// event the trackpad delivers and runs the real page-flip code on them.
+//   java -cp gradle/wrapper/gradle-wrapper.jar org.gradle.wrapper.GradleWrapperMain :desktop:swipeProbe
+tasks.register<JavaExec>("swipeProbe") {
+    group = "eumeter"
+    description = "Open the sidescroll probe window"
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("com.eumeter.desktop.SwipeProbeKt")
+}

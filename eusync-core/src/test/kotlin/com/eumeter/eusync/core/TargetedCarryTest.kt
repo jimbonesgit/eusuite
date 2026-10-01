@@ -104,23 +104,52 @@ class TargetedCarryTest {
     }
 
     @Test
-    fun `it refuses when the remote also moved, leaving it to a full run`() {
-        // A quick push must NEVER clobber a change it cannot reason about.
+    fun `a journal that moved on both sides is unioned, never declined`() {
+        // A journal has ONE writer and is append-only, so "the remote moved
+        // too" can only be an older or a unioned copy of this same file
+        // (another device's walk put it back). Declining here used to send
+        // the whole quick pass to a full walk — and one walk begot the
+        // next device's. Now: line-union, keep it here, send it, agree.
         write("journal/w1.jsonl", "a")
         val state = mutableMapOf<String, FileState>()
         MirrorSync(FileTree(dir), remote).syncOnePath(state, "journal/w1.jsonl")
 
-        // Someone else wrote the remote copy.
-        remote.inner.files["journal/w1.jsonl"] = "theirs".toByteArray()
+        remote.inner.files["journal/w1.jsonl"] = "a\ntheirs".toByteArray()
         write("journal/w1.jsonl", "a\nmine")
+
+        val r = MirrorSync(FileTree(dir), remote).syncOnePath(state, "journal/w1.jsonl")
+        assertTrue("a journal is carried, not left to a full run", r != null && r.pushed == 1)
+        fun lines(s: String) = s.lines().filter { it.isNotBlank() }.toSet()
+        assertEquals(
+            "nothing from either side is lost",
+            setOf("a", "mine", "theirs"), lines(String(remote.inner.files["journal/w1.jsonl"]!!)),
+        )
+        assertEquals(
+            "the local copy holds the union too",
+            setOf("a", "mine", "theirs"), lines(File(dir, "journal/w1.jsonl").readText()),
+        )
+        // And the agreement is honest: nothing left to carry.
+        val again = MirrorSync(FileTree(dir), remote).syncOnePath(state, "journal/w1.jsonl")
+        assertTrue(again != null && again.skipped)
+    }
+
+    @Test
+    fun `a non-journal that moved on both sides still declines`() {
+        // A quick push must NEVER clobber a change it cannot reason about.
+        write("notes.txt", "a")
+        val state = mutableMapOf<String, FileState>()
+        MirrorSync(FileTree(dir), remote).syncOnePath(state, "notes.txt")
+
+        remote.inner.files["notes.txt"] = "theirs".toByteArray()
+        write("notes.txt", "mine")
 
         assertNull(
             "must decline, so the caller falls back to a proper run",
-            MirrorSync(FileTree(dir), remote).syncOnePath(state, "journal/w1.jsonl"),
+            MirrorSync(FileTree(dir), remote).syncOnePath(state, "notes.txt"),
         )
         assertEquals(
             "and must not have overwritten them",
-            "theirs", String(remote.inner.files["journal/w1.jsonl"]!!),
+            "theirs", String(remote.inner.files["notes.txt"]!!),
         )
     }
 

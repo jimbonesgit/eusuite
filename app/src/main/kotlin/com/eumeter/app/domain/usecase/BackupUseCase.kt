@@ -28,6 +28,7 @@ import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.sync.IngestPlanner
 import com.eumeter.app.domain.sync.Journal
 import com.eumeter.app.domain.sync.MergeCore
+import com.eumeter.app.domain.sync.RecordExport
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -369,7 +370,13 @@ class BackupUseCase @Inject constructor(
         val rooms = runCatching {
             roomRowsOf(json, out, metrics, allRooms, panels, panelMetrics, drawers)
         }.getOrDefault(emptyList())
-        return QuickRows(out, rooms)
+        // SEPARATION HERE TOO (Jim, 2026-09-27): room content goes to its
+        // room's journal ONLY, never the main journal — the same rule, run
+        // the same way, as the full pass's main record. Only rooms opted
+        // into the personal record stay in both.
+        val mainOut = runCatching { withoutRoomContent(json, out, metrics, allRooms, panels, panelMetrics, drawers, writerInstallId) }
+            .getOrDefault(out)
+        return QuickRows(mainOut, rooms)
     }
 
     /**
@@ -409,6 +416,673 @@ class BackupUseCase @Inject constructor(
      *  at the JVM's size limit for one method. Not saved when other
      *  devices' files moved during the run (see [foreignFilesDigest]). */
     @Volatile private var foreignBeforeDigest: String? = null
+
+    /** Writes a merged record (main or a room's — a room is a
+     *  self-contained sub-record and gets the same care) over its folder's
+     *  data.json when it changed, then heals away the copies it subsumed.
+     *  An unreadable canonical skips the write; a corrupt one is preserved
+     *  under a conflict name. Returns the number of files written. */
+    private fun writeRecordFile(
+        cr: ContentResolver,
+        root: DocumentFile,
+        rootFiles: Array<DocumentFile>,
+        dataJsonCopies: List<DocumentFile>,
+        parsedCopies: List<Triple<DocumentFile, String, JSONObject>>,
+        mergedFile: File,
+        changedPaths: MutableList<String>,
+        /** The folder's path in the tree ("rooms/Gym"), null for the main
+         *  record — prefixes reports and keys the manifest by full path. */
+        label: String? = null,
+    ): Int {
+        var written = 0
+        val rootNames = rootFiles.mapNotNull { it.name }.toMutableSet()
+        val adopted = dataJsonCopies
+            .filter { it.name == "data.json" }
+            .maxWithOrNull(compareBy({ it.length() }, { it.uri.toString() }))
+        // Whether the canonical file parsed (its content is then in the
+        // merge). Its text is no longer kept — the comparison streams.
+        val adoptedText: String? = adopted?.let { a -> if (parsedCopies.any { it.first.uri == a.uri }) "" else null }
+        // Three states for an existing canonical file whose content is NOT in
+        // the merge: unreadable (provider flake — its entries are missing from
+        // the merge, so writing would lose them: skip this run entirely) or
+        // corrupt (readable but not JSON — preserve it under a conflict name,
+        // then write the merge to a fresh data.json).
+        val adoptedUnreadable = adopted != null && adoptedText == null && !runCatching {
+            cr.openInputStream(adopted.uri)?.use { it.read() } != null
+        }.getOrDefault(false)
+        val adoptedCorrupt = adopted != null && adoptedText == null && !adoptedUnreadable
+
+        var target: DocumentFile? = null
+        if (!adoptedUnreadable) {
+            target = when {
+                adoptedCorrupt -> {
+                    val conflictName = MergeCore.conflictNameFor("data.json", rootNames)
+                    if (runCatching { adopted!!.renameTo(conflictName) }.getOrDefault(false)) {
+                        rootNames += conflictName
+                        // Empty prefetch: rootFiles still lists the old name.
+                        findOrCreateFile(root, "data.json", emptyArray(), label = label).first
+                    } else {
+                        null // couldn't preserve the corrupt file — do nothing this run
+                    }
+                }
+                adopted != null -> adopted
+                else -> findOrCreateFile(root, "data.json", rootFiles, label = label).first
+            }
+        }
+        if (target != null) {
+            val dataChanged = adoptedText == null || target.uri != adopted?.uri ||
+                runCatching {
+                    cr.openInputStream(target.uri)!!.use { old ->
+                        mergedFile.inputStream().use { RecordStreaming.recordsDiffer(old, it) }
+                    }
+                }.getOrDefault(true)
+            if (dataChanged) {
+                cr.openOutputStream(target.uri, "wt")
+                    ?.use { out -> mergedFile.inputStream().use { it.copyTo(out, 64 * 1024) } }
+                    ?: throw IOException("Cannot open output stream for: data.json")
+                written++
+                changedPaths += (label?.let { "$it/" } ?: "") + "data.json"
+            }
+            // Cleanup runs only after the write above succeeded (or content was
+            // verified unchanged). Copies that parsed are fully subsumed by the
+            // merge and can go; anything unreadable stays untouched, and the
+            // corrupt canonical (if any) was conflict-renamed above — nothing
+            // unmerged is ever deleted.
+            for (f in dataJsonCopies) {
+                if (f.uri == target.uri) continue
+                if (adoptedCorrupt && f === adopted) continue
+                if (parsedCopies.any { it.first.uri == f.uri } || foldedCopies.any { it.uri == f.uri }) {
+                    runCatching { f.delete() }
+                } else if (f.name == "data.json") {
+                    val conflictName = MergeCore.conflictNameFor("data.json", rootNames)
+                    if (runCatching { f.renameTo(conflictName) }.getOrDefault(false)) {
+                        rootNames += conflictName
+                    }
+                }
+            }
+        }
+        return written
+    }
+
+    /**
+     * True when a ROUTINE trigger can be ingest-only. Never for anything
+     * else (the button, the daily worker, share/join/unshare — they exist to
+     * write the records). A routine run still does the full pass when:
+     *  - a journal mirror has outgrown its roll budget (the roll happens only
+     *    right after a snapshot, and the quick push rewrites the whole
+     *    journal on each push, so it must not grow for a day);
+     *  - which room a metric, note or drawer belongs to changed since the
+     *    last full pass — a note moved into a shared room reaches the other
+     *    participants only through that room's record and journal, and must
+     *    not wait a day.
+     */
+    private suspend fun routineNeedsNoFullPass(trigger: String): Boolean {
+        val routine = trigger == "on-open" || trigger == "on-close" ||
+            trigger == "eusync-pulled" || trigger.startsWith("check-")
+        if (!routine) return false
+        val overBudget = context.filesDir.listFiles().orEmpty().any { f ->
+            (f.name.startsWith("sync-journal-") && f.length() > MAIN_JOURNAL_BUDGET) ||
+                (f.name.startsWith("room-journal-") && !f.name.startsWith("room-journal-members-") &&
+                    f.length() > ROOM_JOURNAL_BUDGET)
+        }
+        if (overBudget) {
+            diag("FULL-PASS a journal is over its roll budget")
+            return false
+        }
+        val shape = runCatching { roomShapeSig() }.getOrNull() ?: return false
+        if (shape != settings.roomShapeSig.first()) {
+            diag("FULL-PASS what belongs to which room changed")
+            return false
+        }
+        return true
+    }
+
+    /** Which room every metric, filed note and drawer belongs to — the input
+     *  of the room closures, as a hash. Small tables only. */
+    private suspend fun roomShapeSig(): String {
+        val rooms = roomDao.getAllRoomsForBackup().filter { it.deletedAt == null }
+        val drawers = drawerDao.getAllForBackup().filter { it.deletedAt == null }
+        val metrics = metricDao.getAllForBackup()
+        val owned = RoomSyncSupport.roomOwned(
+            panelDao.getAllPanelsSuspend(), panelDao.getAllPanelMetricsSuspend(), metrics, rooms, drawers = drawers,
+        )
+        val uidOf = metrics.associate { it.id to it.uid }
+        val roomUidOf = rooms.associate { it.id to it.uid }
+        val sb = StringBuilder()
+        owned.entries.map { "${uidOf[it.key]}>${roomUidOf[it.value]}" }.sorted().forEach { sb.append(it).append('\n') }
+        drawers.map { "${it.uid}<${it.parentUid}@${it.roomUid}" }.sorted().forEach { sb.append(it).append('\n') }
+        rooms.map { it.uid }.sorted().forEach { sb.append(it).append('\n') }
+        val d = java.security.MessageDigest.getInstance("SHA-1").digest(sb.toString().toByteArray())
+        return d.joinToString("") { "%02x".format(it) }
+    }
+
+    /** The full pass's tables, as the record export reads them. */
+    private class ExportLists(
+        val pulses: List<com.eumeter.app.data.local.entity.PulseEntity>,
+        val notes: List<com.eumeter.app.data.local.entity.NoteEntity>,
+        val audios: List<com.eumeter.app.data.local.entity.AudioEntity>,
+        val hues: List<com.eumeter.app.data.local.entity.HueEntity>,
+        val metrics: List<MetricEntity>,
+        val entries: List<MetricEntryEntity>,
+        val tags: List<com.eumeter.app.data.local.entity.TagEntity>,
+        val annotations: List<com.eumeter.app.data.local.entity.AnnotationEntity>,
+        val goalHistoryM: List<com.eumeter.app.data.local.entity.MetricGoalExprHistoryEntity>,
+        val goalHistoryP: List<com.eumeter.app.data.local.entity.PanelGoalExprHistoryEntity>,
+        val allRooms: List<com.eumeter.app.data.local.entity.RoomEntity>,
+        val roomSessions: List<com.eumeter.app.data.local.entity.RoomSessionEntity>,
+        val panels: List<com.eumeter.app.data.local.entity.PanelEntity>,
+        val panelMetrics: List<com.eumeter.app.data.local.entity.PanelMetricEntity>,
+        val surveys: List<com.eumeter.app.data.local.entity.SurveyEntity>,
+        val questions: List<QuestionEntity>,
+        val responses: List<SurveyResponseEntity>,
+        val answers: List<AnswerEntity>,
+        val surveyVersions: List<SurveyVersionEntity>,
+        val displayNames: Map<Long, String?>,
+        val drawers: List<com.eumeter.app.data.local.entity.DrawerEntity>,
+    )
+
+    /** A record being exported: small tables whole in [obj], the bulk
+     *  tables as [RecordExport.BulkView]s whose rows exist one at a time. */
+    private class RecordParts(val obj: JSONObject, val bulk: Map<String, RecordExport.BulkView>)
+
+    private suspend fun smallExport(x: ExportLists, writerInstallId: String, bulkPlaceholders: Boolean) =
+        buildExportJson(
+            writerInstallId = writerInstallId,
+            pulses = x.pulses, notes = x.notes, audios = x.audios, hues = x.hues,
+            metrics = x.metrics, entries = x.entries, tags = x.tags,
+            annotations = x.annotations, goalHistoryM = x.goalHistoryM,
+            goalHistoryP = x.goalHistoryP, allRooms = x.allRooms,
+            roomSessions = x.roomSessions, panels = x.panels,
+            panelMetrics = x.panelMetrics, surveys = x.surveys,
+            questions = x.questions, responses = x.responses, answers = x.answers,
+            surveyVersions = x.surveyVersions, displayNames = x.displayNames,
+            drawers = x.drawers, bulkPlaceholders = bulkPlaceholders,
+        )
+
+    /**
+     * Streams [copies] (newest first, as the whole-tree merge took them)
+     * into [parts]: small tables by MergeCore.Retention in place, bulk ones
+     * through Retainers — only the rows that win are held. Returns the merged
+     * parts and the copies that were read to the end.
+     */
+    private fun mergeCopiesStreamed(
+        cr: ContentResolver,
+        parts: RecordParts,
+        copies: List<DocumentFile>,
+    ): Pair<RecordParts, List<DocumentFile>> {
+        var bulk = parts.bulk
+        val ok = mutableListOf<DocumentFile>()
+        for (f in copies.sortedByDescending { runCatching { it.lastModified() }.getOrDefault(0L) }) {
+            val retainers = bulk.mapValues { (t, v) -> RecordExport.Retainer(t, v) }
+            val small = HashMap<String, MergeCore.Retention>()
+            val read = runCatching {
+                cr.openInputStream(f.uri)?.use { input ->
+                    RecordStreaming.streamCopy(input) { t ->
+                        val r = retainers[t]
+                        if (r != null) return@streamCopy r::offer
+                        val keys = MergeCore.MERGE_IDENTITY[t] ?: return@streamCopy null
+                        val arr = parts.obj.optJSONArray(t) ?: JSONArray().also { parts.obj.put(t, it) }
+                        small.getOrPut(t) { MergeCore.Retention(arr, keys) }::offer
+                    }
+                } ?: false
+            }.getOrDefault(false)
+            // Offers from a copy that failed part-way stay (they only add rows
+            // or newer versions); the copy itself is not counted as merged.
+            bulk = retainers.mapValues { it.value.merged() }
+            if (read) ok += f else diag("COPY-MERGE could not read ${f.name} to the end — kept for the next run")
+        }
+        return RecordParts(parts.obj, bulk) to ok
+    }
+
+    /** Streams [parts] to a local file, rows handed to [onRow] as they go. */
+    private fun writeParts(parts: RecordParts, name: String, onRow: (String, JSONObject) -> Unit): File {
+        val f = File(context.cacheDir, name)
+        f.bufferedWriter(Charsets.UTF_8).use { RecordExport.write(parts.obj, parts.bulk, it, onRow) }
+        return f
+    }
+
+    /**
+     * THE RECORDS, STREAMED: main data.json, every room's record, and this
+     * writer's journals — without ever building the record as one tree. The
+     * bulk tables' rows are produced one at a time from the database (and
+     * from the old copies' winning rows); every decision — merge retention,
+     * room closures, the separation strip — runs on light rows through the
+     * same shared rules as always (RecordExport, RoomScope, MergeCore).
+     * Returns the number of files written.
+     */
+    private suspend fun exportRecords(
+        cr: ContentResolver,
+        root: DocumentFile,
+        rootFiles: Array<DocumentFile>,
+        rootFilesHealed: Array<DocumentFile>,
+        folderUri: Uri,
+        dataJsonCopies: List<DocumentFile>,
+        parsedCopies: List<Triple<DocumentFile, String, JSONObject>>,
+        writerInstallId: String,
+        x: ExportLists,
+        roomDirNames: Map<Long, String>,
+        roomOwned: Map<Long, Long>,
+        liveRoomsById: Map<Long, com.eumeter.app.data.local.entity.RoomEntity>,
+        roomDirOf: (Long) -> DocumentFile?,
+        changedPaths: MutableList<String>,
+        reportNotes: MutableList<String>,
+    ): Int {
+        var written = 0
+        val codec = ExportCodec(
+            x.pulses, x.notes, x.audios, x.hues, x.metrics, x.entries, x.allRooms, x.roomSessions,
+            x.surveys, x.questions, x.responses, x.displayNames,
+        )
+        val sources = mapOf(
+            "pulses" to RecordExport.BulkView.of("pulses", x.pulses.size) { codec.pulse(x.pulses[it]) },
+            "notes" to RecordExport.BulkView.of("notes", x.notes.size) { codec.note(x.notes[it]) },
+            "audioRecordings" to RecordExport.BulkView.of("audioRecordings", x.audios.size) { codec.audio(x.audios[it]) },
+            "hues" to RecordExport.BulkView.of("hues", x.hues.size) { codec.hue(x.hues[it]) },
+            "metricEntries" to RecordExport.BulkView.of("metricEntries", x.entries.size) { codec.entry(x.entries[it]) },
+            "goalExprHistory" to RecordExport.BulkView.of("goalExprHistory", x.goalHistoryM.size) { codec.goalHist(x.goalHistoryM[it]) },
+            "surveyResponses" to RecordExport.BulkView.of("surveyResponses", x.responses.size) { codec.response(x.responses[it]) },
+            "answers" to RecordExport.BulkView.of("answers", x.answers.size) { codec.answer(x.answers[it]) },
+            "annotations" to RecordExport.BulkView.of("annotations", x.annotations.size) { codec.annotation(x.annotations[it]) },
+        )
+        // ── Merge the folder's copies (only the winning rows are held). ──
+        val (merged, mergedCopyFiles) = mergeCopiesStreamed(
+            cr, RecordParts(smallExport(x, writerInstallId, bulkPlaceholders = true), sources),
+            parsedCopies.map { it.first },
+        )
+        val mergedCopies = parsedCopies.filter { c -> mergedCopyFiles.any { it.uri == c.first.uri } }
+
+        // ── Room closures and the separation strip, on light rows. ──
+        // FULL PHYSICAL SEPARATION (SYNC_ENGINE_SPEC.md §10, Jim): each
+        // room folder is the SOLE machine record of its room. The per-room
+        // records are cut FIRST (their uid sets ARE the closures), then every
+        // room's content is stripped from the main record: main data.json =
+        // the user's GENERAL data plus their own room definitions. Rows
+        // authored by other people never enter the main record.
+        val skel = RecordExport.skeleton(merged.obj, merged.bulk)
+        val roomUidById = x.allRooms.associate { it.id to it.uid }
+        val metricUidById = x.metrics.associate { it.id to it.uid }
+        val roomSkels: Map<Long, JSONObject> = roomDirNames.keys.mapNotNull { rid ->
+            val roomUid = roomUidById[rid]?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val owned = roomOwned.filterValues { it == rid }.keys.mapNotNull { metricUidById[it] }.toSet()
+            rid to com.eumeter.app.domain.sync.RoomScope.filterRecord(skel, roomUid, owned)
+        }.toMap()
+        run {
+            val sep = separation(liveRoomsById.values, writerInstallId)
+            personalRoomUidsThisRun = sep.personalRoomUids
+            val personalRids = roomDirNames.keys.filter { rid -> liveRoomsById[rid]?.uid in sep.personalRoomUids }.toSet()
+            if (personalRids.isNotEmpty()) {
+                diag("SEPARATION ${personalRids.size} room(s) explicitly opted into the personal record")
+            }
+            val stripped = com.eumeter.app.domain.sync.RoomScope.stripRoomScope(
+                skel, roomSkels.filterKeys { it !in personalRids }.values, sep.linked, sep.foreignWriters,
+            )
+            if (stripped.isNotEmpty()) {
+                diag("SEPARATION room content kept out of the main record: " +
+                    stripped.entries.joinToString { "${it.key}=${it.value}" })
+            }
+        }
+        skel.put("journalWatermarks", JSONObject())
+
+        // ── Main data.json + this writer's journal lines, one pass. ──
+        val mirror = File(context.filesDir, "sync-journal-${folderUri.toString().hashCode()}.jsonl")
+        val mirrorText = runCatching { mirror.readText() }.getOrDefault("")
+        val watermark = Journal.maxStamp(mirrorText)
+        val newLines = StringBuilder()
+        val mainParts = RecordParts(
+            skel,
+            RecordExport.BULK_TABLES.associateWith { t ->
+                RecordExport.BulkView.selected(skel.getJSONArray(t), merged.bulk.getValue(t))
+            },
+        )
+        val mainFile = writeParts(mainParts, "data.json.next") { table, row ->
+            if ((row.opt("writerId") as? String) == writerInstallId && MergeCore.stampOf(row) > watermark) {
+                newLines.append(Journal.line(table, row)).append('\n')
+            }
+        }
+        written += writeRecordFile(cr, root, rootFiles, dataJsonCopies, mergedCopies, mainFile, changedPaths)
+        mainFile.delete()
+
+        // ── Each room's record — a room is a SUB-APP, fully separated. ──
+        // EVERY room folder is the sole machine record of its room and a
+        // full sync surface: merged with whatever other writers left there,
+        // watermarked, and accompanied by this writer's room journal. A room
+        // is a self-contained sub-record and is written the same way.
+        val roomState = HashMap<Long, RecordParts>()
+        fun roomParts(rid: Long): RecordParts? = roomState[rid] ?: roomSkels[rid]?.let { rs ->
+            RecordParts(
+                rs,
+                com.eumeter.app.domain.sync.RoomScope.ROOM_TABLES.filter { it in RecordExport.BULK_TABLES }
+                    .associateWith { t -> RecordExport.BulkView.selected(rs.getJSONArray(t), merged.bulk.getValue(t)) },
+            )
+        }
+        if (liveRoomsById.isNotEmpty()) {
+            for ((rid, label) in roomDirNames) {
+                val dir = roomDirOf(rid) ?: continue
+                val roomUid = roomUidById[rid]?.takeIf { it.isNotBlank() } ?: continue
+                val parts = roomParts(rid) ?: continue
+                val roomName = x.allRooms.firstOrNull { it.id == rid }?.name ?: label
+                runCatching {
+                    val (n, after) = writeRoomStreamed(cr, dir, parts, roomUid, roomName, "rooms/$label", writerInstallId, changedPaths)
+                    written += n
+                    roomState[rid] = after
+                }.onFailure { diag("ROOM-RECORD-FAIL rooms/$label: ${it.message}") }
+            }
+            // Linked rooms (joined from someone else's share): same record,
+            // THEIR folder too. A refused write means view-only access.
+            for (link in sharedRoomSync.links()) {
+                val rid = x.allRooms.firstOrNull { it.uid == link.roomUid && it.deletedAt == null }?.id ?: continue
+                val parts = roomParts(rid) ?: continue
+                val dir = runCatching { DocumentFile.fromTreeUri(context, Uri.parse(link.uri)) }.getOrNull() ?: continue
+                val label = "linked-rooms/${link.roomName.ifBlank { link.roomUid.take(8) }}"
+                val res = runCatching {
+                    writeRoomStreamed(cr, dir, parts, link.roomUid, link.roomName, label, writerInstallId, changedPaths)
+                }
+                if (res.isFailure) {
+                    if (!link.readOnly) sharedRoomSync.updateLink(link.roomUid) { it.copy(readOnly = true) }
+                    reportNotes += "shared room '${link.roomName.ifBlank { "linked" }}' is " +
+                        "view-only — your changes stay on this device"
+                    diag("ROOM-READONLY ${link.roomUid.take(8)}: ${res.exceptionOrNull()?.message}")
+                } else {
+                    written += res.getOrNull()?.first ?: 0
+                    res.getOrNull()?.second?.let { roomState[rid] = it }
+                    if (link.readOnly) sharedRoomSync.updateLink(link.roomUid) { it.copy(readOnly = false) }
+                }
+            }
+        }
+
+        // ── This writer's journal (SYNC_ENGINE_SPEC.md §5) ──
+        // Own rows stamped past the journal's watermark — gathered while the
+        // main record was written, so a journal line is exactly the row the
+        // snapshot carries. Appended to a local mirror, then mirrored whole to
+        // journal/<writerId>.jsonl; rolled (archived on this device, watermark
+        // kept) once over budget — safe, the snapshot above holds every row.
+        if (newLines.isNotEmpty() || mirrorText.isNotBlank()) {
+            var content = mirrorText.ifBlank { Journal.headerLine(writerInstallId) + "\n" }
+            if (newLines.isNotEmpty()) {
+                content = content.trimEnd('\n') + "\n" + newLines
+                writeMirror(mirror, content)
+            }
+            runCatching {
+                val journalDir = findOrCreateDirectory(cr, root, rootFilesHealed, Journal.DIR_NAME)
+                if (content.length > MAIN_JOURNAL_BUDGET) {
+                    val archiveName = "$writerInstallId-${Journal.maxStamp(content)}.jsonl"
+                    if (archiveLocally(archiveName, content)) {
+                        content = Journal.headerLine(writerInstallId, since = Journal.maxStamp(content)) + "\n"
+                        writeMirror(mirror, content)
+                        diag("JOURNAL compacted to archive/$archiveName")
+                    }
+                }
+                if (writeTextFile(
+                        cr, journalDir, Journal.fileNameFor(writerInstallId), content,
+                        listing = journalDir.listFiles(), dirName = Journal.DIR_NAME,
+                    )
+                ) {
+                    written++
+                    changedPaths += "journal/${Journal.fileNameFor(writerInstallId)}"
+                }
+            }.onFailure { diag("JOURNAL-FAIL ${it.message}") }
+        }
+        return written
+    }
+
+    /**
+     * One room folder: its copies merged in (streamed), its record written
+     * (streamed, the main record's writer — unreadable/corrupt protections
+     * included), and this writer's room journal. Returns files written and
+     * the merged record, which a linked folder of the same room builds on.
+     */
+    private suspend fun writeRoomStreamed(
+        cr: ContentResolver,
+        dir: DocumentFile,
+        parts0: RecordParts,
+        roomUid: String,
+        roomName: String,
+        label: String,
+        writerInstallId: String,
+        changedPaths: MutableList<String>,
+    ): Pair<Int, RecordParts> {
+        var written = 0
+        val record = parts0.obj
+        // Per-room identity: THIS room's writers registry carries the name
+        // chosen for this room — the main record never sees it.
+        roomDisplayNameFor(roomUid, roomName)?.let { (name, at) ->
+            record.optJSONArray("writers")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val shared = arr.optJSONObject(i) ?: continue
+                    if (shared.optString("writerId") != writerInstallId) continue
+                    // A COPY: every room record (and the main one) holds the
+                    // same row object, so stamping it in place carried this
+                    // room's pseudonym into the next room written.
+                    val row = JSONObject(shared.toString())
+                    row.put("userName", name)
+                    row.put("userNameUpdatedAt", at)
+                    if (at > row.optLong("updatedAt")) row.put("updatedAt", at)
+                    arr.put(i, row)
+                }
+            }
+        }
+        val listing = dir.listFiles()
+        val roomCopies = listing.filter {
+            !it.isDirectory && (it.name == "data.json" || it.name?.matches(MergeCore.DATA_JSON_CONFLICT) == true)
+        }
+        val (parts, mergedFiles) = mergeCopiesStreamed(cr, parts0, roomCopies)
+
+        // Room journal inputs. ROWS THAT ARRIVED IN THE ROOM BY MOVING keep
+        // their old stamps, so the watermark rule alone never journals them:
+        // a metric of ours newly in the room goes out with its history.
+        val mirror = File(context.filesDir, "room-journal-$roomUid.jsonl")
+        val mirrorText = runCatching { mirror.readText() }.getOrDefault("")
+        val watermark = Journal.maxStamp(mirrorText)
+        val newlyIn = newlyInRoom(record, roomUid, writerInstallId, mirrorText)
+        val newLines = StringBuilder()
+        val forced = StringBuilder()
+        val recordFile = writeParts(parts, "room-$roomUid.next") { table, row ->
+            if ((row.opt("writerId") as? String) != writerInstallId) return@writeParts
+            val stamp = MergeCore.stampOf(row)
+            if (stamp > watermark) {
+                newLines.append(Journal.line(table, row)).append('\n')
+            } else if (newlyIn.isNotEmpty() && table in setOf("metrics", "metricEntries", "goalExprHistory")) {
+                val key = if (table == "metrics") MergeCore.uidOf(row) else row.optString("metricUid")
+                if (key in newlyIn) forced.append(Journal.line(table, row)).append('\n')
+            }
+        }
+        if (forced.isNotEmpty()) {
+            diag("ROOM-JOURNAL ${newlyIn.size} metric(s) moved into room ${roomUid.take(8)} — re-journaled with history")
+        }
+        newLines.append(forced)
+        written += writeRecordFile(
+            cr, dir, listing, roomCopies,
+            roomCopies.filter { f -> mergedFiles.any { it.uri == f.uri } }.map { Triple(it, "", JSONObject()) },
+            recordFile, changedPaths, label = label,
+        )
+        recordFile.delete()
+
+        if (newLines.isNotEmpty() || mirrorText.isNotBlank()) {
+            var content = mirrorText.ifBlank { Journal.headerLine(writerInstallId) + "\n" }
+            if (newLines.isNotEmpty()) {
+                content = content.trimEnd('\n') + "\n" + newLines
+                writeMirror(mirror, content)
+            }
+            val journalDir = findOrCreateDirectory(cr, dir, listing, Journal.DIR_NAME)
+            if (content.length > ROOM_JOURNAL_BUDGET) {
+                if (archiveLocally("room-$roomUid-$writerInstallId-${Journal.maxStamp(content)}.jsonl", content)) {
+                    content = Journal.headerLine(writerInstallId, since = Journal.maxStamp(content)) + "\n"
+                    writeMirror(mirror, content)
+                }
+            }
+            if (writeTextFile(
+                    cr, journalDir, Journal.fileNameFor(writerInstallId), content,
+                    listing = journalDir.listFiles(), dirName = "$label/journal",
+                )
+            ) {
+                written++
+                changedPaths += "$label/journal/${Journal.fileNameFor(writerInstallId)}"
+            }
+        }
+        return written to parts
+    }
+
+    /** This writer's metrics in the room's record that its room journal has
+     *  never carried — a metric moved into the room after it was made, sent once more with its history; records them as carried now. */
+    private fun newlyInRoom(record: JSONObject, roomUid: String, writerInstallId: String, mirrorText: String): Set<String> {
+        val mineNow = LinkedHashSet<String>()
+        record.optJSONArray("metrics")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val row = arr.optJSONObject(i) ?: continue
+                if ((row.opt("writerId") as? String) != writerInstallId) continue
+                MergeCore.uidOf(row)?.let { mineNow += it }
+            }
+        }
+        val covered = readRoomMembers(roomUid) ?: Journal.parse(mirrorText)
+            .filter { it.first == "metrics" }.mapNotNull { MergeCore.uidOf(it.second) }.toSet()
+        writeRoomMembers(roomUid, covered + mineNow)
+        return mineNow - covered
+    }
+
+
+    /**
+     * THE SEPARATION RULE'S INPUTS — one definition for every path that
+     * writes the main record or its journal (full pass, quick push):
+     *  - [linked]: rooms joined from someone else's share;
+     *  - [foreignWriters]: writers who are OTHER PEOPLE (never ourselves,
+     *    even right after adopting a smaller userUid);
+     *  - [personalRoomUids]: unshared rooms explicitly opted into the
+     *    personal record ("personalRecord"); a shared or joined room never
+     *    can be — the separation is the trust guarantee.
+     */
+    /** Rooms opted into the personal record, as of this run's export. */
+    @Volatile private var personalRoomUidsThisRun: Set<String> = emptySet()
+
+    private class Separation(
+        val linked: Set<String>,
+        val foreignWriters: Set<String>,
+        val personalRoomUids: Set<String>,
+    )
+
+    private suspend fun separation(
+        liveRooms: Collection<com.eumeter.app.data.local.entity.RoomEntity>,
+        writerInstallId: String,
+    ): Separation {
+        val linked = sharedRoomSync.links().map { it.roomUid }.toSet()
+        val ownUserUid = settings.getOrCreateUserUid()
+        val foreign = buildSet {
+            val known = runCatching { JSONObject(settings.knownWriters.first()) }.getOrDefault(JSONObject())
+            known.keys().forEach { w ->
+                if (w == writerInstallId) return@forEach
+                val uu = known.optJSONObject(w)?.optString("userUid")?.takeIf { it.isNotBlank() }
+                if (uu != null && uu != ownUserUid) add(w)
+            }
+        }
+        val sharedMarks = settings.sharedRoomUids.first()
+        val personal = liveRooms.filter { r ->
+            configFlag(r.config, "personalRecord") && !configFlag(r.config, "sharedLive") &&
+                r.uid !in linked && r.uid !in sharedMarks
+        }.map { it.uid }.toSet()
+        return Separation(linked, foreign, personal)
+    }
+
+    /** This run only reads what other devices sent (see performBackup). A
+     *  field for performBackup's size limit; the run holds backupMutex. */
+    @Volatile private var ingestOnlyRun = false
+
+    /** An ingest-only run's report. No fingerprint is saved and the
+     *  full-pass stamp is not moved, so the next run after the hour does
+     *  the full pass. Nothing was written, so eusync is not woken. */
+    private suspend fun reportIngestOnly(trigger: String, runT0: Long, summaries: List<String>): BackupResult.Success {
+        foreignBeforeDigest = null
+        deferredRowsThisRun = false
+        val took = (System.currentTimeMillis() - runT0) / 1000.0
+        val what = summaries.joinToString(" · ").ifBlank { "nothing new from other devices" }
+        settings.setLastBackupReport(
+            SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).format(Date()) +
+                " — read other devices' changes: $what · via $trigger · took ${"%.1f".format(took)}s",
+        )
+        flushDiagnostics(trigger, "ingest-only: $what")
+        return BackupResult.Success(filesWritten = 0, filesCopied = 0)
+    }
+
+    /**
+     * A rolled journal is kept on THIS device only (filesDir), like the
+     * desktop keeps its own outside the record folder. Every row in it is
+     * already in the snapshot written before the roll, so it is a local
+     * safety copy, never something to carry: in the synced folder it was
+     * uploaded to Drive and downloaded to every device (1.2 GB of repeats
+     * by 2026-09-26, while the roll bug was re-journaling everything).
+     */
+    private fun archiveLocally(name: String, content: String): Boolean = runCatching {
+        val dir = File(context.filesDir, "journal-archive").apply { mkdirs() }
+        File(dir, name).writeText(content)
+        true
+    }.getOrDefault(false)
+
+    /** Journal mirrors are this writer's watermark — a torn write (a crash
+     *  or OOM mid-writeText, which truncates first) dropped it and re-sent
+     *  old rows as news. Write beside, then rename over: all or nothing. */
+    internal fun writeMirror(mirror: File, content: String) {
+        runCatching {
+            val tmp = File(mirror.parentFile, mirror.name + ".tmp")
+            tmp.writeText(content)
+            if (!tmp.renameTo(mirror)) { mirror.writeText(content); tmp.delete() }
+        }
+    }
+
+    /** Copies streamed into the base record by [readRecordCopies] this run —
+     *  subsumed by the merge exactly like a parsed copy, so the post-write
+     *  cleanup deletes them too. A field for performBackup's size limit. */
+    @Volatile private var foldedCopies: List<DocumentFile> = emptyList()
+
+    /**
+     * Every data.json copy in the folder, STREAMED — never parsed whole (two
+     * ~14 MB trees did not fit the heap; one alone was most of it). One pass
+     * per copy: rows the ingest could act on (LocalStamps — new here, or
+     * newer) go to [copyRows]; the small arrays the harvests need (writers,
+     * settings, layouts) come back as each copy's `.third`. The merge into
+     * the export streams the copies again (mergeCopiesStreamed). A copy that could not
+     * be read to the end is left out: never deleted, never trusted.
+     */
+    private suspend fun readRecordCopies(
+        cr: ContentResolver,
+        copies: List<DocumentFile>,
+    ): List<Triple<DocumentFile, String, JSONObject>> {
+        foldedCopies = emptyList()
+        val stamps = localStamps()
+        copyRows = ForeignRows(stamps::isCandidate)
+        val rows = copyRows!!
+        val canonical = copies.filter { it.name == "data.json" }
+            .maxWithOrNull(compareBy({ it.length() }, { it.uri.toString() }))
+        val order = listOfNotNull(canonical) + copies
+            .filter { it !== canonical }
+            .sortedByDescending { runCatching { it.lastModified() }.getOrDefault(0L) }
+        val out = mutableListOf<Triple<DocumentFile, String, JSONObject>>()
+        for (f in order) {
+            val small = runCatching {
+                cr.openInputStream(f.uri)?.use {
+                    RecordStreaming.scanCopy(it, SMALL_ARRAYS, IngestPlanner.APPLY_ORDER.toSet(), rows::add)
+                }
+            }.getOrNull()
+            if (small != null) out += Triple(f, "", small)
+            else diag("COPY-READ could not read ${f.name} to the end — kept for the next run")
+        }
+        return out
+    }
+
+    /** Roll budgets: a journal this long is archived after the next snapshot. */
+    private val MAIN_JOURNAL_BUDGET = 384_000
+    private val ROOM_JOURNAL_BUDGET = 128_000
+
+    /** The record's arrays small enough to hold whole — what the writers,
+     *  user and settings harvests and the layout follow read. */
+    private val SMALL_ARRAYS = setOf("writers", "settings", "layouts")
+
+    /** Foreign rows from this run's record copies (readRecordCopies). */
+    @Volatile private var copyRows: ForeignRows? = null
+
+    private suspend fun localStamps(): LocalStamps = LocalStamps(
+        IngestPlanner.APPLY_ORDER.associateWith { t ->
+            runCatching { syncDao.uidStampsOf(t) }.getOrDefault(emptyList())
+                .associate { it.uid to it.updatedAt }
+        },
+    )
+
     @Volatile private var deferredRowsThisRun = false
 
     private suspend fun savePostRunFingerprint(
@@ -435,6 +1109,7 @@ class BackupUseCase @Inject constructor(
                 settings.setSyncFingerprint(computeSyncFingerprint(folderUri, after))
             }
             settings.setLastFullSyncAt(System.currentTimeMillis())
+            runCatching { settings.setRoomShapeSig(roomShapeSig()) }
         }
     }
 
@@ -604,15 +1279,12 @@ class BackupUseCase @Inject constructor(
      * The desktop writes its row to its journal first and to data.json a
      * moment later, so both are read.
      */
-    private suspend fun harvestRecordSettings(copies: List<JSONObject>, journalTexts: List<String>) {
+    private suspend fun harvestRecordSettings(copies: List<JSONObject>, journalSettingsRows: List<JSONObject>) {
         val rows = mutableListOf<JSONObject>()
         copies.forEach { c ->
             c.optJSONArray("settings")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.let(rows::add) }
         }
-        journalTexts.forEach { t ->
-            runCatching { Journal.parse(t) }.getOrDefault(emptyList())
-                .forEach { (table, row) -> if (table == "settings") rows += row }
-        }
+        rows += journalSettingsRows
         var changed = 0
         for (row in rows) {
             if (row.has("deletedAt") && !row.isNull("deletedAt")) continue
@@ -626,10 +1298,14 @@ class BackupUseCase @Inject constructor(
 
     /** The sync ingest step (read folder → apply → repairs) + writers
      *  harvest — extracted from performBackup for the same 64KB reason. */
+    private val journalReadMarks by lazy { JournalReadMarks(File(context.filesDir, "journal-read-marks.json")) }
+
     private suspend fun ingestAndHarvest(
         cr: android.content.ContentResolver,
         parsedCopies: List<Triple<DocumentFile, String, JSONObject>>,
         rootFilesHealed: Array<DocumentFile>,
+        /** Read every journal whole (thorough runs), ignoring read marks. */
+        fromStart: Boolean,
     ): String? {
         var ingestSummary: String? = null
         // Harvest the writers registry — attribution for foreign changes
@@ -673,37 +1349,62 @@ class BackupUseCase @Inject constructor(
                 }
             }
         }
+        // Layout rows seen in the journals this run — handed to the follow
+        // step below, which used to read data.json alone (RoomLayoutUseCase).
+        val journalLayoutRows = mutableListOf<JSONObject>()
         run {
             val journalDirDoc = rootFilesHealed.firstOrNull { it.isDirectory && it.name == Journal.DIR_NAME }
-            val journalTexts = (journalDirDoc?.listFiles() ?: emptyArray())
-                .filter { !it.isDirectory && it.name?.endsWith(".jsonl") == true }
-                .mapNotNull { f ->
+            // STREAMED, newest version per row (RecordStreaming): the
+            // journals run to tens of MB between compactions, and holding
+            // every file's text plus every line's parsed row — then parsing
+            // them all AGAIN for the settings harvest — was a large share of
+            // the heap the 2026-09-26 OOM loop ran out of.
+            // Candidates only (LocalStamps): rows the planner would skip are
+            // never held. The record copies' rows were gathered while they
+            // were streamed (readRecordCopies); journals join them here.
+            val foreignRows = copyRows ?: ForeignRows(localStamps()::isCandidate)
+            copyRows = null
+            val journalSettingsRows = mutableListOf<JSONObject>()
+            // Our own journal is written FROM our database — reading it
+            // back can only re-find rows we already hold.
+            val ownJournal = Journal.fileNameFor(settings.getOrCreateInstallId())
+            // ONLY THE NEW LINES. A journal only grows at its end (its one
+            // writer appends; eusync lands it whole by rename), so the bytes
+            // already read are skipped — re-reading the desktop's 11 MB
+            // journal on every open was most of an ingest's 19 s. A journal
+            // whose head no longer matches was rolled: read from the start.
+            val seen = if (fromStart) emptyMap() else journalReadMarks.load()
+            val reached = HashMap<String, JournalReadMarks.Mark>()
+            (journalDirDoc?.listFiles() ?: emptyArray())
+                .filter { !it.isDirectory && it.name?.endsWith(".jsonl") == true && it.name != ownJournal }
+                .forEach { f ->
                     runCatching {
-                        cr.openInputStream(f.uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
-                    }.getOrNull()
-                }
-            val foreign = mutableMapOf<String, MutableList<JSONObject>>()
-            for (copy in parsedCopies) {
-                for (table in IngestPlanner.APPLY_ORDER) {
-                    val arr = copy.third.optJSONArray(table) ?: continue
-                    val dst = foreign.getOrPut(table) { mutableListOf() }
-                    for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { dst += it }
-                }
-            }
-            for (text in journalTexts) {
-                for ((table, row) in Journal.parse(text)) {
-                    if (table in IngestPlanner.APPLY_ORDER) {
-                        foreign.getOrPut(table) { mutableListOf() } += row
+                        cr.openInputStream(f.uri)?.use { raw ->
+                            val input = java.io.BufferedInputStream(raw, 64 * 1024)
+                            val rest = JournalReadMarks.resume(input, seen[f.name])
+                            val complete = RecordStreaming.forEachJournalRow(rest) { table, row ->
+                                when {
+                                    table in IngestPlanner.APPLY_ORDER -> foreignRows.add(table, row)
+                                    table == "layouts" -> journalLayoutRows += row
+                                    table == "settings" -> journalSettingsRows += row
+                                }
+                            }
+                            // A read that failed part-way keeps no mark: the
+                            // next run reads that journal from the start.
+                            if (complete) reached[f.name!!] = rest.mark
+                        }
                     }
                 }
-            }
+            val foreign = foreignRows.toMap()
             // Record-wide settings are not a DB table: harvested straight
             // into this device's preferences, newer-wins.
-            runCatching { harvestRecordSettings(parsedCopies.map { it.third }, journalTexts) }
-            if (foreign.values.any { it.isNotEmpty() }) {
+            runCatching { harvestRecordSettings(parsedCopies.map { it.third }, journalSettingsRows) }
+            var applied = foreign.values.none { it.isNotEmpty() }
+            if (!applied) {
                 val r = runCatching { syncIngest(foreign) }
                     .onFailure { diag("INGEST-FAIL ${it.message}") }
                     .getOrNull()
+                applied = r != null && r.skipped.none { "unresolved" in it }
                 if (r != null) {
                     r.skipped.take(20).forEach { diag("INGEST-SKIP $it") }
                     // Rows deferred for a parent not here yet are retried
@@ -739,6 +1440,9 @@ class BackupUseCase @Inject constructor(
                     }
                 }
             }
+            // Advance only on a clean apply: a failed ingest, or rows held
+            // back for a parent not here yet, must be read again next time.
+            if (applied) journalReadMarks.save(reached)
         }
         // HOME-GRID FOLLOWING (Settings → Appearance), on EVERY run that
         // read the folder — not only when the ingest applied a row. The
@@ -751,7 +1455,11 @@ class BackupUseCase @Inject constructor(
             roomLayouts.followNewest(
                 home = true, rooms = false,
                 mainRecord = parsedCopies.firstOrNull { it.first.name == "data.json" }?.third
-                    ?: parsedCopies.firstOrNull()?.third,
+                    ?: parsedCopies.firstOrNull()?.third
+                    // Ingest-only: journal rows alone — never read the 14 MB file for one array.
+                    ?: JSONObject(),
+                mainJournalRows = journalLayoutRows,
+                report = ::diag,
             )
         }.onFailure { diag("LAYOUT-FOLLOW-FAIL home: ${it.message}") }
         return ingestSummary
@@ -970,130 +1678,6 @@ class BackupUseCase @Inject constructor(
         return name to e.optLong("at")
     }
 
-    private suspend fun writeRoomRecord(
-        cr: android.content.ContentResolver,
-        dir: DocumentFile,
-        record: JSONObject,
-        roomUid: String,
-        roomName: String,
-        label: String,
-        writerInstallId: String,
-        changedPaths: MutableList<String>,
-    ): Int {
-        var written = 0
-        // Per-room identity: THIS room's writers registry carries the name
-        // chosen for this room — the main record never sees it, and room
-        // harvests never write it back into the global identity.
-        roomDisplayNameFor(roomUid, roomName)?.let { (name, at) ->
-            val arr = record.optJSONArray("writers")
-            if (arr != null) {
-                for (i in 0 until arr.length()) {
-                    val row = arr.optJSONObject(i) ?: continue
-                    if (row.optString("writerId") != writerInstallId) continue
-                    row.put("userName", name)
-                    row.put("userNameUpdatedAt", at)
-                    if (at > row.optLong("updatedAt")) row.put("updatedAt", at)
-                }
-            }
-        }
-        val listing = dir.listFiles()
-        val parsed = listing
-            .filter {
-                !it.isDirectory &&
-                    (it.name == "data.json" || it.name?.matches(MergeCore.DATA_JSON_CONFLICT) == true)
-            }
-            .sortedByDescending { runCatching { it.lastModified() }.getOrDefault(0L) }
-            .mapNotNull { f ->
-                runCatching {
-                    cr.openInputStream(f.uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
-                }.getOrNull()
-                    ?.let { t -> runCatching { JSONObject(t) }.getOrNull() }
-                    ?.let { f to it }
-            }
-        MergeCore.mergeRetainedEntries(record, parsed.map { it.second })
-        run {
-            val marks = JSONObject()
-            for (table in MergeCore.MERGE_IDENTITY.keys) {
-                val arr = record.optJSONArray(table) ?: continue
-                for (i in 0 until arr.length()) {
-                    val row = arr.optJSONObject(i) ?: continue
-                    val w = (row.opt("writerId") as? String)?.takeIf { it.isNotBlank() } ?: continue
-                    val s = MergeCore.stampOf(row)
-                    if (s > marks.optLong(w, 0L)) marks.put(w, s)
-                }
-            }
-            record.put("journalWatermarks", marks)
-        }
-        if (writeTextFile(
-                cr, dir, "data.json", record.toString(2),
-                normalize = { it.replace(MergeCore.EXPORTED_AT_LINE, "") },
-                listing = listing, dirName = label,
-            )
-        ) {
-            written++
-            changedPaths += "$label/data.json"
-        }
-        // Conflict copies that parsed are subsumed by the merge — heal away.
-        for ((f, _) in parsed) {
-            if (f.name != "data.json") runCatching { f.delete() }
-        }
-        // This writer's room journal — room-scoped rows only, from a local
-        // mirror rewritten whole (SAF append is unreliable; single writer).
-        val mirror = File(context.filesDir, "room-journal-$roomUid.jsonl")
-        val mirrorText = runCatching { mirror.readText() }.getOrDefault("")
-        val watermark = Journal.maxStamp(mirrorText)
-        val newLines = StringBuilder()
-        for (table in MergeCore.MERGE_IDENTITY.keys) {
-            val arr = record.optJSONArray(table) ?: continue
-            for (i in 0 until arr.length()) {
-                val row = arr.optJSONObject(i) ?: continue
-                if ((row.opt("writerId") as? String) != writerInstallId) continue
-                if (MergeCore.stampOf(row) <= watermark) continue
-                newLines.append(Journal.line(table, row)).append('\n')
-            }
-        }
-        // ROWS THAT ARRIVED IN THE ROOM BY MOVING, not by being written.
-        // A note made in the personal record and moved into the room keeps
-        // its old stamp, so the watermark rule above never journals it here
-        // — only the room's data.json carried it, which the quick exchange
-        // never pulls. The joiner never saw it (Jim).
-        newLines.append(forcedRoomLines(record, roomUid, writerInstallId, mirrorText, watermark))
-        if (newLines.isNotEmpty() || mirrorText.isNotBlank()) {
-            var content = mirrorText.ifBlank { Journal.headerLine(writerInstallId) + "\n" }
-            if (newLines.isNotEmpty()) {
-                content = content.trimEnd('\n') + "\n" + newLines
-                runCatching { mirror.writeText(content) }
-            }
-            val journalDir = findOrCreateDirectory(cr, dir, listing, Journal.DIR_NAME)
-            if (content.length > 128_000) {
-                val archiveDir = findOrCreateDirectory(
-                    cr, journalDir, journalDir.listFiles(), Journal.ARCHIVE_DIR_NAME,
-                )
-                val archiveName = "$writerInstallId-${Journal.maxStamp(content)}.jsonl"
-                val archivedOk = runCatching {
-                    writeTextFile(
-                        cr, archiveDir, archiveName, content,
-                        listing = archiveDir.listFiles(), dirName = "$label/journal/archive",
-                    )
-                    true
-                }.getOrDefault(false)
-                if (archivedOk) {
-                    content = Journal.headerLine(writerInstallId) + "\n"
-                    runCatching { mirror.writeText(content) }
-                }
-            }
-            if (writeTextFile(
-                    cr, journalDir, Journal.fileNameFor(writerInstallId), content,
-                    listing = journalDir.listFiles(), dirName = "$label/journal",
-                )
-            ) {
-                written++
-                changedPaths += "$label/journal/${Journal.fileNameFor(writerInstallId)}"
-            }
-        }
-        return written
-    }
-
     /** The metric uids THIS writer's journal for [roomUid] has carried. */
     private fun roomMembersFile(roomUid: String) =
         File(context.filesDir, "room-journal-members-$roomUid.json")
@@ -1107,58 +1691,43 @@ class BackupUseCase @Inject constructor(
 
     private fun writeRoomMembers(roomUid: String, members: Set<String>) {
         runCatching {
-            roomMembersFile(roomUid).writeText(org.json.JSONArray(members.sorted()).toString())
+            writeMirror(roomMembersFile(roomUid), org.json.JSONArray(members.sorted()).toString())
         }
     }
 
-    /**
-     * Journal lines for this writer's metrics that are IN the room's record
-     * but have never been in this writer's room journal — a metric moved
-     * into the room after it was made — together with their entries and
-     * goal history, whatever their stamps. Rows newer than [watermark] are
-     * left to the ordinary rule.
-     *
-     * The set of covered metrics lives beside the mirror, so archiving the
-     * journal never makes everything look uncovered. Its first seeding is
-     * what the live mirror already holds — so on upgrade, a metric the
-     * journal once carried but has since archived is sent once more; a
-     * room's metrics are few, and that one re-send is what delivers the
-     * note that has been stuck.
-     */
-    private fun forcedRoomLines(
-        record: JSONObject,
-        roomUid: String,
+    /** [rows] minus everything the separation strip keeps out of the main
+     *  record — judged on the quick push's small record [json], exactly as
+     *  the full pass judges the whole one. Mutates [json]'s arrays. */
+    private suspend fun withoutRoomContent(
+        json: JSONObject,
+        rows: List<Pair<String, JSONObject>>,
+        metrics: List<MetricEntity>,
+        allRooms: List<com.eumeter.app.data.local.entity.RoomEntity>,
+        panels: List<com.eumeter.app.data.local.entity.PanelEntity>,
+        panelMetrics: List<com.eumeter.app.data.local.entity.PanelMetricEntity>,
+        drawers: List<com.eumeter.app.data.local.entity.DrawerEntity>,
         writerInstallId: String,
-        mirrorText: String,
-        watermark: Long,
-    ): String {
-        val mineNow = LinkedHashSet<String>()
-        record.optJSONArray("metrics")?.let { arr ->
-            for (i in 0 until arr.length()) {
-                val row = arr.optJSONObject(i) ?: continue
-                if ((row.opt("writerId") as? String) != writerInstallId) continue
-                MergeCore.uidOf(row)?.let { mineNow += it }
-            }
+    ): List<Pair<String, JSONObject>> {
+        val liveRooms = allRooms.filter { it.deletedAt == null }
+        if (liveRooms.isEmpty()) return rows
+        val sep = separation(liveRooms, writerInstallId)
+        val owned = RoomSyncSupport.roomOwned(
+            panels, panelMetrics, metrics, liveRooms, drawers = drawers.filter { it.deletedAt == null },
+        )
+        val metricUidById = metrics.associate { it.id to it.uid }
+        val roomRecs = liveRooms.filter { it.uid !in sep.personalRoomUids }.map { r ->
+            val ownedUids = owned.filterValues { it == r.id }.keys.mapNotNull { metricUidById[it] }.toSet()
+            com.eumeter.app.domain.sync.RoomScope.filterRecord(json, r.uid, ownedUids)
         }
-        val covered = readRoomMembers(roomUid) ?: Journal.parse(mirrorText)
-            .filter { it.first == "metrics" }.mapNotNull { MergeCore.uidOf(it.second) }.toSet()
-        val newlyIn = mineNow - covered
-        writeRoomMembers(roomUid, covered + mineNow)
-        if (newlyIn.isEmpty()) return ""
-        val sb = StringBuilder()
-        for (table in listOf("metrics", "metricEntries", "goalExprHistory")) {
-            val arr = record.optJSONArray(table) ?: continue
-            for (i in 0 until arr.length()) {
-                val row = arr.optJSONObject(i) ?: continue
-                if ((row.opt("writerId") as? String) != writerInstallId) continue
-                if (MergeCore.stampOf(row) > watermark) continue
-                val key = if (table == "metrics") MergeCore.uidOf(row) else row.optString("metricUid")
-                if (key !in newlyIn) continue
-                sb.append(Journal.line(table, row)).append('\n')
-            }
+        com.eumeter.app.domain.sync.RoomScope.stripRoomScope(json, roomRecs, sep.linked, sep.foreignWriters)
+        val kept = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<JSONObject, Boolean>())
+        for (t in MergeCore.MERGE_IDENTITY.keys) {
+            val arr = json.optJSONArray(t) ?: continue
+            for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { kept += it }
         }
-        if (sb.isNotEmpty()) diag("ROOM-JOURNAL ${newlyIn.size} metric(s) moved into room ${roomUid.take(8)} — re-journaled with history")
-        return sb.toString()
+        val out = rows.filter { it.second in kept }
+        if (out.size < rows.size) diag("QUICK-PUSH ${rows.size - out.size} room row(s) kept to their room journal only")
+        return out
     }
 
     /** Rows a quick push must append to ONE room's journal. */
@@ -1276,7 +1845,7 @@ class BackupUseCase @Inject constructor(
                 val journalDir = findOrCreateDirectory(cr, dir, dir.listFiles(), Journal.DIR_NAME)
                 val name = Journal.fileNameFor(writerInstallId)
                 if (writeTextFile(cr, journalDir, name, content, listing = journalDir.listFiles(), dirName = "room/journal")) {
-                    runCatching { mirror.writeText(content) }
+                    writeMirror(mirror, content)
                     // Metrics this append carried count as covered — the
                     // full pass must not re-send them as "moved in".
                     val metricUids = fresh.filter { it.first == "metrics" }.mapNotNull { MergeCore.uidOf(it.second) }
@@ -1318,7 +1887,14 @@ class BackupUseCase @Inject constructor(
         surveyVersions: List<SurveyVersionEntity>,
         displayNames: Map<Long, String?>,
         drawers: List<com.eumeter.app.data.local.entity.DrawerEntity> = emptyList(),
+        /** Leave the bulk tables EMPTY (their keys keep their place): the
+         *  streamed export writes those rows one at a time instead. */
+        bulkPlaceholders: Boolean = false,
     ): JSONObject {
+        val codec = ExportCodec(
+            pulses, notes, audios, hues, metrics, entries, allRooms, roomSessions,
+            surveys, questions, responses, displayNames,
+        )
         // ── Sync fields (SYNC_ENGINE_SPEC.md §3–4) ───────────────────────
         // Every synced row exports uid/updatedAt/writerId, and every
         // cross-reference gets a uid TWIN resolved here against the live
@@ -1363,98 +1939,16 @@ class BackupUseCase @Inject constructor(
             put("version", 1)
             put("exportedAt", System.currentTimeMillis())
             put("pulses", JSONArray().also { arr ->
-                pulses.forEach { p ->
-                    arr.put(JSONObject().apply {
-                        put("id", p.id)
-                        put("score", p.score)
-                        put("timestamp", p.timestamp)
-                        put("editLockedAt", p.editLockedAt ?: JSONObject.NULL)
-                        put("note", p.note ?: JSONObject.NULL)
-                        put("tags", p.tags ?: JSONObject.NULL)
-                        put("tzOffsetMin", p.tzOffsetMin ?: JSONObject.NULL)
-                        put("tzId", p.tzId ?: JSONObject.NULL)
-                        put("sessionId", p.sessionId ?: JSONObject.NULL)
-                        put("roomId", p.roomId ?: JSONObject.NULL)
-                        put("inRoomOnly", p.inRoomOnly)
-                        put("deletedAt", p.deletedAt ?: JSONObject.NULL)
-                        sync(p.uid, p.updatedAt, p.writerId)
-                        ref("sessionUid", p.sessionId?.let { sessionUidOf[it] })
-                        ref("roomUid", p.roomId?.let { roomUidOf[it] })
-                    })
-                }
+                if (!bulkPlaceholders) pulses.forEach { arr.put(codec.pulse(it)) }
             })
             put("notes", JSONArray().also { arr ->
-                notes.forEach { n ->
-                    arr.put(JSONObject().apply {
-                        put("id", n.id)
-                        put("text", n.text)
-                        put("timestamp", n.timestamp)
-                        put("type", n.type)
-                        put("tags", n.tags ?: JSONObject.NULL)
-                        // The period SHAPE a report covers. SyncRowCodec has
-                        // always read this back and PeriodReportsScreen groups
-                        // by it, but it was never written — so a period report
-                        // that travelled between devices arrived shapeless and
-                        // fell into the "unlabelled" group on the far side.
-                        put("periodAnchor", n.periodAnchor ?: JSONObject.NULL)
-                        put("tzOffsetMin", n.tzOffsetMin ?: JSONObject.NULL)
-                        put("tzId", n.tzId ?: JSONObject.NULL)
-                        put("sessionId", n.sessionId ?: JSONObject.NULL)
-                        put("roomId", n.roomId ?: JSONObject.NULL)
-                        put("inRoomOnly", n.inRoomOnly)
-                        put("deletedAt", n.deletedAt ?: JSONObject.NULL)
-                        sync(n.uid, n.updatedAt, n.writerId)
-                        ref("sessionUid", n.sessionId?.let { sessionUidOf[it] })
-                        ref("roomUid", n.roomId?.let { roomUidOf[it] })
-                    })
-                }
+                if (!bulkPlaceholders) notes.forEach { arr.put(codec.note(it)) }
             })
             put("audioRecordings", JSONArray().also { arr ->
-                audios.forEach { a ->
-                    arr.put(JSONObject().apply {
-                        put("id", a.id)
-                        put("timestamp", a.timestamp)
-                        put("durationMs", a.durationMs)
-                        put("tags", a.tags ?: JSONObject.NULL)
-                        put("tzOffsetMin", a.tzOffsetMin ?: JSONObject.NULL)
-                        put("tzId", a.tzId ?: JSONObject.NULL)
-                        put("sessionId", a.sessionId ?: JSONObject.NULL)
-                        put("roomId", a.roomId ?: JSONObject.NULL)
-                        put("inRoomOnly", a.inRoomOnly)
-                        put("text", a.text ?: JSONObject.NULL)
-                        put("deletedAt", a.deletedAt ?: JSONObject.NULL)
-                        sync(a.uid, a.updatedAt, a.writerId)
-                        ref("sessionUid", a.sessionId?.let { sessionUidOf[it] })
-                        ref("roomUid", a.roomId?.let { roomUidOf[it] })
-                        val displayName = displayNames[a.id]
-                        if (displayName != null) {
-                            put("audioFile", "audio/$displayName")
-                            put("legacyFilePath", JSONObject.NULL)
-                        } else {
-                            put("audioFile", JSONObject.NULL)
-                            put("legacyFilePath", a.filePath)
-                        }
-                    })
-                }
+                if (!bulkPlaceholders) audios.forEach { arr.put(codec.audio(it)) }
             })
             put("hues", JSONArray().also { arr ->
-                hues.forEach { h ->
-                    arr.put(JSONObject().apply {
-                        put("id", h.id)
-                        put("colorArgb", h.colorArgb)
-                        put("timestamp", h.timestamp)
-                        put("tags", h.tags ?: JSONObject.NULL)
-                        put("tzOffsetMin", h.tzOffsetMin ?: JSONObject.NULL)
-                        put("tzId", h.tzId ?: JSONObject.NULL)
-                        put("sessionId", h.sessionId ?: JSONObject.NULL)
-                        put("roomId", h.roomId ?: JSONObject.NULL)
-                        put("inRoomOnly", h.inRoomOnly)
-                        put("deletedAt", h.deletedAt ?: JSONObject.NULL)
-                        sync(h.uid, h.updatedAt, h.writerId)
-                        ref("sessionUid", h.sessionId?.let { sessionUidOf[it] })
-                        ref("roomUid", h.roomId?.let { roomUidOf[it] })
-                    })
-                }
+                if (!bulkPlaceholders) hues.forEach { arr.put(codec.hue(it)) }
             })
             put("metrics", JSONArray().also { arr ->
                 metrics.forEach { m ->
@@ -1486,31 +1980,7 @@ class BackupUseCase @Inject constructor(
                 }
             })
             put("metricEntries", JSONArray().also { arr ->
-                entries.forEach { e ->
-                    arr.put(JSONObject().apply {
-                        put("id", e.id)
-                        put("metricId", e.metricId)
-                        put("timestamp", e.timestamp)
-                        put("valueNumeric", e.valueNumeric ?: JSONObject.NULL)
-                        put("valueInt", e.valueInt ?: JSONObject.NULL)
-                        put("valueBool", e.valueBool ?: JSONObject.NULL)
-                        put("valueText", e.valueText ?: JSONObject.NULL)
-                        put("note", e.note ?: JSONObject.NULL)
-                        put("editLockedAt", e.editLockedAt ?: JSONObject.NULL)
-                        put("isSummary", e.isSummary)
-                        put("isReset", e.isReset)
-                        put("isBackfill", e.isBackfill)
-                        put("tags", e.tags ?: JSONObject.NULL)
-                        put("deletedAt", e.deletedAt ?: JSONObject.NULL)
-                        put("sessionId", e.sessionId ?: JSONObject.NULL)
-                        put("tzOffsetMin", e.tzOffsetMin ?: JSONObject.NULL)
-                        put("tzId", e.tzId ?: JSONObject.NULL)
-                        put("basedOnUids", e.basedOnUids ?: JSONObject.NULL)
-                        sync(e.uid, e.updatedAt, e.writerId)
-                        ref("metricUid", metricUidOf[e.metricId])
-                        ref("sessionUid", e.sessionId?.let { sessionUidOf[it] })
-                    })
-                }
+                if (!bulkPlaceholders) entries.forEach { arr.put(codec.entry(it)) }
             })
             put("tags", JSONArray().also { arr ->
                 tags.forEach { t ->
@@ -1531,16 +2001,7 @@ class BackupUseCase @Inject constructor(
             // is what makes historical met/unmet rendering honest — losing it
             // would silently rewrite the past, so it backs up like everything.
             put("goalExprHistory", JSONArray().also { arr ->
-                goalHistoryM.forEach { g ->
-                    arr.put(JSONObject().apply {
-                        put("id", g.id)
-                        put("metricId", g.metricId)
-                        put("exprJson", g.exprJson)
-                        put("effectiveFrom", g.effectiveFrom)
-                        sync(g.uid, g.updatedAt, g.writerId)
-                        ref("metricUid", metricUidOf[g.metricId])
-                    })
-                }
+                if (!bulkPlaceholders) goalHistoryM.forEach { arr.put(codec.goalHist(it)) }
             })
             put("panelGoalExprHistory", JSONArray().also { arr ->
                 goalHistoryP.forEach { g ->
@@ -1609,34 +2070,10 @@ class BackupUseCase @Inject constructor(
                 }
             })
             put("surveyResponses", JSONArray().also { arr ->
-                responses.forEach { r ->
-                    arr.put(JSONObject().apply {
-                        put("id", r.id)
-                        put("surveyId", r.surveyId)
-                        put("metricId", r.metricId ?: JSONObject.NULL)
-                        put("completedAt", r.completedAt)
-                        put("deletedAt", r.deletedAt ?: JSONObject.NULL)
-                        put("tzOffsetMin", r.tzOffsetMin ?: JSONObject.NULL)
-                        put("tzId", r.tzId ?: JSONObject.NULL)
-                        sync(r.uid, r.updatedAt, r.writerId)
-                        ref("surveyUid", surveyUidOf[r.surveyId])
-                        ref("metricUid", r.metricId?.let { metricUidOf[it] })
-                    })
-                }
+                if (!bulkPlaceholders) responses.forEach { arr.put(codec.response(it)) }
             })
             put("answers", JSONArray().also { arr ->
-                answers.forEach { a ->
-                    arr.put(JSONObject().apply {
-                        put("id", a.id)
-                        put("responseId", a.responseId)
-                        put("questionId", a.questionId)
-                        put("valueNumeric", a.valueNumeric ?: JSONObject.NULL)
-                        put("valueText", a.valueText ?: JSONObject.NULL)
-                        sync(a.uid, a.updatedAt, a.writerId)
-                        ref("responseUid", responseUidOf[a.responseId])
-                        ref("questionUid", questionUidOf[a.questionId])
-                    })
-                }
+                if (!bulkPlaceholders) answers.forEach { arr.put(codec.answer(it)) }
             })
             put("rooms", JSONArray().also { arr ->
                 allRooms.forEach { r ->
@@ -1696,21 +2133,7 @@ class BackupUseCase @Inject constructor(
                 }
             })
             put("annotations", JSONArray().also { arr ->
-                annotations.forEach { a ->
-                    arr.put(JSONObject().apply {
-                        put("id", a.id)
-                        put("entryKind", a.entryKind)
-                        put("entryId", a.entryId)
-                        put("text", a.text)
-                        put("tags", a.tags ?: JSONObject.NULL)
-                        put("createdAt", a.createdAt)
-                        put("updatedAt", a.updatedAt)
-                        put("deletedAt", a.deletedAt ?: JSONObject.NULL)
-                        put("uid", a.uid.ifBlank { JSONObject.NULL })
-                        put("writerId", a.writerId.ifBlank { JSONObject.NULL })
-                        ref("entryUid", annotatedUidOf(a.entryKind, a.entryId))
-                    })
-                }
+                if (!bulkPlaceholders) annotations.forEach { arr.put(codec.annotation(it)) }
             })
             put("surveyVersions", JSONArray().also { arr ->
                 surveyVersions.forEach { v ->
@@ -1946,7 +2369,8 @@ class BackupUseCase @Inject constructor(
         var phaseT = runT0
         fun mark(section: String) {
             val now = System.currentTimeMillis()
-            diag("TIMING $section ${now - phaseT}ms")
+            val rt = Runtime.getRuntime()
+            diag("TIMING $section ${now - phaseT}ms · heap ${(rt.totalMemory() - rt.freeMemory()) shr 20}MB")
             phaseT = now
         }
         manifest = Manifest(
@@ -2036,8 +2460,20 @@ class BackupUseCase @Inject constructor(
         val thoroughRun = trigger == "manual" || healVerifyRun || fullPassDue || !initialized
         if (trigger != "manual" && initialized && !healVerifyRun && !fullPassDue) {
             val fp = computeSyncFingerprint(folderUri, rootFiles)
+            mark("fingerprint")
             if (fp == settings.syncFingerprint.first()) return reportFastPath(trigger, runT0)
         }
+        // ROUTINE TRIGGERS ONLY READ (opening, closing, a pull, a note or
+        // room check). What another device sent arrives in its journal, so
+        // reading those lines is the whole job; this device's own changes
+        // already left in its journal within seconds. Re-exporting the
+        // record, re-rendering every projection and re-uploading ~14 MB of
+        // data.json on each of them was ~17 full passes a day (2026-09-26
+        // audit: 14 h of work in 3.5 days) — for a snapshot other devices
+        // only fetch on their daily walk anyway. The full pass runs daily
+        // (thorough), on the button, on share/join/unshare, and whenever
+        // something needs it sooner: see routineNeedsNoFullPass.
+        ingestOnlyRun = !thoroughRun && routineNeedsNoFullPass(trigger)
 
         // Folder terminology: quick notes (timestamped captures) live in
         // quick-notes/, standing notes (NOTE metrics) in standing-notes/.
@@ -2109,17 +2545,12 @@ class BackupUseCase @Inject constructor(
         // contains everything just learned. Parsing is forgiving and a
         // failed ingest never blocks the backup; per-row failures are
         // skipped, reported, and retried next run.
+        mark("prelude")
         val dataJsonCopies = rootFiles.filter {
             it.name == "data.json" || it.name?.matches(MergeCore.DATA_JSON_CONFLICT) == true
         }
-        val parsedCopies = dataJsonCopies.mapNotNull { f ->
-            val text = runCatching {
-                cr.openInputStream(f.uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
-            }.getOrNull()
-            val parsed = text?.let { t -> runCatching { JSONObject(t) }.getOrNull() }
-            if (parsed != null) Triple(f, text, parsed) else null
-        }
-        val ingestSummary = ingestAndHarvest(cr, parsedCopies, rootFilesHealed)
+        val parsedCopies = if (ingestOnlyRun) emptyList() else readRecordCopies(cr, dataJsonCopies)
+        val ingestSummary = ingestAndHarvest(cr, parsedCopies, rootFilesHealed, fromStart = thoroughRun)
         mark("ingest")
 
         // ── Shared rooms: leave sweep + ingest (SYNC_ENGINE_SPEC.md §10) ──
@@ -2150,6 +2581,7 @@ class BackupUseCase @Inject constructor(
             }
             ?.let { "$it note(s) merged" }
         mark("auto-merge")
+        if (ingestOnlyRun) return reportIngestOnly(trigger, runT0, listOfNotNull(ingestSummary, sharedIngestSummary, mergeSummary))
 
         val quickNotesDir = findOrCreateDirectory(cr, root, rootFilesHealed, "quick-notes")
         val audioDir      = findOrCreateDirectory(cr, root, rootFilesHealed, "audio")
@@ -2306,7 +2738,7 @@ class BackupUseCase @Inject constructor(
         // CONTAINMENT: a room's folder lives inside its parent's own
         // `rooms/` subfolder — `rooms/A/rooms/B`. A room folder is
         // self-similar at every level, so everything downstream
-        // (writeRoomRecord, the per-room subfolders) is unchanged; only
+        // (writeRoomStreamed, the per-room subfolders) is unchanged; only
         // getting there differs. Whoever can reach A's folder reaches B's,
         // which IS the sharing model.
         fun roomDirOf(rid: Long): DocumentFile? = roomDirCache.getOrPut(rid) {
@@ -2336,292 +2768,18 @@ class BackupUseCase @Inject constructor(
                 runCatching { findOrCreateDirectory(cr, rd, rd.listFiles(), sub) }.getOrNull()
             }
 
-        val json = buildExportJson(
-            writerInstallId = writerInstallId,
-            pulses = pulses, notes = notes, audios = audios, hues = hues,
-            metrics = metrics, entries = entries, tags = tags,
-            annotations = annotations, goalHistoryM = goalHistoryM,
-            goalHistoryP = goalHistoryP, allRooms = allRooms,
-            roomSessions = roomSessions, panels = panels,
-            panelMetrics = panelMetrics, surveys = surveys,
-            questions = questions, responses = responses, answers = answers,
-            surveyVersions = surveyVersions, displayNames = displayNames,
-            drawers = allDrawers,
+        // THE RECORDS, STREAMED (exportRecords): main data.json, every room's
+        // record and this writer's journals, the bulk rows one at a time.
+        filesWritten += exportRecords(
+            cr, root, rootFiles, rootFilesHealed, folderUri, dataJsonCopies, parsedCopies, writerInstallId,
+            ExportLists(
+                pulses, notes, audios, hues, metrics, entries, tags, annotations, goalHistoryM, goalHistoryP,
+                allRooms, roomSessions, panels, panelMetrics, surveys, questions, responses, answers,
+                surveyVersions, displayNames, allDrawers,
+            ),
+            roomDirNames, roomOwned, liveRoomsById, { roomDirOf(it) }, changedPaths, reportNotes,
         )
-
-        // (dataJsonCopies/parsedCopies were read before the ingest step —
-        // the same parsed copies feed both ingestion and this merge.)
-        MergeCore.mergeRetainedEntries(
-            fresh = json,
-            olds = parsedCopies
-                .sortedByDescending { runCatching { it.first.lastModified() }.getOrDefault(0L) }
-                .map { it.third },
-        )
-        // ── FULL PHYSICAL SEPARATION (SYNC_ENGINE_SPEC.md §10, Jim) ────
-        // Each room folder is the SOLE machine record of its room. The
-        // per-room records are extracted from the merged export FIRST (their
-        // uid sets ARE the closures), then every room's content is stripped
-        // from the main record: main data.json = the user's GENERAL data
-        // plus their own room definitions (how deletions propagate between
-        // their devices). Foreign-authored rows never enter the main record.
-        val roomUidById = allRooms.associate { it.id to it.uid }
-        val metricUidById = metrics.associate { it.id to it.uid }
-        val roomRecords: Map<Long, JSONObject> = roomDirNames.keys.mapNotNull { rid ->
-            val roomUid = roomUidById[rid]?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            val owned = roomOwned.filterValues { it == rid }.keys
-                .mapNotNull { metricUidById[it] }.toSet()
-            rid to com.eumeter.app.domain.sync.RoomScope.filterRecord(json, roomUid, owned)
-        }.toMap()
-        run {
-            val linkedUids = sharedRoomSync.links().map { it.roomUid }.toSet()
-            val ownUserUid = settings.getOrCreateUserUid()
-            val foreignWriters = buildSet {
-                val known = runCatching { JSONObject(settings.knownWriters.first()) }
-                    .getOrDefault(JSONObject())
-                known.keys().forEach { w ->
-                    // Never ourselves: right after adopting a smaller
-                    // userUid the registry still holds this writer under
-                    // the old one, and for that one run every row this
-                    // device authored was stripped from its own record.
-                    if (w == writerInstallId) return@forEach
-                    val uu = known.optJSONObject(w)?.optString("userUid")
-                        ?.takeIf { it.isNotBlank() }
-                    if (uu != null && uu != ownUserUid) add(w)
-                }
-            }
-            // Jim's balance (2026-08-25): an UNSHARED room may explicitly
-            // opt back into the personal record ("personalRecord" in its
-            // config — offered at create-room and in room settings). Shared
-            // or joined rooms can NEVER opt in — the separation is the trust
-            // guarantee — so any shared mark or link overrides the flag.
-            val sharedMarks = settings.sharedRoomUids.first()
-            val personalRids = roomDirNames.keys.filter { rid ->
-                val r = liveRoomsById[rid] ?: return@filter false
-                configFlag(r.config, "personalRecord") &&
-                    !configFlag(r.config, "sharedLive") &&
-                    r.uid !in linkedUids && r.uid !in sharedMarks
-            }.toSet()
-            if (personalRids.isNotEmpty()) {
-                diag("SEPARATION ${personalRids.size} room(s) explicitly opted into the personal record")
-            }
-            val stripped = com.eumeter.app.domain.sync.RoomScope.stripRoomScope(
-                json, roomRecords.filterKeys { it !in personalRids }.values,
-                linkedUids, foreignWriters,
-            )
-            if (stripped.isNotEmpty()) {
-                diag(
-                    "SEPARATION room content kept out of the main record: " +
-                        stripped.entries.joinToString { "${it.key}=${it.value}" },
-                )
-            }
-        }
-
-        // Per-writer journal watermarks (SYNC_ENGINE_SPEC.md §5): the highest
-        // stamp of each writer's rows this snapshot includes — computed AFTER
-        // the separation strip, so a watermark never vouches for a row whose
-        // file home is a room record. A writer may safely compact its journal
-        // up to its own watermark here.
-        run {
-            val marks = JSONObject()
-            for (table in MergeCore.MERGE_IDENTITY.keys) {
-                val arr = json.optJSONArray(table) ?: continue
-                for (i in 0 until arr.length()) {
-                    val row = arr.optJSONObject(i) ?: continue
-                    val w = (row.opt("writerId") as? String)?.takeIf { it.isNotBlank() } ?: continue
-                    val s = MergeCore.stampOf(row)
-                    if (s > marks.optLong(w, 0L)) marks.put(w, s)
-                }
-            }
-            json.put("journalWatermarks", marks)
-        }
-        val mergedText = json.toString(2)
-
-        // exportedAt changes every run; ignore it when deciding whether the
-        // backup actually changed, so an unchanged database doesn't re-upload
-        // the (large) data.json daily.
-        val rootNames = rootFiles.mapNotNull { it.name }.toMutableSet()
-        val adopted = dataJsonCopies
-            .filter { it.name == "data.json" }
-            .maxWithOrNull(compareBy({ it.length() }, { it.uri.toString() }))
-        val adoptedText = adopted?.let { a -> parsedCopies.firstOrNull { it.first.uri == a.uri }?.second }
-        // Three states for an existing canonical file whose content is NOT in
-        // the merge: unreadable (provider flake — its entries are missing from
-        // the merge, so writing would lose them: skip this run entirely) or
-        // corrupt (readable but not JSON — preserve it under a conflict name,
-        // then write the merge to a fresh data.json).
-        val adoptedUnreadable = adopted != null && adoptedText == null && !runCatching {
-            cr.openInputStream(adopted.uri)?.use { it.read() } != null
-        }.getOrDefault(false)
-        val adoptedCorrupt = adopted != null && adoptedText == null && !adoptedUnreadable
-
-        var target: DocumentFile? = null
-        if (!adoptedUnreadable) {
-            target = when {
-                adoptedCorrupt -> {
-                    val conflictName = MergeCore.conflictNameFor("data.json", rootNames)
-                    if (runCatching { adopted!!.renameTo(conflictName) }.getOrDefault(false)) {
-                        rootNames += conflictName
-                        // Empty prefetch: rootFiles still lists the old name.
-                        findOrCreateFile(root, "data.json", emptyArray()).first
-                    } else {
-                        null // couldn't preserve the corrupt file — do nothing this run
-                    }
-                }
-                adopted != null -> adopted
-                else -> findOrCreateFile(root, "data.json", rootFiles).first
-            }
-        }
-        if (target != null) {
-            val dataChanged = adoptedText == null ||
-                MergeCore.snapshotChanged(adoptedText, mergedText)
-            if (dataChanged) {
-                cr.openOutputStream(target.uri, "wt")
-                    ?.bufferedWriter()
-                    ?.use { it.write(mergedText) }
-                    ?: throw IOException("Cannot open output stream for: data.json")
-                filesWritten++
-                changedPaths += "data.json"
-            }
-            // Cleanup runs only after the write above succeeded (or content was
-            // verified unchanged). Copies that parsed are fully subsumed by the
-            // merge and can go; anything unreadable stays untouched, and the
-            // corrupt canonical (if any) was conflict-renamed above — nothing
-            // unmerged is ever deleted.
-            for (f in dataJsonCopies) {
-                if (f.uri == target.uri) continue
-                if (adoptedCorrupt && f === adopted) continue
-                if (parsedCopies.any { it.first.uri == f.uri }) {
-                    runCatching { f.delete() }
-                } else if (f.name == "data.json") {
-                    val conflictName = MergeCore.conflictNameFor("data.json", rootNames)
-                    if (runCatching { f.renameTo(conflictName) }.getOrDefault(false)) {
-                        rootNames += conflictName
-                    }
-                }
-            }
-        }
-
-        // ── Per-room record — a room is a SUB-APP, fully separated ───────
-        // EVERY room folder is the sole machine record of its room and a
-        // full sync surface (SYNC_ENGINE_SPEC.md §10): merged with whatever
-        // other writers (this user's other devices, or other participants)
-        // left there, watermarked, and accompanied by this writer's room
-        // journal — never a blind overwrite, no shared-vs-unshared special
-        // case. "Sharing" is nothing but letting someone else reach the
-        // folder.
-        if (liveRoomsById.isNotEmpty()) {
-            for ((rid, label) in roomDirNames) {
-                val roomDirForData = roomDirOf(rid) ?: continue
-                val roomUid = roomUidById[rid]?.takeIf { it.isNotBlank() } ?: continue
-                val record = roomRecords[rid] ?: continue
-                val roomName = allRooms.firstOrNull { it.id == rid }?.name ?: label
-                runCatching {
-                    filesWritten += writeRoomRecord(
-                        cr, roomDirForData, record, roomUid, roomName, "rooms/$label",
-                        writerInstallId, changedPaths,
-                    )
-                }.onFailure { diag("ROOM-RECORD-FAIL rooms/$label: ${it.message}") }
-            }
-            // Linked rooms (joined from someone else's share): same record,
-            // THEIR folder too. A refused write means view-only access —
-            // changes stay local, said plainly, retried every run.
-            for (link in sharedRoomSync.links()) {
-                val rid = allRooms.firstOrNull { it.uid == link.roomUid && it.deletedAt == null }?.id
-                    ?: continue
-                val record = roomRecords[rid] ?: continue
-                val dir = runCatching {
-                    DocumentFile.fromTreeUri(context, Uri.parse(link.uri))
-                }.getOrNull() ?: continue
-                val label = "linked-rooms/${link.roomName.ifBlank { link.roomUid.take(8) }}"
-                val res = runCatching {
-                    writeRoomRecord(
-                        cr, dir, record, link.roomUid, link.roomName, label,
-                        writerInstallId, changedPaths,
-                    )
-                }
-                if (res.isFailure) {
-                    if (!link.readOnly) {
-                        sharedRoomSync.updateLink(link.roomUid) { it.copy(readOnly = true) }
-                    }
-                    reportNotes += "shared room '${link.roomName.ifBlank { "linked" }}' is " +
-                        "view-only — your changes stay on this device"
-                    diag("ROOM-READONLY ${link.roomUid.take(8)}: ${res.exceptionOrNull()?.message}")
-                } else {
-                    filesWritten += res.getOrDefault(0)
-                    if (link.readOnly) {
-                        sharedRoomSync.updateLink(link.roomUid) { it.copy(readOnly = false) }
-                    }
-                }
-            }
-        }
-
         mark("data.json")
-
-        // ── Per-writer journal (SYNC_ENGINE_SPEC.md §5) ──────────────────
-        // Our own rows stamped since the last journaled watermark, appended
-        // to a LOCAL mirror (filesDir) and mirrored to
-        // journal/<writerId>.jsonl. Only this install ever writes that file —
-        // same-file write races are structurally impossible — and the cloud
-        // copy is always rewritten whole from the mirror, so it self-heals
-        // from any divergence. Rows come from the MERGED export json, so a
-        // journal line is exactly the row the snapshot carries.
-        run {
-            val mirror = File(context.filesDir, "sync-journal-${folderUri.toString().hashCode()}.jsonl")
-            val mirrorText = runCatching { mirror.readText() }.getOrDefault("")
-            val watermark = Journal.maxStamp(mirrorText)
-            val newLines = StringBuilder()
-            for (table in MergeCore.MERGE_IDENTITY.keys) {
-                val arr = json.optJSONArray(table) ?: continue
-                for (i in 0 until arr.length()) {
-                    val row = arr.optJSONObject(i) ?: continue
-                    if ((row.opt("writerId") as? String) != writerInstallId) continue
-                    if (MergeCore.stampOf(row) <= watermark) continue
-                    newLines.append(Journal.line(table, row)).append('\n')
-                }
-            }
-            if (newLines.isNotEmpty() || mirrorText.isNotBlank()) {
-                var content = mirrorText.ifBlank { Journal.headerLine(writerInstallId) + "\n" }
-                if (newLines.isNotEmpty()) {
-                    content = content.trimEnd('\n') + "\n" + newLines
-                    runCatching { mirror.writeText(content) }
-                }
-                runCatching {
-                    val journalDir = findOrCreateDirectory(cr, root, rootFilesHealed, Journal.DIR_NAME)
-                    // Compaction: everything just exported is in the snapshot
-                    // written above, so once the live journal outgrows its
-                    // budget, archive it wholesale (decision: retain) and
-                    // start fresh. Truncate ONLY after the archive verifiably
-                    // landed.
-                    if (content.length > 384_000) {
-                        val archiveDir = findOrCreateDirectory(
-                            cr, journalDir, journalDir.listFiles(), Journal.ARCHIVE_DIR_NAME,
-                        )
-                        val archiveName = "$writerInstallId-${Journal.maxStamp(content)}.jsonl"
-                        val archivedOk = runCatching {
-                            writeTextFile(
-                                cr, archiveDir, archiveName, content,
-                                listing = archiveDir.listFiles(), dirName = "journal/archive",
-                            )
-                            true
-                        }.getOrDefault(false)
-                        if (archivedOk) {
-                            content = Journal.headerLine(writerInstallId) + "\n"
-                            runCatching { mirror.writeText(content) }
-                            diag("JOURNAL compacted to archive/$archiveName")
-                        }
-                    }
-                    if (writeTextFile(
-                            cr, journalDir, Journal.fileNameFor(writerInstallId), content,
-                            listing = journalDir.listFiles(), dirName = Journal.DIR_NAME,
-                        )
-                    ) {
-                        filesWritten++
-                        changedPaths += "journal/${Journal.fileNameFor(writerInstallId)}"
-                    }
-                }.onFailure { diag("JOURNAL-FAIL ${it.message}") }
-            }
-        }
-        mark("journal")
 
         // ── Readable projections (cabinets/ + exports/) ──────────────────
         // Derived, disposable views of the database — regenerated on every
@@ -2666,11 +2824,32 @@ class BackupUseCase @Inject constructor(
         fun segmentFor(d: com.eumeter.app.data.local.entity.DrawerEntity): String =
             segmentOf.getOrPut(d.uid) { CabinetFolders.segmentFor(d, liveDrawers) }
 
+        /** A housed metric's cabinet path (rid, segments) — null when its
+         *  cabinet is in a room this device does not hold live, or when it
+         *  is not housed at all (§17: housing drives the folder layout). */
+        fun cabinetTargetOf(metric: MetricEntity): Pair<Long?, List<String>>? {
+            val chain = com.eumeter.app.domain.model.Filing.drawerUidOf(metric.config)
+                ?.let { RoomSyncSupport.drawerPath(it, liveDrawers) }.orEmpty()
+            if (chain.isEmpty()) return null
+            val cabinet = chain.first()
+            val rid = cabinet.roomUid?.let { roomIdByUid[it] }
+            // A cabinet of a room this device does not hold live has no
+            // folder here — its record's device projects it.
+            if (cabinet.roomUid != null && rid == null) return SKIP_TARGET
+            return rid to (listOf(com.eumeter.app.domain.sync.CabinetPaths.ROOT) + chain.map { segmentFor(it) })
+        }
         for (metric in liveMetrics) {
             val metricEntries = entriesByMetric[metric.id].orEmpty()
             val metricRoomId  = roomOwned[metric.id]?.takeIf { liveRoomsById.containsKey(it) }
-            val expTarget = if (metricRoomId != null)
-                roomExportFiles.getOrPut(metricRoomId) { linkedMapOf() } else exportFiles
+            val housedTarget = cabinetTargetOf(metric)
+            if (housedTarget === SKIP_TARGET) continue
+            // HOUSED METRICS' EXPORTS LAND UNDER THEIR CABINET (§17.3): the
+            // generous surplus — the folder layout follows the housing.
+            val expTarget = when {
+                housedTarget != null -> cabinetFiles.getOrPut(housedTarget) { linkedMapOf() }
+                metricRoomId != null -> roomExportFiles.getOrPut(metricRoomId) { linkedMapOf() }
+                else -> exportFiles
+            }
             if (metric.inputType == Metric.InputType.NOTE.name ||
                 metric.inputType == Metric.InputType.TODO.name
             ) {
@@ -2678,22 +2857,12 @@ class BackupUseCase @Inject constructor(
                 // Standing notes skip the opt-in: they are markdown documents
                 // the user wrote — keeping them only inside a JSON string
                 // hides the user's own prose from them.
-                val chain = com.eumeter.app.domain.model.Filing.drawerUidOf(metric.config)
-                    ?.let { RoomSyncSupport.drawerPath(it, liveDrawers) }.orEmpty()
-                val target: Pair<Long?, List<String>> = if (chain.isNotEmpty()) {
-                    val cabinet = chain.first()
-                    val rid = cabinet.roomUid?.let { roomIdByUid[it] }
-                    // A cabinet of a room this device does not hold live
-                    // has no folder here — its record's device projects it.
-                    if (cabinet.roomUid != null && rid == null) continue
-                    rid to (listOf(com.eumeter.app.domain.sync.CabinetPaths.ROOT) + chain.map { segmentFor(it) })
-                } else {
+                val target: Pair<Long?, List<String>> = housedTarget
                     // Filed AT HOME (or a broken chain): the top of the tree,
                     // cabinets/<note>.md beside the cabinet folders — home is
                     // the record's root and its notes sit at the root
                     // (FILING_CABINET_SPEC.md §16).
-                    metricRoomId to listOf(com.eumeter.app.domain.sync.CabinetPaths.ROOT)
-                }
+                    ?: (metricRoomId to listOf(com.eumeter.app.domain.sync.CabinetPaths.ROOT))
                 val files = cabinetFiles.getOrPut(target) { linkedMapOf() }
                 val name = projectionFilename(metric.name, metric.uid, "md", files.keys)
                 // PRISTINE IMPORT: the file the user gave us IS the
@@ -2778,13 +2947,17 @@ class BackupUseCase @Inject constructor(
         }
 
         val expectedCabinetKeys = mutableSetOf<String>()
+        val proj = ProjectionSigs(File(context.filesDir, "projection-sigs.json"), fresh = thoroughRun)
         cabinetFiles.forEach { (target, files) ->
             val (rid, segments) = target
             val label = cabinetLabel(rid, segments) ?: return@forEach
+            files.keys.forEach { expectedCabinetKeys += "$label/$it" }
+            // A folder whose every file is what the last run wrote: no
+            // listing, no per-file provider queries, nothing written.
+            if (proj.unchanged(label, files)) return@forEach
             val dir = cabinetDir(rid, segments, create = true) ?: return@forEach
             val listing = dir.listFiles()
             files.forEach { (name, content) ->
-                expectedCabinetKeys += "$label/$name"
                 // Already right on disk — a pristine import, or one adopted
                 // as pristine just now. Either way: write nothing.
                 if (skipAsPristine(cr, content, listing, name, adoptable["$target|$name"], adoptedPristine)) {
@@ -2854,18 +3027,21 @@ class BackupUseCase @Inject constructor(
             if (dir != null) retireStandingNotes(dir, dir.listFiles(), "rooms/$label/standing-notes")
         }
 
-        pruneProjections(exportsDir, exportFiles.keys)
-        val exportsListing   = exportsDir.listFiles()
-        exportFiles.forEach { (name, content) ->
-            if (writeTextFile(cr, exportsDir, name, content, listing = exportsListing, dirName = "exports", disposable = true)) {
-                filesWritten++
-                changedPaths += "exports/$name"
+        if (!proj.unchanged("exports", exportFiles)) {
+            pruneProjections(exportsDir, exportFiles.keys)
+            val exportsListing = exportsDir.listFiles()
+            exportFiles.forEach { (name, content) ->
+                if (writeTextFile(cr, exportsDir, name, content, listing = exportsListing, dirName = "exports", disposable = true)) {
+                    filesWritten++
+                    changedPaths += "exports/$name"
+                }
             }
         }
         // Room projections — the room's own exports/.
         roomExportFiles.keys.forEach { rid ->
             val label = roomDirNames[rid] ?: return@forEach
             roomExportFiles[rid]?.takeIf { it.isNotEmpty() }?.let { files ->
+                if (proj.unchanged("rooms/$label/exports", files)) return@let
                 val dir = roomSubDir(rid, "exports") ?: return@let
                 pruneProjections(dir, files.keys)
                 val listing = dir.listFiles()
@@ -2880,6 +3056,7 @@ class BackupUseCase @Inject constructor(
             }
         }
 
+        proj.save()
         mark("projections")
 
         // ── Individual quick-note files (quick-notes/<datetime>.md) ───────
@@ -3194,8 +3371,12 @@ class BackupUseCase @Inject constructor(
                 // Room-scoped audio ("keep captures in this room"): its text
                 // belongs to the room's captures.csv, not a general sidecar.
                 // The media file stays in audio/ (sync identity), but the
-                // words stay private to the room.
+                // words stay private to the room. In the room means the same
+                // as everywhere else: its room, OR a session of one.
                 if (audio.roomId != null) continue
+                if (audio.inRoomOnly && audio.sessionId?.let { sessionRoomId[it] }
+                        ?.let { liveRoomsById[it]?.uid }?.let { it !in personalRoomUidsThisRun } == true
+                ) continue
                 val resolvedName = displayNames[audio.id]
                 if (resolvedName == null && audio.filePath.startsWith("content://")) continue
                 val tagStr   = audio.tags?.takeIf { it.isNotBlank() }
@@ -3637,8 +3818,11 @@ class BackupUseCase @Inject constructor(
         // Stamp WHEN the record was written, then hand off. eumeter compares
         // this against eusync's last report: newer here means the carry is
         // still owed, and saying "carried it" would be false.
-        runCatching { settings.setLastRecordWriteAt(System.currentTimeMillis()) }
-        runCatching {
+        // NOTHING WRITTEN, NOTHING TO CARRY: waking eusync anyway started a
+        // full listing walk, whose pull came back as "eusync-pulled" and
+        // started another pass — a loop that did no work.
+        if (filesWritten > 0 || filesCopied > 0) runCatching { settings.setLastRecordWriteAt(System.currentTimeMillis()) }
+        if (filesWritten > 0 || filesCopied > 0) runCatching {
             context.sendBroadcast(
                 android.content.Intent("com.eumeter.eusync.action.SYNC_NOW")
                     .setPackage("com.eumeter.eusync")
@@ -4592,11 +4776,263 @@ class BackupUseCase @Inject constructor(
     }
 
     companion object {
+        /** [cabinetTargetOf]'s "this device cannot project it" answer. */
+        private val SKIP_TARGET: Pair<Long?, List<String>> = -1L to emptyList()
+
         // Merge identity, conflict-name and exportedAt regexes live in
         // [MergeCore] (domain/sync).
 
         // Process-wide, not per-instance: BackupUseCase is unscoped and has
         // three entry points (manual button, on-open trigger, daily worker).
         private val backupMutex = Mutex()
+    }
+}
+
+/**
+ * What each projection file held when the last run wrote it (a hash per
+ * path). Projections are derived views regenerated from the database, and
+ * nearly all of them are the same from run to run — yet every run listed
+ * every cabinet folder and queried every file through the provider to find
+ * that out (~80 s a full pass, 2026-09-27). A folder whose files all hash as
+ * before is skipped outright. A thorough run ([fresh]: daily, manual) starts
+ * empty and checks everything on disk, so a file changed or removed by hand
+ * is restored within a day.
+ */
+internal class ProjectionSigs(private val file: File, fresh: Boolean) {
+    private val prev: Map<String, String> = if (fresh) emptyMap() else runCatching {
+        val o = JSONObject(file.readText())
+        o.keys().asSequence().associateWith { o.getString(it) }
+    }.getOrDefault(emptyMap())
+    private val next = HashMap<String, String>()
+
+    /** Records [files] under [dir] and says whether all match the last run. */
+    fun unchanged(dir: String, files: Map<String, String>): Boolean {
+        var same = true
+        for ((name, content) in files) {
+            val key = "$dir/$name"
+            val sig = sha(content)
+            next[key] = sig
+            if (prev[key] != sig) same = false
+        }
+        return same
+    }
+
+    fun save() {
+        runCatching {
+            val o = JSONObject()
+            next.forEach { (k, v) -> o.put(k, v) }
+            val tmp = File(file.parentFile, file.name + ".tmp")
+            tmp.writeText(o.toString())
+            if (!tmp.renameTo(file)) file.writeText(o.toString())
+        }
+    }
+
+    private fun sha(s: String): String {
+        val d = java.security.MessageDigest.getInstance("SHA-1").digest(s.toByteArray(Charsets.UTF_8))
+        return d.joinToString("") { "%02x".format(it) }
+    }
+}
+
+/**
+ * One export row from one database row — the record's per-row format for
+ * the tables that hold its bulk (entries, captures, responses…). Shared by
+ * the whole-tree export (buildExportJson) and the streamed one, so a row is
+ * written identically either way. References are resolved to uid twins here.
+ */
+internal class ExportCodec(
+    pulses: List<com.eumeter.app.data.local.entity.PulseEntity>,
+    notes: List<com.eumeter.app.data.local.entity.NoteEntity>,
+    audios: List<com.eumeter.app.data.local.entity.AudioEntity>,
+    hues: List<com.eumeter.app.data.local.entity.HueEntity>,
+    metrics: List<MetricEntity>,
+    entries: List<MetricEntryEntity>,
+    allRooms: List<com.eumeter.app.data.local.entity.RoomEntity>,
+    roomSessions: List<com.eumeter.app.data.local.entity.RoomSessionEntity>,
+    surveys: List<com.eumeter.app.data.local.entity.SurveyEntity>,
+    questions: List<QuestionEntity>,
+    responses: List<SurveyResponseEntity>,
+    private val displayNames: Map<Long, String?>,
+) {
+    private val pulseUidOf    = pulses.associate { it.id to it.uid }
+    private val noteUidOf     = notes.associate { it.id to it.uid }
+    private val hueUidOf      = hues.associate { it.id to it.uid }
+    private val audioUidOf    = audios.associate { it.id to it.uid }
+    private val metricUidOf   = metrics.associate { it.id to it.uid }
+    private val entryUidOf    = entries.associate { it.id to it.uid }
+    private val roomUidOf     = allRooms.associate { it.id to it.uid }
+    private val sessionUidOf  = roomSessions.associate { it.id to it.uid }
+    private val surveyUidOf   = surveys.associate { it.id to it.uid }
+    private val questionUidOf = questions.associate { it.id to it.uid }
+    private val responseUidOf = responses.associate { it.id to it.uid }
+    private fun annotatedUidOf(kind: String, id: Long): String? = when (kind) {
+        "PULSE"           -> pulseUidOf[id]
+        "HUE"             -> hueUidOf[id]
+        "NOTE"            -> noteUidOf[id]
+        "AUDIO"           -> audioUidOf[id]
+        "METRIC_ENTRY"    -> entryUidOf[id]
+        "SURVEY_RESPONSE" -> responseUidOf[id]
+        "ROOM_SESSION"    -> sessionUidOf[id]
+        else              -> null
+    }
+    private fun JSONObject.sync(uid: String, updatedAt: Long, writerId: String) = apply {
+        put("uid", uid.ifBlank { JSONObject.NULL })
+        put("updatedAt", updatedAt)
+        put("writerId", writerId.ifBlank { JSONObject.NULL })
+    }
+    private fun JSONObject.ref(name: String, uid: String?) = apply {
+        put(name, uid ?: JSONObject.NULL)
+    }
+
+    fun pulse(p: com.eumeter.app.data.local.entity.PulseEntity): JSONObject = JSONObject().apply {
+        put("id", p.id)
+        put("score", p.score)
+        put("timestamp", p.timestamp)
+        put("editLockedAt", p.editLockedAt ?: JSONObject.NULL)
+        put("note", p.note ?: JSONObject.NULL)
+        put("tags", p.tags ?: JSONObject.NULL)
+        put("tzOffsetMin", p.tzOffsetMin ?: JSONObject.NULL)
+        put("tzId", p.tzId ?: JSONObject.NULL)
+        put("sessionId", p.sessionId ?: JSONObject.NULL)
+        put("roomId", p.roomId ?: JSONObject.NULL)
+        put("inRoomOnly", p.inRoomOnly)
+        put("deletedAt", p.deletedAt ?: JSONObject.NULL)
+        sync(p.uid, p.updatedAt, p.writerId)
+        ref("sessionUid", p.sessionId?.let { sessionUidOf[it] })
+        ref("roomUid", p.roomId?.let { roomUidOf[it] })
+    }
+
+    fun note(n: com.eumeter.app.data.local.entity.NoteEntity): JSONObject = JSONObject().apply {
+        put("id", n.id)
+        put("text", n.text)
+        put("timestamp", n.timestamp)
+        put("type", n.type)
+        put("tags", n.tags ?: JSONObject.NULL)
+        // The period SHAPE a report covers. SyncRowCodec has
+        // always read this back and PeriodReportsScreen groups
+        // by it, but it was never written — so a period report
+        // that travelled between devices arrived shapeless and
+        // fell into the "unlabelled" group on the far side.
+        put("periodAnchor", n.periodAnchor ?: JSONObject.NULL)
+        put("tzOffsetMin", n.tzOffsetMin ?: JSONObject.NULL)
+        put("tzId", n.tzId ?: JSONObject.NULL)
+        put("sessionId", n.sessionId ?: JSONObject.NULL)
+        put("roomId", n.roomId ?: JSONObject.NULL)
+        put("inRoomOnly", n.inRoomOnly)
+        put("deletedAt", n.deletedAt ?: JSONObject.NULL)
+        sync(n.uid, n.updatedAt, n.writerId)
+        ref("sessionUid", n.sessionId?.let { sessionUidOf[it] })
+        ref("roomUid", n.roomId?.let { roomUidOf[it] })
+    }
+
+    fun audio(a: com.eumeter.app.data.local.entity.AudioEntity): JSONObject = JSONObject().apply {
+        put("id", a.id)
+        put("timestamp", a.timestamp)
+        put("durationMs", a.durationMs)
+        put("tags", a.tags ?: JSONObject.NULL)
+        put("tzOffsetMin", a.tzOffsetMin ?: JSONObject.NULL)
+        put("tzId", a.tzId ?: JSONObject.NULL)
+        put("sessionId", a.sessionId ?: JSONObject.NULL)
+        put("roomId", a.roomId ?: JSONObject.NULL)
+        put("inRoomOnly", a.inRoomOnly)
+        put("text", a.text ?: JSONObject.NULL)
+        put("deletedAt", a.deletedAt ?: JSONObject.NULL)
+        sync(a.uid, a.updatedAt, a.writerId)
+        ref("sessionUid", a.sessionId?.let { sessionUidOf[it] })
+        ref("roomUid", a.roomId?.let { roomUidOf[it] })
+        val displayName = displayNames[a.id]
+        if (displayName != null) {
+            put("audioFile", "audio/$displayName")
+            put("legacyFilePath", JSONObject.NULL)
+        } else {
+            put("audioFile", JSONObject.NULL)
+            put("legacyFilePath", a.filePath)
+        }
+    }
+
+    fun hue(h: com.eumeter.app.data.local.entity.HueEntity): JSONObject = JSONObject().apply {
+        put("id", h.id)
+        put("colorArgb", h.colorArgb)
+        put("timestamp", h.timestamp)
+        put("tags", h.tags ?: JSONObject.NULL)
+        put("tzOffsetMin", h.tzOffsetMin ?: JSONObject.NULL)
+        put("tzId", h.tzId ?: JSONObject.NULL)
+        put("sessionId", h.sessionId ?: JSONObject.NULL)
+        put("roomId", h.roomId ?: JSONObject.NULL)
+        put("inRoomOnly", h.inRoomOnly)
+        put("deletedAt", h.deletedAt ?: JSONObject.NULL)
+        sync(h.uid, h.updatedAt, h.writerId)
+        ref("sessionUid", h.sessionId?.let { sessionUidOf[it] })
+        ref("roomUid", h.roomId?.let { roomUidOf[it] })
+    }
+
+    fun entry(e: MetricEntryEntity): JSONObject = JSONObject().apply {
+        put("id", e.id)
+        put("metricId", e.metricId)
+        put("timestamp", e.timestamp)
+        put("valueNumeric", e.valueNumeric ?: JSONObject.NULL)
+        put("valueInt", e.valueInt ?: JSONObject.NULL)
+        put("valueBool", e.valueBool ?: JSONObject.NULL)
+        put("valueText", e.valueText ?: JSONObject.NULL)
+        put("note", e.note ?: JSONObject.NULL)
+        put("editLockedAt", e.editLockedAt ?: JSONObject.NULL)
+        put("isSummary", e.isSummary)
+        put("isReset", e.isReset)
+        put("isBackfill", e.isBackfill)
+        put("tags", e.tags ?: JSONObject.NULL)
+        put("deletedAt", e.deletedAt ?: JSONObject.NULL)
+        put("sessionId", e.sessionId ?: JSONObject.NULL)
+        put("tzOffsetMin", e.tzOffsetMin ?: JSONObject.NULL)
+        put("tzId", e.tzId ?: JSONObject.NULL)
+        put("basedOnUids", e.basedOnUids ?: JSONObject.NULL)
+        sync(e.uid, e.updatedAt, e.writerId)
+        ref("metricUid", metricUidOf[e.metricId])
+        ref("sessionUid", e.sessionId?.let { sessionUidOf[it] })
+    }
+
+    fun goalHist(g: com.eumeter.app.data.local.entity.MetricGoalExprHistoryEntity): JSONObject = JSONObject().apply {
+        put("id", g.id)
+        put("metricId", g.metricId)
+        put("exprJson", g.exprJson)
+        put("effectiveFrom", g.effectiveFrom)
+        sync(g.uid, g.updatedAt, g.writerId)
+        ref("metricUid", metricUidOf[g.metricId])
+    }
+
+    fun response(r: SurveyResponseEntity): JSONObject = JSONObject().apply {
+        put("id", r.id)
+        put("surveyId", r.surveyId)
+        put("metricId", r.metricId ?: JSONObject.NULL)
+        put("completedAt", r.completedAt)
+        put("deletedAt", r.deletedAt ?: JSONObject.NULL)
+        put("tzOffsetMin", r.tzOffsetMin ?: JSONObject.NULL)
+        put("tzId", r.tzId ?: JSONObject.NULL)
+        sync(r.uid, r.updatedAt, r.writerId)
+        ref("surveyUid", surveyUidOf[r.surveyId])
+        ref("metricUid", r.metricId?.let { metricUidOf[it] })
+    }
+
+    fun answer(a: AnswerEntity): JSONObject = JSONObject().apply {
+        put("id", a.id)
+        put("responseId", a.responseId)
+        put("questionId", a.questionId)
+        put("valueNumeric", a.valueNumeric ?: JSONObject.NULL)
+        put("valueText", a.valueText ?: JSONObject.NULL)
+        sync(a.uid, a.updatedAt, a.writerId)
+        ref("responseUid", responseUidOf[a.responseId])
+        ref("questionUid", questionUidOf[a.questionId])
+    }
+
+    fun annotation(a: com.eumeter.app.data.local.entity.AnnotationEntity): JSONObject = JSONObject().apply {
+        put("id", a.id)
+        put("entryKind", a.entryKind)
+        put("entryId", a.entryId)
+        put("text", a.text)
+        put("tags", a.tags ?: JSONObject.NULL)
+        put("createdAt", a.createdAt)
+        put("updatedAt", a.updatedAt)
+        put("deletedAt", a.deletedAt ?: JSONObject.NULL)
+        put("uid", a.uid.ifBlank { JSONObject.NULL })
+        put("writerId", a.writerId.ifBlank { JSONObject.NULL })
+        ref("entryUid", annotatedUidOf(a.entryKind, a.entryId))
     }
 }

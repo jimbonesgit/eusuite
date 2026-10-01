@@ -50,8 +50,9 @@ fun List<PanelEntry>.userVersions(): List<PanelEntry> =
 
 // ── Panel classification ────────────────────────────────────────────────────
 
-private fun PanelBox.cfg(): JSONObject =
-    runCatching { JSONObject(displayConfig) }.getOrDefault(JSONObject())
+// Read-only, shared and cached: these properties are read per panel per
+// frame by the grid, and each parse was a fresh JSONObject.
+private fun PanelBox.cfg(): JSONObject = ConfigCache.parse(displayConfig)
 
 /** Decorative spacer — holds no data and is deliberately metric-less.
  *  Spacers are RENDERED (as coloured blocks), never dropped: they are the

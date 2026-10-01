@@ -47,7 +47,10 @@ class LogAdapter(private val store: DesktopStore) {
     private fun idOf(row: JSONObject, index: Int): Long =
         row.lngOrNull("id") ?: (index + 1).toLong()
 
-    private fun metrics(): Pair<List<PanelMetric>, Map<String, Long>> {
+    private val metricsMemo = com.eumeter.desktop.store.RowsMemo(store, listOf(T.METRICS)) { buildMetrics() }
+    private fun metrics(): Pair<List<PanelMetric>, Map<String, Long>> = metricsMemo.get()
+
+    private fun buildMetrics(): Pair<List<PanelMetric>, Map<String, Long>> {
         val idByUid = mutableMapOf<String, Long>()
         val list = store.rows(T.METRICS).filter { it.isLive }.mapIndexed { i, row ->
             // Metrics render under their uid-derived id (Rows.renderId) —
@@ -93,7 +96,24 @@ class LogAdapter(private val store: DesktopStore) {
         return idByUid to names
     }
 
-    fun source(): LogSource {
+    /**
+     * The log's whole source, memoised on every table it reads: the screen
+     * asked for it on each revision, and each build converts every entry,
+     * note, hue, pulse and recording in the record. A revision that moved
+     * none of those tables (a layout write, a settings row) now costs the
+     * log nothing.
+     */
+    private val sourceMemo = com.eumeter.desktop.store.RowsMemo(
+        store,
+        listOf(
+            T.METRICS, T.ROOMS, T.ENTRIES, T.NOTES, T.HUES, T.AUDIO, T.PULSES,
+            T.SESSIONS, "surveys", "surveyResponses", T.ANNOTATIONS,
+        ),
+    ) { buildSource() }
+
+    fun source(): LogSource = sourceMemo.get()
+
+    private fun buildSource(): LogSource {
         val (metricList, metricIdByUid) = metrics()
         val (roomIdByUid, roomNames) = rooms()
 

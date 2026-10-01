@@ -37,6 +37,9 @@ object GridEdit {
 
     enum class GhostState { VALID, DISPLACE, COMPOUND, INVALID, ROOM_DROP }
 
+    /** The part of a door's face, per side, that still reads as its edge. */
+    const val DOOR_FACE_MARGIN = 0.2f
+
     private fun overlapping(
         movingId: Long, col: Int, row: Int, colSpan: Int, rowSpan: Int,
         boxes: List<Box>,
@@ -83,8 +86,24 @@ object GridEdit {
         val tgt = over[0]
         val tgtW = tgt.colSpan * cellWidthPx + (tgt.colSpan - 1) * gapPx
         val tgtH = tgt.rowSpan * cellHeightPx + (tgt.rowSpan - 1) * gapPx
-        val cx = tgt.col * colStride + tgtW / 2f
-        val cy = tgt.row * rowStride + tgtH / 2f
+        val left = tgt.col * colStride
+        val top = tgt.row * rowStride
+        // A DOOR has one meaning for anything that is not itself a door:
+        // "put this in". Pointing anywhere inside the door's face — its
+        // footprint less a margin, so an edge brush still bumps it aside —
+        // is that drop. The centre-radius rule below (0.3 of a cell, ~11dp
+        // on a 36dp row) was made for compounds, where a merge must be
+        // deliberate; on a door it turned the one gesture cabinets are
+        // built on into a pixel hunt that mostly displaced the door instead.
+        if (moving?.isDoor != true && tgt.isDoor) {
+            val mx = tgtW * DOOR_FACE_MARGIN
+            val my = tgtH * DOOR_FACE_MARGIN
+            val onFace = pointerX >= left + mx && pointerX <= left + tgtW - mx &&
+                pointerY >= top + my && pointerY <= top + tgtH - my
+            return if (onFace) GhostState.ROOM_DROP else GhostState.DISPLACE
+        }
+        val cx = left + tgtW / 2f
+        val cy = top + tgtH / 2f
         val dx = pointerX - cx
         val dy = pointerY - cy
         val threshold = minOf(cellWidthPx, cellHeightPx) * 0.3f
@@ -199,6 +218,53 @@ object GridEdit {
             for (r in 0 until p.rowSpan) for (c in 0 until p.colSpan) occupied.add((fc + c) to (fr + r))
         }
         return result
+    }
+
+    /**
+     * The first free colSpan×rowSpan slot in reading order — left to right,
+     * then down — on a surface whose [occupied] cells are given. Two-wide
+     * panels step by two so they line up with every other auto-placed
+     * panel (SurfacePlacement.claim2x2 / PanelOps.freeSlot). Where a panel
+     * lands when it arrives on a surface from elsewhere.
+     */
+    fun firstFreeCell(colSpan: Int, rowSpan: Int, occupied: Set<Pair<Int, Int>>): Pair<Int, Int> {
+        val step = if (colSpan >= 2) 2 else 1
+        for (row in 0..9999) {
+            for (col in 0..(GRID_COLUMNS - colSpan) step step) {
+                val fits = (0 until rowSpan).all { dr ->
+                    (0 until colSpan).all { dc -> ((col + dc) to (row + dr)) !in occupied }
+                }
+                if (fits) return col to row
+            }
+        }
+        return 0 to 0
+    }
+
+    /**
+     * Close the fully empty rows of one surface: every panel keeps its
+     * column and its order, and only the vertical gaps nobody occupies go.
+     * Returns the new row for each panel that moves — nothing else changes.
+     *
+     * A repair, not a rule: displacement used to count every surface's
+     * panels as this surface's occupancy, so a bumped panel in a cabinet
+     * landed rows below the last real one, and each arrival went below
+     * THAT. This pulls what that left behind back up.
+     */
+    fun closeEmptyRows(boxes: List<Box>): Map<Long, Int> {
+        if (boxes.isEmpty()) return emptyMap()
+        val covered = HashSet<Int>()
+        boxes.forEach { b -> for (r in 0 until b.rowSpan) covered += b.row + r }
+        val maxRow = boxes.maxOf { it.row + it.rowSpan - 1 }
+        // newRow[r] = r minus the empty rows above it.
+        val shift = IntArray(maxRow + 1)
+        var empties = 0
+        for (r in 0..maxRow) {
+            if (r !in covered) empties++
+            shift[r] = empties
+        }
+        return boxes
+            .filter { it.row >= 0 && shift[it.row] > 0 }
+            .associate { it.id to (it.row - shift[it.row]) }
     }
 
     /** Snap a pixel drop position to the landing cell for a span. */

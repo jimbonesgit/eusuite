@@ -240,7 +240,8 @@ object EusyncCall {
             // when the companion launch is on: local-only use is
             // first-class, and someone who keeps eusync closed must not
             // find it spawned by every capture. A press still launches.
-            runCatching { requestSync(thorough = false, launch = Prefs.launchEusync()) }
+            // An EDIT is news: never coalesced (force).
+            runCatching { requestSync(thorough = false, launch = Prefs.launchEusync(), force = true) }
         }, "eusync-poke").apply { isDaemon = true; start() }
     }
 
@@ -300,7 +301,33 @@ object EusyncCall {
         }
     }
 
-    fun requestSync(thorough: Boolean, launch: Boolean = true): Boolean {
+    /** Automatic, VIEW-driven asks (a note opened or closed, a tab
+     *  revisited, the app opened) this close together are one ask. */
+    private const val QUICK_COALESCE_MS = 30_000L
+    @Volatile private var lastQuickAskAt = 0L
+
+    /**
+     * Ask eusync for a pass.
+     *
+     * LOOKING IS FREE (Jim, 2026-09-22: "perfectly fine to have various
+     * things open in various tabs and look at them"). Opening a note asks
+     * for a freshness pull and closing one asks for a push — right for a
+     * real open, but every switch back to a note tab composes its editor
+     * again, so cycling tabs fired a request per switch. Quick asks that
+     * are not [force]d now coalesce: within [QUICK_COALESCE_MS] of one
+     * that got through, the answer is "already asked" — eusync's own
+     * follow-up pulls cover the window. An edit's push (pokeSoon) and a
+     * hand press are forced and always go.
+     */
+    fun requestSync(thorough: Boolean, launch: Boolean = true, force: Boolean = false): Boolean {
+        val now = System.currentTimeMillis()
+        if (!thorough && !force && now - lastQuickAskAt < QUICK_COALESCE_MS) return true
+        val ok = requestSyncNow(thorough, launch)
+        if (ok && !thorough) lastQuickAskAt = now
+        return ok
+    }
+
+    private fun requestSyncNow(thorough: Boolean, launch: Boolean): Boolean {
         if (send(thorough)) return true
         if (!launch) return false
         // NOBODY LISTENING — so start the carrier and ask again.

@@ -85,6 +85,35 @@ class GridEditTest {
     }
 
     @Test
+    fun `a displaced landing is geometry alone, so a preview and the drop agree`() {
+        // The live bump preview asks from the VIEW's boxes, which carry the
+        // door/spacer flags; the phone's release asks from the database's,
+        // which carry none. The landing must not depend on the difference.
+        val c = Box(3, col = 2, row = 0, colSpan = 2, rowSpan = 2)
+        val plain = listOf(a, b, c)
+        val flagged = listOf(
+            a.copy(isDoor = true),
+            b.copy(isSpacer = true),
+            c.copy(doorInside = true),
+        )
+        for (col in 0..GRID_COLUMNS - 2) for (row in 0..3) {
+            val tgt = GridEdit.displaceTargetFor(1, col, row, 2, 2, plain) ?: continue
+            assertEquals(tgt, GridEdit.displaceTargetFor(1, col, row, 2, 2, flagged))
+            val landing = GridEdit.displacementFor(1, col, row, 2, 2, tgt, plain)!!
+            assertEquals(landing, GridEdit.displacementFor(1, col, row, 2, 2, tgt, flagged))
+            // Asked again, the same answer: nothing in it but the boxes.
+            assertEquals(landing, GridEdit.displacementFor(1, col, row, 2, 2, tgt, plain))
+            // And the bumped panel never lands under the mover or on a bystander.
+            val taken = GridEdit.occupiedCells(plain, except = setOf(1L, tgt))
+            for (r in 0 until 2) for (cc in 0 until 2) taken.add((col + cc) to (row + r))
+            val bumped = plain.first { it.id == tgt }
+            for (r in 0 until bumped.rowSpan) for (cc in 0 until bumped.colSpan) {
+                assertEquals(false, ((landing.first + cc) to (landing.second + r)) in taken)
+            }
+        }
+    }
+
+    @Test
     fun `resize pushes every overlapped panel to a free cell, in order`() {
         val c = Box(3, 2, 0, 2, 2)
         // Grow a from (0,0,2x2) to 4x2 — swallows c's columns.
@@ -133,6 +162,63 @@ class GridEditTest {
                 cellWidthPx = 100f, cellHeightPx = 100f, gapPx = 8f,
             ),
         )
+    }
+
+    @Test
+    fun `anywhere on a door's face puts the panel in — only its rim displaces`() {
+        // The real geometry: 36dp rows, ~58dp cells, 8dp gaps. The old
+        // centre-radius rule left an ~11dp target on an 80dp-tall door.
+        val cw = 58f; val chh = 36f; val g = 8f
+        val door = Box(7, 4, 0, 2, 2, isDoor = true)
+        val left = 4 * (cw + g); val top = 0f
+        val w = 2 * cw + g; val h = 2 * chh + g
+        fun state(px: Float, py: Float) = GridEdit.ghostStateFor(
+            1, 4, 0, 2, 2, listOf(a, door),
+            pointerX = px, pointerY = py,
+            colStride = cw + g, rowStride = chh + g,
+            cellWidthPx = cw, cellHeightPx = chh, gapPx = g,
+        )
+        // Well off centre but clearly on the face: in.
+        assertEquals(GhostState.ROOM_DROP, state(left + w * 0.3f, top + h * 0.7f))
+        assertEquals(GhostState.ROOM_DROP, state(left + w * 0.75f, top + h * 0.25f))
+        // The rim: a brush past the door's edge still bumps it aside.
+        assertEquals(GhostState.DISPLACE, state(left + w * 0.05f, top + h * 0.5f))
+        assertEquals(GhostState.DISPLACE, state(left + w * 0.5f, top + h * 0.95f))
+        // A compound keeps the deliberate centre rule: the same off-centre
+        // point on a plain panel is a displacement, not a merge.
+        assertEquals(
+            GhostState.DISPLACE,
+            GridEdit.ghostStateFor(
+                1, 4, 0, 2, 2, listOf(a, b),
+                pointerX = left + w * 0.3f, pointerY = top + h * 0.7f,
+                colStride = cw + g, rowStride = chh + g,
+                cellWidthPx = cw, cellHeightPx = chh, gapPx = g,
+            ),
+        )
+    }
+
+    @Test
+    fun `closing empty rows pulls stranded panels up and keeps columns`() {
+        val stranded = listOf(
+            Box(1, 0, 0, 2, 2), Box(2, 2, 0, 2, 2),
+            Box(3, 4, 1, 2, 2),           // rows 1-2 overlap the first band
+            Box(4, 0, 9, 2, 2),           // rows 3-8 empty
+            Box(5, 6, 30, 1, 1),          // rows 11-29 empty
+        )
+        val moved = GridEdit.closeEmptyRows(stranded)
+        assertEquals(mapOf(4L to 3, 5L to 5), moved)
+        // Already tight: nothing to do.
+        assertEquals(emptyMap<Long, Int>(), GridEdit.closeEmptyRows(listOf(a, b, Box(3, 0, 2, 2, 2))))
+        assertEquals(emptyMap<Long, Int>(), GridEdit.closeEmptyRows(emptyList()))
+    }
+
+    @Test
+    fun `first free cell reads left to right then down, two-wide on even columns`() {
+        val occ = GridEdit.occupiedCells(listOf(a, b))       // cols 0-1 and 4-5, rows 0-1
+        assertEquals(2 to 0, GridEdit.firstFreeCell(2, 2, occ))
+        assertEquals(6 to 0, GridEdit.firstFreeCell(2, 2, occ + setOf(2 to 0, 3 to 1)))
+        assertEquals(0 to 2, GridEdit.firstFreeCell(4, 1, occ + setOf(2 to 0, 6 to 0)))
+        assertEquals(2 to 0, GridEdit.firstFreeCell(1, 1, occ))
     }
 
     @Test

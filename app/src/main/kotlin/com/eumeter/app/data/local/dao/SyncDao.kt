@@ -3,6 +3,9 @@ package com.eumeter.app.data.local.dao
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
+import androidx.room.RawQuery
+import androidx.sqlite.db.SimpleSQLiteQuery
+import androidx.sqlite.db.SupportSQLiteQuery
 import com.eumeter.app.data.local.entity.SyncHistoryEntity
 
 /**
@@ -61,4 +64,39 @@ interface SyncDao {
         """,
     )
     suspend fun maxKnownStamp(): Long?
+
+    @RawQuery
+    suspend fun uidStamps(query: SupportSQLiteQuery): List<UidStamp>
+
+    /** uid → updatedAt for one synced table — what an ingest needs to know
+     *  whether a foreign row is new or newer, without loading any rows. */
+    suspend fun uidStampsOf(recordTable: String): List<UidStamp> {
+        val t = SQL_TABLE[recordTable] ?: return emptyList()
+        return uidStamps(SimpleSQLiteQuery("SELECT uid, updatedAt FROM $t WHERE uid != ''"))
+    }
+
+    companion object {
+        /** Record (data.json) table name → SQL table. */
+        val SQL_TABLE = mapOf(
+            "surveys" to "surveys",
+            "surveyQuestions" to "questions",
+            "metrics" to "metrics",
+            "tags" to "tag_list",
+            "rooms" to "rooms",
+            "roomSessions" to "room_sessions",
+            "drawers" to "drawers",
+            "surveyResponses" to "survey_responses",
+            "answers" to "answers",
+            "surveyVersions" to "survey_versions",
+            "pulses" to "pulses",
+            "notes" to "notes",
+            "hues" to "hues",
+            "audioRecordings" to "audio_recordings",
+            "metricEntries" to "metric_entries",
+            "goalExprHistory" to "metric_goal_expr_history",
+            "annotations" to "annotations",
+        )
+    }
 }
+
+data class UidStamp(val uid: String, val updatedAt: Long)

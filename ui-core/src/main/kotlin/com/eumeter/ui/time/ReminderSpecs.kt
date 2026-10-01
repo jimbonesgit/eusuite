@@ -30,7 +30,8 @@ data class ReminderSchedule(val spec: AlarmSpec, val armed: Boolean = true)
  */
 data class ReminderItem(
     val text: String,
-    val spec: AlarmSpec,
+    /** Null = NO TIME: the item is only its text and never fires. */
+    val spec: AlarmSpec?,
     val armed: Boolean = true,
     /** The main schedule's own switch — only meaningful when [extra] is
      *  non-empty (a lone schedule's switch IS [armed]). */
@@ -40,7 +41,7 @@ data class ReminderItem(
     /** Every schedule, main first (index 0), each LIVE only when the item
      *  is armed and it is itself armed. */
     val schedules: List<ReminderSchedule>
-        get() = listOf(ReminderSchedule(spec, armed && (extra.isEmpty() || mainArmed))) +
+        get() = listOfNotNull(spec?.let { ReminderSchedule(it, armed && (extra.isEmpty() || mainArmed)) }) +
             extra.map { it.copy(armed = armed && it.armed) }
 
     /** When this item next fires, across all its live schedules, or null
@@ -68,7 +69,7 @@ fun parseReminders(config: String?): List<ReminderItem> {
         val o = arr.optJSONObject(i) ?: return@mapNotNull null
         val text = o.optString("text").trim()
         if (text.isBlank()) return@mapNotNull null
-        val spec = parseOneSpec(o) ?: return@mapNotNull null
+        val spec = if (o.optBoolean("none", false)) null else (parseOneSpec(o) ?: return@mapNotNull null)
         ReminderItem(
             text = text, spec = spec, armed = o.optBoolean("armed", true),
             mainArmed = o.optBoolean("mainArmed", true),
@@ -93,7 +94,14 @@ fun parseExtraSchedules(o: JSONObject): List<ReminderSchedule> {
  *  the form's (parseAlarmEditItems) always agree on WHICH items exist:
  *  the panel's tap-to-arm indexes must mean the same item the editor
  *  shows at that position. */
+/** Is this stored object a reminder the parsers keep — text, and either a
+ *  time that parses or an explicit "no time"? The one test every index-
+ *  space walker below must share with [parseReminders]. */
+private fun isKeptReminder(o: JSONObject): Boolean =
+    o.optString("text").trim().isNotBlank() && (o.optBoolean("none", false) || parseOneSpec(o) != null)
+
 private fun parseOneSpec(o: JSONObject): AlarmSpec? {
+    if (o.optBoolean("none", false)) return null
     val every = o.optInt("every", -1)
     if (every > 0) {
         val unit = o.optString("unit", "")
@@ -118,7 +126,7 @@ private fun parseOneSpec(o: JSONObject): AlarmSpec? {
         val tp = anchor.split(":")
         val h = tp.getOrNull(0)?.toIntOrNull() ?: return null
         val m = tp.getOrNull(1)?.toIntOrNull() ?: 0
-        return AlarmSpec.Once(h, m)
+        return AlarmSpec.Once(h, m, o.optString("date", "").ifBlank { null })
     }
     return AlarmSpec.Anchored(anchor)
 }
@@ -140,8 +148,7 @@ fun configWithReminderArmed(config: String?, index: Int, armed: Boolean? = null)
     var kept = 0
     for (i in 0 until arr.length()) {
         val o = arr.optJSONObject(i) ?: continue
-        if (o.optString("text").trim().isBlank()) continue
-        if (parseOneSpec(o) == null) continue
+        if (!isKeptReminder(o)) continue
         if (kept == index) {
             o.put("armed", armed ?: !o.optBoolean("armed", true))
             return cfg.toString()
@@ -179,24 +186,28 @@ fun configWithReminderScheduleDisarmed(config: String?, itemIndex: Int, schedule
     var kept = 0
     for (i in 0 until arr.length()) {
         val o = arr.optJSONObject(i) ?: continue
-        if (o.optString("text").trim().isBlank()) continue
-        if (parseOneSpec(o) == null) continue
+        if (!isKeptReminder(o)) continue
         if (kept != itemIndex) { kept++; continue }
         val extras = o.optJSONArray("also")
         // Parseable extras only — the index space the item exposes.
         val liveExtras = (0 until (extras?.length() ?: 0)).mapNotNull { k ->
             extras!!.optJSONObject(k)?.takeIf { parseOneSpec(it) != null }
         }
+        // The same index space as ReminderItem.schedules: the main time is
+        // slot 0 only when the item HAS one (a "no time" main is absent).
+        val hasMain = parseOneSpec(o) != null
+        val extraIndex = if (hasMain) scheduleIndex - 1 else scheduleIndex
         if (liveExtras.isEmpty()) {
-            if (scheduleIndex != 0) return null
+            if (!hasMain || scheduleIndex != 0) return null
             o.put("armed", false)
             return cfg.toString()
         }
-        when (scheduleIndex) {
-            0 -> o.put("mainArmed", false)
-            else -> (liveExtras.getOrNull(scheduleIndex - 1) ?: return null).put("armed", false)
+        when {
+            hasMain && scheduleIndex == 0 -> o.put("mainArmed", false)
+            else -> (liveExtras.getOrNull(extraIndex) ?: return null).put("armed", false)
         }
-        val anyLive = o.optBoolean("mainArmed", true) || liveExtras.any { it.optBoolean("armed", true) }
+        val anyLive = (hasMain && o.optBoolean("mainArmed", true)) ||
+            liveExtras.any { it.optBoolean("armed", true) }
         if (!anyLive) o.put("armed", false)
         return cfg.toString()
     }
@@ -246,6 +257,33 @@ fun configWithReminders(config: String?, items: List<com.eumeter.ui.util.Reminde
     return cfg.toString()
 }
 
+// ── A SINGLE REMINDER IS ONE THING (Jim, 2026-10-01: "why need a name and
+// reminder name, it's just one — maybe optional message only"). Its words
+// name the panel; left empty, it is called after its time, like an alarm.
+
+/** "Reminder 17:00", or "Reminder" when there is no time. */
+fun reminderAutoName(time: String?): String = if (time.isNullOrBlank()) "Reminder" else "Reminder $time"
+
+/** The one reminder's words made into the panel's name: the words
+ *  themselves, or the automatic name when there are none. */
+fun singleReminderName(text: String?, time: String?): String =
+    text?.trim()?.takeIf { it.isNotBlank() } ?: reminderAutoName(time)
+
+/** Does [name] merely repeat the single reminder's [text] (or its
+ *  automatic name), a " (2)" style dedupe suffix allowed? Then the panel
+ *  does not print it above the words it already shows. */
+fun isSingleReminderName(name: String, text: String?, time: String?): Boolean {
+    val own = singleReminderName(text, time)
+    return Regex("^" + Regex.escape(own) + "( \\(\\d+\\))?$").matches(name.trim())
+}
+
+/** Config key: once a single reminder has fired and nothing is coming
+ *  up, its panel goes — the firing stays in the record. */
+const val REMINDER_CLEAR_WHEN_PASSED = "clearWhenPassed"
+
+fun reminderClearsWhenPassed(config: String?): Boolean =
+    runCatching { JSONObject(config ?: "{}").optBoolean(REMINDER_CLEAR_WHEN_PASSED, false) }.getOrDefault(false)
+
 /** The earliest upcoming firing across [items]: (whenMs, index, item). */
 fun nextReminderAt(
     items: List<ReminderItem>,
@@ -253,3 +291,23 @@ fun nextReminderAt(
 ): Triple<Long, Int, ReminderItem>? =
     items.mapIndexedNotNull { i, item -> item.nextAt(now)?.let { Triple(it, i, item) } }
         .minByOrNull { it.first }
+
+/**
+ * SETTINGS ARE NOT THE MANAGER (Jim, 2026-09-23). A reminder MANAGER's
+ * set is kept in the manager — the metric editor shows the panel's own
+ * settings (kind, name, colours) and no rows. So a settings save must not
+ * rewrite the set from the form's snapshot: the form was opened some time
+ * ago, and a one-off that fired and stood itself down meanwhile would be
+ * re-armed by the stale copy. [newConfig] is what the editor built;
+ * [storedConfig] is the row as it is NOW. For a manager, the stored set
+ * wins verbatim; a single reminder (the panel IS it, edited in settings)
+ * keeps the editor's write.
+ */
+fun configKeepingStoredReminders(newConfig: String, storedConfig: String?): String {
+    if (reminderMode(newConfig) != "manager") return newConfig
+    val stored = runCatching { JSONObject(storedConfig ?: return newConfig).optJSONArray("reminders") }
+        .getOrNull() ?: return newConfig
+    val cfg = runCatching { JSONObject(newConfig) }.getOrElse { return newConfig }
+    cfg.put("reminders", stored)
+    return cfg.toString()
+}

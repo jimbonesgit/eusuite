@@ -19,12 +19,17 @@ data class UndoChip(
     val metricLabel : String,
     val phase       : Phase,
     val isRedo      : Boolean = false,
+    /** Back after an edit made from it was saved — the label says so. */
+    val isSaved     : Boolean = false,
 ) {
     sealed class Phase {
         /** "Saved · Undo" — these entries can still be deleted. */
         data class Pending(val entryIds: List<Long>) : Phase()
         /** "Undone · tap to redo" — deleted entries held in memory for re-insertion. */
         data class Undone (val entries : List<MetricEntry>) : Phase()
+        /** A plain word about a metric, in the same chip as everything else
+         *  logged ("Rings at 07:30 · in 7 h 32 min"). Nothing to undo. */
+        data class Notice (val text: String) : Phase()
     }
 }
 
@@ -34,7 +39,7 @@ data class UndoChip(
  * (so a single undo reverts the whole burst).
  *
  * Owns its own 4 s per-chip auto-expiry. Written by HomeViewModel
- * (appendPending) and EntryUndoViewModel (undo/redo/dismiss). Read &
+ * (appendPending) and EntryUndoViewModel (undo/redo/dismiss/edit). Read &
  * rendered in EumeterRoot above PulseOverlay.
  */
 @Singleton
@@ -65,6 +70,8 @@ class EntryUndoStore @Inject constructor() {
             val updated = existing.copy(
                 phase  = UndoChip.Phase.Pending(merged),
                 isRedo = false,
+                // "Edit" now means the new entry, which nobody has edited.
+                isSaved = false,
             )
             _chips.value = current.toMutableList().also { it[existingIdx] = updated }
         } else {
@@ -75,6 +82,63 @@ class EntryUndoStore @Inject constructor() {
                 metricLabel = metricLabel,
                 phase       = UndoChip.Phase.Pending(listOf(entryId)),
             )
+        }
+        scheduleExpiry(id)
+        return id
+    }
+
+    /**
+     * A notice about [metricId] in the chip stack — the same place and look
+     * as the chip a metric tap raises (Jim, 2026-09-24: the alarm's own
+     * "patch" was a one-off unlike every other). A newer notice for the same
+     * metric replaces the older one.
+     */
+    @Synchronized
+    fun notice(metricId: Long, text: String): Long {
+        val current = _chips.value
+        val idx = current.indexOfFirst { it.metricId == metricId && it.phase is UndoChip.Phase.Notice }
+        val id: Long
+        if (idx >= 0) {
+            id = current[idx].id
+            _chips.value = current.toMutableList().also {
+                it[idx] = it[idx].copy(metricLabel = text, phase = UndoChip.Phase.Notice(text))
+            }
+        } else {
+            id = nextId++
+            _chips.value = current + UndoChip(id, metricId, text, UndoChip.Phase.Notice(text))
+        }
+        scheduleExpiry(id)
+        return id
+    }
+
+    /**
+     * Put [chip] back on screen with a fresh 4 s — the chip an edit sheet was
+     * opened from, returning once the sheet closes (it is off screen while
+     * the sheet is open, so it cannot run out underneath the edit).
+     *
+     * Same coalescing as [appendPending]: if the metric raised another
+     * Pending chip meanwhile, that one absorbs these entries instead of a
+     * second chip appearing. The returning entries go LAST, so "Edit" opens
+     * the entry that was just being edited.
+     */
+    @Synchronized
+    fun restore(chip: UndoChip): Long {
+        val current = _chips.value
+        val pending = chip.phase as? UndoChip.Phase.Pending
+        val existingIdx = if (pending == null) -1 else current.indexOfFirst {
+            it.metricId == chip.metricId && it.phase is UndoChip.Phase.Pending
+        }
+        val id: Long
+        if (pending != null && existingIdx >= 0) {
+            val existing = current[existingIdx]
+            id = existing.id
+            val others = (existing.phase as UndoChip.Phase.Pending).entryIds - pending.entryIds.toSet()
+            _chips.value = current.toMutableList().also {
+                it[existingIdx] = chip.copy(id = id, phase = UndoChip.Phase.Pending(others + pending.entryIds))
+            }
+        } else {
+            id = nextId++
+            _chips.value = current + chip.copy(id = id)
         }
         scheduleExpiry(id)
         return id

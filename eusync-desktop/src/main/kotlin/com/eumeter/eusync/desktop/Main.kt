@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 package com.eumeter.eusync.desktop
 
 import com.eumeter.eusync.core.FileState
@@ -87,6 +89,12 @@ internal object Eu {
 
 enum class TrayKind { IDLE, SYNCING, ERROR }
 
+/** A bring-into-view spec that never scrolls — see the window root. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+internal val NoAutoScroll = object : androidx.compose.foundation.gestures.BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = 0f
+}
+
 /** How a run ended: the line to show, and whether the plane rests as an X. */
 class Outcome(val note: String, val failed: Boolean = false)
 
@@ -140,17 +148,28 @@ class SyncManager {
      *  runs on IO and cannot be cancelled half-way — a blocking sync does
      *  not stop when its effect is re-keyed, so the bookkeeping must not
      *  either, or the plane would move forever. */
-    suspend fun carry(label: String, block: suspend () -> Outcome): String {
-        begin(label)
-        val outcome = withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
-            runCatching { block() }.getOrElse {
-                error.value = it.message
-                Outcome("sync failed: ${it.message}", failed = true)
+    suspend fun carry(label: String, block: suspend () -> Outcome): String =
+        // BEGIN AND END IN ONE NON-CANCELLABLE REGION. The run itself was
+        // already shielded, but `end()` sat AFTER the withContext — and a
+        // coroutine cancelled while its run was in flight (a new request
+        // restarts the LaunchedEffect that owns the carry; eumeter asks on
+        // every note open and close) resumes from that suspension by
+        // throwing, so `end()` never ran. The run counter leaked by one,
+        // every later end() returned early, and the window and the tray
+        // said "syncing…" for hours while the history filled with runs
+        // that had all finished (Jim, 2026-09-22). Now nothing between
+        // begin and end can be skipped.
+        withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
+            begin(label)
+            val outcome = try {
+                block()
+            } catch (t: Throwable) {
+                error.value = t.message
+                Outcome("sync failed: ${t.message}", failed = true)
             }
+            end(outcome)
+            outcome.note
         }
-        end(outcome)
-        return outcome.note
-    }
 
 
 
@@ -238,7 +257,15 @@ class SyncManager {
                     // pass that reports nothing pushed and leaves the rows
                     // here. Null hands the room to the full run, which
                     // knows how to keep both sides.
-                    val r = mirror.syncOnePath(state, rel) ?: return null
+                    val r = mirror.syncOnePath(state, rel) ?: run {
+                        // SAY WHY. A silent decline became a full walk that
+                        // looked random from outside (Jim).
+                        val why = "quick pass couldn't carry $rel — running a full check"
+                        status.value = why
+                        Forensics.note("${room.name}: $why")
+                        DeskPrefs.addSyncEvent(room.name, ok = true, note = why)
+                        return null
+                    }
                     pushed += r.pushed
                     pulledOwn += r.pulled
                     pushedPaths += r.pushedPaths
@@ -248,7 +275,13 @@ class SyncManager {
                 }
             }
         // THEIRS: whatever changed remotely in journal/, in one listing.
-        val got = mirror.pullRecentChanges(state, eumeterWriterId()) ?: return null
+        val got = mirror.pullRecentChanges(state, eumeterWriterId()) ?: run {
+            val why = "quick pass couldn't list recent changes — running a full check"
+            status.value = why
+            Forensics.note("${room.name}: $why")
+            DeskPrefs.addSyncEvent(room.name, ok = true, note = why)
+            return null
+        }
         val result = MirrorSync.Result(
             pulled = pulledOwn + got.pulled,
             pushed = pushed + got.pushed,
@@ -894,7 +927,13 @@ private val syncRequests = MutableStateFlow(0L to true)
  *  than reporting a silent "syncing" for hours (2026-09-10). */
 private const val HEAVY_SYNC_BYTES = 25L * 1_048_576
 
+/** A FULL check asked for while a run is in flight must not be lost to
+ *  conflation behind a later quick ask — remembered here until a run
+ *  honours it. */
+private val fullWanted = java.util.concurrent.atomic.AtomicBoolean(false)
+
 private fun askSync(quick: Boolean) {
+    if (!quick) fullWanted.set(true)
     syncRequests.update { (n, _) -> n + 1 to quick }
 }
 
@@ -1287,7 +1326,7 @@ private fun runApp(args: Array<String>) = application {
             manager.status.value = "no room called \u201C$name\u201D is carried here"
             return@LaunchedEffect
         }
-        manager.carry("syncing \u201C${room.name}\u201D\u2026") {
+        manager.carry("quick sync \u201C${room.name}\u201D\u2026") {
             Outcome(manager.syncSharedRoom(room, thorough = false))
         }
     }
@@ -1298,37 +1337,48 @@ private fun runApp(args: Array<String>) = application {
         val main = DeskPrefs.rooms().firstOrNull { it.kind == "main" && it.localDir.isNotBlank() }
         if (main == null) { manager.status.value = "your record isn't carried yet"; return@LaunchedEffect }
         val quick = recordSyncRequest.second
-        manager.carry(if (quick) "syncing your record\u2026" else "full check of your record\u2026") {
+        manager.carry(if (quick) "quick sync of your record\u2026" else "full check of your record\u2026") {
             Outcome(manager.syncRoom(main, thorough = !quick, quick = quick))
         }
     }
-    val syncRequest by syncRequests.collectAsState()
-    LaunchedEffect(syncRequest) {
-        if (syncRequest.first <= 0L) return@LaunchedEffect
-        // SAY SO WHILE IT RUNS, and say how it ended. This path is now what
-        // the tray's "Sync now" uses too, and a press that left the status
-        // line reading whatever it said before looked like a dead button.
-        manager.carry("syncing…") {
-            manager.syncAll(
-                thorough = !syncRequest.second,
-                // true = the quick pass: journals both ways, no walk.
-                quick = syncRequest.second,
-            )
-        }
-        // LINGER after a hand-asked quick sync. The phone's push is not
-        // instant: its eusync is WorkManager work, scheduled seconds (on a
-        // bad day, tens of seconds) after eumeter asks. So "tap Quick sync
-        // on both" pulled here BEFORE the phone's journal had landed, found
-        // nothing, and then nothing looked again until the heartbeat —
-        // a quarter of an hour of "sync says idle but my note is not
-        // here" (Jim). Two quiet follow-up pulls — journals only, a
-        // couple of listings each — catch what arrives in the next
-        // minute or two. A new request cancels them (this effect is keyed
-        // on the request), so pressing again never stacks passes.
-        if (syncRequest.second) {
-            for (wait in listOf(30_000L, 90_000L)) {
-                delay(wait)
-                manager.carry("syncing…") { manager.syncAll(quick = true) }
+    // ONE COLLECTOR, CONFLATED — never a restart. This used to be a
+    // LaunchedEffect keyed on the request: every new ask cancelled the
+    // coroutine owning the run in flight (see carry) and started another
+    // behind it, so N asks during one run meant N more runs. eumeter asks
+    // on every note open and close, and looking at things must cost
+    // nothing (Jim). Collecting the StateFlow instead: while a run is in
+    // progress, asks that arrive simply replace the pending value, and
+    // when the run ends the latest one runs ONCE. A full check asked for
+    // in between is remembered (fullWanted) rather than conflated away.
+    // The follow-up pulls after a quick ask live in their own job so a new
+    // ask cancels them without touching a run.
+    LaunchedEffect(Unit) {
+        var linger: kotlinx.coroutines.Job? = null
+        syncRequests.collect { (n, quick) ->
+            if (n <= 0L) return@collect
+            linger?.cancel()
+            val thorough = fullWanted.getAndSet(false) || !quick
+            // SAY WHICH KIND. A bare "syncing…" reads the same for a
+            // two-second journal exchange and a full walk (Jim).
+            manager.carry(if (thorough) "full check…" else "quick sync…") {
+                manager.syncAll(
+                    thorough = thorough,
+                    // true = the quick pass: journals both ways, no walk.
+                    quick = !thorough,
+                )
+            }
+            // LINGER after a hand-asked quick sync. The phone's push is not
+            // instant: its eusync is WorkManager work, scheduled seconds
+            // (on a bad day, tens of seconds) after eumeter asks. Two quiet
+            // follow-up pulls — journals only — catch what arrives in the
+            // next minute or two. A new ask cancels them, never a run.
+            if (!thorough) {
+                linger = launch {
+                    for (wait in listOf(30_000L, 90_000L)) {
+                        delay(wait)
+                        manager.carry("quick sync (follow-up)…") { manager.syncAll(quick = true) }
+                    }
+                }
             }
         }
     }
@@ -1412,9 +1462,42 @@ private fun runApp(args: Array<String>) = application {
                 it.localDir.isNotBlank() &&
                     com.eumeter.eusync.core.WalkSchedule.due(DeskPrefs.lastFullWalkAt(it.key))
             }
-            manager.carry(if (walkDue) "full check…" else "syncing…") {
+            manager.carry(if (walkDue) "full check…" else "quick sync…") {
                 manager.syncAll(quick = !walkDue)
             }
+        }
+    }
+
+    // BACK ONLINE = A QUICK SYNC NOW (Jim, 2026-09-24: "make sure eusync
+    // goes right to a quick sync when internet reconnects after time away,
+    // doesn't just give up"). The heartbeat above would get there within
+    // one interval, but after hours away "within 15 minutes" reads as
+    // "gave up". Two cheap signals, checked every 20 s:
+    //  · the last run FAILED and the internet was seen unreachable since —
+    //    the moment a probe connects again, one quick sync;
+    //  · the wall clock jumped (the laptop slept) — one quick sync on
+    //    wake, the way opening the app is one.
+    // The probe is a bare TCP connect to Google's API host (3 s timeout),
+    // only while the tray shows an error, so a healthy tray costs nothing.
+    LaunchedEffect(Unit) {
+        var sawOffline = false
+        var lastWall = System.currentTimeMillis()
+        while (true) {
+            delay(20_000L)
+            val now = System.currentTimeMillis()
+            val slept = now - lastWall > 120_000L
+            lastWall = now
+            if (DeskPrefs.paused) continue
+            if (slept) { askSync(quick = true); continue }
+            if (manager.kind.value != TrayKind.ERROR) { sawOffline = false; continue }
+            val reachable = withContext(Dispatchers.IO) {
+                runCatching {
+                    java.net.Socket().use { it.connect(java.net.InetSocketAddress("www.googleapis.com", 443), 3_000) }
+                    true
+                }.getOrDefault(false)
+            }
+            if (!reachable) sawOffline = true
+            else if (sawOffline) { sawOffline = false; askSync(quick = true) }
         }
     }
 
@@ -1769,8 +1852,16 @@ private fun runApp(args: Array<String>) = application {
                 error = Eu.WarmError,
             ),
         ) {
-            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                EusyncWindow(manager)
+            // NO SNAP ON CLICK. A clickable row takes the focus, and the
+            // scrollable then "brings it into view" — the list jumped the
+            // moment a selection drag began (Jim). The rows are all on
+            // screen when they are clicked; nothing needs bringing.
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides NoAutoScroll,
+            ) {
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    EusyncWindow(manager)
+                }
             }
         }
     }
@@ -2618,7 +2709,7 @@ private fun MainView(
             Button(onClick = onJoin, Modifier.weight(1f)) { Text("Join a room") }
             Button(onClick = onHost, Modifier.weight(1f)) { Text("Share a room") }
             Button(
-                onClick = { job("syncing…") { manager.syncAll() } },
+                onClick = { job("sync all…") { manager.syncAll() } },
                 Modifier.weight(1f),
             ) { Text("Sync all") }
         }

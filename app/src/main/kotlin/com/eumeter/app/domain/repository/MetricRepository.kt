@@ -3,11 +3,16 @@ package com.eumeter.app.domain.repository
 import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.MetricEntry
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 
 interface MetricRepository {
     fun observeActive(): Flow<List<Metric>>
     fun observeAll(): Flow<List<Metric>>
     fun observeAllEntries(): Flow<List<MetricEntry>>
+    /** One metric's live entries, newest first — the data view's feed.
+     *  Default: the full feed filtered, so fakes need not implement it. */
+    fun observeEntriesForMetric(metricId: Long): Flow<List<MetricEntry>> =
+        observeAllEntries().map { all -> all.filter { it.metricId == metricId } }
     /** Every live entry WITHOUT note/to-do text (and without note, tags,
      *  stamps) — the home pipeline's feed. See MetricEntryDao.observeAllLite. */
     fun observeAllEntriesLite(): Flow<List<MetricEntry>>

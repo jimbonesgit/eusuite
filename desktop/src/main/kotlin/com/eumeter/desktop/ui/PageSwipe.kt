@@ -128,9 +128,48 @@ internal class PressVote(private val clock: () -> Long = System::currentTimeMill
     }
 }
 
-/** Accumulated horizontal travel between flips. */
-private class SwipeTravel {
+/**
+ * ONE PUSH, ONE PAGE — FOR EVERY SHAPE OF INPUT.
+ *
+ * PressVote gave the button-press shape that rule; the scroll-delta shape
+ * had none. A sideways step that arrives as a wheel notch (|dx| ≥ 1) flipped
+ * a page AT ONCE, so a push of six notches was six pages — the home ran to
+ * its last page from a touch of the trackpad (Jim, 2026-09-23: "I touch a
+ * sidescroll, it jumps to the edge"). The same hardware had sent button
+ * presses when the vote was written; whatever changed the shape, the rule
+ * must not depend on it.
+ *
+ * So the gate sits ABOVE both paths: every horizontal event either starts a
+ * new push (the input had stopped for [BURST_GAP_MS]) or belongs to the
+ * current one, and once the current push has turned its page, nothing else
+ * in it can turn another. Two pages means two pushes.
+ */
+internal class PushGate(private val clock: () -> Long = System::currentTimeMillis) {
+    private var lastAt = Long.MIN_VALUE / 2
+    private var flipped = false
+
+    /** Note one event. True when it BEGINS a new push. */
+    fun event(): Boolean {
+        val now = clock()
+        val fresh = now - lastAt >= BURST_GAP_MS
+        if (fresh) flipped = false
+        lastAt = now
+        return fresh
+    }
+
+    /** May this push still turn a page? */
+    val open: Boolean get() = !flipped
+
+    /** This push has turned its page. */
+    fun flipped() { flipped = true }
+}
+
+/** Accumulated scroll travel between flips (shared with the page gutters). */
+internal class SwipeTravel {
     private var travel = 0f
+
+    /** A new push starts from nothing owed. */
+    fun reset() { travel = 0f }
 
     /** The page step this delta completes: -1, 0 or +1. */
     fun feed(dx: Float): Int {
@@ -159,6 +198,15 @@ fun Modifier.pageSwipe(
     // and never reach the threshold on a trackpad.
     val travel = remember { SwipeTravel() }
     val vote = remember { PressVote() }
+    val gate = remember { PushGate() }
+    // MEASURE, DON'T GUESS. Touch ~/.config/eumeter/swipe-probe and every
+    // horizontal event this modifier sees is appended to swipe-probe.log
+    // (shape, delta, time), tagged with THIS instance — so a run shows
+    // how many swipe nodes saw one push, and which of them flipped.
+    val probe = remember {
+        val id = "swipe#" + Integer.toHexString(System.identityHashCode(Any()))
+        SwipeProbe(id).also { it.log("init build=${BuildStamp.text}") }
+    }
 
     // A plain awaitPointerEventScope loop, NOT awaitEachGesture: a scroll
     // never produces a pointer-down, so gating on awaitFirstDown would sit
@@ -177,7 +225,7 @@ fun Modifier.pageSwipe(
                 }
                 if (event == null) {
                     val step = vote.decide()
-                    if (step != 0) flip(step)
+                    if (step != 0 && gate.open) { flip(step); gate.flipped(); probe.log("decide → flip $step") }
                     continue
                 }
 
@@ -192,8 +240,12 @@ fun Modifier.pageSwipe(
                 val nativeButton = (event.nativeEvent as? java.awt.event.MouseEvent)?.button
                 if (nativeButton == SCROLL_LEFT_BUTTON || nativeButton == SCROLL_RIGHT_BUTTON) {
                     if (event.type == PointerEventType.Press) {
-                        val step = vote.press(if (nativeButton == SCROLL_RIGHT_BUTTON) 1 else -1)
-                        if (step != 0) flip(step)
+                        if (gate.event()) travel.reset()
+                        probe.log("press button=$nativeButton open=${gate.open}")
+                        if (gate.open) {
+                            val step = vote.press(if (nativeButton == SCROLL_RIGHT_BUTTON) 1 else -1)
+                            if (step != 0) { flip(step); gate.flipped(); probe.log("press → flip $step") }
+                        }
                     }
                     event.changes.forEach { it.consume() }
                     continue
@@ -202,15 +254,35 @@ fun Modifier.pageSwipe(
                 if (event.type != PointerEventType.Scroll) continue
                 val dx = event.horizontalScroll() ?: continue   // vertical: the grid's
 
+                if (gate.event()) travel.reset()
+                probe.log("scroll dx=$dx open=${gate.open}")
+                // Claim every sideways delta of the push, so the scroll
+                // container underneath does not act on it either.
+                event.changes.forEach { it.consume() }
+                if (!gate.open) continue
                 val step = travel.feed(dx)
-                if (step != 0) {
-                    flip(step)
-                    // Claim it, so the scroll container underneath does not
-                    // also act on the same push.
-                    event.changes.forEach { it.consume() }
-                }
+                if (step != 0) { flip(step); gate.flipped(); probe.log("scroll → flip $step") }
             }
         }
+    }
+}
+
+/** Appends to ~/.config/eumeter/swipe-probe.log while ~/.config/eumeter/swipe-probe exists. */
+internal class SwipeProbe(private val tag: String = "") {
+    fun log(line: String) = SwipeProbeLog.log(if (tag.isEmpty()) line else "[$tag] $line")
+}
+
+/** The one log every flip source writes to, so a run can be read as a whole. */
+internal object SwipeProbeLog {
+    // The same directory rule as Prefs: tests point it at build/test-prefs,
+    // so a harness run never lands in the person's own log.
+    private val dir = System.getProperty("eumeter.prefsDir")?.takeIf { it.isNotBlank() }?.let { java.io.File(it) }
+        ?: java.io.File(System.getProperty("user.home"), ".config/eumeter")
+    private val enabled: Boolean get() = java.io.File(dir, "swipe-probe").exists()
+    private val file = java.io.File(dir, "swipe-probe.log")
+    fun log(line: String) {
+        if (!enabled) return
+        runCatching { file.appendText("${System.currentTimeMillis()} $line\n") }
     }
 }
 

@@ -58,7 +58,7 @@ internal fun VaultImportDialog(
                     p == null -> Text("Counting…")
                     else -> {
                         Text(
-                            "${p.notes} notes · ${p.drawers} folders · ${p.files} other files · ${humanListSize(p.bytes)}",
+                            "${p.notes} notes · ${p.drawers} cabinets · ${p.files} other files · ${humanListSize(p.bytes)}",
                             style = MaterialTheme.typography.bodyMedium,
                         )
                         if (p.bytes > 16L * 1024 * 1024) {
@@ -78,7 +78,7 @@ internal fun VaultImportDialog(
                         if (inDrawer != null) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 RadioButton(selected = choice == 0, onClick = { choice = 0 })
-                                Text("Into this drawer")
+                                Text("Into this cabinet")
                             }
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -135,7 +135,7 @@ internal fun VaultImportProgressDialog(
                     )
                 }
                 Text(
-                    "${prog.notes} notes · ${prog.drawers} drawers · ${prog.files} other files" +
+                    "${prog.notes} notes · ${prog.drawers} cabinets · ${prog.files} other files" +
                         (if (prog.skippedNotes > 0) " · ${prog.skippedNotes} already here" else "") +
                         (if (prog.filesNotCopied > 0) " · ${prog.filesNotCopied} files not copied (no record folder yet)" else ""),
                     style = MaterialTheme.typography.bodySmall,

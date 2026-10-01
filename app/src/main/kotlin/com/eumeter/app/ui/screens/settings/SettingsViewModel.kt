@@ -21,8 +21,21 @@ class SettingsViewModel @Inject constructor(
     /** The one-time vault import (FILING_CABINET_SPEC.md §5) — a record-level
      *  move, offered here rather than on the home add menu. */
     val importer: com.eumeter.app.domain.usecase.VaultImporter,
+    /** History from the Habits app, and voice notes recorded elsewhere —
+     *  the other two ways something made outside comes into the record. */
+    val habitsImporter: com.eumeter.app.domain.usecase.HabitsImporter,
+    val voiceImporter: com.eumeter.app.domain.usecase.VoiceNoteImporter,
+    private val tagRepository: com.eumeter.app.domain.repository.TagRepository,
     private val fileNote: com.eumeter.app.domain.usecase.FileNoteUseCase,
 ) : ViewModel() {
+
+    /** The managed tag list, for tagging voice notes as they are imported. */
+    val availableTagNames: StateFlow<List<String>> = tagRepository.observeAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun addTag(name: String) {
+        viewModelScope.launch { tagRepository.insert(name) }
+    }
 
     // ── New notes go to (FILING_CABINET_SPEC.md §16) ─────────────────────
     /** Where a loose note starts in the general record: "unsorted" (default), "home", or "drawer:<uid>". */

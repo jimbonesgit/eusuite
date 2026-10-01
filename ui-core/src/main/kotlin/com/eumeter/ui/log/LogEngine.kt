@@ -25,8 +25,21 @@ import java.util.Locale
  */
 
 /** Human day label; [dayOffsetMs] shifts the boundary off midnight. */
-private fun dayKey(ts: Long, dayOffsetMs: Long): String =
-    SimpleDateFormat("EEEE d MMMM yyyy", Locale.getDefault()).format(Date(ts - dayOffsetMs))
+private fun dayLabel(ts: Long, dayOffsetMs: Long, fmt: SimpleDateFormat): String =
+    fmt.format(Date(ts - dayOffsetMs))
+
+/**
+ * The LOCAL calendar day an instant falls on, as a number — what the
+ * timeline groups by. Grouping by the formatted label built a
+ * SimpleDateFormat per entry (a third of the engine's whole cost on a
+ * 50k-row record); the label is now formatted once per day, from its
+ * first entry. The zone offset is read per instant, so a DST change
+ * moves the boundary exactly as the formatter would.
+ */
+private fun localDayIndex(ts: Long, dayOffsetMs: Long, zone: java.util.TimeZone): Long {
+    val shifted = ts - dayOffsetMs
+    return Math.floorDiv(shifted + zone.getOffset(shifted), 86_400_000L)
+}
 
 private fun PanelInputType.displayName(): String = when (this) {
     PanelInputType.BOOLEAN -> "Yes / No"
@@ -346,10 +359,14 @@ fun buildLogState(
         is MetricScope.All -> source.metrics
     }.filter { it.id !in roomOwnedMetricIds }
 
+    val dayFmt = SimpleDateFormat("EEEE d MMMM yyyy", Locale.getDefault())
+    val zone = java.util.TimeZone.getDefault()
     val days = filtered
         .sortedByDescending { it.timestamp }
-        .groupBy { dayKey(it.timestamp, dayOffsetMs) }
-        .map { (label, dayEntries) -> LogDay(dateLabel = label, entries = dayEntries) }
+        .groupBy { localDayIndex(it.timestamp, dayOffsetMs, zone) }
+        .map { (_, dayEntries) ->
+            LogDay(dateLabel = dayLabel(dayEntries.first().timestamp, dayOffsetMs, dayFmt), entries = dayEntries)
+        }
 
     val allTags = all.flatMap { it.tags() }
         .map { it.trim() }.filter { it.isNotEmpty() }

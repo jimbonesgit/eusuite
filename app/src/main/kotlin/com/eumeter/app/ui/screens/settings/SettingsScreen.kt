@@ -75,6 +75,7 @@ fun SettingsScreen(
     onBack         : () -> Unit,
     onManageTags   : () -> Unit,
     onManageSurveys: () -> Unit,
+    onManageCabinets: () -> Unit = {},
     onHowRecorded  : () -> Unit = {},
     onTutorial     : () -> Unit = {},
     viewModel      : SettingsViewModel = hiltViewModel(),
@@ -354,15 +355,13 @@ fun SettingsScreen(
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    text  = "Keep the home screen's layout and colours in step with my other devices",
+                    text  = "Sync the home layout across my devices",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text  = "On by default: whenever another of your devices arranges the home screen " +
-                        "more recently than this one, this device takes that arrangement, so it looks " +
-                        "the same wherever the change came from. Each room has its own switch in its settings. " +
-                        "Off, this device keeps its own layout and you can copy one by hand.",
+                    text  = "On: the latest arrangement from any of your devices wins everywhere, both ways. " +
+                        "Off: this device keeps its own layout.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -408,6 +407,27 @@ fun SettingsScreen(
         ) {
             Text(
                 text     = "Manage surveys",
+                style    = MaterialTheme.typography.bodyMedium,
+                color    = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                imageVector        = Icons.AutoMirrored.Outlined.ArrowForwardIos,
+                contentDescription = null,
+                tint               = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        // Cabinets too (Jim): every cabinet, the empty ones included,
+        // with rename and delete — the door that the home grid cannot be.
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier          = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onManageCabinets)
+                .padding(vertical = 12.dp),
+        ) {
+            Text(
+                text     = "Manage cabinets",
                 style    = MaterialTheme.typography.bodyMedium,
                 color    = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f),
@@ -504,7 +524,7 @@ fun SettingsScreen(
                 Text("New notes go to", style = MaterialTheme.typography.bodyMedium)
                 Text(
                     "Where a note from the compose button starts until you file it. " +
-                        "Inside a drawer, a new note is filed there.",
+                        "Inside a cabinet, a new note is housed there. Home is a choice here, not the default.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -545,6 +565,84 @@ fun SettingsScreen(
         }
         importProgress?.let { prog ->
             VaultImportProgressDialog(prog = prog, onClear = { viewModel.importer.clear() })
+        }
+
+        // ── Import from Habits ────────────────────────────────────────────
+        // History from the Habits app (Loop Habit Tracker), as data: one
+        // archived metric per habit, one entry per day it was checked — in
+        // the record, kept off home (Jim, 2026-09-30: "just include in the
+        // record the data as data"). A plan is shown before anything is
+        // written; importing the same export twice adds nothing.
+        var habitsUri by remember { mutableStateOf<Uri?>(null) }
+        var habitsPlan by remember { mutableStateOf<com.eumeter.app.domain.sync.HabitsExport.Plan?>(null) }
+        var habitsFailed by remember { mutableStateOf(false) }
+        val habitsLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+        ) { uri -> if (uri != null) { habitsPlan = null; habitsFailed = false; habitsUri = uri } }
+        LaunchedEffect(habitsUri) {
+            val uri = habitsUri ?: return@LaunchedEffect
+            val plan = viewModel.habitsImporter.plan(uri)
+            if (plan == null) habitsFailed = true else habitsPlan = plan
+        }
+        val habitsProgress by viewModel.habitsImporter.progress.collectAsStateWithLifecycle()
+        Spacer(Modifier.height(12.dp))
+        Button(onClick = {
+            // Loop writes a zip; some file apps report it as a plain stream.
+            habitsLauncher.launch(arrayOf("application/zip", "application/octet-stream"))
+        }) {
+            Text("Import from Habits…")
+        }
+        Text(
+            text  = "A Loop Habit Tracker export (.zip): each habit becomes an archived metric, " +
+                "each checked day an entry. Kept off home; the file is never touched.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        habitsUri?.let {
+            com.eumeter.ui.importing.HabitsImportDialog(
+                plan      = habitsPlan,
+                failed    = habitsFailed,
+                onImport  = { plan -> viewModel.habitsImporter.start(plan); habitsUri = null },
+                onDismiss = { habitsUri = null },
+            )
+        }
+        habitsProgress?.let { prog ->
+            com.eumeter.ui.importing.HabitsImportProgressDialog(prog = prog, onClear = { viewModel.habitsImporter.clear() })
+        }
+
+        // ── Import voice notes ────────────────────────────────────────────
+        // Recordings made elsewhere, each confirmed — when, a note, tags —
+        // before it is registered as one of the record's own (Jim,
+        // 2026-09-30). The files are copied into the record's audio folder;
+        // the originals stay where they are.
+        var voiceUris by remember { mutableStateOf<List<Uri>?>(null) }
+        val voiceLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments(),
+        ) { uris -> if (uris.isNotEmpty()) voiceUris = uris }
+        val voiceProgress by viewModel.voiceImporter.progress.collectAsStateWithLifecycle()
+        val voiceTags by viewModel.availableTagNames.collectAsStateWithLifecycle()
+        Spacer(Modifier.height(12.dp))
+        Button(onClick = { voiceLauncher.launch(arrayOf("audio/*")) }) {
+            Text("Import voice notes…")
+        }
+        Text(
+            text  = "Recordings from another app. Each one is shown with its time and length to " +
+                "confirm or correct, with a note and tags if you like, before it joins the record.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        voiceUris?.let { uris ->
+            VoiceImportDialog(
+                uris          = uris,
+                inspect       = { viewModel.voiceImporter.inspect(uris) },
+                availableTags = voiceTags,
+                onCreateTag   = { viewModel.addTag(it) },
+                onStart       = { items -> viewModel.voiceImporter.start(items); voiceUris = null },
+                onDismiss     = { voiceUris = null },
+            )
+        }
+        voiceProgress?.let { prog ->
+            VoiceImportProgressDialog(prog = prog, onClear = { viewModel.voiceImporter.clear() })
         }
         Spacer(Modifier.height(24.dp))
         HorizontalDivider()

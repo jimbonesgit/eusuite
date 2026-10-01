@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.foundation.layout.Arrangement
@@ -26,6 +27,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Assignment
+import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.GridView
@@ -39,6 +42,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Menu
@@ -50,6 +54,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRail
+import com.eumeter.ui.note.LabelTooltip
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -64,6 +69,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.runtime.key
+import kotlin.math.roundToInt
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -118,12 +129,21 @@ fun pickFolderNative(): String? {
     } else null
 }
 
+/** Every workspace tab is this wide — see the strip in MainScaffold. */
+// 120, not 160: at 160 three tabs already filled a phone-width window and
+// the strip read as a row of slabs (Jim: "too wide to start"). Labels
+// still ellipsise; the drag arithmetic works in slots, not pixels.
+private val TAB_WIDTH = 120.dp
+private val TAB_GAP = 6.dp
+
 enum class Tab(val label: String, val icon: ImageVector) {
     HOME("Home", Icons.Outlined.GridView),
     LOG("Log", Icons.Outlined.History),
     QUICK_NOTES("Quick notes", Icons.Outlined.StickyNote2),
     STANDING("Standing notes", Icons.Outlined.Description),
+    CABINETS("Cabinets", Icons.Outlined.Inventory2),
     METRICS("Metrics", Icons.Outlined.Checklist),
+    REMINDERS("Reminders", Icons.Outlined.NotificationsNone),
     SURVEYS("Surveys", Icons.Outlined.Assignment),
     PULSE("Pulse", Icons.Outlined.RadioButtonChecked),
     TAGS("Tags", Icons.Outlined.Label),
@@ -379,8 +399,24 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
     val wsDrawers = remember { mutableMapOf<Int, String?>() }
     /** The standing note open in each workspace, so a restart reopens it. */
     val wsNotes = remember { mutableMapOf<Int, String>() }
-    /** Measured tab widths, for drag-to-reorder. */
-    val tabWidths = remember { mutableMapOf<Int, Float>() }
+    /** WHICH SCREEN each title belongs to. A title is shown only while its
+     *  workspace is on that screen — it is never cleared by a screen being
+     *  torn down, which happens on every workspace switch and used to erase
+     *  the name of the tab just left (Jim, 2026-09-24: tabs said
+     *  "Standing notes" instead of the note). */
+    val wsTitleTabs = remember { androidx.compose.runtime.mutableStateMapOf<Int, Tab>() }
+    /** What is OPEN inside each workspace's screen beyond the screen itself
+     *  — a metric's history, an editor, a reminder manager, a survey — as
+     *  (screen, token), so a restart reopens it and not just the tab. */
+    val wsDeep = remember { mutableMapOf<Int, Pair<Tab, String>>() }
+    /** Set once the saved strip has been read back at start. */
+    var wsRestored by remember { mutableStateOf(false) }
+    /** The token the active screen should reopen once (restart/switch). */
+    var pendingDeep by remember { mutableStateOf<String?>(null) }
+    fun setTitle(ws: Int, onTab: Tab, name: String?) {
+        if (name == null) { if (wsTitleTabs[ws] == onTab) { wsTitles.remove(ws); wsTitleTabs.remove(ws) } }
+        else { wsTitles[ws] = name; wsTitleTabs[ws] = onTab }
+    }
 
     /**
      * REMEMBERED ACROSS RESTARTS (Jim: reopening should bring back the
@@ -389,6 +425,10 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
      * written whenever any of it changes, read once at start.
      */
     fun persistWorkspaces() {
+        // NOTHING IS WRITTEN BEFORE THE RESTORE has read the saved strip:
+        // a screen reporting its state in the first frames would otherwise
+        // overwrite every saved tab with the single default one.
+        if (!wsRestored) return
         runCatching {
             val arr = org.json.JSONArray()
             workspaces.forEach { id ->
@@ -401,6 +441,10 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                             ?.let { roomNames[it] } ?: "")
                         .put("drawer", (if (active) openDrawer else wsDrawers[id]) ?: "")
                         .put("note", wsNotes[id] ?: "")
+                        .put("title", wsTitles[id] ?: "")
+                        .put("titleTab", wsTitleTabs[id]?.name ?: "")
+                        .put("deepTab", wsDeep[id]?.first?.name ?: "")
+                        .put("deep", wsDeep[id]?.second ?: "")
                         .put("active", active),
                 )
             }
@@ -488,6 +532,8 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
     // the phone) but act on the home GRID, which owns their state. The strip
     // raises a flag; LayoutGridScreen lowers it once acted on.
     var openNewMetric by remember { mutableStateOf(false) }
+    // HOME AS A CABINET (§17.6): the strip's magnifier raises a whole-record search.
+    var openSearch by remember { mutableStateOf(false) }
     var openLayoutMenu by remember { mutableStateOf(false) }
     // One list for the whole window: the capture strip writes into it, the
     // home grid shows it. Two instances would mean captures acknowledged
@@ -567,6 +613,8 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
             kotlinx.coroutines.delay(30_000L)
             val now = System.currentTimeMillis()
             runCatching { reminderTicker.tick(lastCheck, now) }
+            // Alarms: one quiet notification each; the phone does the ringing.
+            runCatching { reminderTicker.tickAlarms(lastCheck, now) }
             lastCheck = now
         }
     }
@@ -679,6 +727,9 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
         // note is asked for explicitly; one composed before simply keeps
         // its own saveable selection (this is the same note, so no-op).
         if (tab == Tab.STANDING) wsNotes[id]?.let { openStandingUid = it }
+        // Same for whatever else it held open — only for the screen that
+        // opened it.
+        pendingDeep = wsDeep[id]?.takeIf { it.first == tab }?.second
         persistWorkspaces()
     }
     fun switchWorkspace(id: Int) {
@@ -712,6 +763,7 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
         wsDrawers[id] = drawerUid
         if (noteUid != null) wsNotes[id] = noteUid
         wsTitles[id] = title
+        wsTitleTabs[id] = wsTabs[id] ?: Tab.HOME
         persistWorkspaces()
     }
     fun closeWorkspace(id: Int) {
@@ -720,7 +772,7 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
         if (idx < 0) return
         workspaces.remove(id)
         wsTabs.remove(id); wsRoomKeys.remove(id); wsTrails.remove(id); wsTitles.remove(id)
-        wsNotes.remove(id); tabWidths.remove(id)
+        wsNotes.remove(id); wsTitleTabs.remove(id); wsDeep.remove(id)
         if (id == activeWs) restoreWorkspace(workspaces[(idx - 1).coerceAtLeast(0)])
         else persistWorkspaces()
     }
@@ -733,35 +785,72 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
         persistWorkspaces()
     }
     // Keep the saved strip current as the active workspace moves about.
-    androidx.compose.runtime.LaunchedEffect(tab, openRoom, openDrawer, activeWs) { persistWorkspaces() }
+    // NOT BEFORE THE RESTORE. This effect ran first on every launch — with
+    // the single default tab — and overwrote the saved strip before the
+    // restore below had read it, so every restart came up with one tab
+    // (Jim: "reinstalling/rebooting and tabs are lost").
+    fun recordDeep(ws: Int, onTab: Tab, token: String?) {
+        val before = wsDeep[ws]
+        if (token == null) { if (before?.first == onTab) wsDeep.remove(ws) else return }
+        else wsDeep[ws] = onTab to token
+        // Never before the restore has read the saved strip — writing
+        // first would overwrite it with the single default tab.
+        if (wsDeep[ws] != before && wsRestored) persistWorkspaces()
+    }
+    androidx.compose.runtime.LaunchedEffect(tab, openRoom, openDrawer, activeWs, wsRestored) {
+        if (wsRestored) persistWorkspaces()
+    }
     // RESTORE ONCE, at start. Rooms come back through the same store cache
     // a click would have used; a room whose folder is gone lands on Home.
     androidx.compose.runtime.LaunchedEffect(Unit) {
-        val json = Prefs.workspacesJson() ?: return@LaunchedEffect
-        runCatching {
+        val json = Prefs.workspacesJson() ?: run { wsRestored = true; return@LaunchedEffect }
+        try { runCatching {
             val arr = org.json.JSONArray(json)
             if (arr.length() == 0) return@LaunchedEffect
             var activeId = 1
             for (i in 0 until arr.length()) {
-                val o = arr.getJSONObject(i)
+                val o = arr.optJSONObject(i) ?: continue
                 val id = if (i == 0) 1 else nextWsId.value++
                 if (i > 0) workspaces.add(id)
                 wsTabs[id] = runCatching { Tab.valueOf(o.optString("tab")) }.getOrDefault(Tab.HOME)
-                val roomPath = o.optString("room").takeIf { it.isNotBlank() }
-                val dir = roomPath?.let { File(it) }?.takeIf { it.isDirectory }
-                wsRoomKeys[id] = dir?.let { d ->
-                    val name = o.optString("roomName").ifBlank { d.name }
-                    roomNames[d.absolutePath] = name
-                    acquireRoomStore(d, name)
-                    d.absolutePath
-                }
-                wsDrawers[id] = o.optString("drawer").takeIf { it.isNotBlank() }
                 wsTrails[id] = BackTrail()
-                o.optString("note").takeIf { it.isNotBlank() }?.let { wsNotes[id] = it }
                 if (o.optBoolean("active")) activeId = id
+                // EACH TAB ON ITS OWN. A room folder that fails to open, or
+                // a title lookup that throws, used to abandon the loop: the
+                // tabs after it were gone and the active one never restored
+                // — so the first tab sat on Home and was SAVED that way.
+                runCatching {
+                    val roomPath = o.optString("room").takeIf { it.isNotBlank() }
+                    val dir = roomPath?.let { File(it) }?.takeIf { it.isDirectory }
+                    wsRoomKeys[id] = dir?.let { d ->
+                        val name = o.optString("roomName").ifBlank { d.name }
+                        roomNames[d.absolutePath] = name
+                        acquireRoomStore(d, name)
+                        d.absolutePath
+                    }
+                    wsDrawers[id] = o.optString("drawer").takeIf { it.isNotBlank() }
+                    o.optString("note").takeIf { it.isNotBlank() }?.let { wsNotes[id] = it }
+                    // THE TAB'S NAME COMES BACK WITH IT. Titles were not saved,
+                    // so every restored notes tab said "Standing notes" until it
+                    // was opened (Jim). Saved now; an older save without a
+                    // title takes the note's name from the record.
+                    val savedTitle = o.optString("title").takeIf { it.isNotBlank() }
+                        ?: wsNotes[id]?.let { uid ->
+                            store.rows(com.eumeter.desktop.model.T.METRICS)
+                                .firstOrNull { it.optString("uid") == uid }?.metricLabel()
+                        }
+                    // Older saves have no titleTab: a title then belongs to
+                    // the tab the workspace was on.
+                    val titleTab = runCatching { Tab.valueOf(o.optString("titleTab")) }.getOrNull()
+                        ?: wsTabs[id] ?: Tab.HOME
+                    savedTitle?.let { wsTitles[id] = it; wsTitleTabs[id] = titleTab }
+                    val deepTab = runCatching { Tab.valueOf(o.optString("deepTab")) }.getOrNull()
+                    val deep = o.optString("deep").takeIf { it.isNotBlank() }
+                    if (deepTab != null && deep != null) wsDeep[id] = deepTab to deep
+                }
             }
             restoreWorkspace(activeId)
-        }
+        } } finally { wsRestored = true }
     }
 
     // THE COMPOSE BUTTON (FILING_CABINET_SPEC.md §16): a standing note
@@ -907,9 +996,11 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                         // is up here beside back. Hidden while already on
                         // Home with nothing to leave: a lit control that
                         // does nothing teaches people controls do nothing.
-                        if (tab != Tab.HOME || activeInnerBack != null) {
+                        // A ROOM IS NOT HOME: inside one, Home is shown and
+                        // takes you out to the main home screen (Jim).
+                        if (tab != Tab.HOME || activeInnerBack != null || openRoom != null || openDrawer != null) {
                             IconButton(
-                                onClick = { goTo(Tab.HOME) },
+                                onClick = { goTo(Tab.HOME, room = null, drawer = null) },
                                 modifier = Modifier.size(36.dp).handCursor(),
                             ) {
                                 Icon(
@@ -947,16 +1038,33 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                     // had reflowed it onto one line at smaller sizes to save
                     // height — which is the reinvention Jim keeps having
                     // to point out. The phone's version is the design.
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            timeAwareGreeting(com.eumeter.desktop.store.RecordSettings.dayChangeTime(store)),
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onBackground,
-                        )
-                        Text(
-                            todayDateString(),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    // THE GREETING OPENS THE CALENDAR (Jim, 2026-09-30: a
+                    // tap on it "does nothing now, might as well bring up a
+                    // cute elegant calendar"). The words are the target, not
+                    // the empty strip beside them; the card hangs below them
+                    // and any click elsewhere puts it away.
+                    Box(Modifier.weight(1f)) {
+                        var calendarOpen by remember { mutableStateOf(false) }
+                        Column(
+                            Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .handCursor()
+                                .clickable { calendarOpen = !calendarOpen },
+                        ) {
+                            Text(
+                                timeAwareGreeting(com.eumeter.desktop.store.RecordSettings.dayChangeTime(store)),
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onBackground,
+                            )
+                            Text(
+                                todayDateString(),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (calendarOpen) com.eumeter.ui.time.CalendarGlancePopup(
+                            onDismiss = { calendarOpen = false },
+                            weekStartsOn = com.eumeter.desktop.store.RecordSettings.weekStartCalendar(store),
                         )
                     }
                     // No last-read time here. When the sync worked there is
@@ -985,7 +1093,8 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                     if (tab == Tab.HOME) {
                         var recentOpen by remember { mutableStateOf(false) }
                         Box {
-                            IconButton(
+                            LabelTooltip("Recent captures") {
+IconButton(
                                 onClick = { recentOpen = true },
                                 modifier = Modifier.size(32.dp).handCursor(),
                             ) {
@@ -996,6 +1105,7 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                                     modifier = Modifier.size(18.dp),
                                 )
                             }
+}
                             DropdownMenu(
                                 expanded = recentOpen,
                                 onDismissRequest = { recentOpen = false },
@@ -1026,7 +1136,8 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                     // grid's layout), so they appear only on Home; sync is
                     // every tab's and always shows.
                     if (tab == Tab.HOME) {
-                        IconButton(
+                        LabelTooltip("New metric") {
+IconButton(
                             onClick = { openNewMetric = true },
                             modifier = Modifier.size(32.dp).handCursor(),
                         ) {
@@ -1037,6 +1148,7 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                                 modifier = Modifier.size(18.dp),
                             )
                         }
+}
                     }
                     // SYNC — the one control eumeter keeps for the carrying.
                     // It writes what is pending, asks eusync to carry (quick
@@ -1057,7 +1169,8 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                         label = "sync-angle",
                     )
                     // NEW NOTE, before sync: the daily act (§16).
-                    IconButton(
+                    LabelTooltip("New note (Ctrl+N)") {
+IconButton(
                         onClick = { newLooseNote() },
                         modifier = Modifier.size(32.dp).handCursor(),
                     ) {
@@ -1068,7 +1181,27 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                             modifier = Modifier.size(18.dp),
                         )
                     }
-                    IconButton(
+}
+                    // SEARCH EVERYTHING: home as a cabinet (§17.6) — the one
+                    // cabinet control that earns a place on the strip; the
+                    // list view stays behind the gear.
+                    if (tab == Tab.HOME) {
+                        LabelTooltip("Search everything") {
+IconButton(
+                            onClick = { openSearch = true },
+                            modifier = Modifier.size(32.dp).handCursor(),
+                        ) {
+                            Icon(
+                                Icons.Outlined.Search,
+                                contentDescription = "Search everything",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+}
+                    }
+                    LabelTooltip("Sync now") {
+IconButton(
                         onClick = { doSync() },
                         modifier = Modifier.size(32.dp).handCursor(),
                     ) {
@@ -1085,11 +1218,13 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                                 ),
                         )
                     }
+}
                     // GEAR LAST — the row's escape hatch, where a hand
                     // reaches for it. Opens the grid's own menu (layout
                     // import, then Settings), which is anchored under here.
                     if (tab == Tab.HOME) {
-                        IconButton(
+                        LabelTooltip("Settings") {
+IconButton(
                             onClick = { openLayoutMenu = true },
                             modifier = Modifier.size(32.dp).handCursor(),
                         ) {
@@ -1100,54 +1235,169 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                                 modifier = Modifier.size(18.dp),
                             )
                         }
+}
                     }
                 }
                 // REAL TABS (Jim): each one its own workspace. "+"
                 // opens a fresh tab at Home; open a note there and switch
                 // away — coming back lands exactly where it stood, caret
                 // and all. Ctrl+T new, Ctrl+W close, Ctrl+Tab cycle.
+                //
+                // ONE WIDTH FOR EVERY TAB. A tab sized to its label grew and
+                // shrank as notes opened and closed, and the whole strip
+                // shuffled under the pointer with it (Jim). Fixed slots
+                // also make dragging honest: a slot is a known distance, so
+                // the dragged tab can follow the pointer and swap places the
+                // moment it crosses a neighbour's middle.
+                val tabScroll = rememberScrollState()
+                val tabDensity = androidx.compose.ui.platform.LocalDensity.current
+                val slotPx = with(tabDensity) { (TAB_WIDTH + TAB_GAP).toPx() }
+                var dragId by remember { mutableStateOf<Int?>(null) }
+                var dragDx by remember { mutableStateOf(0f) }
+                // The active tab is always in view: Ctrl+Tab, a new tab at
+                // the end, a restored session — the strip scrolls to it.
+                LaunchedEffect(activeWs, workspaces.size) {
+                    val idx = workspaces.indexOf(activeWs)
+                    if (idx < 0) return@LaunchedEffect
+                    val viewport = tabScroll.viewportSize
+                    if (viewport <= 0) return@LaunchedEffect
+                    val start = (idx * slotPx).toInt()
+                    val end = start + slotPx.toInt()
+                    if (start < tabScroll.value) tabScroll.animateScrollTo(start)
+                    else if (end > tabScroll.value + viewport) tabScroll.animateScrollTo(end - viewport)
+                }
+                // A BAND, NOT A BLOB. The selected tab used to be a lighter
+                // grey box sitting on the same colour as the page beneath it
+                // — a floating slab with nothing to belong to (Jim: "ugly
+                // floating grey"). Browser tabs work the other way round:
+                // the STRIP is the different colour, and the active tab is
+                // the page's own colour continuing up into it, so it reads
+                // as attached to what it shows. Room tabs still wear the
+                // room's colour on top of the band.
                 Row(
                     Modifier.fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .background(MaterialTheme.colorScheme.surface)
+                        // THE WHEEL SCROLLS THE STRIP. horizontalScroll only
+                        // answers a horizontal wheel, which most mice do not
+                        // have, so once more tabs were open than fit, the
+                        // ones off the edge were unreachable (Jim). A plain
+                        // wheel over the strip now moves it sideways. Outer
+                        // handler, Main pass: it sees only what the
+                        // scrollable left unconsumed (a shift+wheel or a
+                        // trackpad's sideways swipe still goes to it).
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                                    // A SIDEWAYS PUSH SCROLLS A SIDEWAYS STRIP (Jim):
+                                    // on this hardware it arrives as button 4/5
+                                    // presses (X11's 6/7 renumbered by AWT), which
+                                    // horizontalScroll never sees — so only the
+                                    // vertical wheel moved the strip. One press =
+                                    // half a slot, same as one wheel notch.
+                                    val button = (ev.nativeEvent as? java.awt.event.MouseEvent)?.button
+                                    if (button == 4 || button == 5) {
+                                        if (ev.type == androidx.compose.ui.input.pointer.PointerEventType.Press) {
+                                            scope.launch { tabScroll.scrollBy((if (button == 5) 1f else -1f) * slotPx / 2f) }
+                                        }
+                                        ev.changes.forEach { it.consume() }
+                                        continue
+                                    }
+                                    if (ev.type != androidx.compose.ui.input.pointer.PointerEventType.Scroll) continue
+                                    var d = 0f
+                                    ev.changes.forEach { c ->
+                                        if (!c.isConsumed) {
+                                            // Either axis moves the strip: a wheel has only
+                                            // one, a trackpad's sideways swipe is the other.
+                                            d += if (c.scrollDelta.x != 0f) c.scrollDelta.x else c.scrollDelta.y
+                                            c.consume()
+                                        }
+                                    }
+                                    if (d != 0f) scope.launch { tabScroll.scrollBy(d * slotPx / 2f) }
+                                }
+                            }
+                        }
+                        .horizontalScroll(tabScroll)
+                        .padding(start = 10.dp, end = 10.dp, top = 4.dp),
+                    verticalAlignment = Alignment.Bottom,
                 ) {
-                    workspaces.forEach { id ->
+                    // key(id): a tab keeps its node — and the drag gesture in
+                    // flight on it — when it changes place in the list. Keyed
+                    // by position, every swap handed the gesture to a
+                    // different node and restarted it, which is what made
+                    // dragging stutter.
+                    workspaces.forEach { id -> key(id) {
                         val sel = id == activeWs
+                        val dragging = dragId == id
                         val wsTab = if (sel) tab else (wsTabs[id] ?: Tab.HOME)
                         val wsRoom = if (sel) roomKeyOf(openRoom) else wsRoomKeys[id]
                         // The screen's own title wins over the tab's generic
                         // name: three "Standing notes" tabs are three tabs
                         // you have to click through to tell apart (Jim).
-                        val label = wsTitles[id] ?: wsRoom?.let { roomNames[it] } ?: wsTab.label
+                        val label = wsTitles[id]?.takeIf { wsTitleTabs[id] == null || wsTitleTabs[id] == wsTab }
+                            ?: wsRoom?.let { roomNames[it] } ?: wsTab.label
+                        // A ROOM'S TAB WEARS THE ROOM'S COLOUR (Jim) — the
+                        // banner colour from its own record, read off the
+                        // room store's cached rows.
+                        val roomColour: androidx.compose.ui.graphics.Color? = wsRoom?.let { key ->
+                            roomStores[key]?.let { rs ->
+                                rs.rows(com.eumeter.desktop.model.T.ROOMS)
+                                    .firstOrNull { it.optString("uid") == rs.roomUid }
+                                    ?.let { row ->
+                                        runCatching { org.json.JSONObject(row.optString("config").ifBlank { "{}" }) }
+                                            .getOrNull()?.optString("bannerColorHex")
+                                    }
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?.let { hex -> com.eumeter.ui.util.parseColorOrDefault(hex, MaterialTheme.colorScheme.primary) }
+                            }
+                        }
+                        val tabBg = when {
+                            roomColour != null && sel -> roomColour
+                            roomColour != null -> roomColour.copy(alpha = 0.35f)
+                            // The tab is the page continuing upward, so it
+                            // wears the colour of what sits under it: the
+                            // note editor's paper for a notes tab, the
+                            // ground for everything else.
+                            sel && wsTab == Tab.STANDING -> com.eumeter.ui.theme.notePaperColor()
+                            sel -> MaterialTheme.colorScheme.background
+                            else -> androidx.compose.ui.graphics.Color.Transparent
+                        }
+                        val tabFg = when {
+                            roomColour != null && sel -> com.eumeter.ui.util.contrastingContentColor(roomColour)
+                            sel -> MaterialTheme.colorScheme.onSurface
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
-                                .padding(end = 6.dp)
-                                .background(
-                                    if (sel) MaterialTheme.colorScheme.surfaceVariant
-                                    else androidx.compose.ui.graphics.Color.Transparent,
-                                    RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp),
-                                )
+                                .padding(end = TAB_GAP)
+                                .width(TAB_WIDTH)
+                                .zIndex(if (dragging) 1f else 0f)
+                                // The dragged tab FOLLOWS THE POINTER. A swap
+                                // moves its slot by exactly slotPx, and the
+                                // offset is corrected by the same amount, so
+                                // on screen it never jumps.
+                                .offset { IntOffset(if (dragging) dragDx.roundToInt() else 0, 0) }
+                                .background(tabBg, RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
                                 .handCursor()
                                 .clickable { switchWorkspace(id) }
-                                // DRAG TO REARRANGE (Jim). Past sixty
-                                // percent of the tab's own width and it
-                                // swaps with its neighbour; a click that
-                                // never moves is still a click.
-                                .onGloballyPositioned { tabWidths[id] = it.size.width.toFloat() }
+                                // DRAG TO REARRANGE (Jim). Past the middle
+                                // of the neighbouring slot the two swap; a
+                                // click that never moves is still a click.
                                 .pointerInput(id) {
-                                    var acc = 0f
                                     detectDragGestures(
-                                        onDragStart = { _ -> acc = 0f },
-                                        onDragEnd = { acc = 0f },
-                                        onDragCancel = { acc = 0f },
+                                        onDragStart = { _ -> dragId = id; dragDx = 0f },
+                                        onDragEnd = { dragId = null; dragDx = 0f },
+                                        onDragCancel = { dragId = null; dragDx = 0f },
                                     ) { change, drag ->
                                         change.consume()
-                                        acc += drag.x
-                                        val w = (tabWidths[id] ?: 80f).coerceAtLeast(30f)
-                                        if (acc > w * 0.6f) { moveWorkspace(id, +1); acc = 0f }
-                                        else if (acc < -w * 0.6f) { moveWorkspace(id, -1); acc = 0f }
+                                        dragDx += drag.x
+                                        val idx = workspaces.indexOf(id)
+                                        if (dragDx > slotPx / 2f && idx < workspaces.lastIndex) {
+                                            moveWorkspace(id, +1); dragDx -= slotPx
+                                        } else if (dragDx < -slotPx / 2f && idx > 0) {
+                                            moveWorkspace(id, -1); dragDx += slotPx
+                                        }
                                     }
                                 }
                                 .padding(start = 10.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
@@ -1155,24 +1405,28 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                             Text(
                                 label,
                                 style = MaterialTheme.typography.labelMedium,
-                                color = if (sel) MaterialTheme.colorScheme.onSurface
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = tabFg,
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
                             )
                             if (workspaces.size > 1) {
-                                Text(
+                                LabelTooltip("Close tab (Ctrl+W)") {
+Text(
                                     "\u2715",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = tabFg,
                                     modifier = Modifier
                                         .padding(start = 6.dp)
                                         .handCursor()
                                         .clickable { closeWorkspace(id) },
                                 )
+}
                             }
                         }
-                    }
-                    Text(
+                    } }
+                    LabelTooltip("New tab (Ctrl+T)") {
+Text(
                         "+",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1182,6 +1436,7 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                             .clickable { newWorkspace() }
                             .padding(horizontal = 6.dp),
                     )
+}
                 }
                 // A GENTLE NUDGE when the carrier is closed. eusync does
                 // all the carrying, and it being shut is the one quiet state
@@ -1318,6 +1573,17 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                     "$activeWs:" +
                         (openRoom?.store?.folder?.absolutePath ?: "main") + ":" + tab.name,
                 ) {
+                // THE WORKSPACE THIS CONTENT BELONGS TO, by value. The
+                // screens below report their open note and title through
+                // callbacks that wrote to `activeWs` — read at CALL time.
+                // A screen's dispose runs after a tab switch has already
+                // moved activeWs, so leaving note tab A erased the note and
+                // title recorded for tab B, the one just switched TO; and
+                // at exit the active tab's own note was erased and saved
+                // that way (2026-09-23: note tabs came back on the wrong
+                // note). The key above changes with activeWs, so this
+                // content is remade per workspace and the value is stable.
+                val ownerWs = activeWs
                 Revisioned(rev + roomRev) {
                     when (tab) {
                         Tab.HOME -> LayoutGridScreen(
@@ -1335,6 +1601,10 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                             // Home skips the whole trail: straight to this
                             // record's own grid, however deep the cabinet.
                             onGoHome = { goTo(Tab.HOME, openRoom, null) },
+                            onOpenTitleChanged = { name -> setTitle(ownerWs, Tab.HOME, name) },
+                            onDeepChanged = { d -> recordDeep(ownerWs, Tab.HOME, d) },
+                            initialDeep = pendingDeep,
+                            onConsumedDeep = { pendingDeep = null },
                             onEnterRoom = { roomUid, name ->
                                 com.eumeter.desktop.store.Prefs.markCabinetOpened("room:$roomUid")
                                 roomFolderFor(contentStore, roomUid)
@@ -1394,6 +1664,8 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                             onOpenSettings = { goTo(Tab.SETTINGS) },
                             openNewMetric = openNewMetric,
                             onNewMetricHandled = { openNewMetric = false },
+                            openSearch = openSearch,
+                            onSearchHandled = { openSearch = false },
                             openLayoutMenu = openLayoutMenu,
                             onLayoutMenuHandled = { openLayoutMenu = false },
                             recent = recent,
@@ -1431,12 +1703,12 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                                 roomFolderFor(contentStore, roomUid)
                                     ?.let { acquireRoomStore(it, roomName) }
                             },
-                            onOpenNoteChanged = { name ->
-                                if (name == null) wsTitles.remove(activeWs)
-                                else wsTitles[activeWs] = name
-                            },
+                            onOpenNoteChanged = { name -> setTitle(ownerWs, Tab.STANDING, name) },
+                            // Null here means "no note selected" while the
+                            // screen is up — never "the screen went away":
+                            // a tab still on its note at exit keeps it.
                             onOpenNoteUidChanged = { uid ->
-                                if (uid == null) wsNotes.remove(activeWs) else wsNotes[activeWs] = uid
+                                if (uid == null) wsNotes.remove(ownerWs) else wsNotes[ownerWs] = uid
                                 persistWorkspaces()
                             },
                             // Settings → Notes: Save can also mean "back
@@ -1473,6 +1745,9 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                             },
                             initialDataUid = openDataUid,
                             onConsumedInitial = { openDataUid = null },
+                            onDeepChanged = { d -> recordDeep(ownerWs, Tab.METRICS, d) },
+                            initialDeep = pendingDeep,
+                            onConsumedDeep = { pendingDeep = null },
                             onOpenTimeline = { uid -> logMetricUid = uid; goTo(Tab.LOG) },
                             onInnerBackChange = { cb ->
                                 // Only ever overwrite our OWN entry: a
@@ -1509,6 +1784,9 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                             contentStore,
                             initialSurveyId = openSurveyId,
                             onConsumedInitial = { openSurveyId = null },
+                            onDeepChanged = { d -> recordDeep(ownerWs, Tab.SURVEYS, d) },
+                            initialDeep = pendingDeep,
+                            onConsumedDeep = { pendingDeep = null },
                             openBuilder = openSurveyBuilder,
                             onConsumedBuilder = { openSurveyBuilder = false },
                             onInnerBackChange = { cb ->
@@ -1520,6 +1798,17 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                             },
                         )
                         Tab.PULSE -> PulseScreen(contentStore)
+                        Tab.CABINETS -> CabinetsScreen(
+                            contentStore,
+                            onEnterDrawer = { uid -> goTo(Tab.HOME, drawer = uid) },
+                            onEnterDrawerAside = { uid, name -> openAside(noteUid = null, drawerUid = uid, title = name) },
+                        )
+                        Tab.REMINDERS -> RemindersScreen(
+                            contentStore,
+                            onDeepChanged = { d -> recordDeep(ownerWs, Tab.REMINDERS, d) },
+                            initialDeep = pendingDeep,
+                            onConsumedDeep = { pendingDeep = null },
+                        )
                         // The vocabulary is the MAIN record's, never a
                         // room's: a room folder has no tag registry of its
                         // own, and offering to edit one there would write

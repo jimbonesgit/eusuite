@@ -129,7 +129,7 @@ internal fun AddToRoomDialog(
                     )
                     Spacer(Modifier.height(10.dp))
                     ChoiceCardLocal(
-                        title = "Make a compound panel",
+                        title = "Make a drawer of them",
                         body = "The panels simply join on your home screen — " +
                             "\u201c${carried.label}\u201d and the door share one panel. " +
                             "Nothing enters the room and nothing changes hands.",
@@ -163,8 +163,8 @@ internal fun AddToRoomDialog(
                         )
                     } else if (carried.metricUids.isNotEmpty()) {
                         Text(
-                            "Moving isn't offered for a compound panel — a " +
-                                "compound is several metrics; move them one " +
+                            "Moving isn't offered for a drawer — a " +
+                                "drawer holds several metrics; move them one " +
                                 "panel at a time so each move is its own " +
                                 "deliberate act.",
                             style = MaterialTheme.typography.labelSmall,

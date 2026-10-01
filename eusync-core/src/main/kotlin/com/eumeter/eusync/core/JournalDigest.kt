@@ -209,7 +209,15 @@ object JournalDigest {
         // Only an ABSENT mark means "window unknown", and that never
         // reaches here; the callers turn it into a re-send instead.
         if (offset <= 0L) return String(bytes, Charsets.UTF_8).lines()
-        if (offset >= bytes.size) return emptyList()
+        // SHORTER THAN ITS MARK = ROLLED. A journal only ever shrinks when
+        // its writer rolls it (the old lines go to that device's archive
+        // and the file starts again), so everything now in it postdates
+        // the mark. Counting nothing here is why a pull of the phone's
+        // journal right after a roll showed no digest at all while the
+        // next one named its entries (Jim, 2026-09-22: "not mentioned by
+        // name anywhere"). Equal to the size = nothing appended.
+        if (offset > bytes.size) return String(bytes, Charsets.UTF_8).lines()
+        if (offset == bytes.size.toLong()) return emptyList()
         return String(bytes, offset.toInt(), bytes.size - offset.toInt(), Charsets.UTF_8)
             .lines()
     }
@@ -306,16 +314,25 @@ object JournalDigest {
         // about WHAT was tracked.
         val perMetric = LinkedHashMap<String, Int>()
 
+        // A rolled journal's header carries the writer's watermark
+        // ("since"): a row at or below it was already sent before the roll,
+        // so it is a re-send, never news (2026-09-26: weeks-old rooms and
+        // metrics listed as edited).
+        var since = 0L
         for (line in lines) {
             if (line.isBlank()) continue
             val obj = runCatching { JSONObject(line) }.getOrNull() ?: continue
             // The header line names the writer, not a change.
-            if (obj.has("kind")) continue
+            if (obj.has("kind")) {
+                since = maxOf(since, obj.optLong("since"))
+                continue
+            }
             val table = obj.optString("table").takeIf { it.isNotBlank() } ?: continue
             if (table in MACHINERY) continue
             // A tombstone is a deletion, and calling it "an entry" would
             // report a removal as an addition.
             val row = obj.optJSONObject("row")
+            if (since > 0 && row != null && row.optLong("updatedAt") <= since) continue
             val deleted = row != null && !row.isNull("deletedAt")
             val key = if (deleted) "$table del" else table
             perTable[key] = (perTable[key] ?: 0) + 1

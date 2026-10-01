@@ -1,6 +1,7 @@
 package com.eumeter.app.domain.usecase
 
 import android.content.Context
+import androidx.room.withTransaction
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import com.eumeter.app.data.local.dao.MetricDao
@@ -40,6 +41,7 @@ class RoomLayoutUseCase @Inject constructor(
     private val roomDao: RoomDao,
     private val sharedRoomSync: SharedRoomSyncUseCase,
     private val settings: com.eumeter.app.data.local.SettingsDataStore,
+    private val db: com.eumeter.app.data.local.EumeterDatabase,
 ) {
 
     /** One participant's arrangement of one room, as offered in its folder. */
@@ -105,7 +107,16 @@ class RoomLayoutUseCase @Inject constructor(
      * Metrics the offer references that this device does not have are
      * skipped rather than guessed at.
      */
-    suspend fun adopt(roomId: Long, offer: Offer): Int {
+    // ONE TRANSACTION. Adoption deletes every panel of the surface and
+    // inserts the new ones one by one; the grid observes the panel table
+    // live, so between the delete and the last insert it showed an empty
+    // or half-built surface — "a whole page disappeared temporarily, very
+    // scary" (Jim, 2026-09-23). Inside a transaction Room notifies once,
+    // at commit: the grid goes from the old arrangement to the new.
+    suspend fun adopt(roomId: Long, offer: Offer): Int =
+        db.withTransaction { adoptNow(roomId, offer) }
+
+    private suspend fun adoptNow(roomId: Long, offer: Offer): Int {
         val row = offer.raw()
         val panelsArr = row.optJSONArray("panels") ?: return 0
         val metricsByUid = metricDao.getAllForBackup()
@@ -222,6 +233,11 @@ class RoomLayoutUseCase @Inject constructor(
         home: Boolean = true,
         rooms: Boolean = true,
         mainRecord: JSONObject? = null,
+        /** `layouts` rows from the main folder's journals, when the caller
+         *  has already parsed them (the ingest has) — see [readMainRecord]. */
+        mainJournalRows: List<JSONObject>? = null,
+        /** Where to say what was decided and why — the sync diagnostics. */
+        report: (String) -> Unit = {},
     ): Int {
         val known = settings.knownWriters.first()
         val sigs = runCatching { JSONObject(settings.followedLayoutSigs.first()) }.getOrDefault(JSONObject())
@@ -233,13 +249,35 @@ class RoomLayoutUseCase @Inject constructor(
         val homeFollows = home && settings.followLayouts.first()
         // Home.
         if (homeFollows) {
-            val record = mainRecord ?: readMainRecord()
-            if (record != null) homeOffersFrom(record, known).firstOrNull { it.isOwnDevice }?.let { offer ->
+            // Only the layouts array is read below — never copy the 12 MB record.
+            val record = mainRecord?.let { rec ->
+                JSONObject().put(
+                    "layouts",
+                    mergedLayoutRows(rec.optJSONArray("layouts"), mainJournalRows.orEmpty()) { it.optString("writerId") },
+                )
+            } ?: readMainRecord()
+            // SAY WHAT HAPPENED. Following is silent by design, which
+            // left "I added a window on the desktop and it never showed
+            // up" with nothing to look at; the decision now lands in the
+            // sync diagnostics, adopted or not.
+            val offers = if (record != null) homeOffersFrom(record, known) else emptyList()
+            val offer = offers.firstOrNull { it.isOwnDevice }
+            if (offer == null) {
+                report("LAYOUT-FOLLOW home: no other device's arrangement in the record" +
+                    (if (offers.isNotEmpty()) " (${offers.size} row(s) from other people ignored)" else ""))
+            } else {
                 val sig = com.eumeter.app.domain.sync.LayoutFingerprint.of(offer.raw())
-                if (offer.updatedAt > ownStamp && sig != sigs.optString("home")) {
-                    adoptHome(offer)
-                    settings.setFollowedLayoutSig("home", sig)
-                    adopted++
+                when {
+                    offer.updatedAt <= ownStamp ->
+                        report("LAYOUT-FOLLOW home: ${offer.by}'s arrangement (${offer.updatedAt}) is not newer than ours ($ownStamp) — kept ours")
+                    sig == sigs.optString("home") ->
+                        report("LAYOUT-FOLLOW home: ${offer.by}'s arrangement is the one already followed — nothing to do")
+                    else -> {
+                        adoptHome(offer)
+                        settings.setFollowedLayoutSig("home", sig)
+                        adopted++
+                        report("LAYOUT-FOLLOW home: adopted ${offer.by}'s arrangement (${offer.panelCount} panels)")
+                    }
                 }
             }
         }
@@ -297,8 +335,18 @@ class RoomLayoutUseCase @Inject constructor(
                 updatedAt = MergeCore.stampOf(row),
                 by = RoomSyncSupport.writerDisplay(known, writer),
                 panelCount = row.optJSONArray("panels")?.length() ?: 0,
+                // THE MAIN FOLDER HOLDS ONLY THIS PERSON'S DEVICES
+                // (SYNC_ENGINE_SPEC.md §10) — so a `layouts` row here is
+                // an own device by construction. The registry check used
+                // to be the gate, and a device whose writer row had not
+                // reached this phone yet (or carried no userUid — the
+                // desktop writes its row only once it has a device name)
+                // was simply never followed: a window added on the desktop
+                // never appeared here (Jim, 2026-09-23). A userUid that
+                // is present and DIFFERENT still rules the row out.
                 isOwnDevice = known.optJSONObject(writer)?.optString("userUid")
-                    ?.takeIf { it.isNotBlank() } == ownUserUid,
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { it == ownUserUid } ?: true,
                 row = row,
             )
         }
@@ -315,7 +363,10 @@ class RoomLayoutUseCase @Inject constructor(
      * silently wiping room arrangements would be a data-shaped surprise from
      * something the user asked to change their home screen.
      */
-    suspend fun adoptHome(offer: Offer): Int {
+    suspend fun adoptHome(offer: Offer): Int =
+        db.withTransaction { adoptHomeNow(offer) }
+
+    private suspend fun adoptHomeNow(offer: Offer): Int {
         val row = offer.raw()
         val panelsArr = row.optJSONArray("panels") ?: return 0
         val metricsByUid = metricDao.getAllForBackup()
@@ -400,17 +451,75 @@ class RoomLayoutUseCase @Inject constructor(
     }
 
     /** The main record, wherever this device writes it. */
+    /**
+     * The main record's LAYOUT ROWS — from data.json AND from the folder's
+     * journals, newest per writer.
+     *
+     * THE JOURNALS ARE WHERE ANOTHER DEVICE'S REARRANGEMENT ACTUALLY
+     * ARRIVES. The desktop journals its layout row on every change and its
+     * quick pass carries journals only; data.json follows on a full walk,
+     * hours later — and this device's own backup rewrites data.json with
+     * only ITS row meanwhile. Reading data.json alone meant a window added
+     * or a note moved to home on the desktop did not appear here until
+     * some later walk, if at all (Jim, 2026-09-22). Rooms: the same,
+     * from each room folder's own journals ([readRoomRecord]).
+     */
     private suspend fun readMainRecord(): JSONObject? {
         val folder = settings.storageFolderUri.first() ?: return null
         val dir = runCatching { DocumentFile.fromTreeUri(context, Uri.parse(folder)) }
             .getOrNull() ?: return null
-        val file = dir.listFiles().firstOrNull { !it.isDirectory && it.name == "data.json" }
-            ?: return null
-        return runCatching {
-            context.contentResolver.openInputStream(file.uri)
-                ?.use { it.readBytes().toString(Charsets.UTF_8) }
-                ?.let { JSONObject(it) }
-        }.getOrNull()
+        val files = dir.listFiles()
+        val file = files.firstOrNull { !it.isDirectory && it.name == "data.json" }
+        val record = file?.let { f ->
+            runCatching {
+                context.contentResolver.openInputStream(f.uri)
+                    ?.use { it.readBytes().toString(Charsets.UTF_8) }
+                    ?.let { JSONObject(it) }
+            }.getOrNull()
+        }
+        val journalRows = journalRows(dir, "layouts")
+        if (record == null && journalRows.isEmpty()) return null
+        return JSONObject().put(
+            "layouts",
+            mergedLayoutRows(record?.optJSONArray("layouts"), journalRows) { it.optString("writerId") },
+        )
+    }
+
+    /** Every row of [table] in the `journal/<writer>.jsonl` files under [dir]. */
+    private fun journalRows(dir: DocumentFile, table: String): List<JSONObject> {
+        val journalDir = runCatching { dir.listFiles() }.getOrDefault(emptyArray())
+            .firstOrNull { it.isDirectory && it.name == com.eumeter.app.domain.sync.Journal.DIR_NAME }
+            ?: return emptyList()
+        val out = mutableListOf<JSONObject>()
+        for (f in runCatching { journalDir.listFiles() }.getOrDefault(emptyArray())) {
+            if (f.isDirectory || f.name?.endsWith(".jsonl") != true) continue
+            val text = runCatching {
+                context.contentResolver.openInputStream(f.uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
+            }.getOrNull() ?: continue
+            runCatching { com.eumeter.app.domain.sync.Journal.parse(text) }.getOrDefault(emptyList())
+                .forEach { (tbl, row) -> if (tbl == table) out += row }
+        }
+        return out
+    }
+
+    /** [recordRows] and [journal] folded together: one row per [key], the
+     *  newest by stamp (a live row only — a tombstoned row drops its key). */
+    private fun mergedLayoutRows(
+        recordRows: org.json.JSONArray?,
+        journal: List<JSONObject>,
+        key: (JSONObject) -> String,
+    ): org.json.JSONArray {
+        val best = LinkedHashMap<String, JSONObject>()
+        fun offer(row: JSONObject) {
+            val k = key(row).takeIf { it.isNotBlank() } ?: return
+            val cur = best[k]
+            if (cur == null || MergeCore.stampOf(row) > MergeCore.stampOf(cur)) best[k] = row
+        }
+        recordRows?.let { arr -> for (i in 0 until arr.length()) arr.optJSONObject(i)?.let(::offer) }
+        journal.forEach(::offer)
+        val out = org.json.JSONArray()
+        best.values.filter { it.isNull("deletedAt") || !it.has("deletedAt") }.forEach { out.put(it) }
+        return out
     }
 
     /** A door in someone else's layout names its room by uid; point it at
@@ -451,12 +560,24 @@ class RoomLayoutUseCase @Inject constructor(
         val dir = linked ?: inRecordRoomDir(roomUid) ?: return null
         val file = dir.listFiles().firstOrNull { !it.isDirectory && it.name == "data.json" }
             ?: return null
-        return runCatching {
+        val record = runCatching {
             context.contentResolver.openInputStream(file.uri)
                 ?.use { it.readBytes().toString(Charsets.UTF_8) }
                 ?.let { JSONObject(it) }
                 ?.takeIf { it.optString("kind") == "eumeter-room-data" }
-        }.getOrNull()
+        }.getOrNull() ?: return null
+        // The room's journals carry the other participants' newest
+        // arrangements before its data.json does — see readMainRecord.
+        val journalRows = journalRows(dir, "roomLayouts")
+        if (journalRows.isNotEmpty()) {
+            record.put(
+                "roomLayouts",
+                mergedLayoutRows(record.optJSONArray("roomLayouts"), journalRows) {
+                    it.optString("writerId") + ":" + it.optString("roomUid")
+                },
+            )
+        }
+        return record
     }
 
     /** `rooms/<a>/rooms/<b>/…` under the record folder, READ-ONLY — never

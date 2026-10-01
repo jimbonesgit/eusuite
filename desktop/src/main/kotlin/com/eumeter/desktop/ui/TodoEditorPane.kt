@@ -31,6 +31,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import com.eumeter.ui.note.LabelTooltip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -230,7 +231,8 @@ internal fun TodoEditorPane(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).padding(end = 8.dp),
             )
-            IconButton(enabled = canUndo, onClick = { commitEdit(); undo() }) {
+            LabelTooltip("Undo") {
+IconButton(enabled = canUndo, onClick = { commitEdit(); undo() }) {
                 Icon(
                     Icons.AutoMirrored.Outlined.Undo,
                     contentDescription = "Undo",
@@ -238,13 +240,16 @@ internal fun TodoEditorPane(
                         .copy(alpha = if (canUndo) 1f else 0.35f),
                 )
             }
-            IconButton(onClick = { showHistory = true }) {
+}
+            LabelTooltip("History") {
+IconButton(onClick = { showHistory = true }) {
                 Icon(
                     Icons.Outlined.History,
                     contentDescription = "History",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+}
         }
 
         OutlinedTextField(
@@ -253,9 +258,11 @@ internal fun TodoEditorPane(
             placeholder = { Text("Add a task — start with # for a heading") },
             singleLine = true,
             trailingIcon = {
-                IconButton(onClick = { addTask(newTask); newTask = "" }) {
+                LabelTooltip("Add task") {
+IconButton(onClick = { addTask(newTask); newTask = "" }) {
                     Icon(Icons.Outlined.Add, contentDescription = "Add task")
                 }
+}
             },
             modifier = Modifier.fillMaxWidth().onCommitKey { addTask(newTask); newTask = "" },
         )

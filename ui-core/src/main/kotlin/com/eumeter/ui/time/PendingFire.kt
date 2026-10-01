@@ -18,6 +18,15 @@ data class PendingFire(
     val firedAt: Long,
     val timeLabel: String,
     val snoozeTimes: List<Long> = emptyList(),
+    /** When a snoozed ring comes back; null = not snoozed. */
+    val snoozedUntil: Long? = null,
 ) {
     val snoozeCount: Int get() = snoozeTimes.size
 }
+
+/**
+ * When this ring comes back, while it is snoozed; null while it is ringing.
+ * A snooze whose time has passed is a ring again — the face never waits for
+ * the engine to say so.
+ */
+fun PendingFire.snoozeEndsAt(now: Long): Long? = snoozedUntil?.takeIf { it > now }

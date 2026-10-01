@@ -2,6 +2,7 @@ package com.eumeter.ui.note
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.ParagraphStyle
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.buildAnnotatedString
@@ -13,6 +14,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.sp
 
@@ -179,6 +181,33 @@ fun foldsToOpen(text: String, selection: IntRange, folded: Set<String>): Set<Str
     return opened
 }
 
+/**
+ * Where to LAND a caret on open without disturbing the folds. A caret is
+ * restored (or defaulted to the end) before anyone has typed, and the
+ * auto-open rule above would take that landing for a reach into the fold
+ * and unroll it — a collapsed outline reopened unrolled, every time, with
+ * nobody having touched it (Jim, 2026-09-23). A caret that would land
+ * inside a folded range lands at the end of the fold's own line instead,
+ * exactly where [toggleFold] leaves it; any other caret is returned as is.
+ */
+fun caretClearOfFolds(text: String, caret: Int, folded: Set<String>): Int {
+    if (folded.isEmpty()) return caret
+    val lines = text.split("\n")
+    var start = 0
+    for ((i, line) in lines.withIndex()) {
+        val end = start + line.length
+        if (foldKeyOf(i, line) in folded) {
+            foldableRangeOf(lines, i)?.let { owned ->
+                var e = end
+                for (j in owned) e += 1 + lines[j].length
+                if (caret > end && caret <= e) return end
+            }
+        }
+        start = end + 1
+    }
+    return caret
+}
+
 /** A tappable link in the rendered text, in transformed offsets. */
 class LinkHit(
     val transStart: Int,
@@ -266,11 +295,16 @@ class LiveMarkdownTransformation(
     private val caretRange: IntRange? = null,
     /** Collapsed lines — see [renderLiveMarkdown]'s foldedKeys. */
     private val foldedKeys: Set<String> = emptySet(),
+    /** The fold arrow under the pointer (desktop hover) — drawn in the accent. */
+    private val hoveredFoldKey: String? = null,
+    /** Width in sp of a rendered line prefix — see [renderLiveMarkdown]. */
+    private val prefixWidthSp: ((AnnotatedString) -> Float)? = null,
     private val onRendered: (RenderedMarkdown) -> Unit,
 ) : VisualTransformation {
     override fun filter(text: AnnotatedString): TransformedText {
         val rendered = renderLiveMarkdown(
             text.text, accent, onSurface, codeBackground, revealRange, caretRange, foldedKeys,
+            hoveredFoldKey = hoveredFoldKey, prefixWidthSp = prefixWidthSp,
         )
         onRendered(rendered)
         return TransformedText(rendered.text, rendered.mapping)
@@ -293,12 +327,18 @@ private class LiveRenderBuilder(val source: String) {
     class Op(val origStart: Int, val origLen: Int, val newLen: Int, val transStart: Int)
     class Style(val style: SpanStyle, val start: Int, val end: Int)
 
+    /** A line laid out as its own paragraph so its wrapped lines can hang
+     *  under its prose: transformed range, and where its prose begins in
+     *  ORIGINAL offsets (resolved through the mapping once it exists). */
+    class Para(val start: Int, val end: Int, val origProseStart: Int)
+
     val sb = StringBuilder()
     val ops = mutableListOf<Op>()
     val styles = mutableListOf<Style>()
     val checkboxes = mutableListOf<CheckboxHit>()
     val links = mutableListOf<LinkHit>()
     val folds = mutableListOf<FoldHit>()
+    val paras = mutableListOf<Para>()
 
     fun emit(from: Int, to: Int) {
         sb.append(source, from, to)
@@ -409,6 +449,23 @@ fun renderLiveMarkdown(
     /** Keys of the lines the reader has collapsed (see [foldKeyOf]). The
      *  lines they own are hidden; the document itself is untouched. */
     foldedKeys: Set<String> = emptySet(),
+    /** The fold whose arrow the pointer is over: drawn in the accent so the
+     *  control reads as one before it is clicked. */
+    hoveredFoldKey: String? = null,
+    /**
+     * HANGING INDENTS. Measures a rendered line prefix (arrow, indent,
+     * bullet or checkbox — as styled) and returns its width in sp. When
+     * given, every list line, quote and indented line is laid out as its
+     * own paragraph whose wrapped lines start under the prose, not under
+     * the bullet — the way every outliner and Obsidian wrap a list item.
+     *
+     * Paragraph boundaries cost a rendered line break of their own, and a
+     * newline character at one shows up as an EXTRA blank line (on Skia and
+     * on Android alike), so the newline beside a hanging line is rendered as
+     * a zero-width space instead: same length, one-to-one offsets, no gap.
+     * Null keeps the single-paragraph rendering (plain newlines, no indent).
+     */
+    prefixWidthSp: ((AnnotatedString) -> Float)? = null,
 ): RenderedMarkdown {
     val b = LiveRenderBuilder(source)
     val subtle = onSurface.copy(alpha = 0.35f)
@@ -448,8 +505,31 @@ fun renderLiveMarkdown(
             }
         }
     }
+    // WHICH LINES HANG (see prefixWidthSp): anything with a prefix its
+    // continuation should line up under. Blank lines never do.
+    val hangs = BooleanArray(lines.size)
+    if (prefixWidthSp != null) {
+        for ((i, line) in lines.withIndex()) {
+            if (i in hidden || line.isBlank()) continue
+            hangs[i] = i in foldableAt || line.startsWith(" ") ||
+                TASK_LINE.matches(line) || BULLET_LINE.matches(line) ||
+                NUMBERED_LINE.matches(line) || QUOTE_LINE.matches(line)
+        }
+    }
+    // The next line that is actually rendered after each one — a fold can
+    // hide the lines in between, and the newline treatment below depends on
+    // the neighbour that is SHOWN, not the one in the source.
+    val nextVisible = IntArray(lines.size) { -1 }
+    run {
+        var nv = -1
+        for (i in lines.indices.reversed()) {
+            nextVisible[i] = nv
+            if (i !in hidden) nv = i
+        }
+    }
     for ((index, line) in lines.withIndex()) {
         val lineEnd = lineStart + line.length
+        val paraStart = b.sb.length
         if (index in hidden) {
             // FOLDED AWAY. The characters must still exist in the document —
             // this is a view, not an edit — so they are replaced with
@@ -497,7 +577,7 @@ fun renderLiveMarkdown(
             val folded = index in foldedAt
             val at = b.sb.length
             b.replace(lineStart, lineStart, if (folded) "\u25B8 " else "\u25BE ")
-            b.style(SpanStyle(color = subtle), at, b.sb.length)
+            b.style(SpanStyle(color = if (key == hoveredFoldKey) accent else subtle), at, b.sb.length)
             b.folds += FoldHit(
                 at, b.sb.length, key, folded,
                 origLineStart = lineStart,
@@ -520,17 +600,39 @@ fun renderLiveMarkdown(
             )
         }
 
-        if (index < lines.lastIndex) b.emit(lineEnd, lineEnd + 1) // the newline itself
+        if (index < lines.lastIndex) {
+            // The newline itself — or, beside a hanging line, the zero-width
+            // stand-in that lets the paragraph break carry the line break.
+            val nv = nextVisible[index]
+            if (hangs[index] || (nv >= 0 && hangs[nv])) b.replace(lineEnd, lineEnd + 1, "\u200B")
+            else b.emit(lineEnd, lineEnd + 1)
+        }
+        if (hangs[index]) {
+            val indentLen = line.indexOfFirst { it != ' ' }.coerceAtLeast(0)
+            b.paras += LiveRenderBuilder.Para(
+                paraStart, b.sb.length, lineStart + (markerEndOf(line) ?: indentLen),
+            )
+        }
         lineStart = lineEnd + 1
     }
 
+    val mapping = OpsOffsetMapping(b.ops, source.length, b.sb.length)
     val annotated = buildAnnotatedString {
         append(b.sb.toString())
         b.styles.forEach { addStyle(it.style, it.start, it.end) }
     }
+    val withParas = if (prefixWidthSp == null || b.paras.isEmpty()) annotated else buildAnnotatedString {
+        append(annotated)
+        for (p in b.paras) {
+            if (p.end <= p.start) continue
+            val proseT = mapping.originalToTransformed(p.origProseStart).coerceIn(p.start, p.end)
+            val rest = if (proseT > p.start) prefixWidthSp(annotated.subSequence(p.start, proseT)) else 0f
+            addStyle(ParagraphStyle(textIndent = TextIndent(0.sp, rest.sp)), p.start, p.end)
+        }
+    }
     return RenderedMarkdown(
-        text       = annotated,
-        mapping    = OpsOffsetMapping(b.ops, source.length, b.sb.length),
+        text       = withParas,
+        mapping    = mapping,
         checkboxes = b.checkboxes,
         links      = b.links,
         folds      = b.folds,

@@ -250,7 +250,7 @@ fun MultipleChoicePanelContent(
             // the value's own background covers it naturally.
             Box(
                 modifier         = Modifier.fillMaxSize().padding(horizontal = 8.dp),
-                contentAlignment = Alignment.BottomStart,
+                contentAlignment = Alignment.TopStart,
             ) {
                 Text(
                     text     = metric.label(),
@@ -258,7 +258,7 @@ fun MultipleChoicePanelContent(
                     color    = contentColor.copy(alpha = 0.7f),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(bottom = 12.dp),
+                    modifier = Modifier.padding(top = 10.dp),
                 )
             }
             // Value — shifted down from center toward original position; overlays name on small panels

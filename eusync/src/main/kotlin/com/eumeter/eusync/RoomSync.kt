@@ -170,21 +170,21 @@ class RoomSync(
             // 2 quick notes" costs one read of files we just wrote. Reported
             // by the SAME shared code the desktop uses, so the two devices
             // describe a sync identically.
-            val digest = runCatching {
+            // Only journals are described, so a run that moved none needs
+            // no digest — and no read of the 14 MB record for names.
+            val moved = result.pulledPaths + result.pushedPaths
+            val digest = if (moved.none { it.endsWith(".jsonl") }) null else runCatching {
                 val dir = DocumentFile.fromTreeUri(
                     context, android.net.Uri.parse(room.localDirUri),
                 ) ?: return@runCatching null
                 val tree = SafTree(context, dir)
                 com.eumeter.eusync.core.JournalDigest.ofBytes(
-                    paths = result.pulledPaths + result.pushedPaths,
+                    paths = moved,
                     read = { rel -> tree.read(rel) },
                     offsets = lastPreSizes.orEmpty(),
-                    metricNames = tree.read("data.json")
-                        ?.let {
-                            com.eumeter.eusync.core.JournalDigest
-                                .metricNamesFrom(String(it, Charsets.UTF_8))
-                        }
-                        ?: emptyMap(),
+                    // STREAMED: only the metrics array is read, never the
+                    // whole record held (it was parsed whole after every run).
+                    metricNames = tree.open("data.json")?.use { streamMetricNames(it) } ?: emptyMap(),
                 )
             }.getOrNull()
             store.addSyncEvent(
@@ -839,6 +839,11 @@ internal class SafTree(
         return out
     }
 
+    /** A file's stream, for readers that must not hold it whole. */
+    fun open(relpath: String): java.io.InputStream? = fileFor(relpath)?.let { f ->
+        runCatching { context.contentResolver.openInputStream(f.uri) }.getOrNull()
+    }
+
     override fun read(relpath: String): ByteArray? = fileFor(relpath)?.let { f ->
         runCatching {
             context.contentResolver.openInputStream(f.uri)?.use { it.readBytes() }
@@ -947,3 +952,41 @@ class RevokedException(val byName: String) : IllegalStateException(
     if (byName.isBlank()) "This device has been removed from this record."
     else "This device was removed from this record by $byName.",
 )
+
+
+/** uid → label from a record's `metrics` array, streamed: everything else in
+ *  the file is skipped unread. Same precedence as JournalDigest (config's
+ *  displayName, else name). */
+internal fun streamMetricNames(input: java.io.InputStream): Map<String, String> = runCatching {
+    val out = HashMap<String, String>()
+    android.util.JsonReader(input.bufferedReader(Charsets.UTF_8)).use { r ->
+        r.beginObject()
+        while (r.hasNext()) {
+            if (r.nextName() != "metrics" || r.peek() != android.util.JsonToken.BEGIN_ARRAY) {
+                r.skipValue(); continue
+            }
+            r.beginArray()
+            while (r.hasNext()) {
+                if (r.peek() != android.util.JsonToken.BEGIN_OBJECT) { r.skipValue(); continue }
+                var uid: String? = null; var name: String? = null; var config: String? = null
+                r.beginObject()
+                while (r.hasNext()) {
+                    val k = r.nextName()
+                    if ((k == "uid" || k == "name" || k == "config") && r.peek() == android.util.JsonToken.STRING) {
+                        val v = r.nextString()
+                        when (k) { "uid" -> uid = v; "name" -> name = v; else -> config = v }
+                    } else r.skipValue()
+                }
+                r.endObject()
+                val display = config?.let {
+                    runCatching { org.json.JSONObject(it).optString("displayName") }.getOrNull()
+                }?.takeIf { it.isNotBlank() }
+                val label = display ?: name?.takeIf { it.isNotBlank() }
+                if (!uid.isNullOrBlank() && label != null) out[uid!!] = label
+            }
+            r.endArray()
+            break
+        }
+    }
+    out
+}.getOrDefault(emptyMap())

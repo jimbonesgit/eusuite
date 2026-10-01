@@ -42,6 +42,7 @@ class ReminderEngine @Inject constructor(
     private val metricRepository: MetricRepository,
     private val logMetricEntry: LogMetricEntryUseCase,
     private val scheduler: TimeSignalScheduler,
+    private val panelRepository: com.eumeter.app.domain.repository.PanelRepository,
 ) {
     private val mutex = Mutex()
 
@@ -162,6 +163,16 @@ class ReminderEngine @Inject constructor(
             // specs (that rewrote "3 weeks" as "21 days" and dropped keys).
             configWithReminderSchedulesDisarmed(metric.config, disarm)?.let { next ->
                 metricRepository.updateMetric(metric.copy(config = next))
+                // ONCE IT HAS PASSED, THE PANEL GOES — when asked for: a
+                // single reminder that just fired with nothing left to come
+                // is archived and taken off home (the two always agree); its
+                // firing stays in the record (James, 2026-10-01).
+                if (com.eumeter.ui.time.reminderClearsWhenPassed(next) &&
+                    com.eumeter.ui.time.reminderMode(next) == "single" &&
+                    nextReminderAt(parseReminders(next), now) == null
+                ) {
+                    clearPassedReminderPanel(metricId)
+                }
             }
         }
         // Re-arm THIS metric with a floor just past the window we handled:
@@ -179,6 +190,22 @@ class ReminderEngine @Inject constructor(
         } else {
             scheduler.cancelReminder(metricId)
             sched.edit().remove("at-$metricId").apply()
+        }
+    }
+
+    /** Archive the metric and take it off every panel — ManageViewModel's
+     *  archive, done here because the firing is where "passed" is known. */
+    private suspend fun clearPassedReminderPanel(metricId: Long) {
+        metricRepository.setArchived(metricId, true)
+        panelRepository.observePanelsWithMetrics().first().forEach { pwm ->
+            if (pwm.metrics.any { it.id == metricId }) {
+                val remaining = pwm.metrics.map { it.id }.filter { it != metricId }
+                if (remaining.isEmpty() && !com.eumeter.ui.model.DrawerPanel.isDrawer(pwm.panel.displayConfig)) {
+                    panelRepository.deletePanel(pwm.panel)
+                } else {
+                    panelRepository.updatePanelMetrics(pwm.panel.id, remaining)
+                }
+            }
         }
     }
 
@@ -205,17 +232,49 @@ class ReminderEngine @Inject constructor(
     }
 
     /**
+     * The manager's check: the [index]-th item was DONE. The completion is
+     * written as a row of the metric — a firing answered by hand (valueInt
+     * 0, the way an answered nudge carries its latency), which is what the
+     * manager's history shows as "done". The manager then takes the item
+     * out of the set through [replaceItems], exactly as ✕ does: done and
+     * deleted differ only in this row (James, 2026-10-01).
+     */
+    suspend fun markDone(metricId: Long, index: Int) = mutex.withLock {
+        val metric = metricRepository.getMetricById(metricId) ?: return@withLock
+        val text = parseReminders(metric.config).getOrNull(index)?.text ?: return@withLock
+        val at = System.currentTimeMillis()
+        val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
+        logMetricEntry(
+            metricId  = metricId,
+            valueText = text,
+            valueInt  = 0L,
+            note      = "✓ done ${fmt.format(java.util.Date(at))}",
+            resolvedSession = ResolvedSession(null),
+        )
+    }
+
+    /**
      * The manager's edits: the whole set, re-serialised through the form's
      * own serialiser (the same path the metric editor's Save takes), under
      * the engine lock so an auto-disarm can't interleave, then rescheduled
      * at once so a new reminder is live before the screen is closed.
+     *
+     * [items] is the manager's working copy and [base] what that copy
+     * started from. The copy can be older than the row — a sync landed, a
+     * one-off fired and stood down — so it is CARRIED ONTO the row as it is
+     * now (rebaseReminderItems), never written over it: writing it whole
+     * deleted whatever the row had gained since the copy was taken.
      */
     suspend fun replaceItems(
         metricId: Long,
+        base: List<com.eumeter.ui.util.ReminderEditItem>,
         items: List<com.eumeter.ui.util.ReminderEditItem>,
     ) = mutex.withLock {
         val metric = metricRepository.getMetricById(metricId) ?: return@withLock
-        val next = com.eumeter.ui.time.configWithReminders(metric.config, items)
+        val merged = com.eumeter.ui.reminder.rebaseReminderItems(
+            base, items, com.eumeter.ui.util.parseReminderEditItems(metric.config),
+        )
+        val next = com.eumeter.ui.time.configWithReminders(metric.config, merged)
         if (next == metric.config) return@withLock
         metricRepository.updateMetric(metric.copy(config = next))
         // Just this metric: the manager writes on every valid edit, and the

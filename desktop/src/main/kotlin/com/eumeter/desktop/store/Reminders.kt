@@ -30,6 +30,11 @@ import java.util.TimeZone
  */
 class ReminderTicker(private val store: DesktopStore) {
 
+    private companion object {
+        /** An alarm ring older than this at tick time is not announced. */
+        const val ALARM_STALE_MS = 10 * 60_000L
+    }
+
     private val fmt = SimpleDateFormat("HH:mm", Locale.US)
 
     /** Fires everything due in (from, to]. Returns how many items fired. */
@@ -105,8 +110,58 @@ class ReminderTicker(private val store: DesktopStore) {
                         store.editRow(T.METRICS, metric.optString("uid")) {
                             put("config", next)
                         }
+                        // ONCE IT HAS PASSED, THE PANEL GOES — when asked for:
+                        // a single reminder that just fired with nothing left
+                        // to come is archived and taken off the grid; its
+                        // firing stays in the record (Jim, 2026-10-01).
+                        if (com.eumeter.ui.time.reminderClearsWhenPassed(next) &&
+                            com.eumeter.ui.time.reminderMode(next) == "single" &&
+                            com.eumeter.ui.time.nextReminderAt(parseReminders(next), to) == null
+                        ) {
+                            Ops.removePanelsOf(store, metric.optString("uid"))
+                            Ops.setMetricArchived(store, metric, true)
+                        }
                     }
                 }
+            }
+        return fired
+    }
+
+    /**
+     * ALARMS ON THE DESKTOP ARE A NOTE, NOT A RING (Jim, 2026-09-24:
+     * "phone rings, desktop just a notif if you happen to be using it").
+     * One native notification per alarm whose ring fell in (from, to] —
+     * and NOTHING WRITTEN: the phone owns the ring entry and its response
+     * latency; a desktop row would duplicate it or record a response
+     * nobody gave. A ring more than [ALARM_STALE_MS] old is skipped, so
+     * waking a laptop never replays the morning's alarms, and several
+     * rings of one alarm inside a long window collapse to the latest.
+     * Main record only, like reminders.
+     */
+    fun tickAlarms(from: Long, to: Long): Int {
+        var fired = 0
+        store.rows(T.METRICS)
+            .filter { it.isLive && !it.optBoolean("isArchived") && it.optString("inputType") == "ALARM" }
+            .forEach { metric ->
+                val config = metric.optString("config").ifBlank { null }
+                if (!com.eumeter.ui.time.alarmsOn(config)) return@forEach
+                val latest = com.eumeter.ui.time.parseAlarmSpecs(config).mapNotNull { spec ->
+                    var cursor = from
+                    var last: Long? = null
+                    var walked = 0
+                    while (walked++ < 64) {
+                        val at = spec.nextAt(cursor) ?: break
+                        if (at > to) break
+                        last = at
+                        cursor = at
+                    }
+                    last
+                }.maxOrNull() ?: return@forEach
+                if (to - latest > ALARM_STALE_MS) return@forEach
+                val name = metric.optString("name")
+                val title = com.eumeter.ui.time.alarmMessage(config) ?: name.ifBlank { "Alarm" }
+                notify(title, "Alarm · ${fmt.format(Date(latest))}", icon = "alarm-clock")
+                fired++
             }
         return fired
     }
@@ -114,11 +169,11 @@ class ReminderTicker(private val store: DesktopStore) {
     /** The system's own notification — native chrome, native sound rules.
      *  Quietly a no-op where notify-send isn't installed; the entry is
      *  recorded either way, and the phone notified regardless. */
-    private fun notify(title: String, body: String) {
+    private fun notify(title: String, body: String, icon: String = "appointment-soon") {
         runCatching {
             ProcessBuilder(
                 "notify-send", "--app-name=eumeter",
-                "--icon=appointment-soon", title, body,
+                "--icon=$icon", title, body,
             )
                 .redirectOutput(ProcessBuilder.Redirect.DISCARD)
                 .redirectError(ProcessBuilder.Redirect.DISCARD)

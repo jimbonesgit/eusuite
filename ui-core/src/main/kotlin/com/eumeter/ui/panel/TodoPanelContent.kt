@@ -116,11 +116,21 @@ fun TodoPanelContent(
                 ): Offset = available
             }
         }
-        Box(Modifier.fillMaxSize().nestedScroll(noScrollPropagation)) {
+        // ONLY A TILE WITH MORE THAN IT SHOWS KEEPS THE SWIPE (Jim,
+        // 2026-09-24). A note whose text fits — or that shows no preview —
+        // took every swipe that landed on it and did nothing with it, so the
+        // page would not scroll or turn there while every other panel let it.
+        // maxValue is known after the first layout; until then (and whenever
+        // it is 0) the swipe goes straight through to the page.
+        val overflows = scrollState.maxValue > 0
+        Box(
+            Modifier.fillMaxSize()
+                .then(if (overflows) Modifier.nestedScroll(noScrollPropagation) else Modifier),
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .verticalScroll(scrollState)
+                    .verticalScroll(scrollState, enabled = overflows)
                     .padding(horizontal = 10.dp, vertical = 8.dp),
             ) {
                 Text(

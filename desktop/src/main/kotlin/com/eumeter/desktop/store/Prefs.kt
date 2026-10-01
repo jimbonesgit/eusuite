@@ -12,7 +12,12 @@ import java.util.UUID
  */
 object Prefs {
 
-    private val dir = File(System.getProperty("user.home"), ".config/eumeter")
+    // `eumeter.prefsDir` is a TEST hook (desktop/build.gradle.kts sets it for
+    // the test task): the UI harnesses drive the real editor, which remembers
+    // carets and folds through here, and a test run must never write into
+    // this machine's live preferences. Unset in every real launch.
+    private val dir = System.getProperty("eumeter.prefsDir")?.takeIf { it.isNotBlank() }?.let(::File)
+        ?: File(System.getProperty("user.home"), ".config/eumeter")
     private val file = File(dir, "desktop.properties")
 
     /**
@@ -303,6 +308,16 @@ object Prefs {
         store(p)
     }
 
+    /** The one-time pull-up of panels a cross-surface displacement stranded far down a cabinet, per record. */
+    fun cabinetGapsClosed(recordKey: String): Boolean =
+        load().getProperty("cabinetGapsClosed.$recordKey") == "true"
+
+    fun markCabinetGapsClosed(recordKey: String) {
+        val p = load()
+        p.setProperty("cabinetGapsClosed.$recordKey", "true")
+        store(p)
+    }
+
     /** Where a loose note starts in the general record: a FilingKeys key ("unsorted" default). */
     fun newNotesGoTo(): String =
         load().getProperty("newNotesGoTo")?.takeIf { it.isNotBlank() } ?: com.eumeter.ui.cabinet.FilingKeys.UNSORTED
@@ -331,6 +346,27 @@ object Prefs {
         store(p)
         com.eumeter.desktop.ui.ThemeAccent.hex = hex?.takeIf { it.isNotBlank() }
     }
+
+    /** Body text size of the standing-note editor, in sp. 15 by default —
+     *  a notch under Material's 16, which read slightly large on a monitor. */
+    fun noteTextSize(): Int = load().getProperty("noteTextSize")?.toIntOrNull()?.coerceIn(12, 22) ?: 15
+    fun setNoteTextSize(sp: Int) {
+        val p = load()
+        p.setProperty("noteTextSize", sp.coerceIn(12, 22).toString())
+        store(p)
+    }
+
+    /** The home page's width on the desktop, in dp. Set by dragging a page
+     *  gutter (HomeGutters.kt). 520 by default: eight columns of 58dp cells,
+     *  a phone and a third — panels read as panels, not slabs. */
+    fun homePageWidth(): Int = load().getProperty("homePageWidth")?.toIntOrNull()?.coerceIn(HOME_PAGE_MIN, HOME_PAGE_MAX) ?: 520
+    fun setHomePageWidth(dp: Int) {
+        val p = load()
+        p.setProperty("homePageWidth", dp.coerceIn(HOME_PAGE_MIN, HOME_PAGE_MAX).toString())
+        store(p)
+    }
+    const val HOME_PAGE_MIN = 360
+    const val HOME_PAGE_MAX = 1000
 
     fun saveReturnsBack(): Boolean = load().getProperty("saveReturnsBack") == "true"
     fun setSaveReturnsBack(on: Boolean) {
@@ -440,6 +476,15 @@ object Prefs {
     // machine's alone — when YOU opened a note is not a fact about it.
 
     fun cabinetListView(): Boolean = load().getProperty("cabinetListView") == "true"
+
+    /** Home shown as a cabinet's list (FILING_CABINET_SPEC.md §17.6) — behind the gear. */
+    fun homeListView(): Boolean = load().getProperty("homeListView") == "true"
+
+    fun setHomeListView(on: Boolean) {
+        val p = load()
+        p.setProperty("homeListView", on.toString())
+        store(p)
+    }
 
     fun setCabinetListView(on: Boolean) {
         val p = load()

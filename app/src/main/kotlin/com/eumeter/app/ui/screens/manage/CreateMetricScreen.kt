@@ -204,7 +204,11 @@ fun CreateMetricScreen(
 
             Spacer(Modifier.height(12.dp))
 
-            if (state.inputType != Metric.InputType.SPACER) {
+            // An alarm's name is optional and lives behind its "More" —
+            // "just an uncategorised alarm is fine as its own thing" (Jim).
+            if (state.inputType != Metric.InputType.SPACER && state.inputType != Metric.InputType.ALARM &&
+                !state.isSingleReminder
+            ) {
                 OutlinedTextField(
                     value         = state.name,
                     onValueChange = { viewModel.update { copy(name = it) } },

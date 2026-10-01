@@ -1,7 +1,10 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 package com.eumeter.desktop.ui
 
 import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +28,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.DataObject
 import androidx.compose.material.icons.outlined.Add
@@ -59,10 +63,15 @@ import androidx.compose.ui.zIndex
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.foundation.relocation.bringIntoViewResponder
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
@@ -108,6 +117,11 @@ import org.json.JSONObject
  *  is what separated this editor's feel from every desktop editor Jim
  *  compared it against; the type itself was already right. */
 private val EDITOR_MEASURE = 720.dp
+// The editor's icon buttons: Material's 48/24 is a thumb target. A mouse
+// needs none, and at that size the two rows around the writing were the
+// biggest things on the page (Jim: "the icons can be a tiny bit smaller").
+private val HEADER_BUTTON = 36.dp
+private val HEADER_ICON = 20.dp
 
 /** How long typing must pause before an autosave lands. Short enough that
  *  losing the tail is losing a sentence at worst, long enough that a version
@@ -204,6 +218,10 @@ fun StandingNotesScreen(
     var listCollapsed by androidx.compose.runtime.saveable.rememberSaveable {
         mutableStateOf(false)
     }
+    // Bumped whenever the list is shown or hidden: the chevron takes the
+    // keyboard focus (it is a button), and the editor must have it back
+    // without the caret, the selection or the scroll moving (Jim).
+    var focusTick by remember { mutableStateOf(0) }
     // Freely draggable AND remembered: how wide you like the list — full
     // titles, or a sliver and more page — is a lasting preference, not a
     // per-visit fidget.
@@ -250,27 +268,48 @@ fun StandingNotesScreen(
     }
     // A tab that says "Standing notes" tells you nothing when three of them
     // are open; the note's own name is the only useful thing it could say.
+    // NOT WHILE AN ASKED-FOR NOTE IS STILL PENDING. On a tab's first
+    // composition the selection is empty and `selected` falls back to the
+    // first note of the drawer; these effects reported THAT note (and its
+    // name) as the tab's, and the host saved it, before the effect above
+    // had applied initialUid. The right note followed a frame later — but
+    // an exit in between kept the wrong one.
     val openLabel = selected?.metricLabel()
-    androidx.compose.runtime.LaunchedEffect(openLabel) { onOpenNoteChanged(openLabel) }
-    androidx.compose.runtime.LaunchedEffect(selected?.rowUid) { onOpenNoteUidChanged(selected?.rowUid) }
-    androidx.compose.runtime.DisposableEffect(Unit) {
-        onDispose { onOpenNoteChanged(null); onOpenNoteUidChanged(null) }
+    androidx.compose.runtime.LaunchedEffect(openLabel, initialUid) {
+        if (initialUid == null) onOpenNoteChanged(openLabel)
     }
+    androidx.compose.runtime.LaunchedEffect(selected?.rowUid, initialUid) {
+        if (initialUid == null) onOpenNoteUidChanged(selected?.rowUid)
+    }
+    // NO CLEAR ON DISPOSE. This screen is torn down on every workspace
+    // switch too, and clearing here erased the name of the tab just LEFT —
+    // it fell back to "Standing notes" (Jim, 2026-09-24). The scaffold
+    // ties each title to the screen that set it, so a workspace that moves
+    // on to the Log is "Log" again without this.
 
     Row(Modifier.fillMaxSize()) {
         if (listCollapsed) {
             // A thin edge to bring it back — never a vanished control.
-            Column(Modifier.fillMaxHeight().padding(4.dp)) {
-                IconButton(
-                    onClick = { listCollapsed = false },
-                    modifier = Modifier.handCursor(),
+            // THIN: a stock 48dp IconButton plus padding made this a 56dp
+            // column of nothing down the whole window (Jim: "a big thick
+            // column of black on the left"). 28dp — the chevron and no more.
+            // On the page's own colour: with the list away, the page runs
+            // to the window's edge and the chevron sits on it — a strip of
+            // ground here read as a black bar down the side (Jim).
+            Column(Modifier.fillMaxHeight().width(28.dp).background(com.eumeter.ui.theme.notePaperColor())) {
+                LabelTooltip("Show the list of notes") {
+IconButton(
+                    onClick = { listCollapsed = false; focusTick++ },
+                    modifier = Modifier.size(28.dp).handCursor(),
                 ) {
                     Icon(
                         Icons.Outlined.ChevronRight,
                         contentDescription = "Show the list of notes",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
                     )
                 }
+}
             }
         } else {
         Column(Modifier.width(listWidth).fillMaxHeight().padding(12.dp)) {
@@ -279,8 +318,9 @@ fun StandingNotesScreen(
                     color = MaterialTheme.colorScheme.primary,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f))
-                IconButton(
-                    onClick = { listCollapsed = true },
+                LabelTooltip("Hide the list") {
+IconButton(
+                    onClick = { listCollapsed = true; focusTick++ },
                     modifier = Modifier.handCursor(),
                 ) {
                     Icon(
@@ -289,6 +329,7 @@ fun StandingNotesScreen(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+}
             }
             Spacer(Modifier.height(8.dp))
             // WHERE YOU ARE, and the way up. Only inside a drawer — on the
@@ -305,7 +346,7 @@ fun StandingNotesScreen(
                 ) {
                     Icon(
                         Icons.Outlined.ChevronLeft,
-                        contentDescription = "Up one drawer",
+                        contentDescription = "Up one cabinet",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
@@ -384,10 +425,23 @@ fun StandingNotesScreen(
         }
         // The divider is also the DRAG HANDLE: grab the seam and set the
         // list's width, the way every split view works.
+        // THE SEAM between the list and the page: the handle wears the
+        // page's colour so the page starts where the list ends, and one
+        // hairline marks the edge the way every sidebar/editor pair does —
+        // two flat tones meeting with nothing between them read as janky.
         Box(
             Modifier
                 .width(10.dp)
                 .fillMaxHeight()
+                .background(com.eumeter.ui.theme.notePaperColor())
+                .drawBehind {
+                    drawLine(
+                        color = com.eumeter.ui.theme.OutlineSubtle,
+                        start = androidx.compose.ui.geometry.Offset(0.5f, 0f),
+                        end = androidx.compose.ui.geometry.Offset(0.5f, size.height),
+                        strokeWidth = 1f,
+                    )
+                }
                 .pointerInput(Unit) {
                     detectDragGestures(
                         onDragEnd = {
@@ -434,6 +488,7 @@ fun StandingNotesScreen(
                         }
                     },
                     onDiscarded = { selectedUid = null },
+                    refocusKey = focusTick,
                 )
             }
         } }
@@ -462,6 +517,8 @@ private fun StandingEditor(
     onSavedByHand: () -> Unit = {},
     /** An untitled note was discarded from its own button: the selection must let go. */
     onDiscarded: () -> Unit = {},
+    /** Changes when the host wants the editor to take the focus back. */
+    refocusKey: Int = 0,
 ) {
     val metricId = metric.optLong("id")
     // NOTHING SAVES ITSELF UNTIL THE PERSON HAS TYPED. The autosave and the
@@ -701,7 +758,18 @@ private fun StandingEditor(
         // be newer than it and adopting would be a regression, not a follow.
         val ourSaveVisible = chainHeadUid == null ||
             versions.any { it.optString("uid") == chainHeadUid }
-        if (clean && ourSaveVisible &&
+        // UNTOUCHED MEANS FOLLOW. "Clean" compares the text with what THIS
+        // composition was seeded from — but a tab coming back restores its
+        // field from before it left while the record has moved on (a save
+        // in another tab, the phone), so the restored view differed from
+        // the seed and counted as an edit: it sat there stale, showing an
+        // old version as if it were live, and never saved or adopted
+        // (Jim: "stale as f… I just had old versions open"). Without a
+        // keystroke in this composition there is no edit to protect, so
+        // the record's newest version is adopted exactly as a clean editor
+        // adopts it. Typed text is still never touched.
+        val untouched = !userEdited && !tagsDirty
+        if ((clean || untouched) && ourSaveVisible &&
             (docNow() != current || title != headTitle || periodTags != headTags)
         ) {
             setDoc(current)
@@ -836,6 +904,12 @@ private fun StandingEditor(
     // range, that fold opens — the same thing every outliner does, and the
     // only way "collapsed" can never cost a word.
     androidx.compose.runtime.LaunchedEffect(field.selection, field.text, foldedKeys) {
+        // ONLY A LONE CARET opens a fold. Extending a selection over a
+        // collapsed list used to spring it open and the highlight leapt
+        // across everything it had hidden (Jim, 2026-09-23). A span
+        // that reaches into hidden text just covers it, as it would in
+        // any editor; the fold stays shut.
+        if (!field.selection.collapsed) return@LaunchedEffect
         val opened = com.eumeter.ui.note.foldsToOpen(
             field.text, field.selection.min..field.selection.max, foldedKeys,
         )
@@ -862,6 +936,10 @@ private fun StandingEditor(
     // the button. A save that changes nothing on screen reads as a dead
     // button, and a dead-looking save next to an editor that once ate
     // text is exactly where trust goes to die.
+    // ONLY A SAVE BY HAND flashes. The autosave fires at every pause in
+    // typing, as it should — but a "Saved ✓" lighting up on each of them
+    // made the button twitch all through a sitting (Jim: "play it cool").
+    // The button and Ctrl+S set this; the automatic saves stay silent.
     var savedFlashAt by remember(metric.rowUid) { mutableStateOf(0L) }
     // ONE writer for every way a version gets persisted — the Save button,
     // Ctrl+S, the checklist tick, save-on-leave, and each conflict
@@ -886,7 +964,6 @@ private fun StandingEditor(
         baseText = newText
         baseTitle = title
         tagsDirty = false
-        savedFlashAt = System.currentTimeMillis()
         Unit
     }
     // Read the LIVE state at call time, never a value captured at
@@ -894,6 +971,8 @@ private fun StandingEditor(
     // edit, and a captured copy would be the pre-tick text — so ticking a
     // box saved the version from BEFORE the tick.
     val doSave = { saveWith(docNow()) }
+    /** The Save button or Ctrl+S: the same save, plus the visible answer. */
+    val saveByHand = { doSave(); savedFlashAt = System.currentTimeMillis() }
     /** A conflict choice is an ANSWER — write it into the record. */
     val resolveWith = { chosen: String -> saveWith(chosen) }
 
@@ -979,7 +1058,15 @@ private fun StandingEditor(
         }
     }
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
+    // THE PAGE: a step lighter than the chrome, ink a step dimmer than the
+    // record's off-white — the Obsidian/VS Code pair (ui-core NoteColors).
+    // The list beside it keeps the record's colours, so this pane reads as
+    // the lit page inside the instrument.
+    Column(
+        Modifier.fillMaxSize()
+            .background(com.eumeter.ui.theme.notePaperColor())
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
         // ── Newer version arrived mid-edit ──────────────────────────────
         // Deliberately the SAME calm surface as the auto-merge offer
         // below, not the error colour: two devices editing is the normal
@@ -1067,6 +1154,17 @@ private fun StandingEditor(
         // phone's own wording follows. A dirty editor never auto-merges;
         // that case gets the offer banner above.
         var mergedFlash by remember(metric.rowUid) { mutableStateOf<String?>(null) }
+        // Forks put aside for this sitting (✕ on the banner). The record
+        // still holds them; the banner returns when a NEW fork arrives.
+        var dismissedForks by remember(metric.rowUid) { mutableStateOf<Set<String>>(emptySet()) }
+        // THE NOTICE TIMES ITSELF OUT — on its own effect. The merge effect
+        // used to set it and then sleep six seconds before clearing it, but
+        // the merge itself changed `dirty`, which restarted that effect
+        // (early return, no clear) — so "Merged with X's edits" stood there
+        // forever (Jim, 2026-09-23). A ✕ closes it early.
+        LaunchedEffect(mergedFlash) {
+            if (mergedFlash != null) { kotlinx.coroutines.delay(6_000); mergedFlash = null }
+        }
         LaunchedEffect(autoMerge?.second?.optString("uid"), dirty) {
             val (mergedText, fork) = autoMerge ?: return@LaunchedEffect
             if (dirty) return@LaunchedEffect
@@ -1074,8 +1172,6 @@ private fun StandingEditor(
             setDoc(mergedText)
             resolveWith(mergedText)
             mergedFlash = store.displayNameFor(fork.strOrNull("writerId"))
-            kotlinx.coroutines.delay(6_000)
-            mergedFlash = null
         }
         mergedFlash?.let { who ->
             Surface(
@@ -1083,12 +1179,18 @@ private fun StandingEditor(
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
             ) {
-                SelectionContainer {
-                    Text(
-                        "Merged with $who's edits — both versions are in history.",
-                        style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.padding(12.dp),
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 4.dp)) {
+                    SelectionContainer(Modifier.weight(1f)) {
+                        Text(
+                            "Merged with $who's edits — both versions are in history.",
+                            style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.padding(12.dp),
+                        )
+                    }
+                    IconButton(onClick = { mergedFlash = null }, modifier = Modifier.size(28.dp)) {
+                            Icon(Icons.Outlined.Close, contentDescription = "Dismiss", modifier = Modifier.size(16.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                 }
             }
         }
@@ -1102,7 +1204,7 @@ private fun StandingEditor(
         // note held hostage by questions about itself. Any single answer
         // here lists EVERY buried tip as a parent, so one click settles
         // them all; the count just says so honestly.
-        if (picking == null) buried.take(1).forEach { fork ->
+        if (picking == null) buried.filter { it.optString("uid") !in dismissedForks }.take(1).forEach { fork ->
             val forkText = fork.strOrNull("valueText") ?: ""
             val forkUid = fork.optString("uid")
             val forkBase = remember(forkUid, versions.size) { baseTextFor(forkUid) }
@@ -1123,6 +1225,16 @@ private fun StandingEditor(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
             ) {
                 Column(Modifier.padding(12.dp)) {
+                    // ✕ — put the question aside for now; the note is not
+                    // held hostage by it (Jim). It comes back with the
+                    // next fork, and the record is unchanged either way.
+                    Row(Modifier.fillMaxWidth()) {
+                        Spacer(Modifier.weight(1f))
+                        IconButton(onClick = { dismissedForks = dismissedForks + forkUid }, modifier = Modifier.size(28.dp)) {
+                            Icon(Icons.Outlined.Close, contentDescription = "Dismiss", modifier = Modifier.size(16.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                     Text(
                         buildString {
                             append("Two versions of this note. The one shown was written on ")
@@ -1232,7 +1344,7 @@ private fun StandingEditor(
                     value = renameField,
                     onValueChange = { renameField = it },
                     singleLine = true,
-                    textStyle = MaterialTheme.typography.titleLarge.copy(
+                    textStyle = MaterialTheme.typography.titleMedium.copy(
                         color = MaterialTheme.colorScheme.onSurface,
                         fontWeight = FontWeight.SemiBold,
                     ),
@@ -1247,9 +1359,13 @@ private fun StandingEditor(
                 )
                 LaunchedEffect(Unit) { renameFocus.requestFocus() }
             } else {
+                // titleMedium, not titleLarge: this is the pane's name plate,
+                // not the document's heading, and at 22sp it dwarfed the
+                // writing under it (Jim: "way too big"). The entry's own
+                // title below keeps the larger size.
                 Text(
                     metric.metricLabel(),
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1284,7 +1400,7 @@ private fun StandingEditor(
                         store, com.eumeter.desktop.store.CabinetOps.drawerUidOf(metric),
                     ),
                     blurb = "Now in ${filing.text}. Its panel moves with it; any windows stay where they are.",
-                    newDrawerHint = "name a drawer to make",
+                    newDrawerHint = "name a cabinet to make",
                     onPick = { d -> onFiled(com.eumeter.desktop.store.CabinetOps.fileAt(store, metric.rowUid, d.key)) },
                     onPickNewDrawer = { parent, name ->
                         onFiled(com.eumeter.desktop.store.CabinetOps.fileAt(store, metric.rowUid, parent.key, name))
@@ -1295,12 +1411,13 @@ private fun StandingEditor(
             // HOVER NAMES THE ICON (LabelTooltip): the phone's long-press
             // label, the same strings, so the row explains itself on both.
             LabelTooltip("File in\u2026") {
-                IconButton(onClick = { showFileIn = true }, modifier = Modifier.handCursor()) {
+                IconButton(onClick = { showFileIn = true }, modifier = Modifier.size(HEADER_BUTTON).handCursor()) {
                     Icon(
                         Icons.Outlined.FolderOpen,
                         contentDescription = "File in\u2026",
                         tint = if (filing.loose) MaterialTheme.colorScheme.tertiary
                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(HEADER_ICON),
                     )
                 }
             }
@@ -1316,11 +1433,12 @@ private fun StandingEditor(
             // Add a window: another panel onto this note, wherever you like
             // (the phone's OpenInNew in the same row).
             LabelTooltip("Add a window") {
-                IconButton(onClick = { showAddWindow = true }, modifier = Modifier.handCursor()) {
+                IconButton(onClick = { showAddWindow = true }, modifier = Modifier.size(HEADER_BUTTON).handCursor()) {
                     Icon(
                         Icons.Outlined.OpenInNew,
                         contentDescription = "Add a window",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(HEADER_ICON),
                     )
                 }
             }
@@ -1336,7 +1454,7 @@ private fun StandingEditor(
                     drawers.sortedBy { it.optString("name").lowercase() }.forEach { d ->
                         add(com.eumeter.ui.cabinet.WindowDestination(
                             "drawer:" + d.optString("uid"), d.optString("name"),
-                            if (d.strOrNull("parentUid") == null) "cabinet" else "drawer",
+                            "cabinet",
                             parentKey = d.strOrNull("parentUid")?.let { "drawer:$it" },
                         ))
                     }
@@ -1386,27 +1504,30 @@ private fun StandingEditor(
             }
             // It's all logged anyway — let the user see it from here.
             LabelTooltip("History") {
-                IconButton(onClick = { showHistory = true }) {
+                IconButton(onClick = { showHistory = true }, modifier = Modifier.size(HEADER_BUTTON).handCursor()) {
                     Icon(
                         Icons.Outlined.History,
                         contentDescription = "History",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(HEADER_ICON),
                     )
                 }
             }
             LabelTooltip("Add page") {
-                IconButton(onClick = { showAddPage = true }) {
+                IconButton(onClick = { showAddPage = true }, modifier = Modifier.size(HEADER_BUTTON).handCursor()) {
                     Icon(Icons.Outlined.Add, contentDescription = "Add page",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(HEADER_ICON))
                 }
             }
             LabelTooltip(if (showSource) "Rendered view" else "View source") {
-                IconButton(onClick = { showSource = !showSource }) {
+                IconButton(onClick = { showSource = !showSource }, modifier = Modifier.size(HEADER_BUTTON).handCursor()) {
                     Icon(
                         Icons.Outlined.DataObject,
                         contentDescription = if (showSource) "Rendered view" else "View source",
                         tint = if (showSource) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(HEADER_ICON),
                     )
                 }
             }
@@ -1417,11 +1538,12 @@ private fun StandingEditor(
             // it. Submit stays a quiet icon beside it.
             if (metric.optString("inputType") == "NOTE") {
                 LabelTooltip("Submit") {
-                    IconButton(onClick = { showSubmit = true }) {
+                    IconButton(onClick = { showSubmit = true }, modifier = Modifier.size(HEADER_BUTTON).handCursor()) {
                         Icon(
                             Icons.AutoMirrored.Outlined.Send,
                             contentDescription = "Submit",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(HEADER_ICON),
                         )
                     }
                 }
@@ -1455,18 +1577,19 @@ private fun StandingEditor(
                             Ops.deleteMetricPermanently(store, metric)
                             onDiscarded()
                         },
-                        modifier = Modifier.handCursor(),
+                        modifier = Modifier.size(HEADER_BUTTON).handCursor(),
                     ) {
                         Icon(
                             Icons.Outlined.Delete,
                             contentDescription = "Discard",
                             tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(HEADER_ICON),
                         )
                     }
                 }
             }
             LabelTooltip("Save") {
-            TextButton(enabled = canSave || savedFlash, onClick = { doSave(); onSavedByHand() }) {
+            TextButton(enabled = canSave || savedFlash, onClick = { saveByHand(); onSavedByHand() }) {
                 Text(
                     if (savedFlash) "Saved ✓" else "Save",
                     // NEVER wraps. A narrow window used to squeeze this
@@ -1613,6 +1736,9 @@ private fun StandingEditor(
             // The rendered document's offset mapping — shared by the
             // transformation (writer) and the caret-follow (reader).
             val renderedRef = remember { com.eumeter.ui.note.RenderedMarkdownRef() }
+            // A click whose layout answer is one line too far (caretOffsetForTap):
+            // (where the field will put the caret → where it belongs).
+            var pendingCaretFix by remember(metric.rowUid) { mutableStateOf<Pair<Int, Int>?>(null) }
             var layoutResult by remember {
                 mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null)
             }
@@ -1639,6 +1765,15 @@ private fun StandingEditor(
             // EVERY switch between tabs or notes (Jim). Saveable state
             // survives the switch, so the jump happens once — on opening.
             val editorFocus = editorFocusRequester
+            // FOCUS COMES BACK BY ITSELF. Not saveable, so it runs on every
+            // entry: coming back from another tab (Ctrl+Tab included) the
+            // caret was simply gone and typing went nowhere; the same after
+            // the list chevron took the focus. Focus only — the caret, the
+            // selection and the scroll stay exactly where they were.
+            androidx.compose.runtime.LaunchedEffect(refocusKey) {
+                androidx.compose.runtime.withFrameNanos { }
+                runCatching { editorFocus.requestFocus() }
+            }
             var pinned by androidx.compose.runtime.saveable.rememberSaveable(metric.rowUid, selectedPage) {
                 mutableStateOf(false)
             }
@@ -1646,7 +1781,13 @@ private fun StandingEditor(
                 if (pinned) return@LaunchedEffect
                 pinned = true
                 val remembered = com.eumeter.desktop.store.Prefs.noteCaret(metric.rowUid)
-                val caret = remembered?.first?.coerceIn(0, field.text.length) ?: field.text.length
+                // Landing is not reaching: a caret that would fall inside a
+                // fold lands on the fold's line, and the fold stays shut.
+                val caret = com.eumeter.ui.note.caretClearOfFolds(
+                    field.text,
+                    remembered?.first?.coerceIn(0, field.text.length) ?: field.text.length,
+                    foldedKeys,
+                )
                 field = field.copy(selection = androidx.compose.ui.text.TextRange(caret))
                 runCatching { editorFocus.requestFocus() }
                 if (field.text.isEmpty()) return@LaunchedEffect
@@ -1719,7 +1860,12 @@ private fun StandingEditor(
                             }
                         }
                     },
-                horizontalAlignment = Alignment.CenterHorizontally,
+                // LEFT-ALIGNED UNDER THE HEADER. Centring the writing column
+                // left a wide empty band on the left of every wide window,
+                // with the note's name up in the corner and its text starting
+                // a hand-span to the right of it (Jim: "a thick black bar
+                // of dead space"). The measure cap still bounds the line.
+                horizontalAlignment = Alignment.Start,
             ) {
                 // The entry's TITLE — the top of the document. A per-entry
                 // name (logged with every version, fresh after reset or
@@ -1744,14 +1890,21 @@ private fun StandingEditor(
                     onValueChange = { title = it; userEdited = true },
                     singleLine = true,
                     textStyle = MaterialTheme.typography.titleLarge.copy(
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = com.eumeter.ui.theme.noteInkColor(),
                         fontWeight = FontWeight.SemiBold,
+                        // Scaled with the body: the desktop body is 15sp to
+                        // the phone's 16, and the title follows it down. The
+                        // line height follows the size — titleLarge's 28sp
+                        // line made this one row the tallest thing on the
+                        // page (Jim: "fairly tall still").
+                        fontSize = 17.sp,
+                        lineHeight = 22.sp,
                     ),
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                     modifier = Modifier
                         .widthIn(max = EDITOR_MEASURE)
                         .fillMaxWidth()
-                        .padding(top = 6.dp, bottom = 4.dp),
+                        .padding(top = 2.dp, bottom = 2.dp),
                 )
                 // THE PHONE'S RENDERING, verbatim: markdown draws live, and
                 // the line the caret is on shows its raw syntax (the
@@ -1781,8 +1934,78 @@ private fun StandingEditor(
                         start..end
                     } else null
                 val caretRange: IntRange? = field.selection.let { it.min..it.max }
+                val editorTextStyle = MaterialTheme.typography.bodyLarge.copy(
+                    color = com.eumeter.ui.theme.noteInkColor(),
+                    // Settings › Notes › text size. 15sp by default: Material's
+                    // 16 read slightly large at monitor distance (Jim).
+                    fontSize = com.eumeter.desktop.store.Prefs.noteTextSize().sp,
+                    // The phone's rule, verbatim: per-line height follows
+                    // the font (headings render large in place); the fixed
+                    // paragraph lineHeight was squeezing every line — the
+                    // subtle "something is off" of this editor (Jim).
+                    lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified,
+                    // Tracking ZERO. Material's +0.5sp body tracking is a
+                    // small-screen legibility device the phone rightly
+                    // inherits; at monitor distance it spaces the words
+                    // apart and reads loose — part of the "cartoony"
+                    // impression. Desktop prose (Obsidian included)
+                    // tracks at zero.
+                    letterSpacing = 0.sp,
+                )
+                // HANGING INDENTS need the width of each line's prefix in
+                // the font actually on screen — measured once per distinct
+                // prefix (a handful per document) and cached for the style.
+                val density = androidx.compose.ui.platform.LocalDensity.current
+                val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+                val prefixCache = remember(editorTextStyle, density) {
+                    HashMap<androidx.compose.ui.text.AnnotatedString, Float>()
+                }
+                val prefixWidthSp: (androidx.compose.ui.text.AnnotatedString) -> Float =
+                    remember(prefixCache) {
+                        { prefix ->
+                            prefixCache.getOrPut(prefix) {
+                                with(density) {
+                                    measurer.measure(prefix, editorTextStyle, softWrap = false)
+                                        .size.width.toSp().value
+                                }
+                            }
+                        }
+                    }
+                // The fold arrow under the pointer, if any (its key) — and
+                // whether a link is under it.
+                var hoverFold by remember(metric.rowUid) { mutableStateOf<String?>(null) }
+                var hoverLink by remember(metric.rowUid) { mutableStateOf(false) }
+                /** The link under [pos], in the field's coordinates — the
+                 *  pointer must be ON the line's text, not out past its end. */
+                fun linkAt(pos: androidx.compose.ui.geometry.Offset): com.eumeter.ui.note.LinkHit? {
+                    val rendered = renderedRef.value ?: return null
+                    val layout = layoutResult ?: return null
+                    if (pos.y < 0f || pos.y > layout.size.height) return null
+                    val line = layout.getLineForVerticalPosition(pos.y)
+                    if (pos.x > layout.getLineRight(line) + 2f || pos.x < layout.getLineLeft(line) - 2f) return null
+                    val at = layout.getOffsetForPosition(pos)
+                    return rendered.links.firstOrNull { at >= it.transStart && at < it.transEnd }
+                }
+                val foldSlackPx = with(density) { 8.dp.toPx() }
+                /** The fold whose target (arrow, indent, bullet — everything
+                 *  left of the prose) covers [pos], in the field's coordinates. */
+                fun foldAt(pos: androidx.compose.ui.geometry.Offset): com.eumeter.ui.note.FoldHit? {
+                    val rendered = renderedRef.value ?: return null
+                    val layout = layoutResult ?: return null
+                    if (pos.y < 0f || pos.y > layout.size.height) return null
+                    val len = layout.layoutInput.text.length
+                    val line = layout.getLineForVerticalPosition(pos.y)
+                    return rendered.folds.firstOrNull { f ->
+                        f.transStart < len &&
+                            layout.getLineForOffset(f.transStart) == line &&
+                            pos.x <= layout.getHorizontalPosition(
+                                rendered.mapping.originalToTransformed(f.origProseStart).coerceIn(0, len),
+                                true,
+                            ) + foldSlackPx
+                    }
+                }
                 val transformation = remember(
-                    showSource, revealRange, caretRange, foldedKeys,
+                    showSource, revealRange, caretRange, foldedKeys, hoverFold, prefixWidthSp,
                     colors.primary, colors.onSurface, colors.surfaceVariant,
                 ) {
                     if (showSource) {
@@ -1798,6 +2021,8 @@ private fun StandingEditor(
                             // Obsidian does it.
                             caretRange = caretRange,
                             foldedKeys = foldedKeys,
+                            hoveredFoldKey = hoverFold,
+                            prefixWidthSp = prefixWidthSp,
                         ) { renderedRef.value = it }
                     }
                 }
@@ -1813,25 +2038,22 @@ private fun StandingEditor(
                         // Record the PREVIOUS state before it is replaced; the
                         // history coalesces bursts of typing into pause-sized
                         // steps itself.
-                        if (next.text != field.text) history.recordEdit(field)
-                        field = next
+                        // A KEYSTROKE, not a caret move: only a text change
+                        // arms the autosave and the leave-save. This line was
+                        // missing from v1.7 to now — the title field and the
+                        // toolbar set the flag, the body did not — so typing in
+                        // the body never saved by itself: leave the note and
+                        // the words were gone (Jim, 2026-09-22; harness:
+                        // EditorLeaveHarnessTest).
+                        if (next.text != field.text) { history.recordEdit(field); userEdited = true }
+                        val fix = pendingCaretFix
+                        pendingCaretFix = null
+                        field = if (fix != null && next.text == field.text &&
+                            next.selection.collapsed && next.selection.start == fix.first
+                        ) next.copy(selection = androidx.compose.ui.text.TextRange(fix.second)) else next
                     },
                     onTextLayout = { layoutResult = it },
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(
-                        color = MaterialTheme.colorScheme.onSurface,
-                        // The phone's rule, verbatim: per-line height follows
-                        // the font (headings render large in place); the fixed
-                        // paragraph lineHeight was squeezing every line — the
-                        // subtle "something is off" of this editor (Jim).
-                        lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified,
-                        // Tracking ZERO. Material's +0.5sp body tracking is a
-                        // small-screen legibility device the phone rightly
-                        // inherits; at monitor distance it spaces the words
-                        // apart and reads loose — part of the "cartoony"
-                        // impression. Desktop prose (Obsidian included)
-                        // tracks at zero.
-                        letterSpacing = 0.sp,
-                    ),
+                    textStyle = editorTextStyle,
                     cursorBrush = androidx.compose.ui.graphics.SolidColor(
                         MaterialTheme.colorScheme.primary,
                     ),
@@ -1839,6 +2061,31 @@ private fun StandingEditor(
                         .widthIn(max = EDITOR_MEASURE)
                         .fillMaxWidth()
                         .focusRequester(editorFocus)
+                        // THE PAGE SCROLLS ONLY WHEN THE CARET MOVES — never
+                        // because the field asked. A focused text field asks
+                        // its scrolling parent to bring its cursor into view
+                        // on every relayout and focus change, and inside this
+                        // page that request landed wrong: opening the list
+                        // (a width change) or taking focus back dropped the
+                        // caret's line to the bottom edge of the viewport
+                        // (Jim: "my view is different now"). This responder
+                        // sits between the field and the page and answers
+                        // every such request with a rect that is already on
+                        // screen, so the page stays put; the caret-follow
+                        // effect below is the one thing that moves it.
+                        .bringIntoViewResponder(
+                            remember {
+                                object : androidx.compose.foundation.relocation.BringIntoViewResponder {
+                                    override fun calculateRectForParent(localRect: androidx.compose.ui.geometry.Rect): androidx.compose.ui.geometry.Rect {
+                                        val visibleTop = editorScroll.value - fieldTopInContent
+                                        return androidx.compose.ui.geometry.Rect(
+                                            localRect.left, visibleTop + 1f, localRect.left + 1f, visibleTop + 2f,
+                                        )
+                                    }
+                                    override suspend fun bringChildIntoView(localRect: () -> androidx.compose.ui.geometry.Rect?) {}
+                                }
+                            },
+                        )
                         .onFocusChanged { editorFocused = it.isFocused }
                         .onGloballyPositioned { fieldTopInContent = it.positionInParent().y }
                         // ROOM TO BREATHE AT THE END (see below) — applied
@@ -1861,12 +2108,72 @@ private fun StandingEditor(
                                         androidx.compose.ui.input.pointer.PointerEventPass.Initial,
                                     )
                                     hoverCtrl.value = ev.keyboardModifiers.isCtrlPressed
+                                    // THE ARROW IS A BUTTON. Over a fold's
+                                    // leading edge the pointer becomes a hand
+                                    // and the arrow lights up; the field's own
+                                    // I-beam everywhere else. It read as text
+                                    // you happened to be able to click (Jim).
+                                    when (ev.type) {
+                                        androidx.compose.ui.input.pointer.PointerEventType.Exit -> {
+                                            hoverFold = null; hoverLink = false
+                                        }
+                                        androidx.compose.ui.input.pointer.PointerEventType.Move,
+                                        androidx.compose.ui.input.pointer.PointerEventType.Enter -> {
+                                            val pos = ev.changes.firstOrNull()?.position
+                                            val key = pos?.let { foldAt(it) }?.key
+                                            if (key != hoverFold) hoverFold = key
+                                            val link = key == null && pos?.let { linkAt(it) } != null
+                                            if (link != hoverLink) hoverLink = link
+                                        }
+                                        else -> {}
+                                    }
                                 }
                             }
                         }
+                        .pointerHoverIcon(
+                            if (hoverFold != null || hoverLink) androidx.compose.ui.input.pointer.PointerIcon.Hand
+                            else androidx.compose.ui.input.pointer.PointerIcon.Text,
+                            overrideDescendants = hoverFold != null || hoverLink,
+                        )
                         // Ctrl+. folds or unfolds the line the caret is on
                         // — the keyboard's route to the same thing as the
                         // arrow, for the hands that never leave it.
+                        // UP AND DOWN BY VISUAL LINE (caretMovedVertically):
+                        // the platform's own move loses its way among the
+                        // per-line paragraphs. Plain arrows only — with
+                        // Shift or Ctrl the platform still extends and jumps.
+                        .onPreviewKeyEvent { ev ->
+                            val vertical = when (ev.key) {
+                                androidx.compose.ui.input.key.Key.DirectionUp -> -1
+                                androidx.compose.ui.input.key.Key.DirectionDown -> 1
+                                else -> 0
+                            }
+                            if (vertical != 0 && ev.type == androidx.compose.ui.input.key.KeyEventType.KeyDown &&
+                                !ev.isCtrlPressed && !ev.isAltPressed && !ev.isMetaPressed
+                            ) {
+                                // SHIFT EXTENDS, by the same visual-line rule:
+                                // the anchor stays, the active end moves one
+                                // line. The platform's own extension lost its
+                                // way across blank lines and folds (Jim).
+                                val layout = layoutResult
+                                val mapping = renderedRef.value?.mapping
+                                if (layout != null && mapping != null) {
+                                    val active = field.selection.end
+                                    val t = mapping.originalToTransformed(active)
+                                    val moved = com.eumeter.ui.note.caretMovedVertically(layout, t, vertical)
+                                    if (moved != null) {
+                                        val orig = mapping.transformedToOriginal(moved).coerceIn(0, field.text.length)
+                                        field = field.copy(
+                                            selection = if (ev.isShiftPressed)
+                                                androidx.compose.ui.text.TextRange(field.selection.start, orig)
+                                            else androidx.compose.ui.text.TextRange(orig),
+                                        )
+                                        return@onPreviewKeyEvent true
+                                    }
+                                }
+                            }
+                            false
+                        }
                         .onPreviewKeyEvent { ev ->
                             if (ev.type == androidx.compose.ui.input.key.KeyEventType.KeyDown &&
                                 ev.isCtrlPressed && ev.key == androidx.compose.ui.input.key.Key.Period
@@ -1893,19 +2200,7 @@ private fun StandingEditor(
                                 val down = awaitFirstDown(
                                     pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial,
                                 )
-                                val rendered = renderedRef.value ?: return@awaitEachGesture
-                                val layout = layoutResult ?: return@awaitEachGesture
-                                val len = layout.layoutInput.text.length
-                                val line = layout.getLineForVerticalPosition(down.position.y)
-                                val fold = rendered.folds.firstOrNull { f ->
-                                    f.transStart < len &&
-                                        layout.getLineForOffset(f.transStart) == line &&
-                                        down.position.x <= layout.getHorizontalPosition(
-                                            rendered.mapping.originalToTransformed(f.origProseStart)
-                                                .coerceIn(0, len),
-                                            true,
-                                        ) + 4f
-                                } ?: return@awaitEachGesture
+                                val fold = foldAt(down.position) ?: return@awaitEachGesture
                                 down.consume()
                                 val up = waitForUpOrCancellation(
                                     androidx.compose.ui.input.pointer.PointerEventPass.Initial,
@@ -1921,13 +2216,13 @@ private fun StandingEditor(
                                 val down = awaitFirstDown(
                                     pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial,
                                 )
-                                if (!hoverCtrl.value) return@awaitEachGesture
-                                val rendered = renderedRef.value ?: return@awaitEachGesture
-                                val layout = layoutResult ?: return@awaitEachGesture
-                                val at = layout.getOffsetForPosition(down.position)
-                                val hit = rendered.links.firstOrNull {
-                                    at >= it.transStart && at <= it.transEnd
-                                } ?: return@awaitEachGesture
+                                // A LINK IS A LINK: a plain click follows it,
+                                // the way Obsidian's live preview does (Jim:
+                                // "the text colour is there but it just doesn't
+                                // do the thing"). Ctrl is no longer required;
+                                // the caret goes into a link's text from the
+                                // keyboard, or by clicking just past it.
+                                val hit = linkAt(down.position) ?: return@awaitEachGesture
                                 down.consume()
                                 val up = waitForUpOrCancellation(
                                     androidx.compose.ui.input.pointer.PointerEventPass.Initial,
@@ -1936,21 +2231,53 @@ private fun StandingEditor(
                                 openNoteLink(hit, standingAll) { uid -> onFollowNote(uid) }
                             }
                         }
+                        // THE END OF A HANGING LINE: the field is about to put
+                        // the caret one line down; note the correction and
+                        // apply it when the field reports the placement.
+                        .pointerInput(Unit) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(
+                                    requireUnconsumed = false,
+                                    pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial,
+                                )
+                                val layout = layoutResult ?: return@awaitEachGesture
+                                val mapping = renderedRef.value?.mapping ?: return@awaitEachGesture
+                                val tapped = layout.getOffsetForPosition(down.position)
+                                val wanted = com.eumeter.ui.note.caretOffsetForTap(layout, down.position)
+                                if (wanted != tapped) {
+                                    pendingCaretFix = mapping.transformedToOriginal(tapped) to
+                                        mapping.transformedToOriginal(wanted)
+                                }
+                            }
+                        }
                         // ROOM TO BREATHE AT THE END. Without trailing space the
                         // last line is pinned against the bottom edge, so writing
                         // at the end of a long note happens in the least
                         // comfortable part of the screen. The phone leaves the
                         // same gap. (The padding itself sits above, ahead of
                         // the pointer handlers.)
-                        .onCommitKey(enabled = canSave, saveStyle = true) { doSave() },
+                        .onCommitKey(enabled = canSave, saveStyle = true) { saveByHand() },
                 )
             }
             // WHAT YOU ARE TYPING IS ALWAYS ON SCREEN. The caret's line is
             // brought into view whenever it moves — typing at the fold, or
             // pressing Enter at the bottom edge, scrolls the page instead of
             // hiding the words as they are written.
-            LaunchedEffect(field.selection, layoutResult) {
+            // ONLY WHEN THE CARET MOVES. This used to be keyed on the layout
+            // too, so a relayout — the list opening, a window resize, a tab
+            // return — re-ran it with values captured at some earlier
+            // composition and yanked the page (Jim: "click the exact
+            // point I already was and it scrolls me"). Now: the first run
+            // after (re)entry arms it and leaves the page as it was; after
+            // that only a selection change counts, one frame later so the
+            // layout for that selection has landed, and everything it
+            // reads is read fresh.
+            var followArmed by remember { mutableStateOf(false) }
+            LaunchedEffect(field.selection) {
+                if (!followArmed) { followArmed = true; return@LaunchedEffect }
+                androidx.compose.runtime.withFrameNanos { }
                 val lr = layoutResult ?: return@LaunchedEffect
+                val viewportH = viewportHolder.value
                 if (viewportH <= 0) return@LaunchedEffect
                 // The layout is of the RENDERED text; the selection is an
                 // original offset. Map through the transformation, or the
@@ -1985,6 +2312,9 @@ private fun StandingEditor(
             history = history,
             onToggleTags = { showTagPicker = !showTagPicker },
             onBeforeEdit = { runCatching { editorFocusRequester.requestFocus() } },
+            // Mouse-sized, like the header row above the writing.
+            buttonSize = HEADER_BUTTON,
+            iconSize = HEADER_ICON,
         )
 
         // The review lives in the document slot (MergeReviewView), not a dialog.
@@ -2042,6 +2372,9 @@ private fun StandingEditor(
                             pages = pages + com.eumeter.ui.note.NotePage(newPageName.trim(), "")
                             selectedPage = pages.lastIndex
                             field = TextFieldValue("")
+                            // Adding a page is the person's act: the new
+                            // heading must survive leaving without a keystroke.
+                            userEdited = true
                             showAddPage = false
                         },
                     ) { Text("Add") }

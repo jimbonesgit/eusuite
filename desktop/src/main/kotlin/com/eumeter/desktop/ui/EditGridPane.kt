@@ -22,6 +22,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,8 +42,11 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import com.eumeter.desktop.store.DesktopStore
 import com.eumeter.desktop.store.PanelOps
+import com.eumeter.ui.grid.BUMP_SETTLE_MS
 import com.eumeter.ui.grid.GRID_COLUMNS
+import com.eumeter.ui.grid.GridBump
 import com.eumeter.ui.grid.GridEdit
+import com.eumeter.ui.grid.rememberBumpSlide
 import com.eumeter.ui.model.PanelWithContent
 import com.eumeter.ui.util.label
 import kotlin.math.roundToInt
@@ -53,8 +57,9 @@ import kotlin.math.roundToInt
  * The interactions are the phone's, one for one (Jim: "all the gestures
  * and interaction phone has in edit mode can't be lost … preserved across
  * devices"): drag a tile to MOVE it; drop overlapping a neighbour's edge to
- * BUMP it aside; drop dead-centre on a panel to make a COMPOUND; drop on a
- * room's DOOR to open the informed add-to-room flow; drag the corner handle
+ * BUMP it aside (it slides to where it will land while the drag is still in
+ * hand — BumpPreview); drop dead-centre on a panel to make a COMPOUND; drop
+ * on a room's DOOR to open the informed add-to-room flow; drag the corner handle
  * to RESIZE (overlapped panels are pushed to free cells); dwell at a side
  * edge mid-drag to carry the panel to the adjacent PAGE; ✕ removes; a tap
  * on dead space leaves edit mode. Every placement question is answered by
@@ -117,6 +122,15 @@ internal fun EditGridPane(
     var folderId by remember { mutableStateOf<Long?>(null) }
     var resizeCs by remember { mutableStateOf(1) }
     var resizeRs by remember { mutableStateOf(1) }
+    /** The bump a DISPLACE drop just made, held on screen until the store's
+     *  next revision brings the tile's new cell — see [BUMP_SETTLE_MS]. */
+    var settlingBump by remember { mutableStateOf<GridBump?>(null) }
+    LaunchedEffect(settlingBump) {
+        if (settlingBump != null) {
+            kotlinx.coroutines.delay(BUMP_SETTLE_MS)
+            settlingBump = null
+        }
+    }
 
     fun boxesNow(): List<GridEdit.Box> = panelsLatest.map { pwm ->
         val p = pwm.panel
@@ -135,25 +149,11 @@ internal fun EditGridPane(
         )
     }
 
+    // No banner row in the scroll flow: it pushed the whole grid down by
+    // its own height the instant edit mode opened, so a right-click
+    // "changed where the scroll level is" (Jim, 2026-09-23). The banner
+    // now floats over the viewport — see [EditGridBanner].
     Column(modifier.fillMaxWidth()) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-        ) {
-            Text(
-                "Editing — drag to move · centre-drop makes a compound · " +
-                    "drop on a door adds to that room · corner handle resizes",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            TextButton(onClick = onExit, modifier = Modifier.handCursor()) {
-                Text("Done", maxLines = 1, softWrap = false)
-            }
-        }
-
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val widthPx = with(density) { maxWidth.toPx() }
             val cellWidthPx = (widthPx - gapPx * (GRID_COLUMNS - 1)) / GRID_COLUMNS
@@ -307,6 +307,7 @@ internal fun EditGridPane(
                                         ) {
                                             moved = true
                                             dragId = p.id
+                                            settlingBump = null
                                         }
                                         val dir = when {
                                             pointerX < pageEdgePx -> -1
@@ -341,6 +342,12 @@ internal fun EditGridPane(
                                                         PanelOps.move(store, p.id, landCol, landRow)
                                                     GridEdit.GhostState.DISPLACE ->
                                                         tgt?.let {
+                                                            // The bumped tile stays where
+                                                            // the preview slid it while the
+                                                            // write comes round.
+                                                            settlingBump = PanelOps.displacementLanding(
+                                                                store, p.id, landCol, landRow, it,
+                                                            )?.let { (c, r) -> GridBump(it, c, r) }
                                                             PanelOps.moveWithDisplacement(
                                                                 store, p.id, landCol, landRow, it,
                                                             )
@@ -359,7 +366,8 @@ internal fun EditGridPane(
                                                     GridEdit.GhostState.INVALID -> Unit // snap back
                                                 }
                                             } else if (hit.metrics.size > 1 ||
-                                                hit.childPanels.isNotEmpty()
+                                                hit.childPanels.isNotEmpty() ||
+                                                com.eumeter.ui.model.DrawerPanel.isDrawer(hit.panel.displayConfig)
                                             ) {
                                                 // A TAP (no drag) on a compound
                                                 // opens its folder popup — the
@@ -378,6 +386,42 @@ internal fun EditGridPane(
                         }
                     },
             ) {
+                // Where the drag in hand would land, and as what — worked
+                // out once per pointer move, for the bump preview here and
+                // the ghost below.
+                val dragNow = dragId
+                val landing = if (dragNow == null) null else {
+                    val (gc, gr) = GridEdit.landingCell(
+                        pointerX - dragGrabX, pointerY - dragGrabY,
+                        colStride, rowStride, dragColSpan,
+                    )
+                    Triple(
+                        gc, gr,
+                        GridEdit.ghostStateFor(
+                            dragNow, gc, gr, dragColSpan, dragRowSpan, boxesNow(),
+                            pointerX, pointerY, colStride, rowStride, cellWidthPx, cellHeightPx, gapPx,
+                        ),
+                    )
+                }
+                // THE BUMP PREVIEW (Jim, 2026-09-30: "live movement options
+                // before dropping to show where things go like android home
+                // screen"). The neighbour a DISPLACE drop would bump, and the
+                // cell it would land in — the release's own two questions
+                // (displaceTargetFor, then PanelOps.displacementLanding), so
+                // the preview and the drop cannot disagree. Keyed on the
+                // landing: asked again when the cell or its state changes,
+                // not per pixel.
+                val liveBump = remember(dragNow, landing, panels) {
+                    if (dragNow == null || landing == null ||
+                        landing.third != GridEdit.GhostState.DISPLACE
+                    ) null else GridEdit.displaceTargetFor(
+                        dragNow, landing.first, landing.second, dragColSpan, dragRowSpan, boxesNow(),
+                    )?.let { tgt ->
+                        PanelOps.displacementLanding(store, dragNow, landing.first, landing.second, tgt)
+                            ?.let { (c, r) -> GridBump(tgt, c, r) }
+                    }
+                }
+
                 // ── Tiles ───────────────────────────────────────────────
                 panelsLatest.forEach { pwm ->
                     val p = pwm.panel
@@ -386,6 +430,10 @@ internal fun EditGridPane(
                     val tw = cs * cellWidthPx + (cs - 1) * gapPx
                     val th = rs * cellHeightPx + (rs - 1) * gapPx
                     val isDragging = dragId == p.id
+                    val bumpSlide = rememberBumpSlide(
+                        p.id, liveBump?.takeIf { it.id == p.id } ?: settlingBump,
+                        p.gridCol, p.gridRow, colStride, rowStride,
+                    )
                     // Bare doors get the door face; a compound that merely
                     // HOLDS a door keeps its own label.
                     val door = if (pwm.metrics.isEmpty() && pwm.childPanels.isEmpty()) {
@@ -401,7 +449,7 @@ internal fun EditGridPane(
                                 IntOffset(
                                     (p.gridCol * colStride).roundToInt(),
                                     (p.gridRow * rowStride).roundToInt(),
-                                )
+                                ) + bumpSlide()
                             }
                             .width(with(density) { tw.toDp() })
                             .height(with(density) { th.toDp() })
@@ -448,15 +496,9 @@ internal fun EditGridPane(
                 }
 
                 // ── Landing ghost ───────────────────────────────────────
-                val id = dragId
-                if (id != null) {
-                    val wx = pointerX - dragGrabX
-                    val wy = pointerY - dragGrabY
-                    val (gc, gr) = GridEdit.landingCell(wx, wy, colStride, rowStride, dragColSpan)
-                    val gs = GridEdit.ghostStateFor(
-                        id, gc, gr, dragColSpan, dragRowSpan, boxesNow(),
-                        pointerX, pointerY, colStride, rowStride, cellWidthPx, cellHeightPx, gapPx,
-                    )
+                val id = dragNow
+                if (id != null && landing != null) {
+                    val (gc, gr, gs) = landing
                     val ghostColor = when (gs) {
                         GridEdit.GhostState.VALID -> MaterialTheme.colorScheme.primary
                         GridEdit.GhostState.DISPLACE -> MaterialTheme.colorScheme.secondary
@@ -512,7 +554,7 @@ internal fun EditGridPane(
             AlertDialog(
                 onDismissRequest = { folderId = null },
                 title = {
-                    Text(labels[fpwm.panel.id].orEmpty().ifBlank { "Compound panel" })
+                    Text(labels[fpwm.panel.id].orEmpty().ifBlank { "Drawer" })
                 },
                 text = {
                     // A big compound lists many rows — they scroll, the
@@ -604,6 +646,41 @@ internal fun EditGridPane(
                     ) { Text("+ Add metric") }
                 },
             )
+        }
+    }
+}
+
+
+/**
+ * The edit-mode banner — hint + Done — as a FLOATING strip the host pins to
+ * the viewport (bottom centre), outside the scroll container, so entering
+ * and leaving edit mode never moves the grid under the pointer.
+ */
+@Composable
+internal fun EditGridBanner(onExit: () -> Unit, modifier: Modifier = Modifier) {
+    androidx.compose.material3.Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = 3.dp,
+        shadowElevation = 2.dp,
+        modifier = modifier,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(start = 12.dp, end = 4.dp),
+        ) {
+            Text(
+                "Editing — drag to move · centre-drop makes a compound · " +
+                    "drop on a door adds to that room · corner handle resizes",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            TextButton(onClick = onExit, modifier = Modifier.handCursor()) {
+                Text("Done", maxLines = 1, softWrap = false)
+            }
         }
     }
 }

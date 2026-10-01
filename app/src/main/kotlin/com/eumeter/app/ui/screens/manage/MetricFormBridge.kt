@@ -76,6 +76,7 @@ fun CreateMetricUiState.toMetricForm(
     alarmSnooze = alarmSnooze,
     reminderItems = reminderItems,
     reminderMode = reminderMode,
+    reminderClearWhenPassed = reminderClearWhenPassed,
 
     noteColourMode = noteColourMode,
     noteLengthFull = noteLengthFull,

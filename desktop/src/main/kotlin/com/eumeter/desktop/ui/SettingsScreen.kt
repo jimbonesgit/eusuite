@@ -205,7 +205,7 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
                 scope.launch {
                     syncSaid = withContext(Dispatchers.IO) {
                         runCatching { store.save() }
-                        if (EusyncCall.requestSync(thorough = false)) {
+                        if (EusyncCall.requestSync(thorough = false, force = true)) {
                             kotlinx.coroutines.delay(1500)
                             runCatching { store.load() }
                             "asked eusync for a quick sync"
@@ -235,10 +235,20 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
         // nothing because the carrier was never installed is
         // indistinguishable from one that works.
         //
-        // Recomputed on each visit rather than remembered: eusync can be
-        // started or quit while this window sits open, and a cached answer
-        // would be the stalest thing on the screen.
-        val eusyncRunning = EusyncCall.available()
+        // Recomputed while the screen is open rather than remembered once:
+        // eusync can be started or quit while this window sits open, and a
+        // cached answer would be the stalest thing on the screen. But ON
+        // IO, POLLED — available() is a socket connect (400 ms bound), and
+        // it ran inside composition, so every recomposition of Settings
+        // (each keystroke in a field on it) waited on the network stack.
+        val eusyncRunning by androidx.compose.runtime.produceState(false) {
+            while (true) {
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching { EusyncCall.available() }.getOrDefault(false)
+                }
+                kotlinx.coroutines.delay(3_000)
+            }
+        }
         Text(
             when {
                 !EusyncCall.installed() && !eusyncRunning ->
@@ -448,6 +458,13 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
                 onCheckedChange = { on -> Prefs.setLaunchEusync(on); launchEusync = on },
             )
         }
+        Spacer(Modifier.height(8.dp))
+        // WHAT IS RUNNING — so "did the new build go in?" has an answer
+        // on screen, not a guess (Jim, 2026-09-23).
+        androidx.compose.foundation.text.selection.SelectionContainer {
+            Text("eumeter desktop " + BuildStamp.text, style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         Spacer(Modifier.height(16.dp))
         Text("Appearance", style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.primary)
@@ -467,12 +484,10 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
         var followLayouts by remember { mutableStateOf(Prefs.followLayouts()) }
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Keep the home screen's layout and colours in step with my other devices", style = MaterialTheme.typography.bodyMedium)
+                Text("Sync the home layout across my devices", style = MaterialTheme.typography.bodyMedium)
                 Text(
-                    "On by default: whenever another of your devices arranges the home screen " +
-                        "more recently than this one, this device takes that arrangement, so it looks " +
-                        "the same wherever the change came from. Each room has its own switch in its settings. " +
-                        "Off, this device keeps its own layout and you can copy one by hand.",
+                    "On: the latest arrangement from any of your devices wins everywhere, both ways. " +
+                        "Off: this device keeps its own layout.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -500,6 +515,27 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
                 onCheckedChange = { on -> Prefs.setSaveReturnsBack(on); saveReturns = on },
             )
         }
+        // ── Text size of the note editor's body.
+        var noteSize by remember { mutableStateOf(Prefs.noteTextSize()) }
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Note text size", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    "The body text of the standing-note editor, in sp.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            androidx.compose.material3.TextButton(
+                enabled = noteSize > 12,
+                onClick = { noteSize -= 1; Prefs.setNoteTextSize(noteSize) },
+            ) { Text("A\u2212") }
+            Text("$noteSize", style = MaterialTheme.typography.bodyMedium)
+            androidx.compose.material3.TextButton(
+                enabled = noteSize < 22,
+                onClick = { noteSize += 1; Prefs.setNoteTextSize(noteSize) },
+            ) { Text("A+") }
+        }
         // ── New notes go to (FILING_CABINET_SPEC.md §16) — the phone's row.
         var newNotesKey by remember { mutableStateOf(Prefs.newNotesGoTo()) }
         var newNotesDests by remember { mutableStateOf<List<com.eumeter.ui.cabinet.WindowDestination>?>(null) }
@@ -513,7 +549,7 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
                 Text("New notes go to", style = MaterialTheme.typography.bodyMedium)
                 Text(
                     "Where a note from the compose button (Ctrl+N) starts until you file it. " +
-                        "Inside a drawer, a new note is filed there.",
+                        "Inside a cabinet, a new note is housed there. Home is a choice here, not the default (§17).",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -566,7 +602,7 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
                         }
                     }
                     importNote = r.fold(
-                        { "Imported ${it.notes} notes, ${it.drawers} drawers, ${it.files} other files" +
+                        { "Imported ${it.notes} notes, ${it.drawers} cabinets, ${it.files} other files" +
                             (if (it.skippedNotes > 0) " · ${it.skippedNotes} already here" else "") },
                         { "Import failed: ${it.message}" },
                     )

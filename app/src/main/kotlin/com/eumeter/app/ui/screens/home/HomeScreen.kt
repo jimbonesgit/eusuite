@@ -18,6 +18,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Alarm
+import androidx.compose.material.icons.automirrored.outlined.ViewList
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Search
@@ -230,7 +233,10 @@ fun HomeScreen(
     // settingsPanelId drives the gear-icon PanelEditSheet. Lifted up here so the
     // sheet renders at the screen root (otherwise it nests inside HomePanelGrid
     // → verticalScroll Column and Box.fillMaxSize collapses to wrap-content).
-    var settingsPanelId  by remember { mutableStateOf<Long?>(null) }
+    // SAVEABLE: "Edit metric" from the sheet navigates away, which disposes
+    // this screen; on the way back the sheet must be there again to keep
+    // editing (Jim, 2026-09-23: "currently it's gone after you hit save").
+    var settingsPanelId  by rememberSaveable { mutableStateOf<Long?>(null) }
     // Add chooser: dead-space taps and the + button offer "new metric" vs
     // "new panel from an existing metric" (the duplicates path) — once at
     // least one metric exists. In a room the panel path also chooses in-room
@@ -238,8 +244,12 @@ fun HomeScreen(
     var addChooserOpen by remember { mutableStateOf(false) }
     var addPickMetric  by remember { mutableStateOf(false) }
     var addSuperRoom   by remember { mutableStateOf(false) }
+    // Inside a cabinet the picker has two meanings (§17.5): PUT something
+    // in this cabinet (the housing row moves) or JUST A WINDOW here.
+    var addHouseHere   by remember { mutableStateOf(false) }
     var newDrawerDialog by remember { mutableStateOf(false) }
-    var existingDoorDialog by remember { mutableStateOf(false) }
+    /** "New drawer": the name prompt for an empty compound panel (DrawerPanel). */
+    var newCompoundDialog by remember { mutableStateOf(false) }
     // The one-time vault import lives in Settings now (it is a record-level
     // move, not a panel); a finished import still refreshes this drawer's files.
     val importProgress by viewModel.importer.progress.collectAsStateWithLifecycle()
@@ -266,14 +276,21 @@ fun HomeScreen(
     // you stand in. Nothing typed yet shows the notes opened lately, which
     // is where "now where was that note" gets answered. Leaving the drawer
     // closes it; so does Back.
+    // HOME AS A CABINET (§17.6): the same search from the home header's
+    // magnifier covers the whole record — home is the top of the tree.
     var cabinetSearch by rememberSaveable(activeDrawerUid) { mutableStateOf(false) }
     var cabinetQuery by rememberSaveable(activeDrawerUid) { mutableStateOf("") }
     BackHandler(enabled = cabinetSearch) { cabinetSearch = false; cabinetQuery = "" }
     var searchEntries by remember { mutableStateOf<List<com.eumeter.ui.cabinet.SearchEntry>>(emptyList()) }
     LaunchedEffect(cabinetSearch, activeDrawerUid, allMetrics, drawers, drawerFiles) {
         val cur = activeDrawerUid
-        searchEntries = if (cabinetSearch && cur != null) viewModel.searchEntries(cur, drawerFiles) else emptyList()
+        searchEntries = when {
+            !cabinetSearch -> emptyList()
+            cur != null -> viewModel.searchEntries(cur, drawerFiles)
+            else -> viewModel.searchHomeEntries()
+        }
     }
+    val homeListView by viewModel.homeListView.collectAsStateWithLifecycle()
     val searchResult = remember(cabinetQuery, searchEntries) {
         com.eumeter.ui.cabinet.CabinetSearch.run(cabinetQuery, searchEntries)
     }
@@ -296,13 +313,33 @@ fun HomeScreen(
                 item.key.removePrefix("note:").toLongOrNull()?.let {
                     if (viewModel.sessionGateOk()) { viewModel.markCabinetOpened(item.key); onOpenNote(it) }
                 }
-            DrawerListItem.Kind.PANEL ->
-                item.key.removePrefix("room:").toLongOrNull()?.let { viewModel.enterRoomView(it) }
+            DrawerListItem.Kind.PANEL -> when {
+                item.key.startsWith("room:") ->
+                    item.key.removePrefix("room:").toLongOrNull()?.let { viewModel.enterRoomView(it) }
+                // A housed metric (search) or a metric panel (list): its data view.
+                item.key.startsWith("metric:") ->
+                    item.key.removePrefix("metric:").toLongOrNull()?.let { onViewMetricLog(it) }
+                item.key.startsWith("panel:") ->
+                    item.key.removePrefix("panel:").toLongOrNull()?.let { pid ->
+                        (uiState as? HomeUiState.Success)?.panels?.firstOrNull { it.panel.id == pid }
+                            ?.metrics?.singleOrNull()?.let { onViewMetricLog(it.id) }
+                    }
+            }
             DrawerListItem.Kind.FILE ->
                 drawerFiles.firstOrNull { "file:" + it.uri == item.key }?.let {
                     viewModel.markCabinetOpened(item.key); openCabinetFile(context, it)
                 }
         }
+    }
+    /** The metric behind a row — a note, a housed metric hit, or a single-metric panel. */
+    fun rowMetricId(item: DrawerListItem): Long? = when {
+        item.key.startsWith("note:") -> item.key.removePrefix("note:").toLongOrNull()
+        item.key.startsWith("metric:") -> item.key.removePrefix("metric:").toLongOrNull()
+        item.key.startsWith("panel:") -> item.key.removePrefix("panel:").toLongOrNull()?.let { pid ->
+            (uiState as? HomeUiState.Success)?.panels?.firstOrNull { it.panel.id == pid }
+                ?.takeIf { it.childPanels.isEmpty() }?.metrics?.singleOrNull()?.id
+        }
+        else -> null
     }
     fun cabinetActions(item: DrawerListItem): List<RowAction> = buildList {
         add(RowAction("Open") { openListItem(item) })
@@ -330,18 +367,30 @@ fun HomeScreen(
                 })
             }
             DrawerListItem.Kind.FILE -> add(RowAction("Delete", destructive = true) { deleteItem = item })
-            DrawerListItem.Kind.PANEL -> Unit
+            // A metric row (§17): housed things move like notes do.
+            DrawerListItem.Kind.PANEL -> rowMetricId(item)?.let { id ->
+                add(RowAction("Rename\u2026") { renameItem = item })
+                add(RowAction("Move to\u2026") {
+                    cabinetScope.launch { moveDests = viewModel.noteDestinations(id); moveItem = item }
+                })
+            }
         }
     }
     val requestAddPanel: () -> Unit = {
         if (allMetrics.isEmpty()) onCreatePanel(null)
-        else { addPickMetric = false; addSuperRoom = false; addChooserOpen = true }
+        else { addPickMetric = false; addSuperRoom = false; addHouseHere = false; addChooserOpen = true }
     }
     // Surface switches close every panel-scoped overlay. These states are
     // hoisted ABOVE key(activeRoomId): a folder, compound manager or edit
     // sheet opened INSIDE a room would survive the exit and sit over the main
     // home eating input — an invisible blocker that reads as a frozen screen.
+    // Only on a REAL surface switch: this effect also runs on the first
+    // composition after returning from the metric editor, where it wiped
+    // the restored settingsPanelId and the sheet never came back.
+    var seenRoomId by rememberSaveable { mutableStateOf(activeRoomId) }
     LaunchedEffect(activeRoomId) {
+        if (seenRoomId == activeRoomId) return@LaunchedEffect
+        seenRoomId       = activeRoomId
         folderNavStack   = emptyList()
         compoundManageId = null
         settingsPanelId  = null
@@ -363,6 +412,11 @@ fun HomeScreen(
     // button is the jump-straight-home path), then exit app.
     BackHandler(enabled = true) {
         when {
+            // The search's own handler above is registered EARLIER than this
+            // one, and the dispatcher asks the latest first — so Back while
+            // searching fell through to here and left the drawer, or closed
+            // the app. Closing the search is this handler's first answer.
+            cabinetSearch            -> { cabinetSearch = false; cabinetQuery = "" }
             folderNavStack.isNotEmpty() -> folderNavStack = folderNavStack.dropLast(1)
             compoundManageId != null -> compoundManageId = null
             editModeActive           -> viewModel.exitEditMode()
@@ -531,6 +585,9 @@ fun HomeScreen(
             onCreateClick = requestAddPanel,
             onNewNote     = { viewModel.createLooseNote { id -> onOpenNote(id) } },
             onOpenNote    = onOpenNote,
+            onSearch      = { cabinetSearch = true },
+            homeListView  = homeListView,
+            onToggleHomeList = { viewModel.setHomeListView(!homeListView) },
             onNavigate    = { dest ->
                 when (dest) {
                     "manage"   -> onNavigateToManage()
@@ -571,7 +628,19 @@ fun HomeScreen(
             }
         }
         } // end !inRoom header gate
-        Spacer(Modifier.height(8.dp))
+        // The dots sit close under the header (Jim, 2026-09-23: "the
+        // space between the top bar and the 3 dots is dead space").
+        Spacer(Modifier.height(4.dp))
+        if (cabinetSearch && activeDrawerUid == null && chromeRoom == null) {
+            // Searching home: the whole record, under the header.
+            com.eumeter.ui.cabinet.CabinetSearchField(
+                query = cabinetQuery,
+                onQueryChange = { cabinetQuery = it },
+                onClose = { cabinetSearch = false; cabinetQuery = "" },
+                placeholder = "Search everything",
+                modifier = Modifier.padding(bottom = 6.dp),
+            )
+        }
 
         activeDrawerUid?.let { cur ->
             val chain = drawerChain(drawers, cur)
@@ -588,7 +657,7 @@ fun HomeScreen(
                     query = cabinetQuery,
                     onQueryChange = { cabinetQuery = it },
                     onClose = { cabinetSearch = false; cabinetQuery = "" },
-                    placeholder = "Search " + (chain.lastOrNull()?.name ?: "this drawer"),
+                    placeholder = "Search " + (chain.lastOrNull()?.name ?: "this cabinet"),
                     modifier = Modifier.padding(top = 6.dp),
                 )
             } else if (drawerFiles.isNotEmpty() && !listView) {
@@ -602,7 +671,7 @@ fun HomeScreen(
                 title = "Rename", initial = item.name,
                 onConfirm = { n ->
                     when (item.kind) {
-                        DrawerListItem.Kind.NOTE -> item.key.removePrefix("note:").toLongOrNull()?.let { viewModel.renameNote(it, n) }
+                        DrawerListItem.Kind.NOTE, DrawerListItem.Kind.PANEL -> rowMetricId(item)?.let { viewModel.renameNote(it, n) }
                         else -> viewModel.renameDrawer(item.key.removePrefix("drawer:"), n)
                     }
                     renameItem = null
@@ -611,17 +680,17 @@ fun HomeScreen(
             )
         }
         moveItem?.let { item ->
-            val isNote = item.kind == DrawerListItem.Kind.NOTE
+            val isNote = item.kind == DrawerListItem.Kind.NOTE || item.kind == DrawerListItem.Kind.PANEL
             com.eumeter.ui.cabinet.WindowDestinationDialog(
                 title = "Move \u201C${item.name}\u201D to\u2026",
                 destinations = moveDests,
                 blurb = if (isNote) "Its panel moves with it; any windows stay where they are."
-                        else "The drawer and everything in it move; its door follows onto the new parent's surface.",
+                        else "The cabinet and everything in it move; its door follows onto the new parent's surface.",
                 onPick = { d ->
                     if (isNote) {
-                        item.key.removePrefix("note:").toLongOrNull()?.let { id ->
+                        rowMetricId(item)?.let { id ->
                             viewModel.fileNoteAt(id, d.key) { where ->
-                                if (where != null) android.widget.Toast.makeText(context, "Filed in $where", android.widget.Toast.LENGTH_SHORT).show()
+                                if (where != null) android.widget.Toast.makeText(context, "Now in $where", android.widget.Toast.LENGTH_SHORT).show()
                             }
                         }
                     } else {
@@ -641,7 +710,7 @@ fun HomeScreen(
                 text = {
                     Text(
                         if (isFile) "The file is removed from the record folder. This cannot be undone."
-                        else "Everything inside \u2014 $inside note${if (inside == 1) "" else "s"} and drawer${if (inside == 1) "" else "s"} \u2014 is archived (history kept); the drawer and its doors are removed.",
+                        else "Everything inside \u2014 $inside thing${if (inside == 1) "" else "s"} (notes, metrics, cabinets) \u2014 is archived (history kept); the cabinet and its doors are removed.",
                     )
                 },
                 confirmButton = {
@@ -685,7 +754,7 @@ fun HomeScreen(
             }
             Spacer(Modifier.height(6.dp))
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(2.dp))
 
         // Surface switch = a clean SEQUENCED fade-through: the old surface
         // fades fully out (80ms) FIRST, then the new one fades in with a
@@ -771,7 +840,8 @@ fun HomeScreen(
 
                 // Page dots belong to the SPATIAL view only — a list has no
                 // pages, and the strip above it read as a reorder handle.
-                val showDots = pages.size > 1 && !(listView && surfaceDrawerUid != null)
+                val homeAsList = homeListView && surfaceDrawerUid == null && surfaceRoomId == null
+                val showDots = pages.size > 1 && !(listView && surfaceDrawerUid != null) && !homeAsList && !cabinetSearch
                 if (showDots) {
                     PageIndicatorDots(
                         pages       = pages,
@@ -783,11 +853,14 @@ fun HomeScreen(
                     // Tall panels' tops (elevation/edit-wobble overdraw) were
                     // grazing the dots — keep a clear lane between them.
                     Spacer(Modifier.height(16.dp))
+                } else {
+                    // No dots: the grid keeps its old distance from the header.
+                    Spacer(Modifier.height(18.dp))
                 }
 
                 if (surfaceRoomId == null && surfaceDrawerUid == null && state.panels.isEmpty()) {
                     HomeEmptyState(onCreatePanel = requestAddPanel)
-                } else if (cabinetSearch && surfaceDrawerUid != null) {
+                } else if (cabinetSearch && (surfaceDrawerUid != null || surfaceRoomId == null)) {
                     // SEARCHING: the results stand in for the surface.
                     com.eumeter.ui.cabinet.CabinetSearchResults(
                         result = searchResult,
@@ -795,8 +868,8 @@ fun HomeScreen(
                         onOpen = ::openListItem,
                         actionsFor = ::cabinetActions,
                     )
-                } else if (listView && surfaceDrawerUid != null) {
-                    // THE CLASSIC VIEW: the same surface as a list.
+                } else if ((listView && surfaceDrawerUid != null) || homeAsList) {
+                    // THE CLASSIC VIEW: the same surface as a list — a cabinet's, or home's (§17.6).
                     com.eumeter.ui.cabinet.DrawerListView(
                         items = drawerListItems(surfacePanels, drawerInfo, drawers, rooms, drawerFiles, cabinetOpened),
                         sort = cabinetSort.first,
@@ -846,6 +919,7 @@ fun HomeScreen(
                             onViewMetricLog         = onViewMetricLog,
                             onTimerStart            = { metricId, targetMs -> viewModel.startTimer(metricId, targetMs) },
                             onOpenSettings          = { panelId -> settingsPanelId = panelId },
+                            scrollInProgress        = { scrollState.isScrollInProgress || pagerState.isScrollInProgress },
                             onAddMetricToPanel      = { panelId -> onCreateMetricInPanel(panelId) },
                             // Standing-note edits and survey sittings are data
                             // too — the session gate covers them like any tap.
@@ -922,29 +996,25 @@ fun HomeScreen(
     }
 
     // ── Add chooser dialog ───────────────────────────────────────────────
-    if (existingDoorDialog) {
-        ExistingDoorDialog(
-            drawers = drawers,
-            onPick = { uid -> viewModel.addDoor(uid); existingDoorDialog = false },
-            onDismiss = { existingDoorDialog = false },
-        )
-    }
     if (addChooserOpen) {
         val inRoom = activeRoomId != null
         AlertDialog(
             onDismissRequest = { addChooserOpen = false },
-            title            = { Text(if (addPickMetric) "New panel — pick its metric or note" else "Add") },
+            title            = { Text(if (addPickMetric && addHouseHere) "Refile here — pick what" else if (addPickMetric) "New window — pick what it shows" else "Add") },
             text             = {
                 // ONE scroll for the whole dialog body (AlertDialog's text
                 // slot never scrolls itself, and six options plus the
                 // metric list outgrow small screens). The metric list must
                 // NOT keep its own nested scroll inside this one — that
                 // nesting is the visible-but-untouchable-rows bug.
+                val chooserScroll = rememberScrollState()
                 Column(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier
                         .heightIn(max = 480.dp)
-                        .verticalScroll(rememberScrollState()),
+                        // The shared picker scrolls itself; the option list
+                        // keeps the outer scroll.
+                        .then(if (addPickMetric) Modifier else Modifier.verticalScroll(chooserScroll)),
                 ) {
                     if (!addPickMetric) {
                         // Each kind gets its OWN DOOR (Jim): the create
@@ -953,9 +1023,9 @@ fun HomeScreen(
                         // types. One reusable row keeps the six of them
                         // scannable.
                         @Composable
-                        fun addOption(label: String, hint: String, onPick: () -> Unit) {
+                        fun addOption(label: String, hint: String, keepOpen: Boolean = false, onPick: () -> Unit) {
                             TextButton(
-                                onClick  = { addChooserOpen = false; onPick() },
+                                onClick  = { if (!keepOpen) addChooserOpen = false; onPick() },
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Column(Modifier.fillMaxWidth()) {
@@ -968,55 +1038,41 @@ fun HomeScreen(
                                 }
                             }
                         }
+                        // THE ORDER IS JIM'S (2026-09-23): the things you
+                        // make, then the places, then the windows and gaps,
+                        // then what only a cabinet offers.
                         addOption(
                             "New metric",
                             "Define something new to measure" +
-                                (if (inRoom) " — it belongs to this room" else ""),
+                                (if (activeDrawerUid != null) " — housed in this cabinet" else if (inRoom) " — it belongs to this room" else ""),
                         ) { onCreatePanel(null) }
-                        // Notes first, then where they live, then rooms: a
-                        // standing note and a to-do list are one kind of
-                        // thing (a note), the cabinet is its home, and a room
-                        // is a whole other surface.
                         addOption(
                             "New standing note",
                             "A living document you keep editing, full history kept" +
-                                (if (activeDrawerUid != null) " — filed in this drawer" else ""),
+                                (if (activeDrawerUid != null) " — housed in this cabinet" else " — Unsorted until you put it in a cabinet"),
                         ) { onCreatePanel("NOTE") }
                         addOption(
                             "New to-do list",
                             "A standing note of tasks — tick them off, finished ones sweep out" +
-                                (if (activeDrawerUid != null) " — filed in this drawer" else ""),
+                                (if (activeDrawerUid != null) " — housed in this cabinet" else " — Unsorted until you put it in a cabinet"),
                         ) { onCreatePanel("TODO") }
                         addOption(
                             "New reminder",
                             "A nudge as a plain notification — one-off or on a cycle — or a manager for a whole set",
                         ) { onCreatePanel("REMINDER") }
-                        if (activeDrawerUid != null) {
-                            addOption(
-                                "New drawer",
-                                "A folder inside this one — notes and drawers all the way down",
-                            ) { newDrawerDialog = true }
-                            addOption(
-                                "Import a folder of notes here",
-                                "Copy a vault or folder of markdown into this ${if (drawers[activeDrawerUid]?.parentUid == null) "cabinet" else "drawer"} — " +
-                                    "every note filed where its folder was. One-time; the source is never touched.",
-                            ) { importLauncher.launch(null) }
-                        } else {
-                            addOption(
-                                "New cabinet",
-                                "A filing cabinet for notes — a fresh one, or where an imported vault lands",
-                            ) { newDrawerDialog = true }
-                        }
-                        // THE WAY BACK IN. A door removed from home, or the
-                        // default cabinet that never had one, could not be
-                        // put on a surface at all (Jim: "need a way to
-                        // add panels back to cabinets/drawers easily").
-                        if (drawers.isNotEmpty()) {
-                            addOption(
-                                "Door to an existing cabinet or drawer",
-                                "Put a door here for a cabinet or drawer that already exists",
-                            ) { existingDoorDialog = true }
-                        }
+                        addOption(
+                            "New alarm",
+                            "Rings on your schedule and records what happened",
+                        ) { onCreatePanel("ALARM") }
+                        addOption(
+                            "New drawer",
+                            "An empty compound panel that slides open — drop panels on it to fill it",
+                        ) { newCompoundDialog = true }
+                        addOption(
+                            "New cabinet",
+                            if (activeDrawerUid != null) "A cabinet inside this one — notes, metrics and cabinets all the way down"
+                            else "A cabinet for notes and metrics — a fresh one, or where an imported vault lands",
+                        ) { newDrawerDialog = true }
                         addOption(
                             "New room",
                             // NOT "each visit a timed session" — that was wrong
@@ -1029,27 +1085,37 @@ fun HomeScreen(
                             "A separate homescreen you enter — with its own panels, " +
                                 "and optional sessions you start yourself",
                         ) { onCreatePanel("ROOM") }
+                        // A window onto a CABINET is its door — the same act
+                        // as a window onto a metric, so the picker offers
+                        // cabinets too and there is no separate "door" entry.
                         addOption(
-                            "New alarm",
-                            "Rings on your schedule and records what happened",
-                        ) { onCreatePanel("ALARM") }
+                            "New window",
+                            "The same data, one more place to use it — a metric, a note, or a door to a cabinet. It stays housed where it is.",
+                            keepOpen = true,
+                        ) { addHouseHere = false; addPickMetric = true }
                         addOption(
                             "New spacer",
                             "A blank panel for visual spacing — holds no data",
                         ) { onCreatePanel("SPACER") }
-                        TextButton(
-                            onClick  = { addPickMetric = true },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Column(Modifier.fillMaxWidth()) {
-                                Text("New panel or window for something you already have", style = MaterialTheme.typography.bodyLarge)
-                                Text(
-                                    text  = "Another door to a metric, or a window onto a note filed in a cabinet — same data, one more place to use it.",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
+                        // ON EVERY SURFACE (Jim): a cabinet, a room's
+                        // home, home. The housing row moves (§17.5) — plain,
+                        // because the stakes are low.
+                        val here = when {
+                            activeDrawerUid != null -> "into this cabinet"
+                            inRoom -> "to this room's home"
+                            else -> "to home"
                         }
+                        addOption(
+                            "Refile items here",
+                            "Move something you already have $here: it becomes where it lives. Its panel comes along; any windows stay.",
+                            keepOpen = true,
+                        ) { addHouseHere = true; addPickMetric = true }
+                        addOption(
+                            "Import a folder of notes here",
+                            (if (activeDrawerUid != null) "Copy a vault or folder of markdown into this cabinet — "
+                             else "Copy a vault or folder of markdown into a new cabinet here — ") +
+                                "every note housed where its folder was. One-time; the source is never touched.",
+                        ) { importLauncher.launch(null) }
                     } else {
                         if (inRoom) {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1087,36 +1153,52 @@ fun HomeScreen(
                             it.inputType != com.eumeter.app.domain.model.Metric.InputType.SPACER &&
                                 it.inputType != com.eumeter.app.domain.model.Metric.InputType.ROOM
                         }
-                        val (notes, plain) = candidates.partition { it.inputType.isNoteLike }
-                        Column {
-                            (plain.map { it to "" } + notes.map { m ->
-                                m to (com.eumeter.app.domain.model.Filing.drawerUidOf(m.config)
-                                    ?.let { du -> drawerChain(drawers, du).joinToString(" › ") { it.name } }
-                                    ?.takeIf { it.isNotBlank() }?.let { "in $it" } ?: "")
-                            }).forEachIndexed { i, (m, where) ->
-                                if (i == plain.size && notes.isNotEmpty()) {
-                                    Text(
-                                        "Notes — a window onto a note",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
-                                    )
-                                }
-                                TextButton(
-                                    onClick  = {
-                                        viewModel.createPanelForMetric(m.id, superRoom = inRoom && addSuperRoom)
-                                        addChooserOpen = false
-                                    },
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Text(
-                                        text     = m.label() + "   \u00b7   " + m.inputType.displayName +
-                                            (if (where.isNotBlank()) "   \u00b7   $where" else ""),
-                                        modifier = Modifier.fillMaxWidth(),
-                                    )
-                                }
-                            }
+                        val byKey = candidates.associateBy { it.id.toString() }
+                        val pickItems = candidates.map { m ->
+                            val isNote = m.inputType.isNoteLike
+                            com.eumeter.ui.cabinet.PickItem(
+                                key = m.id.toString(),
+                                name = m.label(),
+                                kind = if (isNote) (if (m.inputType == com.eumeter.app.domain.model.Metric.InputType.TODO) "to-do" else "note")
+                                       else m.inputType.displayName,
+                                where = if (isNote) com.eumeter.app.domain.model.Filing.drawerUidOf(m.config)
+                                    ?.let { du -> drawerChain(drawers, du).joinToString(" \u203a ") { it.name } }
+                                    .orEmpty() else "",
+                                isNote = isNote,
+                            )
                         }
+                        // Cabinets of this record, for a WINDOW (a door):
+                        // never as something to refile, never the one
+                        // you are standing in.
+                        val drawerList = drawers.values.toList()
+                        val recordRoomUid = activeRoomId?.let { rooms[it]?.uid }
+                        val cabinetItems = if (addHouseHere || (inRoom && addSuperRoom)) emptyList() else drawerList
+                            .filter { it.uid != activeDrawerUid }
+                            .filter { com.eumeter.app.domain.usecase.RoomSyncSupport.cabinetOf(it.uid, drawerList)?.roomUid == recordRoomUid }
+                            .map { d ->
+                                com.eumeter.ui.cabinet.PickItem(
+                                    key = "cabinet:" + d.uid,
+                                    name = d.name,
+                                    kind = "cabinet",
+                                    where = drawerChain(drawers, d.uid).dropLast(1).joinToString(" \u203a ") { it.name },
+                                    isCabinet = true,
+                                )
+                            }
+                        com.eumeter.ui.cabinet.ExistingItemPicker(
+                            choices = cabinetItems + pickItems,
+                            onPick = { item ->
+                                if (item.isCabinet) {
+                                    viewModel.addDoor(item.key.removePrefix("cabinet:"))
+                                    addChooserOpen = false
+                                    return@ExistingItemPicker
+                                }
+                                val m = byKey[item.key] ?: return@ExistingItemPicker
+                                if (addHouseHere) viewModel.refileHere(m.id)
+                                else viewModel.createPanelForMetric(m.id, superRoom = inRoom && addSuperRoom)
+                                addChooserOpen = false
+                            },
+                            maxHeight = 400.dp,
+                        )
                     }
                 }
             },
@@ -1214,6 +1296,7 @@ fun HomeScreen(
                 onAlarmDismiss          = { metricId -> viewModel.dismissAlarmAsMissed(metricId) },
                 onAlarmToggle           = { metricId -> viewModel.toggleAlarmArmed(metricId) },
                 onAlarmSnooze           = { metricId, mins -> viewModel.snoozeAlarm(metricId, mins) },
+                onAlarmSetTime          = { metricId, t -> viewModel.setAlarmTime(metricId, t) },
                 onToggleReminder        = { metricId, index -> viewModel.toggleReminderItem(metricId, index) },
                 onLogDuration           = { metricId, secs -> viewModel.logIntValue(metricId, secs) },
                 onViewMetric            = { metricId -> folderNavStack = emptyList(); onViewMetricLog(metricId) },
@@ -1312,6 +1395,9 @@ fun HomeScreen(
                 contentColor   = MaterialTheme.colorScheme.onPrimaryContainer,
             )
         }
+        // AFTER AN ALARM IS ARMED from its panel, "Rings at 07:30 · in 7 h
+        // 32 min" appears in the chip stack every logged metric uses
+        // (EntryUndoStore.notice, drawn in EumeterRoot) — not here.
         // Panel edit sheet — rendered at screen-root level so its fillMaxSize
         // actually fills the screen. settingsPanelId is set by the gear tap in
         // EditPanelGrid (via HomePanelGrid.onOpenSettings).
@@ -1333,10 +1419,18 @@ fun HomeScreen(
         }
         if (newDrawerDialog) {
             DrawerNameDialog(
-                title     = if (activeDrawerUid != null) "New drawer" else "New cabinet",
+                title     = "New cabinet",
                 initial   = "",
                 onConfirm = { viewModel.createDrawer(it); newDrawerDialog = false },
                 onDismiss = { newDrawerDialog = false },
+            )
+        }
+        if (newCompoundDialog) {
+            DrawerNameDialog(
+                title     = "New drawer",
+                initial   = "",
+                onConfirm = { viewModel.createDrawerPanel(it); newCompoundDialog = false },
+                onDismiss = { newCompoundDialog = false },
             )
         }
         val settingsId = settingsPanelId
@@ -1410,7 +1504,7 @@ fun HomeScreen(
                         onDelete      = { viewModel.deleteRoom(room.id) },
                     )
                 }
-            } else if (targetPwm.metrics.size == 1) {
+            } else if (targetPwm.metrics.size == 1 && !com.eumeter.ui.model.DrawerPanel.isDrawer(targetPwm.panel.displayConfig)) {
                 // Single-metric panel — editing IS metric editing. Route to the
                 // full metric editor; size is adjustable via drag, no extra sheet needed.
                 val onlyMetricId = targetPwm.metrics[0].id
@@ -1461,6 +1555,45 @@ fun HomeScreen(
     // Android 12+ exact-alarm access: asked exactly when the user arms
     // something that wants it, never before. Declining is a fine answer —
     // everything still rings, within a minute.
+    // ALARMS TAKE THE SCREEN (Android 14+ makes that its own permission).
+    // Shown when an armed alarm could not — once per app open, and at the
+    // moment an alarm is armed. Exact timing is asked first when both are
+    // missing; this follows once that dialog is answered.
+    LaunchedEffect(Unit) { viewModel.checkAlarmFullScreen() }
+    val fullScreenAsk by viewModel.fullScreenAsk.collectAsStateWithLifecycle()
+    val exactAskNow by viewModel.exactAlarmAsk.collectAsStateWithLifecycle()
+    if (fullScreenAsk && !exactAskNow) {
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        AlertDialog(
+            onDismissRequest = { viewModel.dismissFullScreenAsk() },
+            title = { Text("Let alarms fill the screen?") },
+            text = {
+                Text(
+                    "So a ringing alarm shows over the lock screen and on top " +
+                        "of whatever you are doing, like an alarm clock. " +
+                        "Without it, alarms still ring, but only as a notification.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.dismissFullScreenAsk()
+                    if (android.os.Build.VERSION.SDK_INT >= 34) {
+                        runCatching {
+                            ctx.startActivity(
+                                android.content.Intent(
+                                    android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                                    android.net.Uri.parse("package:" + ctx.packageName),
+                                ),
+                            )
+                        }
+                    }
+                }) { Text("Allow") }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.dismissFullScreenAsk() }) { Text("Not now") }
+            },
+        )
+    }
     val exactAsk by viewModel.exactAlarmAsk.collectAsStateWithLifecycle()
     if (exactAsk) {
         val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -1508,6 +1641,11 @@ private fun HomeHeader(
     onNewNote: () -> Unit = {},
     /** "Recent notes" behind the gear opens one of them. */
     onOpenNote: (Long) -> Unit = {},
+    /** HOME AS A CABINET (§17.6): the magnifier searches the whole record. */
+    onSearch: () -> Unit = {},
+    /** "View home as a list" behind the gear — never a home button. */
+    homeListView: Boolean = false,
+    onToggleHomeList: () -> Unit = {},
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     // RECENT NOTES, buried on purpose (Jim: not in your face, but
@@ -1525,34 +1663,77 @@ private fun HomeHeader(
         modifier          = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        // ONE LINE EACH, always: the header has a designated height, and
+        // the greeting or the date wrapping onto a second line made the
+        // whole bar taller (Jim, 2026-09-23). The buttons on the right
+        // are packed tighter (34dp) so the words have the room they need.
+        // Should a narrow screen still not fit them, each steps down once
+        // — the greeting to a smaller size, the date to "Wed 23 Sep" —
+        // rather than ever wrapping or losing its end to an ellipsis.
+        // THE GREETING OPENS THE CALENDAR (Jim, 2026-09-30: a tap on it
+        // "does nothing now, might as well bring up a cute elegant calendar").
+        // The words are the target; the card hangs below them and a tap
+        // anywhere else — or Back — puts it away.
+        var calendarOpen by remember { mutableStateOf(false) }
+        val weekStart by settingsVm.weekStartDay.collectAsStateWithLifecycle()
+        Box(modifier = Modifier.weight(1f)) {
+        if (calendarOpen) com.eumeter.ui.time.CalendarGlancePopup(
+            onDismiss = { calendarOpen = false },
+            weekStartsOn = when (weekStart) {
+                "TUE" -> java.util.Calendar.TUESDAY
+                "WED" -> java.util.Calendar.WEDNESDAY
+                "THU" -> java.util.Calendar.THURSDAY
+                "FRI" -> java.util.Calendar.FRIDAY
+                "SAT" -> java.util.Calendar.SATURDAY
+                "SUN" -> java.util.Calendar.SUNDAY
+                else  -> java.util.Calendar.MONDAY
+            },
+        )
+        Column(
+            modifier = Modifier
+                .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+                .clickable { calendarOpen = !calendarOpen },
+        ) {
+            var greetingFits by remember { mutableStateOf(true) }
             Text(
-                text  = timeAwareGreeting(dayChangeTime),
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onBackground,
+                text     = timeAwareGreeting(dayChangeTime),
+                style    = if (greetingFits) MaterialTheme.typography.titleLarge
+                           else MaterialTheme.typography.titleMedium,
+                color    = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                softWrap = false,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                onTextLayout = { if (it.hasVisualOverflow && greetingFits) greetingFits = false },
             )
+            var dateFits by remember { mutableStateOf(true) }
             Text(
-                text  = todayDateString(),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                text     = if (dateFits) todayDateString() else todayDateStringShort(),
+                style    = MaterialTheme.typography.bodyMedium,
+                color    = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                onTextLayout = { if (it.hasVisualOverflow && dateFits) dateFits = false },
             )
+        }
         }
         // + FURTHEST LEFT (Jim), then the note, then sync, then the gear.
         //
         // RIGHT-JUSTIFIED AND CLOSE. The four sat in stock 48dp buttons —
         // 24dp of air between 24dp glyphs, and the gear's glyph a button's
         // worth in from the edge, so the row read as loosely scattered
-        // rather than a group at the right (Jim). Same buttons, 40dp
-        // touch targets, and the group is nudged the 8dp so the gear's
-        // glyph lands on the content edge. Same order as the desktop.
+        // rather than a group at the right (Jim). Same buttons, 34dp
+        // touch targets (five of them must leave "Good afternoon" and the
+        // date their single lines), and the group is nudged the 8dp so the
+        // gear's glyph lands on the content edge. Same order as the desktop.
         androidx.compose.runtime.CompositionLocalProvider(
-            androidx.compose.material3.LocalMinimumInteractiveComponentSize provides 40.dp,
+            androidx.compose.material3.LocalMinimumInteractiveComponentSize provides 34.dp,
         ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.offset(x = 8.dp),
         ) {
-        IconButton(onClick = onCreateClick) {
+        IconButton(onClick = onCreateClick, modifier = Modifier.size(34.dp)) {
             Icon(
                 imageVector        = Icons.Outlined.Add,
                 contentDescription = "Add panel",
@@ -1560,12 +1741,21 @@ private fun HomeHeader(
             )
         }
         // NEW NOTE: the daily act. No form — the note is made, filed where
-        // loose notes go (Unsorted unless you chose otherwise, or the drawer
+        // loose notes go (Unsorted unless you chose otherwise, or the cabinet
         // you stand in), and the editor opens.
-        IconButton(onClick = onNewNote) {
+        IconButton(onClick = onNewNote, modifier = Modifier.size(34.dp)) {
             Icon(
                 imageVector        = Icons.Outlined.EditNote,
                 contentDescription = "New note",
+                tint               = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        // SEARCH: home as a cabinet (§17.6) — the one cabinet control that
+        // earns a place on the header; the list view stays behind the gear.
+        IconButton(onClick = onSearch, modifier = Modifier.size(34.dp)) {
+            Icon(
+                imageVector        = Icons.Outlined.Search,
+                contentDescription = "Search everything",
                 tint               = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -1620,6 +1810,7 @@ private fun HomeHeader(
                 pressedAt = System.currentTimeMillis()
                 if (syncMode == "full") backupVm.startBackup() else backupVm.requestQuickSync()
             },
+            modifier = Modifier.size(34.dp),
         ) {
             Icon(
                 imageVector        = Icons.Outlined.Sync,
@@ -1655,7 +1846,7 @@ private fun HomeHeader(
         // isn't a daily action lives behind it — and the far right is where
         // a hand reaches for that on both platforms.
         Box {
-            IconButton(onClick = { menuExpanded = true }) {
+            IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(34.dp)) {
                 Icon(
                     imageVector        = Icons.Outlined.Settings,
                     contentDescription = "Menu",
@@ -1686,6 +1877,10 @@ private fun HomeHeader(
                     text    = { Text("Recent notes") },
                     onClick = { menuExpanded = false; recentOpen = true },
                 )
+                DropdownMenuItem(
+                    text    = { Text(if (homeListView) "View home as a grid" else "View home as a list") },
+                    onClick = { menuExpanded = false; onToggleHomeList() },
+                )
                 HorizontalDivider()
                 DropdownMenuItem(
                     text    = { Text("Import a layout\u2026") },
@@ -1696,6 +1891,24 @@ private fun HomeHeader(
                     },
                 )
                 HorizontalDivider()
+                // EUSYNC, ONE TAP AWAY (Jim, 2026-09-30: "should have open
+                // eusync there right away accessible, not just through
+                // settings"). Only for someone who HAS eusync — a person
+                // keeping everything local is never shown it here; the
+                // Settings section stays the one place that mentions it.
+                val menuContext = androidx.compose.ui.platform.LocalContext.current
+                val eusyncLaunch = remember(menuExpanded) {
+                    runCatching {
+                        menuContext.packageManager.getLaunchIntentForPackage("com.eumeter.eusync")
+                    }.getOrNull()
+                }
+                if (eusyncLaunch != null) DropdownMenuItem(
+                    text    = { Text("Open eusync") },
+                    onClick = {
+                        menuExpanded = false
+                        runCatching { menuContext.startActivity(eusyncLaunch) }
+                    },
+                )
                 DropdownMenuItem(
                     text    = { Text("Settings") },
                     onClick = { menuExpanded = false; onNavigate("settings") },
@@ -1898,6 +2111,9 @@ private fun HomePanelGrid(
     onViewMetricLog         : (Long) -> Unit = {},
     onTimerStart            : (metricId: Long, targetMs: Long?) -> Unit,
     onOpenSettings          : (panelId: Long) -> Unit,
+    /** Is the surface (vertical scroll or pager) being dragged right now?
+     *  A hold that began a scroll is a scroll, never a long press. */
+    scrollInProgress        : () -> Boolean = { false },
     onAddMetricToPanel      : (panelId: Long) -> Unit = {},
     onOpenNote              : (metricId: Long) -> Unit = {},
     onOpenReminders         : (metricId: Long) -> Unit = {},
@@ -1951,6 +2167,15 @@ private fun HomePanelGrid(
     var tDragGrabY   by remember { mutableStateOf(0f) }
     var tFingerX     by remember { mutableStateOf(0f) }
     var tFingerY     by remember { mutableStateOf(0f) }
+    // The bump this drag's DISPLACE drop just made, held on screen until
+    // the database brings the tile's new cell — see BUMP_SETTLE_MS.
+    var tSettlingBump by remember { mutableStateOf<com.eumeter.ui.grid.GridBump?>(null) }
+    LaunchedEffect(tSettlingBump) {
+        if (tSettlingBump != null) {
+            delay(com.eumeter.ui.grid.BUMP_SETTLE_MS)
+            tSettlingBump = null
+        }
+    }
 
     val panelsLatest by rememberUpdatedState(newValue = panels)
 
@@ -1969,6 +2194,24 @@ private fun HomePanelGrid(
     val cellWidthPx = (widthPx - gapPx * (GRID_COLUMNS - 1)) / GRID_COLUMNS
     val colStride   = cellWidthPx + gapPx
     val rowStride   = cellHeightPx + gapPx
+
+    // Where the hold-to-drag in hand would land, and as what — worked out
+    // once per finger move, for the bump preview and the overlay's ghost.
+    val tGhost = tDragId?.let { tid ->
+        val gc = ((tFingerX - tDragGrabX) / colStride).roundToInt().coerceIn(0, GRID_COLUMNS - tDragColSpan)
+        val gr = ((tFingerY - tDragGrabY) / rowStride).roundToInt().coerceAtLeast(0)
+        Triple(gc, gr, panelGhostStateFor(tid, gc, gr, tDragColSpan, tDragRowSpan, panelsLatest, tFingerX, tFingerY, colStride, rowStride, cellWidthPx, cellHeightPx, gapPx))
+    }
+    // THE BUMP PREVIEW for the drag that began as a hold in normal mode: its
+    // release resolves DISPLACE exactly as an edit-mode drag's does, so it
+    // shows the same thing beforehand. EditPanelGrid draws the tiles under
+    // this drag, so the bump is handed to it. Keyed on the landing: asked
+    // again when the cell or its state changes, not per pixel.
+    val tBump = remember(tGhost, tDragId, panels) {
+        val id = tDragId
+        if (tGhost == null || id == null || tGhost.third != PanelGhostState.DISPLACE) null
+        else panelBumpFor(id, tGhost.first, tGhost.second, tDragColSpan, tDragRowSpan, panels)
+    }
 
     Box(
       modifier = Modifier.fillMaxWidth(),
@@ -2014,7 +2257,11 @@ private fun HomePanelGrid(
                                     // (EditPanelGrid renders its own origin-placeholder).
                                     alpha = if (tDragId == pwm.panel.id) 0f else 1f
                                 }
-                                .pointerInput(pwm.panel.id) {
+                                // Every panel's hold is edit mode — the alarm
+                                // included (Jim, 2026-09-23: the alarm's
+                                // hold-for-the-dial "is stupid"; its time is
+                                // now a tap on the chip).
+                                .then(Modifier.pointerInput(pwm.panel.id) {
                                     awaitEachGesture {
                                         val down = awaitFirstDown(
                                             requireUnconsumed = false,
@@ -2028,9 +2275,15 @@ private fun HomePanelGrid(
 
                                         // Wait for long-press to fire WITHOUT consuming, so
                                         // a quick tap or a clear scroll-drag still works.
+                                        // SCROLL MEANS NOT A LONG PRESS (Jim, 2026-09-23).
+                                        // Drift alone could not tell: while the page scrolls
+                                        // under a still finger the tile moves WITH it, so the
+                                        // tile-local position never drifts and the hold fired
+                                        // mid-scroll. The surface's own scroll state is asked.
                                         var triggered = false
                                         val deadline  = System.currentTimeMillis() + longPressMs
                                         while (true) {
+                                            if (scrollInProgress()) break
                                             val remaining = deadline - System.currentTimeMillis()
                                             if (remaining <= 0L) { triggered = true; break }
                                             val ev = try {
@@ -2047,7 +2300,7 @@ private fun HomePanelGrid(
                                             val drift = (ch.position - startPos).getDistance()
                                             if (drift > slopPx) break
                                         }
-                                        if (!triggered) return@awaitEachGesture
+                                        if (!triggered || scrollInProgress()) return@awaitEachGesture
 
                                         // Long-press fired. Arm the pickup, flip edit mode,
                                         // EXIT this coroutine. Tracking is handed off to
@@ -2145,6 +2398,12 @@ private fun HomePanelGrid(
                                                         val tgt = panelDisplaceTargetFor(
                                                             pid, landCol, landRow, pcs, prs, panelsLatest,
                                                         )
+                                                        // The bumped tile stays where the
+                                                        // preview slid it while the write
+                                                        // comes round.
+                                                        if (tgt != null) tSettlingBump = panelBumpFor(
+                                                            pid, landCol, landRow, pcs, prs, panelsLatest,
+                                                        )
                                                         if (tgt != null) viewModel.movePanelWithDisplacement(
                                                             pid, landCol, landRow, pcs, prs, tgt,
                                                         )
@@ -2173,7 +2432,7 @@ private fun HomePanelGrid(
                                                             viewModel.requestAddToRoom(pid, rid, tgt)
                                                         } else if (tgt != null) {
                                                             // A drawer door: file the note (or re-parent the drawer).
-                                                            doorDrawerUidOf(panelsLatest, tgt)?.let { viewModel.dropPanelOnDrawer(pid, it) }
+                                                            doorDrawerUidOf(panelsLatest, tgt)?.let { viewModel.dropPanelOnDrawer(pid, it, tgt) }
                                                         }
                                                     }
                                                     PanelGhostState.INVALID -> { /* snap back */ }
@@ -2184,7 +2443,7 @@ private fun HomePanelGrid(
                                         }
                                         viewModel.setDragEdgeDir(null)
                                     }
-                                },
+                                }),
                         ) {
                         PanelCard(
                             panelWithMetrics        = remember(pwm) { pwm.toPanelWithContent() },
@@ -2232,6 +2491,7 @@ private fun HomePanelGrid(
                             onAlarmDismiss = { metricId -> viewModel.dismissAlarmAsMissed(metricId) },
                             onAlarmToggle  = { metricId -> viewModel.toggleAlarmArmed(metricId) },
                             onAlarmSnooze  = { metricId, mins -> viewModel.snoozeAlarm(metricId, mins) },
+                            onAlarmSetTime = { metricId, t -> viewModel.setAlarmTime(metricId, t) },
                             onToggleReminder = { metricId, index -> viewModel.toggleReminderItem(metricId, index) },
                             onLogDuration  = { metricId, secs -> viewModel.logIntValue(metricId, secs) },
                             onViewMetric   = onViewMetricLog,
@@ -2252,7 +2512,7 @@ private fun HomePanelGrid(
                                 // claims the long-press first. This fires if the user
                                 // long-pressed inside a child element whose own gesture
                                 // handler beat us (e.g., a slider thumb area).
-                                viewModel.enterEditMode()
+                                if (!scrollInProgress()) viewModel.enterEditMode()
                             },
                             onManualEntry = { metricId, isInteger, unit, current ->
                                 viewModel.activateManualEntry(metricId, isInteger, unit, current)
@@ -2340,6 +2600,7 @@ private fun HomePanelGrid(
                 panels            = panels,
                 compoundViewedChild = viewModel.compoundViewedChild.collectAsStateWithLifecycle().value,
                 externalDragId    = tDragId,
+                externalBump      = tBump ?: tSettlingBump,
                 onMove            = { id, c, r, cs, rs ->
                     viewModel.updatePanelGrid(id, c, r, cs, rs)
                 },
@@ -2360,7 +2621,7 @@ private fun HomePanelGrid(
                 onDropOnDoor      = { pid, doorId ->
                     val rid = doorRoomIdOf(panels, doorId)
                     if (rid != null) viewModel.requestAddToRoom(pid, rid, doorId)
-                    else doorDrawerUidOf(panels, doorId)?.let { viewModel.dropPanelOnDrawer(pid, it) }
+                    else doorDrawerUidOf(panels, doorId)?.let { viewModel.dropPanelOnDrawer(pid, it, doorId) }
                 },
                 onEdgeHover       = { viewModel.setDragEdgeDir(it) },
                 onDeadSpaceTap    = { viewModel.exitEditMode() },
@@ -2441,12 +2702,8 @@ private fun HomePanelGrid(
         // Page-edge drop zones are rendered at HomeScreen level (full height),
         // driven by viewModel.dragEdgeDir.
         val pwm = panelsLatest.firstOrNull { it.panel.id == tid }
-        if (pwm != null) {
-            val wx = tFingerX - tDragGrabX
-            val wy = tFingerY - tDragGrabY
-            val gc = (wx / colStride).roundToInt().coerceIn(0, GRID_COLUMNS - tDragColSpan)
-            val gr = (wy / rowStride).roundToInt().coerceAtLeast(0)
-            val gs = panelGhostStateFor(tid, gc, gr, tDragColSpan, tDragRowSpan, panelsLatest, tFingerX, tFingerY, colStride, rowStride, cellWidthPx, cellHeightPx, gapPx)
+        if (pwm != null && tGhost != null) {
+            val (gc, gr, gs) = tGhost
             val ghostColor = when (gs) {
                 PanelGhostState.VALID     -> MaterialTheme.colorScheme.primary
                 PanelGhostState.DISPLACE  -> MaterialTheme.colorScheme.secondary
@@ -2558,7 +2815,7 @@ private fun CompoundFolderOverlay(
                 val overlayPanelName = remember(panelWithMetrics.panel.displayConfig) {
                     try { org.json.JSONObject(panelWithMetrics.panel.displayConfig).optString("panelName", "") }
                     catch (_: Exception) { "" }
-                }.takeIf { it.isNotBlank() } ?: "Compound panel"
+                }.takeIf { it.isNotBlank() } ?: "Drawer"
                 Text(
                     text  = overlayPanelName,
                     style = MaterialTheme.typography.titleMedium,
@@ -2736,6 +2993,7 @@ private fun CompoundFolderAccessOverlay(
     onAlarmDismiss          : (metricId: Long) -> Unit = {},
     onAlarmToggle           : (metricId: Long) -> Unit = {},
     onAlarmSnooze           : (metricId: Long, minutes: Int) -> Unit = { _, _ -> },
+    onAlarmSetTime          : ((metricId: Long, time: String) -> Unit)? = null,
     onToggleReminder        : (metricId: Long, index: Int) -> Unit = { _, _ -> },
     onLogDuration           : (metricId: Long, secs: Long) -> Unit = { _, _ -> },
     onViewMetric            : (metricId: Long) -> Unit = {},
@@ -2818,10 +3076,8 @@ private fun CompoundFolderAccessOverlay(
                             )
                         }
                     }
-                    val panelName = runCatching {
-                        org.json.JSONObject(panelWithMetrics.panel.displayConfig)
-                            .optString("panelName", "")
-                    }.getOrDefault("")
+                    val panelName = com.eumeter.ui.model.ConfigCache
+                        .parse(panelWithMetrics.panel.displayConfig).optString("panelName", "")
                     Text(
                         text     = panelName.ifBlank {
                             panelWithMetrics.metrics.firstOrNull()?.label() ?: "Panel"
@@ -2894,6 +3150,7 @@ private fun CompoundFolderAccessOverlay(
                                 onAlarmDismiss = { onAlarmDismiss(item.id) },
                                 onAlarmToggle  = { onAlarmToggle(item.id) },
                                 onAlarmSnooze  = { mins -> onAlarmSnooze(item.id, mins) },
+                                onAlarmSetTime = onAlarmSetTime?.let { f -> { t: String -> f(item.id, t) } },
                                 onToggleReminder = onToggleReminder,
                                 onLogDuration  = onLogDuration,
                                 onViewData     = { onViewMetric(item.id) },
@@ -2903,18 +3160,17 @@ private fun CompoundFolderAccessOverlay(
                                 modifier      = Modifier.fillMaxSize(),
                             )
                             is PanelWithMetrics -> {
-                                val doorRoomId = if (item.metrics.isEmpty()) runCatching {
-                                    org.json.JSONObject(item.panel.displayConfig)
-                                        .optLong("roomDoorFor", -1L).takeIf { it > 0 }
-                                }.getOrNull() else null
-                                val doorDrawerUid = if (item.metrics.isEmpty()) runCatching {
-                                    org.json.JSONObject(item.panel.displayConfig).optString("drawerDoorFor", "")
-                                }.getOrDefault("").takeIf { it.isNotBlank() } else null
+                                // Per item per recomposition: parsed once and
+                                // shared (ConfigCache), not parsed twice per draw.
+                                val itemCfg = if (item.metrics.isEmpty())
+                                    com.eumeter.ui.model.ConfigCache.parse(item.panel.displayConfig) else null
+                                val doorRoomId = itemCfg?.optLong("roomDoorFor", -1L)?.takeIf { it > 0 }
+                                val doorDrawerUid = itemCfg?.optString("drawerDoorFor", "")?.takeIf { it.isNotBlank() }
                                 if (doorDrawerUid != null) {
                                     val info = drawerDoorInfo(doorDrawerUid)
                                     com.eumeter.ui.panel.DrawerPanelContent(
                                         drawerUid    = doorDrawerUid,
-                                        name         = info?.name ?: "Drawer",
+                                        name         = info?.name ?: "Cabinet",
                                         count        = info?.count,
                                         isCabinet    = info?.isCabinet == true,
                                         onOpenDrawer = { uid -> onClose(); onOpenDrawer(uid) },
@@ -2982,6 +3238,9 @@ private fun EditPanelGrid(
     onDropOnDoor      : (panelId: Long, doorPanelId: Long) -> Unit = { _, _ -> },
     onEdgeHover       : (Int?) -> Unit = {},
     externalDragId    : Long? = null,
+    /** The bump preview of the drag [externalDragId] names (or the bump its
+     *  drop just made, while that settles) — this grid draws the tiles. */
+    externalBump      : com.eumeter.ui.grid.GridBump? = null,
     onDeadSpaceTap    : () -> Unit = {},
     openFolderPanelId : Long? = null,
     openFolderNavDepth: Int = 0,
@@ -3028,6 +3287,15 @@ private fun EditPanelGrid(
     var dragGrabY   by remember { mutableStateOf(0f) }
     var fingerX     by remember { mutableStateOf(0f) }   // current finger position (canvas-local)
     var fingerY     by remember { mutableStateOf(0f) }
+    // The bump a DISPLACE drop just made, held on screen until the database
+    // brings the tile's new cell — see BUMP_SETTLE_MS.
+    var settlingBump by remember { mutableStateOf<com.eumeter.ui.grid.GridBump?>(null) }
+    LaunchedEffect(settlingBump) {
+        if (settlingBump != null) {
+            delay(com.eumeter.ui.grid.BUMP_SETTLE_MS)
+            settlingBump = null
+        }
+    }
 
     // ── Resize state ──────────────────────────────────────────────────────
     var resizeId       by remember { mutableStateOf<Long?>(null) }
@@ -3077,6 +3345,19 @@ private fun EditPanelGrid(
             }
         }
 
+        // THE BUMP PREVIEW (Jim, 2026-09-30: "live movement options before
+        // dropping to show where things go like android home screen"): the
+        // neighbour a DISPLACE drop would bump, and the cell it would land
+        // in, shown while the drag is still in hand. Keyed on the ghost, so
+        // it is asked again only when the landing cell or its state changes
+        // — not per pixel.
+        val liveBump = remember(ghost, panels) {
+            val g  = ghost
+            val id = dragId
+            if (g == null || id == null || g.third != PanelGhostState.DISPLACE) null
+            else panelBumpFor(id, g.first, g.second, dragColSpan, dragRowSpan, panels)
+        }
+
         // Pulsing glow animation shown on the compound target tile.
         val compoundGlowTransition = rememberInfiniteTransition(label = "compoundGlow")
         val compoundGlowAlpha by compoundGlowTransition.animateFloat(
@@ -3102,13 +3383,22 @@ private fun EditPanelGrid(
                 val isDragging = dragId == pwm.panel.id || externalDragId == pwm.panel.id
                 val tileW = effective.gridColSpan * cellWidthPx + (effective.gridColSpan - 1) * gapPx
                 val tileH = effective.gridRowSpan * cellHeightPx + (effective.gridRowSpan - 1) * gapPx
+                // Drawing only: the bumped tile slides to its previewed cell
+                // and back; its stored cell is not touched until release.
+                val bumpSlide = com.eumeter.ui.grid.rememberBumpSlide(
+                    pwm.panel.id,
+                    liveBump?.takeIf { it.id == pwm.panel.id }
+                        ?: externalBump?.takeIf { it.id == pwm.panel.id }
+                        ?: settlingBump,
+                    effective.gridCol, effective.gridRow, colStride, rowStride,
+                )
 
                 Box(
                     modifier = Modifier.offset {
                         IntOffset(
                             (effective.gridCol * colStride).roundToInt(),
                             (effective.gridRow * rowStride).roundToInt(),
-                        )
+                        ) + bumpSlide()
                     },
                 ) {
                     EditPanelTile(
@@ -3327,7 +3617,8 @@ private fun EditPanelGrid(
                                     // or does nothing (single). A tap must NEVER relocate a
                                     // panel — starting the drag on touch-down meant a stray tap
                                     // near the screen edge teleported the panel to a new page.
-                                    val isCompoundPanel = hit.metrics.size > 1
+                                    val isCompoundPanel = hit.metrics.size > 1 ||
+                                        com.eumeter.ui.model.DrawerPanel.isDrawer(hit.panel.displayConfig)
                                     var startDrag = false
                                     var lastX = dx
                                     var lastY = dy
@@ -3355,6 +3646,7 @@ private fun EditPanelGrid(
                                     val pcs  = hit.panel.gridColSpan
                                     val prs  = hit.panel.gridRowSpan
                                     dragId      = pid
+                                    settlingBump = null
                                     onEdgeHover(0)
                                     dragColSpan = pcs
                                     dragRowSpan = prs
@@ -3425,6 +3717,9 @@ private fun EditPanelGrid(
                                                 }
                                                 PanelGhostState.DISPLACE -> {
                                                     val tgt = panelDisplaceTargetFor(pid, landCol, landRow, pcs, prs, panelsLatest)
+                                                    // The bumped tile stays where the preview
+                                                    // slid it while the write comes round.
+                                                    if (tgt != null) settlingBump = panelBumpFor(pid, landCol, landRow, pcs, prs, panelsLatest)
                                                     if (tgt != null) onDisplace(pid, landCol, landRow, pcs, prs, tgt)
                                                 }
                                                 PanelGhostState.COMPOUND -> {
@@ -3622,12 +3917,13 @@ private fun EditPanelTile(
         return
     }
 
-    val isCompound = pwm.metrics.size > 1
-    val isSpacerPanel = pwm.metrics.isEmpty() && runCatching {
-        org.json.JSONObject(pwm.panel.displayConfig).optBoolean("spacer", false)
-    }.getOrDefault(false)
+    // The panel's display config, parsed once and shared (ConfigCache): this
+    // composable read it three times per panel per recomposition.
+    val panelCfg = com.eumeter.ui.model.ConfigCache.parse(pwm.panel.displayConfig)
+    val isCompound = pwm.metrics.size > 1 || panelCfg.optBoolean(com.eumeter.ui.model.DrawerPanel.KEY, false)
+    val isSpacerPanel = pwm.metrics.isEmpty() && panelCfg.optBoolean("spacer", false)
     val spacerBg: Color? = if (isSpacerPanel) runCatching {
-        val hex = org.json.JSONObject(pwm.panel.displayConfig).optString("spacerColor", "")
+        val hex = panelCfg.optString("spacerColor", "")
         if (hex.isBlank()) null else Color(android.graphics.Color.parseColor(hex))
     }.getOrNull() else null
 
@@ -3657,9 +3953,7 @@ private fun EditPanelTile(
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            val panelName = try {
-                org.json.JSONObject(pwm.panel.displayConfig).optString("panelName", "")
-            } catch (_: Exception) { "" }
+            val panelName = panelCfg.optString("panelName", "")
             // Entering edit from a child page keeps that child identifiable —
             // the tile leads with the child you were on.
             val label = when {
@@ -3889,6 +4183,10 @@ private fun timeAwareGreeting(dayChangeTime: String): String {
 private fun todayDateString(): String =
     com.eumeter.app.ui.util.DateFormatting.dayFormat().format(Date())
 
+/** "Wed 23 Sep" — the header's fallback when the long form will not fit one line. */
+private fun todayDateStringShort(): String =
+    java.text.SimpleDateFormat("EEE d MMM", java.util.Locale.getDefault()).format(Date())
+
 // ── Panel grid drag helpers ───────────────────────────────────────────────────
 
 /** Indicates the outcome of dropping a dragged panel at a given grid position. */
@@ -3934,7 +4232,7 @@ private fun drawerListItems(
 ): List<com.eumeter.ui.cabinet.DrawerListItem> {
     val out = mutableListOf<com.eumeter.ui.cabinet.DrawerListItem>()
     surfacePanels.forEach { pwm ->
-        val cfg = runCatching { org.json.JSONObject(pwm.panel.displayConfig) }.getOrDefault(org.json.JSONObject())
+        val cfg = com.eumeter.ui.model.ConfigCache.parse(pwm.panel.displayConfig)
         val drawerUid = cfg.optString("drawerDoorFor", "").takeIf { it.isNotBlank() }
         val roomId = cfg.optLong("roomDoorFor", -1L).takeIf { it > 0 }
         val single = pwm.metrics.singleOrNull()?.takeIf { pwm.childPanels.isEmpty() }
@@ -3945,8 +4243,8 @@ private fun drawerListItems(
                     key = "drawer:$drawerUid",
                     kind = if (info?.isCabinet == true) com.eumeter.ui.cabinet.DrawerListItem.Kind.CABINET
                     else com.eumeter.ui.cabinet.DrawerListItem.Kind.DRAWER,
-                    name = info?.name ?: cfg.optString("panelName", "Drawer"),
-                    detail = if (info?.isCabinet == true) "cabinet" else "drawer",
+                    name = info?.name ?: cfg.optString("panelName", "Cabinet"),
+                    detail = "cabinet",
                     modifiedAt = drawers[drawerUid]?.updatedAt?.takeIf { it > 0L },
                     openedAt = opened["drawer:$drawerUid"],
                     count = info?.count,
@@ -3972,8 +4270,14 @@ private fun drawerListItems(
             cfg.optBoolean("spacer", false) -> Unit
             else -> out += com.eumeter.ui.cabinet.DrawerListItem(
                 key = "panel:${pwm.panel.id}", kind = com.eumeter.ui.cabinet.DrawerListItem.Kind.PANEL,
-                name = pwm.metrics.firstOrNull()?.label() ?: cfg.optString("panelName", "Panel"),
-                detail = if (pwm.metrics.size > 1) "${pwm.metrics.size} metrics" else "metric",
+                name = cfg.optString("panelName", "").takeIf { it.isNotBlank() && cfg.optBoolean(com.eumeter.ui.model.DrawerPanel.KEY, false) }
+                    ?: pwm.metrics.firstOrNull()?.label() ?: cfg.optString("panelName", "Panel"),
+                detail = when {
+                    cfg.optBoolean(com.eumeter.ui.model.DrawerPanel.KEY, false) ->
+                        "drawer" + (if (pwm.metrics.isNotEmpty()) " · ${pwm.metrics.size} metrics" else "")
+                    pwm.metrics.size > 1 -> "${pwm.metrics.size} metrics"
+                    else -> "metric"
+                },
                 modifiedAt = pwm.metrics.mapNotNull { pwm.latestEntries[it.id]?.timestamp }.maxOrNull(),
             )
         }
@@ -4065,10 +4369,17 @@ private fun DrawerBreadcrumb(
             )
             // Search within this drawer and everything under it.
             IconButton(onClick = onSearch) {
-                Icon(Icons.Outlined.Search, contentDescription = "Search this drawer")
+                Icon(Icons.Outlined.Search, contentDescription = "Search this cabinet")
             }
             // Spatial ⇄ classic: the same surface, as a grid or as a list.
-            TextButton(onClick = onToggleView) { Text(if (listView) "grid" else "list") }
+            com.eumeter.ui.note.LabelTooltip(if (listView) "View as a grid" else "View as a list") {
+                IconButton(onClick = onToggleView) {
+                    Icon(
+                        if (listView) Icons.Outlined.GridView else Icons.AutoMirrored.Outlined.ViewList,
+                        contentDescription = if (listView) "View as a grid" else "View as a list",
+                    )
+                }
+            }
         }
     }
 }
@@ -4115,7 +4426,7 @@ private fun DrawerSettingsDialog(
 ) {
     var name by remember(drawer?.uid) { mutableStateOf(drawer?.name ?: "") }
     var confirmDelete by remember { mutableStateOf(false) }
-    val kind = if (drawer?.parentUid == null) "cabinet" else "drawer"
+    val kind = "cabinet"
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (drawer == null) "Door" else "This $kind") },
@@ -4131,8 +4442,8 @@ private fun DrawerSettingsDialog(
                     )
                     if (isDefault) {
                         Text(
-                            "This is the cabinet every standing note is filed in unless " +
-                                "you file it elsewhere. It can't be deleted — but its door " +
+                            "This is where a new note waits until you put it in a cabinet. " +
+                                "It can't be deleted — but its door " +
                                 "can come off this screen, and go back on from Add.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -4141,8 +4452,8 @@ private fun DrawerSettingsDialog(
                     if (confirmDelete) {
                         Text(
                             "DELETE THIS ${kind.uppercase()} — not just its door. " +
-                                (if (drawersInside > 0) "The $drawersInside drawer${if (drawersInside == 1) "" else "s"} inside it go too. " else "") +
-                                "Every note filed in it is archived (its history is kept) " +
+                                (if (drawersInside > 0) "The $drawersInside cabinet${if (drawersInside == 1) "" else "s"} inside it go too. " else "") +
+                                "Everything housed in it is archived (its history is kept) " +
                                 "and can be brought back one at a time from Manage. " +
                                 "This reaches your other devices.",
                             color = MaterialTheme.colorScheme.error,
@@ -4172,57 +4483,10 @@ private fun DrawerSettingsDialog(
 }
 
 /** Pick a cabinet or drawer that already exists and put a door to it here. */
-@Composable
-private fun ExistingDoorDialog(
-    drawers  : Map<String, com.eumeter.app.data.local.entity.DrawerEntity>,
-    onPick   : (String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val byUid = drawers
-    fun chain(d: com.eumeter.app.data.local.entity.DrawerEntity): String {
-        val parts = mutableListOf(d.name)
-        var cur = d
-        var hops = 0
-        while (cur.parentUid != null && hops++ < 12) {
-            cur = byUid[cur.parentUid] ?: break
-            parts += cur.name
-        }
-        return parts.asReversed().joinToString(" › ")
-    }
-    val sorted = drawers.values.sortedBy { chain(it).lowercase() }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Door to…") },
-        text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-                modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
-            ) {
-                sorted.forEach { d ->
-                    TextButton(onClick = { onPick(d.uid) }, modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.fillMaxWidth()) {
-                            Text(d.name, style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                (if (d.parentUid == null) "cabinet" else "drawer") + " · " + chain(d),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
-}
-
 /** The room behind a panel: its own door config, or a nested door child's. */
 private fun doorRoomIdIn(pwm: com.eumeter.app.domain.model.PanelWithMetrics): Long? {
-    runCatching {
-        org.json.JSONObject(pwm.panel.displayConfig)
-            .optLong("roomDoorFor", -1L).takeIf { it > 0 }
-    }.getOrNull()?.let { return it }
+    com.eumeter.ui.model.ConfigCache.parse(pwm.panel.displayConfig)
+        .optLong("roomDoorFor", -1L).takeIf { it > 0 }?.let { return it }
     pwm.childPanels.forEach { c -> doorRoomIdIn(c)?.let { return it } }
     return null
 }
@@ -4284,6 +4548,31 @@ private fun panelDisplaceTargetFor(
 ): Long? = com.eumeter.ui.grid.GridEdit.displaceTargetFor(
     movingId, col, row, colSpan, rowSpan, panels.toGridBoxes(),
 )
+
+/**
+ * The live bump preview's question: which panel a drop at (col,row) would
+ * bump aside, and the cell it would land in. It is the release's own two
+ * calls — displaceTargetFor, then the GridEdit.displacementFor that
+ * HomeViewModel.movePanelWithDisplacement makes — over the same panels:
+ * [panels] is one surface's one page of top-level panels, the very set the
+ * view model filters the database down to. So what slides aside during the
+ * drag is what the drop does.
+ */
+private fun panelBumpFor(
+    movingId : Long,
+    col      : Int, row     : Int,
+    colSpan  : Int, rowSpan : Int,
+    panels   : List<com.eumeter.app.domain.model.PanelWithMetrics>,
+): com.eumeter.ui.grid.GridBump? {
+    val boxes = panels.toGridBoxes()
+    val tgt = com.eumeter.ui.grid.GridEdit.displaceTargetFor(
+        movingId, col, row, colSpan, rowSpan, boxes,
+    ) ?: return null
+    val (c, r) = com.eumeter.ui.grid.GridEdit.displacementFor(
+        movingId, col, row, colSpan, rowSpan, tgt, boxes,
+    ) ?: return null
+    return com.eumeter.ui.grid.GridBump(tgt, c, r)
+}
 
 private fun panelResizePushFor(
     resizePanelId : Long,

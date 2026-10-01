@@ -32,6 +32,10 @@ class MetricRepositoryImpl @Inject constructor(
             // Full-table row mapping — never on the collector's (main) thread.
             .flowOn(kotlinx.coroutines.Dispatchers.Default)
 
+    override fun observeEntriesForMetric(metricId: Long): Flow<List<MetricEntry>> =
+        entryDao.observeForMetric(metricId).map { list -> list.map { it.toDomain() } }
+            .flowOn(kotlinx.coroutines.Dispatchers.Default)
+
     override fun observeAllEntriesLite(): Flow<List<MetricEntry>> =
         entryDao.observeAllLite().map { list -> list.map { it.toDomain() } }
             .flowOn(kotlinx.coroutines.Dispatchers.Default)

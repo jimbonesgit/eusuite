@@ -247,6 +247,7 @@ object PanelOps {
         val links = optJSONArray("panelMetrics")?.objects().orEmpty()
         val root = all.firstOrNull { it.optLong("id") == panelId }
         val rootPage = root?.optInt("gridPage", 0) ?: 0
+        val rootDrawer = root?.optString("drawerUid", "") ?: ""
         val savedDoors = all.filter { p ->
             val id = p.optLong("id")
             id in doomed && id != panelId &&
@@ -258,6 +259,7 @@ object PanelOps {
             if (p.optLong("id") in doomed) return@forEach
             if (p.opt("parentPanelId") is Number) return@forEach
             if (p.optInt("gridPage", 0) != rootPage) return@forEach
+            if (p.optString("drawerUid", "") != rootDrawer) return@forEach
             for (r in 0 until p.optInt("gridRowSpan", 1))
                 for (c in 0 until p.optInt("gridColSpan", 1))
                     occupied.add((p.optInt("gridCol") + c) to (p.optInt("gridRow") + r))
@@ -275,6 +277,7 @@ object PanelOps {
                 put("gridCol", fc)
                 put("gridRow", fr)
                 put("gridPage", rootPage)
+                if (rootDrawer.isNotBlank()) put("drawerUid", rootDrawer) else remove("drawerUid")
             }
         }
         put(
@@ -345,20 +348,33 @@ object PanelOps {
                 !p.optString("doorRoomUid").isNullOrBlank()
             )
 
-    /** The layout's TOP-LEVEL panels as GridEdit boxes, for the shared
-     *  placement rules. Children live inside their parent, not on the grid;
-     *  a compound holding a nested door child carries doorInside so its
-     *  centre drop offers the room. */
-    fun boxesOf(store: DesktopStore): List<com.eumeter.ui.grid.GridEdit.Box> {
+    /** The TOP-LEVEL panels of ONE SURFACE AND PAGE — the one [likeId] is
+     *  on — as GridEdit boxes, for the shared placement rules. Children
+     *  live inside their parent, not on the grid; a compound holding a
+     *  nested door child carries doorInside so its centre drop offers the
+     *  room.
+     *
+     *  Same drawer, same page, nothing else: the layout holds every
+     *  surface's panels (home's, each cabinet's, each page's) in one
+     *  array, and counting them all as occupancy sent a panel bumped
+     *  inside a cabinet to rows below everything on home (Jim). */
+    fun boxesOf(store: DesktopStore, likeId: Long): List<com.eumeter.ui.grid.GridEdit.Box> {
         val layout = store.ownLayoutOrRoom()
         val all = panelsOf(layout)
+        val like = all.firstOrNull { it.optLong("id") == likeId } ?: return emptyList()
+        val drawerUid = like.optString("drawerUid", "")
+        val page = like.optInt("gridPage", 0)
         val links = layout?.optJSONArray("panelMetrics")?.objects().orEmpty()
         fun hasMetrics(id: Long) = links.any { it.optLong("panelId") == id }
         fun holdsDoor(id: Long): Boolean = all.any { c ->
             (c.opt("parentPanelId") as? Number)?.toLong() == id &&
                 (isDoorRow(c, hasMetrics(c.optLong("id"))) || holdsDoor(c.optLong("id")))
         }
-        return all.filter { it.opt("parentPanelId") !is Number }.map { p ->
+        return all.filter {
+            it.opt("parentPanelId") !is Number &&
+                it.optString("drawerUid", "") == drawerUid &&
+                it.optInt("gridPage", 0) == page
+        }.map { p ->
             val id = p.optLong("id")
             val cfg = runCatching { JSONObject(p.optString("displayConfig")) }
                 .getOrDefault(JSONObject())
@@ -376,6 +392,23 @@ object PanelOps {
         }
     }
 
+    /** Where [displacedId] lands when [movingId] is dropped at (newCol,
+     *  newRow) — null when the drop is refused. ONE answer, asked twice:
+     *  edit mode's live bump preview asks it while the drag is still in
+     *  hand, [moveWithDisplacement] obeys it on release, so what is shown
+     *  sliding aside is what the drop does. */
+    fun displacementLanding(
+        store: DesktopStore,
+        movingId: Long, newCol: Int, newRow: Int,
+        displacedId: Long,
+    ): Pair<Int, Int>? {
+        val boxes = boxesOf(store, movingId)
+        val moving = boxes.firstOrNull { it.id == movingId } ?: return null
+        return com.eumeter.ui.grid.GridEdit.displacementFor(
+            movingId, newCol, newRow, moving.colSpan, moving.rowSpan, displacedId, boxes,
+        )
+    }
+
     /** Move with the phone's displacement rule: the bumped panel lands on
      *  the nearest free cell (GridEdit — shared, so both devices agree). */
     fun moveWithDisplacement(
@@ -383,11 +416,8 @@ object PanelOps {
         movingId: Long, newCol: Int, newRow: Int,
         displacedId: Long,
     ): Boolean {
-        val boxes = boxesOf(store)
-        val moving = boxes.firstOrNull { it.id == movingId } ?: return false
-        val landing = com.eumeter.ui.grid.GridEdit.displacementFor(
-            movingId, newCol, newRow, moving.colSpan, moving.rowSpan, displacedId, boxes,
-        ) ?: return false
+        val landing = displacementLanding(store, movingId, newCol, newRow, displacedId)
+            ?: return false
         return store.editOwnLayout {
             val all = panelsOf(this)
             put(
@@ -411,7 +441,7 @@ object PanelOps {
         store: DesktopStore,
         panelId: Long, finCs: Int, finRs: Int,
     ): Boolean {
-        val boxes = boxesOf(store)
+        val boxes = boxesOf(store, panelId)
         val me = boxes.firstOrNull { it.id == panelId } ?: return false
         val pushes = com.eumeter.ui.grid.GridEdit.resizePushesFor(
             panelId, me.col, me.row, finCs, finRs, boxes,
@@ -452,6 +482,7 @@ object PanelOps {
             // carry over). Only a plain single-metric panel flat-merges.
             val movingIsDoor = isDoorRow(moving, movingLinks.isNotEmpty())
             val movingIsCompound = movingLinks.size > 1 || movingIsDoor ||
+                com.eumeter.ui.model.DrawerPanel.isDrawer(moving.optString("displayConfig")) ||
                 all.any { (it.opt("parentPanelId") as? Number)?.toLong() == movingId }
             if (movingIsCompound) {
                 val position = links.count { it.optLong("panelId") == targetId } +

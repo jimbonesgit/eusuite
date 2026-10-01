@@ -2,15 +2,12 @@ package com.eumeter.app.data.audio
 
 import android.content.Context
 import android.media.MediaRecorder
-import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
-import androidx.documentfile.provider.DocumentFile
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -61,37 +58,31 @@ class AudioRecorderController @Inject constructor(
     @Synchronized
     fun start(storageFolderUri: String?): Boolean {
         if (recorder != null) return false
-        val ts = System.currentTimeMillis()
-        // Readable, name-sortable filename from birth — dates in NAMES are
-        // trustworthy where file mtimes (updates/copies/dedups) are not.
-        val baseName = java.text.SimpleDateFormat("yyyy-MM-dd_HHmmss", java.util.Locale.ROOT)
-            .format(java.util.Date(ts))
+        // Named for the moment it starts, and born where every audio file
+        // of the record is (AudioFiles).
+        val baseName = AudioFiles.baseName(System.currentTimeMillis())
         val mr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) MediaRecorder(context)
         else @Suppress("DEPRECATION") MediaRecorder()
         mr.setAudioSource(MediaRecorder.AudioSource.MIC)
         mr.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
         mr.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
 
-        val folderUri = storageFolderUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
-        var newPath: String
+        val created = AudioFiles.create(context, storageFolderUri, "$baseName.m4a", "audio/mp4")
+        if (created == null) {
+            mr.release()
+            return false
+        }
+        val newPath = created.path
         var newPfd: ParcelFileDescriptor? = null
-        if (folderUri != null) {
-            val root     = DocumentFile.fromTreeUri(context, folderUri)
-            val audioDir = root?.findFile("audio") ?: root?.createDirectory("audio")
-            val docUri   = audioDir?.createFile("audio/mp4", "$baseName.m4a")?.uri
-            newPfd = docUri?.let {
-                runCatching { context.contentResolver.openFileDescriptor(it, "w") }.getOrNull()
-            }
-            if (newPfd == null || docUri == null) {
+        if (created.uri != null) {
+            newPfd = runCatching { context.contentResolver.openFileDescriptor(created.uri, "w") }.getOrNull()
+            if (newPfd == null) {
                 mr.release()
                 return false
             }
-            newPath = docUri.toString()
             mr.setOutputFile(newPfd.fileDescriptor)
         } else {
-            val file = File(context.getExternalFilesDir(null), "$baseName.m4a")
-            newPath = file.absolutePath
-            mr.setOutputFile(file.absolutePath)
+            mr.setOutputFile(newPath)
         }
         // A dying recorder (codec error, resource loss) must surface, not
         // silently continue as a dead stream.
@@ -183,16 +174,6 @@ class AudioRecorderController @Inject constructor(
         )
     }
 
-    /** SAF documents need DocumentsContract; plain File paths delete directly. */
-    fun deleteAudioFile(path: String) {
-        if (path.startsWith("content://")) {
-            runCatching {
-                android.provider.DocumentsContract.deleteDocument(
-                    context.contentResolver, Uri.parse(path),
-                )
-            }
-        } else {
-            File(path).takeIf { it.exists() }?.delete()
-        }
-    }
+    /** Removes a recording's file, wherever [AudioFiles] put it. */
+    fun deleteAudioFile(path: String) = AudioFiles.delete(context, path)
 }

@@ -18,15 +18,16 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * FILING a note from the note itself (FILING_CABINET_SPEC.md §16): where it
- * can go — Home, Unsorted, then every drawer of its record, the few most
+ * HOUSING a thing in a cabinet (FILING_CABINET_SPEC.md §16, §17): where it
+ * can go — Home, Unsorted, then every cabinet of its record, the few most
  * recently used lifted to the top — and moving it there. The same
  * operation the drop-onto-a-door does (HomeViewModel.moveNoteToDrawer
  * delegates here): a `drawerUid` edit, with the filing panel following the
- * note and every window left where it is.
+ * thing and every window left where it is. Any metric type (§17), not only
+ * notes — the class keeps its name; "note" in it reads as "the thing".
  *
- * Same record only. Moving a note into or out of a room is an ownership
- * change (§11) and stays the drag's job.
+ * Same record only. Moving into or out of a room is an ownership change
+ * (§11) and stays the drag's job.
  */
 @Singleton
 class FileNoteUseCase @Inject constructor(
@@ -49,10 +50,9 @@ class FileNoteUseCase @Inject constructor(
         return roomDao.getRoomById(roomId)?.takeIf { it.deletedAt == null }?.uid
     }
 
-    /** "Home", "Unsorted", or the drawer chain — what the editor's chip shows. Null = not a note. */
+    /** "Home", "Unsorted", or the cabinet chain — what the editor's chip shows. Null = no such metric. */
     suspend fun label(metricId: Long): FilingLabel? {
         val metric = metricRepository.getMetricById(metricId) ?: return null
-        if (!metric.inputType.isNoteLike) return null
         val drawers = drawerDao.getLive()
         val d = Filing.drawerUidOf(metric.config) ?: return FilingLabel("Home", loose = false)
         val chain = RoomSyncSupport.drawerPath(d, drawers)
@@ -102,7 +102,7 @@ class FileNoteUseCase @Inject constructor(
             .forEach { d ->
                 all += WindowDestination(
                     keyOf(d.uid), d.name,
-                    if (d.parentUid == null) "cabinet" else "drawer",
+                    "cabinet",
                     parentKey = d.parentUid?.let { keyOf(it) },
                     current = d.uid == current,
                 )
@@ -129,7 +129,6 @@ class FileNoteUseCase @Inject constructor(
      */
     suspend fun fileAt(metricId: Long, key: String, newDrawerName: String? = null): String? {
         val metric = metricRepository.getMetricById(metricId) ?: return null
-        if (!metric.inputType.isNoteLike) return null
         val roomUid = recordRoomUidOf(metricId)
         var target = resolve(key, roomUid)
         if (target != null) {
@@ -194,18 +193,26 @@ class FileNoteUseCase @Inject constructor(
                 top.panel.drawerUid == surface.drawerUid && metric.id in top.allMetricIds()
         }
         var moved = onNewSurface   // already has a panel there: nothing to carry
-        val maxRow = tops
-            .filter { it.panel.gridPage == 0 && it.panel.roomId == surface.roomId && it.panel.drawerUid == surface.drawerUid && it.panel.parentPanelId == null }
-            .maxOfOrNull { it.panel.gridRow + it.panel.gridRowSpan } ?: 0
+        // The FIRST FREE SLOT on the destination's page 0 (§17.5), the same
+        // placement every other arrival gets. It used to be column 0 of a
+        // fresh row under everything — a new band per filing, so a cabinet
+        // filled as a left-hand column with dead space beside it.
+        val occupied = com.eumeter.ui.grid.GridEdit.occupiedCells(
+            tops.filter {
+                it.panel.gridPage == 0 && it.panel.roomId == surface.roomId &&
+                    it.panel.drawerUid == surface.drawerUid && it.panel.parentPanelId == null
+            }.map { com.eumeter.ui.grid.GridEdit.Box(it.panel.id, it.panel.gridCol, it.panel.gridRow, it.panel.gridColSpan, it.panel.gridRowSpan) },
+        )
         for (top in tops) {
             if (moved) break
             if (metric.id !in top.allMetricIds()) continue
             val soleHolder = top.metrics.map { it.id } == listOf(metric.id) && top.childPanels.isEmpty()
             if (!soleHolder || top.panel.parentPanelId != null) continue
             if (top.panel.drawerUid != oldDrawer || top.panel.roomId != roomId) continue
+            val (col, row) = com.eumeter.ui.grid.GridEdit.firstFreeCell(top.panel.gridColSpan, top.panel.gridRowSpan, occupied)
             panelRepository.updatePanel(
                 top.panel.copy(
-                    gridCol = 0, gridRow = maxRow, gridPage = 0,
+                    gridCol = col, gridRow = row, gridPage = 0,
                     roomId = surface.roomId, drawerUid = surface.drawerUid,
                 ),
             )
@@ -215,9 +222,10 @@ class FileNoteUseCase @Inject constructor(
         // a drawer's from the cabinet repair; home's right here, since the
         // archive invariant only runs at startup.
         if (!moved && newDrawerUid == null) {
+            val (col, row) = com.eumeter.ui.grid.GridEdit.firstFreeCell(2, 2, occupied)
             panelRepository.insertPanel(
                 com.eumeter.app.domain.model.Panel(
-                    gridCol = 0, gridRow = maxRow, gridColSpan = 2, gridRowSpan = 2,
+                    gridCol = col, gridRow = row, gridColSpan = 2, gridRowSpan = 2,
                     gridPage = 0, roomId = roomId, drawerUid = null,
                 ),
                 listOf(metric.id),

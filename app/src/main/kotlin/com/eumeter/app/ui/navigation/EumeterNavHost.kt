@@ -181,6 +181,7 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
                 // settings entries are just alternate doors, never a second UI.
                 onManageTags    = { navController.navigate(Screen.Manage.route("tags")) },
                 onManageSurveys = { navController.navigate(Screen.Manage.route("surveys")) },
+                onManageCabinets = { navController.navigate(Screen.ManageCabinets.route) },
             )
         }
 
@@ -196,6 +197,9 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
         }
         composable(Screen.ManageTags.route) {
             ManageTagsScreen(onBack = { navController.popBackStack() })
+        }
+        composable(Screen.ManageCabinets.route) {
+            com.eumeter.app.ui.screens.settings.ManageCabinetsScreen(onBack = { navController.popBackStack() })
         }
 
         composable(

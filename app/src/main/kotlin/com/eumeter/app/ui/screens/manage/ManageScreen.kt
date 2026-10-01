@@ -445,16 +445,19 @@ fun MetricDetailScreen(
 
         Spacer(Modifier.height(16.dp))
 
-        OutlinedTextField(
-            value         = state.name,
-            onValueChange = { viewModel.update { copy(name = it) } },
-            label         = { Text("Name") },
-            singleLine    = true,
-            modifier      = Modifier.fillMaxWidth(),
-            isError       = state.error != null && state.name.isBlank(),
-        )
-
-        Spacer(Modifier.height(12.dp))
+        // An alarm's name is optional and sits behind its "More"; a single
+        // reminder is named by its own words.
+        if (state.inputType != Metric.InputType.ALARM && !state.isSingleReminder) {
+            OutlinedTextField(
+                value         = state.name,
+                onValueChange = { viewModel.update { copy(name = it) } },
+                label         = { Text("Name") },
+                singleLine    = true,
+                modifier      = Modifier.fillMaxWidth(),
+                isError       = state.error != null && state.name.isBlank(),
+            )
+            Spacer(Modifier.height(12.dp))
+        }
 
         // Jump straight to this metric's entries in the log — the quickest
         // route from a home panel's edit view to its data.
@@ -858,7 +861,9 @@ internal fun ReminderTypeFields(
         label    = "Kind",
         options  = listOf("single" to "Single reminder", "manager" to "Reminder manager"),
         selected = if (single) "single" else "manager",
-        onSelect = { onUpdate { copy(reminderMode = it, reminderItems = reminderItems.ifEmpty { listOf(com.eumeter.ui.util.ReminderEditItem()) }) } },
+        // A SINGLE reminder needs its one item (the panel IS it); a manager
+        // starts as an empty list — nothing is force-fed (Jim).
+        onSelect = { onUpdate { copy(reminderMode = it, reminderItems = if (it == "single") reminderItems.ifEmpty { listOf(com.eumeter.ui.util.ReminderEditItem()) } else reminderItems) } },
     )
     Text(
         text  = if (single) "The panel is this one reminder — tap it to arm or disarm; long-press to edit."
@@ -867,7 +872,11 @@ internal fun ReminderTypeFields(
         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
     )
     Spacer(Modifier.height(8.dp))
-    val shown = if (single) state.reminderItems.take(1) else state.reminderItems
+    // SETTINGS ARE NOT THE MANAGER (Jim, 2026-09-23): a manager's set is
+    // added, edited and armed in the manager the panel opens — these are
+    // the panel's settings, like every other metric's. Only a SINGLE
+    // reminder, which has no manager, is edited here.
+    val shown = if (single) state.reminderItems.take(1) else emptyList()
     shown.forEachIndexed { index, item ->
         fun updateItem(
             block: com.eumeter.ui.util.ReminderEditItem.() -> com.eumeter.ui.util.ReminderEditItem,
@@ -879,46 +888,47 @@ internal fun ReminderTypeFields(
                 else copy(reminderItems = reminderItems.toMutableList().also { it[index] = it[index].block() })
             }
         }
-        Row(
-            modifier          = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text  = if (shown.size > 1) "Reminder ${index + 1}" else "Reminds",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.weight(1f))
-            androidx.compose.material3.Switch(
-                checked         = item.armed,
-                onCheckedChange = { on -> updateItem { copy(armed = on) } },
-            )
-            if (!single) IconButton(onClick = {
-                onUpdate { copy(reminderItems = reminderItems.toMutableList().also { it.removeAt(index) }) }
-            }) {
-                Icon(Icons.Outlined.Close, contentDescription = "Remove reminder")
-            }
-        }
+        // ONE THING, ONE FIELD (Jim, 2026-10-01: "why need a name and
+        // reminder name, it's just one"): the words are the message and the
+        // panel's name; left empty, it is called after its time. The
+        // switch lives on the panel — a tap arms it — not here.
         OutlinedTextField(
             value         = item.text,
             onValueChange = { v -> updateItem { copy(text = v) } },
-            label         = { Text("Reminds you to…") },
+            label         = { Text("Reminder") },
+            placeholder   = { Text("Optional — the time names it otherwise") },
             singleLine    = true,
             modifier      = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(6.dp))
         // Main time plus any extra times for the same text — the shared editor.
-        com.eumeter.ui.reminder.ReminderTimesFields(item = item, verb = "reminds") { block ->
+        // ONCE IT HAS PASSED, THE PANEL GOES (Jim, 2026-10-01): a one-off
+        // that has fired, with nothing coming up, takes its panel with it —
+        // the firing stays in the record. Behind More; shown once asked
+        // for, or while it is on.
+        var clearRevealed by remember { mutableStateOf(false) }
+        com.eumeter.ui.reminder.ReminderTimesFields(
+            item = item, verb = "reminds",
+            extras = if (clearRevealed || state.reminderClearWhenPassed) emptyList()
+                     else listOf("Remove panel once passed" to { clearRevealed = true }),
+        ) { block ->
             updateItem { block() }
         }
+        if (clearRevealed || state.reminderClearWhenPassed) {
+            Spacer(Modifier.height(4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    "Remove the panel once it has passed",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                androidx.compose.material3.Switch(
+                    checked = state.reminderClearWhenPassed,
+                    onCheckedChange = { on -> onUpdate { copy(reminderClearWhenPassed = on) } },
+                )
+            }
+        }
         Spacer(Modifier.height(12.dp))
-    }
-    if (!single) FilledTonalButton(
-        onClick = { onUpdate { copy(reminderItems = reminderItems + com.eumeter.ui.util.ReminderEditItem()) } },
-    ) {
-        Icon(Icons.Outlined.Add, contentDescription = null)
-        Spacer(Modifier.width(4.dp))
-        Text("Add reminder")
     }
 }
 
@@ -930,77 +940,64 @@ internal fun AlarmScheduleFields(
 ) = com.eumeter.ui.time.AlarmScheduleFields(item, verb, updateItem)
 
 /**
- * Type-specific fields for alarm metrics. Deliberately mirrors
- * [PeriodResetFields]: the same daily/weekly/monthly anchor vocabulary plus an
- * interval mode (the rolling analogue) — one scheduling language everywhere.
+ * Type-specific fields for alarm metrics — the QUICK ALARM (Jim,
+ * 2026-09-23): the plain case is one quiet time field and a Save. Name
+ * (optional), message, ring sound and snooze wait behind the time's
+ * "More" and stay on screen once they hold something, so an edit opens
+ * with its own settings visible and nothing else.
  */
 @Composable
 internal fun AlarmTypeFields(
     state   : CreateMetricUiState,
     onUpdate: (CreateMetricUiState.() -> CreateMetricUiState) -> Unit,
 ) {
+    var revealed by remember {
+        mutableStateOf(buildSet {
+            // The automatic name is not a setting; a chosen one is.
+            if (state.name.isNotBlank() &&
+                !com.eumeter.ui.time.isAutoAlarmNameFor(state.name, com.eumeter.ui.util.firstAlarmTime(state.alarmItems))
+            ) add("name")
+            if (state.alarmMessage.isNotBlank()) add("message")
+            if (state.alarmSound.isNotBlank()) add("sound")
+            if (state.alarmSnooze.trim() != "10") add("snooze")
+        })
+    }
+    val more = listOf("name" to "Name", "message" to "Message on ring", "sound" to "Ring sound", "snooze" to "Snooze")
+        .filter { it.first !in revealed }
+        .map { (key, label) -> label to { revealed = revealed + key } }
     Spacer(Modifier.height(4.dp))
-    state.alarmItems.forEachIndexed { index, item ->
-        fun updateItem(block: com.eumeter.ui.util.AlarmEditItem.() -> com.eumeter.ui.util.AlarmEditItem) {
-            onUpdate {
-                if (alarmItems.getOrNull(index) == null) this
-                else copy(alarmItems = alarmItems.toMutableList().also { it[index] = it[index].block() })
-            }
-        }
-        Row(
-            modifier          = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text  = if (state.alarmItems.size > 1) "Alarm ${index + 1}" else "Rings",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.weight(1f))
-            IconButton(onClick = {
-                onUpdate { copy(alarmItems = alarmItems.toMutableList().also { it.removeAt(index) }) }
-            }) {
-                Icon(Icons.Outlined.Close, contentDescription = "Remove alarm")
-            }
-        }
-        AlarmScheduleFields(item = item, verb = "rings", updateItem = ::updateItem)
-        Spacer(Modifier.height(8.dp))
-    }
-    FilledTonalButton(
-        onClick = { onUpdate { copy(alarmItems = alarmItems + com.eumeter.ui.util.AlarmEditItem()) } },
-    ) {
-        Icon(Icons.Outlined.Add, contentDescription = null)
-        Spacer(Modifier.width(4.dp))
-        Text("Add alarm")
-    }
-    Spacer(Modifier.height(8.dp))
-
-    // ── Message on ring ──────────────────────────────────────────────────────
-    OutlinedTextField(
-        value         = state.alarmMessage,
-        onValueChange = { v -> onUpdate { copy(alarmMessage = v) } },
-        label         = { Text("Message on ring (optional)") },
-        singleLine    = true,
-        modifier      = Modifier.fillMaxWidth(),
+    com.eumeter.ui.time.AlarmTimesFields(
+        items  = state.alarmItems,
+        update = { items -> onUpdate { copy(alarmItems = items) } },
+        extras = more,
     )
-    Spacer(Modifier.height(8.dp))
+
+    if ("name" in revealed) {
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value         = state.name,
+            onValueChange = { v -> onUpdate { copy(name = v) } },
+            label         = { Text("Name (optional)") },
+            singleLine    = true,
+            modifier      = Modifier.fillMaxWidth(),
+        )
+    }
+    if ("message" in revealed) {
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value         = state.alarmMessage,
+            onValueChange = { v -> onUpdate { copy(alarmMessage = v) } },
+            label         = { Text("Message on ring") },
+            singleLine    = true,
+            modifier      = Modifier.fillMaxWidth(),
+        )
+    }
 
     // ── Ring sound: system alarm-sound library + custom file ────────────────
+    if ("sound" in revealed) {
+    Spacer(Modifier.height(4.dp))
     val soundContext = androidx.compose.ui.platform.LocalContext.current
-    val systemSounds = remember {
-        runCatching {
-            val mgr = android.media.RingtoneManager(soundContext).apply {
-                setType(android.media.RingtoneManager.TYPE_ALARM)
-            }
-            val cursor = mgr.cursor
-            buildList {
-                while (cursor.moveToNext()) {
-                    val title = cursor.getString(android.media.RingtoneManager.TITLE_COLUMN_INDEX)
-                    add(title to mgr.getRingtoneUri(cursor.position).toString())
-                }
-            }
-        }.getOrDefault(emptyList())
-    }
+    val systemSounds = remember { com.eumeter.app.data.time.AlarmSounds.library(soundContext) }
     val customSoundPicker = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -1015,7 +1012,8 @@ internal fun AlarmTypeFields(
     }
     var soundMenuOpen by remember { mutableStateOf(false) }
     val currentSoundName = remember(state.alarmSound) {
-        if (state.alarmSound.isBlank()) "Default alarm"
+        if (state.alarmSound.isBlank()) "Random"
+        else if (state.alarmSound == com.eumeter.app.data.time.AlarmSounds.SYSTEM) "Phone's default alarm"
         else systemSounds.firstOrNull { it.second == state.alarmSound }?.first
             ?: runCatching {
                 android.media.RingtoneManager.getRingtone(soundContext, android.net.Uri.parse(state.alarmSound))
@@ -1041,10 +1039,19 @@ internal fun AlarmTypeFields(
                     com.eumeter.app.data.time.AlarmSoundPlayer.stop()
                 },
             ) {
+                // RANDOM FIRST — the default: a different alarm sound every
+                // ring. The preview plays one of them.
                 DropdownMenuItem(
-                    text    = { Text("Default alarm") },
+                    text    = { Text("Random") },
                     onClick = {
-                        onUpdate { copy(alarmSound = "") }
+                        onUpdate { copy(alarmSound = com.eumeter.app.data.time.AlarmSounds.RANDOM) }
+                        com.eumeter.app.data.time.AlarmSoundPlayer.play(soundContext, systemSounds.randomOrNull()?.second)
+                    },
+                )
+                DropdownMenuItem(
+                    text    = { Text("Phone's default alarm") },
+                    onClick = {
+                        onUpdate { copy(alarmSound = com.eumeter.app.data.time.AlarmSounds.SYSTEM) }
                         // Preview exactly what the ring will do — alarm stream and all.
                         com.eumeter.app.data.time.AlarmSoundPlayer.play(soundContext, null)
                     },
@@ -1068,46 +1075,55 @@ internal fun AlarmTypeFields(
             }
         }
     }
-    Spacer(Modifier.height(4.dp))
+    }
 
-    // ── Snooze: explicit on/off, durations when on ───────────────────────────
-    val snoozeOn = state.alarmSnooze.isNotBlank()
-    Row(
-        modifier          = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    // ── Snooze: its own switch; the minutes are typed freely ─────────────
+    // The switch used to BE "is the field non-blank", so clearing the
+    // default 10 to type your own switched snooze off and hid the field
+    // (Jim: "buggy"). The switch is its own state now; the field can be
+    // emptied and retyped, and only what is there at save counts.
+    if ("snooze" in revealed) {
+        var snoozeOn by remember { mutableStateOf(state.alarmSnooze.isNotBlank()) }
+        Spacer(Modifier.height(4.dp))
+        Row(
+            modifier          = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text  = "Snooze",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.weight(1f))
+            Switch(
+                checked         = snoozeOn,
+                onCheckedChange = { on ->
+                    snoozeOn = on
+                    onUpdate { copy(alarmSnooze = if (on) alarmSnooze.ifBlank { "10" } else "") }
+                },
+            )
+        }
+        if (snoozeOn) {
+            OutlinedTextField(
+                value         = state.alarmSnooze,
+                onValueChange = { v -> onUpdate { copy(alarmSnooze = v) } },
+                label         = { Text("Minutes (comma for several)") },
+                singleLine    = true,
+                modifier      = Modifier.fillMaxWidth(),
+            )
+        }
+        Spacer(Modifier.height(4.dp))
         Text(
-            text  = "Snooze",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.weight(1f))
-        Switch(
-            checked         = snoozeOn,
-            onCheckedChange = { on ->
-                onUpdate { copy(alarmSnooze = if (on) "10" else "") }
-            },
+            text  = "A ring, its snoozes and the final off (or miss) save as ONE event — snoozes are steps inside it, never separate alarms. Rings sound at alarm volume through silent mode and the lock screen; snoozing never stops the response clock.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
         )
     }
-    if (snoozeOn) {
-        OutlinedTextField(
-            value         = state.alarmSnooze,
-            onValueChange = { v -> onUpdate { copy(alarmSnooze = v) } },
-            label         = { Text("Minutes (comma for several)") },
-            singleLine    = true,
-            modifier      = Modifier.fillMaxWidth(),
-        )
-    }
-    Spacer(Modifier.height(4.dp))
+    Spacer(Modifier.height(8.dp))
     Text(
-        text  = "Each ring and what you did with it — off, snoozed, missed — is recorded.",
+        text  = "Rings the next time the clock reads this. On home: tap to arm or switch off, hold to change the time.",
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-    )
-    Text(
-        text  = "A ring, its snoozes and the final off (or miss) save as ONE event — snoozes are steps inside it, never separate alarms. Rings sound at alarm volume through silent mode and the lock screen; snoozing never stops the response clock. Tap the panel on home to arm or disarm.",
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
     )
 }
 
@@ -1604,27 +1620,44 @@ internal fun MetricTypeFields(
     onCreateSurveyForRoom: (() -> Unit)? = null,
     onCreateTag     : (String) -> Unit = {},
 ) {
+    // THE ORDER, in every type below: upstream first. A control whose value
+    // decides which other controls exist, or what they offer, sits ABOVE them —
+    // so "Entry" and the accumulate mode lead, and the period and goal they
+    // shape follow. (Jim: "the order of settings should be thought through
+    // more carefully in terms of what is more fundamental and/or affects
+    // downstream things.") A new control goes where this puts it, not last.
     when (state.inputType) {
         Metric.InputType.NUMERIC, Metric.InputType.INTEGER -> {
-            OutlinedTextField(
-                value         = state.unit,
-                onValueChange = { onUpdate { copy(unit = it) } },
-                label         = { Text("Unit (optional, e.g. min, km)") },
-                singleLine    = true,
-                modifier      = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(8.dp))
             SegmentedSelector(
                 label    = "Number mode",
                 options  = listOf(false to "New entry", true to "Accumulate"),
                 selected = state.accumulate,
                 onSelect = { newAccumulate ->
                     onUpdate { copy(
-                        accumulate = newAccumulate,
+                        accumulate  = newAccumulate,
                         // Events can't have rolling reset — snap to none if currently rolling
-                        resetMode  = if (newAccumulate && resetMode == "rolling") "none" else resetMode,
+                        resetMode   = if (newAccumulate && resetMode == "rolling") "none" else resetMode,
+                        // Tap is only offered while accumulating — fall back to free entry
+                        entryMethod = if (!newAccumulate && entryMethod == "tap") "free" else entryMethod,
                     ) }
                 },
+            )
+            if (!state.accumulate) {
+                Spacer(Modifier.height(4.dp))
+                SegmentedSelector(
+                    label    = "Entry",
+                    options  = listOf("until-changed" to "Until changed", "timestamped" to "Timestamped"),
+                    selected = state.entryBehavior,
+                    onSelect = { onUpdate { copy(entryBehavior = it) } },
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value         = state.unit,
+                onValueChange = { onUpdate { copy(unit = it) } },
+                label         = { Text("Unit (optional, e.g. min, km)") },
+                singleLine    = true,
+                modifier      = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(8.dp))
             SegmentedSelector(
@@ -1714,15 +1747,6 @@ internal fun MetricTypeFields(
             // Reset interval comes before the goal
 
             PeriodResetFields(state = state, onUpdate = onUpdate, allowRolling = !state.accumulate, isEvent = state.accumulate)
-            if (!state.accumulate) {
-                Spacer(Modifier.height(4.dp))
-                SegmentedSelector(
-                    label    = "Entry",
-                    options  = listOf("until-changed" to "Until changed", "timestamped" to "Timestamped"),
-                    selected = state.entryBehavior,
-                    onSelect = { onUpdate { copy(entryBehavior = it) } },
-                )
-            }
             Spacer(Modifier.height(8.dp))
             NumericGoalFields(state = state, onUpdate = onUpdate)
         }
@@ -1756,25 +1780,6 @@ internal fun MetricTypeFields(
 
         Metric.InputType.BOOLEAN -> {
             Spacer(Modifier.height(4.dp))
-            val boolIsEvent = state.entryBehavior == "timestamped"
-            SegmentedSelector(
-                label    = if (boolIsEvent) "Period" else "Resets",
-                options  = if (boolIsEvent)
-                               listOf("none" to "All time", "fixed" to "Fixed")
-                           else
-                               listOf("none" to "Never", "rolling" to "Rolling", "fixed" to "Fixed"),
-                selected = state.resetMode,
-                onSelect = { newMode ->
-                    onUpdate {
-                        copy(
-                            resetMode    = newMode,
-                            // Frequency goal requires a state with reset — clear if removing reset.
-                            boolGoalType = if (newMode == "none" && boolGoalType == "frequency") "" else boolGoalType,
-                        )
-                    }
-                },
-            )
-            Spacer(Modifier.height(4.dp))
             SegmentedSelector(
                 label    = "Entry",
                 options  = listOf("until-changed" to "Until changed", "timestamped" to "Timestamped"),
@@ -1793,6 +1798,25 @@ internal fun MetricTypeFields(
                             },
                             // Events can't have rolling reset
                             resetMode     = if (newBehavior == "timestamped" && resetMode == "rolling") "none" else resetMode,
+                        )
+                    }
+                },
+            )
+            Spacer(Modifier.height(4.dp))
+            val boolIsEvent = state.entryBehavior == "timestamped"
+            SegmentedSelector(
+                label    = if (boolIsEvent) "Period" else "Resets",
+                options  = if (boolIsEvent)
+                               listOf("none" to "All time", "fixed" to "Fixed")
+                           else
+                               listOf("none" to "Never", "rolling" to "Rolling", "fixed" to "Fixed"),
+                selected = state.resetMode,
+                onSelect = { newMode ->
+                    onUpdate {
+                        copy(
+                            resetMode    = newMode,
+                            // Frequency goal requires a state with reset — clear if removing reset.
+                            boolGoalType = if (newMode == "none" && boolGoalType == "frequency") "" else boolGoalType,
                         )
                     }
                 },
@@ -1971,16 +1995,16 @@ internal fun MetricTypeFields(
                 label    = { Text("Allow free-text entry") },
             )
             Spacer(Modifier.height(8.dp))
-            // The period governs both count goals and when the displayed selection
-            // resets to absent.
-            PeriodResetFields(state = state, onUpdate = onUpdate, isEvent = state.entryBehavior == "timestamped")
-            Spacer(Modifier.height(4.dp))
             SegmentedSelector(
                 label    = "Entry",
                 options  = listOf("until-changed" to "Until changed", "timestamped" to "Timestamped"),
                 selected = state.entryBehavior,
                 onSelect = { onUpdate { copy(entryBehavior = it) } },
             )
+            Spacer(Modifier.height(4.dp))
+            // The period governs both count goals and when the displayed selection
+            // resets to absent.
+            PeriodResetFields(state = state, onUpdate = onUpdate, isEvent = state.entryBehavior == "timestamped")
             Spacer(Modifier.height(8.dp))
             if (state.satisfactionCount.isBlank()) {
                 AddGoalButton { onUpdate { copy(satisfactionCount = "1") } }
@@ -2007,16 +2031,16 @@ internal fun MetricTypeFields(
         }
         Metric.InputType.STRING -> {
             Spacer(Modifier.height(8.dp))
-            // The period governs both count goals and when the displayed value resets
-            // to absent.
-            PeriodResetFields(state = state, onUpdate = onUpdate, isEvent = state.entryBehavior == "timestamped")
-            Spacer(Modifier.height(4.dp))
             SegmentedSelector(
                 label    = "Entry",
                 options  = listOf("until-changed" to "Until changed", "timestamped" to "Timestamped"),
                 selected = state.entryBehavior,
                 onSelect = { onUpdate { copy(entryBehavior = it) } },
             )
+            Spacer(Modifier.height(4.dp))
+            // The period governs both count goals and when the displayed value resets
+            // to absent.
+            PeriodResetFields(state = state, onUpdate = onUpdate, isEvent = state.entryBehavior == "timestamped")
             Spacer(Modifier.height(8.dp))
             if (state.satisfactionCount.isBlank()) {
                 AddGoalButton { onUpdate { copy(satisfactionCount = "1") } }

@@ -53,6 +53,10 @@ interface NoteDao {
     @Query("SELECT * FROM notes ORDER BY timestamp DESC")
     suspend fun getAllForBackup(): List<NoteEntity>
 
+    /** Session ids in use — a set of numbers, not the rows. */
+    @Query("SELECT DISTINCT sessionId FROM notes WHERE sessionId IS NOT NULL")
+    suspend fun linkedSessionIds(): List<Long>
+
     /** Rows stamped after [stamp] — edits AND tombstones (a delete restamps).
      *  The quick push's query: what changed, never the whole table. */
     @Query("SELECT * FROM notes WHERE updatedAt > :stamp ORDER BY timestamp DESC")

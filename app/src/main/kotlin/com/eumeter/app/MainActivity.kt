@@ -99,6 +99,11 @@ class MainActivity : ComponentActivity() {
      */
     private val pendingSurveyId = MutableStateFlow<Long?>(null)
 
+    /** A widget's note / to-do cell, and its reminder cell: the same doors
+     *  a tap on the home panel opens (Jim, 2026-09-30) — a route to
+     *  navigate to once the root is up, consumed the way the survey's is. */
+    private val pendingRoute = MutableStateFlow<String?>(null)
+
     /** eusync asked us to run the move-record flow (it can't touch our
      *  storage setting itself) — land on Settings with the move auto-started
      *  so the transition is one continuous guided path from either app. */
@@ -107,6 +112,14 @@ class MainActivity : ComponentActivity() {
     private fun readSurveyExtra(intent: Intent?) {
         intent?.getLongExtra(EXTRA_OPEN_SURVEY_ID, -1L)?.takeIf { it > 0 }?.let {
             pendingSurveyId.value = it
+        }
+        intent?.getLongExtra(EXTRA_OPEN_NOTE_METRIC_ID, -1L)?.takeIf { it > 0 }?.let {
+            intent.removeExtra(EXTRA_OPEN_NOTE_METRIC_ID)
+            pendingRoute.value = com.eumeter.app.ui.navigation.Screen.NoteEditor.route(it)
+        }
+        intent?.getLongExtra(EXTRA_OPEN_REMINDERS_METRIC_ID, -1L)?.takeIf { it > 0 }?.let {
+            intent.removeExtra(EXTRA_OPEN_REMINDERS_METRIC_ID)
+            pendingRoute.value = com.eumeter.app.ui.navigation.Screen.ReminderManager.route(it)
         }
         // Alarm notification tap: the tap IS the response — log it immediately
         // (latency = ring → this moment) and land on home as usual.
@@ -317,6 +330,8 @@ class MainActivity : ComponentActivity() {
                 EumeterRoot(
                     pendingSurveyId  = pendingSurveyId,
                     onSurveyConsumed = { pendingSurveyId.value = null },
+                    pendingRoute     = pendingRoute,
+                    onRouteConsumed  = { pendingRoute.value = null },
                     pendingOpenMove  = pendingOpenMove,
                     onMoveConsumed   = { pendingOpenMove.value = false },
                     showTutorial     = !tutorialSeen,
@@ -417,6 +432,8 @@ class MainActivity : ComponentActivity() {
         private const val FULL_PASS_EVERY_MS = 60 * 60_000L
 
         const val EXTRA_OPEN_SURVEY_ID = "openSurveyId"
+        const val EXTRA_OPEN_NOTE_METRIC_ID = "openNoteMetricId"
+        const val EXTRA_OPEN_REMINDERS_METRIC_ID = "openRemindersMetricId"
         const val EXTRA_RESPOND_ALARM_METRIC_ID = "respondAlarmMetricId"
         const val EXTRA_RESPOND_REMINDER_UID    = "respondReminderUid"
         const val EXTRA_ALARM_RINGING = "alarmRinging"
@@ -428,6 +445,8 @@ class MainActivity : ComponentActivity() {
 private fun EumeterRoot(
     pendingSurveyId: StateFlow<Long?>,
     onSurveyConsumed: () -> Unit,
+    pendingRoute: StateFlow<String?> = MutableStateFlow(null),
+    onRouteConsumed: () -> Unit = {},
     pendingOpenMove: StateFlow<Boolean>,
     onMoveConsumed: () -> Unit,
     showTutorial: Boolean = false,
@@ -460,6 +479,15 @@ private fun EumeterRoot(
         pendingSurvey?.let { surveyId ->
             navController.navigate(Screen.SurveyTake.route(surveyId))
             onSurveyConsumed()
+        }
+    }
+    // Widget note / to-do / reminder deep links: the editor or the manager, as
+    // a panel tap would open it.
+    val routeToOpen by pendingRoute.collectAsStateWithLifecycle()
+    LaunchedEffect(routeToOpen) {
+        routeToOpen?.let { route ->
+            navController.navigate(route)
+            onRouteConsumed()
         }
     }
 
@@ -536,7 +564,8 @@ private fun EumeterRoot(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 if (chip.phase is UndoChip.Phase.Pending) {
                                     Text(
-                                        text     = "${chip.metricLabel.ifBlank { "Entry" }}  ·  ✎ Edit",
+                                        text     = chip.metricLabel.ifBlank { "Entry" } +
+                                            (if (chip.isSaved) "  ·  saved" else "") + "  ·  ✎ Edit",
                                         style    = MaterialTheme.typography.labelLarge,
                                         color    = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier
@@ -556,6 +585,16 @@ private fun EumeterRoot(
                                         modifier = Modifier
                                             .clickable { undoVm.undo(chip.id) }
                                             .padding(start = 12.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+                                    )
+                                } else if (chip.phase is UndoChip.Phase.Notice) {
+                                    // A plain notice: a tap just puts it away.
+                                    Text(
+                                        text     = chip.phase.text,
+                                        style    = MaterialTheme.typography.labelLarge,
+                                        color    = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier
+                                            .clickable { undoVm.dismiss(chip.id) }
+                                            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
                                     )
                                 } else {
                                     Text(
@@ -603,5 +642,6 @@ private fun chipText(chip: UndoChip): String {
     return when (chip.phase) {
         is UndoChip.Phase.Pending -> "$name  ·  Undo" // segments are built inline; kept for exhaustiveness
         is UndoChip.Phase.Undone  -> "$name  ·  Undone — tap to redo"
+        is UndoChip.Phase.Notice  -> chip.phase.text
     }
 }

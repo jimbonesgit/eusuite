@@ -45,8 +45,12 @@ class HomeAdapter(
         runCatching { PanelInputType.valueOf((raw ?: "").uppercase()) }
             .getOrDefault(PanelInputType.STRING)
 
-    /** Live metric rows by uid, and the id each uid renders under. */
-    private fun metrics(): Pair<Map<String, PanelMetric>, Map<String, Long>> {
+    /** Live metric rows by uid, and the id each uid renders under —
+     *  rebuilt only when the metrics table changes (RowsMemo). */
+    private val metricsMemo = com.eumeter.desktop.store.RowsMemo(store, listOf(T.METRICS)) { buildMetrics() }
+    private fun metrics(): Pair<Map<String, PanelMetric>, Map<String, Long>> = metricsMemo.get()
+
+    private fun buildMetrics(): Pair<Map<String, PanelMetric>, Map<String, Long>> {
         val byUid = mutableMapOf<String, PanelMetric>()
         val idOf = mutableMapOf<String, Long>()
         store.rows(T.METRICS).filter { it.isLive }.forEachIndexed { index, row ->
@@ -83,7 +87,16 @@ class HomeAdapter(
      * the goal window. Narrowing this to the latest row per metric is what
      * left cleared metrics presenting yesterday's content as current.
      */
-    private fun allEntries(idOf: Map<String, Long>): List<PanelEntry> =
+    private val entriesMemo = com.eumeter.desktop.store.RowsMemo(store, listOf(T.ENTRIES, T.METRICS)) {
+        buildEntries(metrics().second)
+    }
+
+    /** Memoised on the entries AND metrics tables: the id map comes from
+     *  the latter. Converting every entry row was the single largest cost
+     *  of a home repaint on a real record, and it ran per revision. */
+    private fun allEntries(): List<PanelEntry> = entriesMemo.get()
+
+    private fun buildEntries(idOf: Map<String, Long>): List<PanelEntry> =
         store.rows(T.ENTRIES)
             .filter { it.isLive }
             .mapNotNull { row ->
@@ -160,7 +173,7 @@ class HomeAdapter(
     fun panels(layout: JSONObject?): List<PanelWithContent> {
         if (layout == null) return emptyList()
         val (metricsByUid, idOf) = metrics()
-        val entries = allEntries(idOf)
+        val entries = allEntries()
 
         val roomIdOf = roomIds()
         // The writer's metric ids → the ids these metrics render under
@@ -209,8 +222,12 @@ class HomeAdapter(
         )
     }
 
+    private val roomIdsMemo = com.eumeter.desktop.store.RowsMemo(roomsStore, listOf(T.ROOMS)) { buildRoomIds() }
+
     /** roomUid -> the id that room renders under. */
-    private fun roomIds(): Map<String, Long> =
+    private fun roomIds(): Map<String, Long> = roomIdsMemo.get()
+
+    private fun buildRoomIds(): Map<String, Long> =
         roomsStore.rows(T.ROOMS).filter { it.isLive }
             .mapIndexedNotNull { index, row ->
                 val uid = row.optString("uid").ifBlank { return@mapIndexedNotNull null }
@@ -230,8 +247,8 @@ class HomeAdapter(
      * saturation and colours are identical in both places.
      */
     fun metricPanels(): List<PanelWithContent> {
-        val (metricsByUid, idOf) = metrics()
-        val entries = allEntries(idOf)
+        val (metricsByUid, _) = metrics()
+        val entries = allEntries()
         val live = metricsByUid.values
             .filter { !it.isArchived }
             .filter {
@@ -282,14 +299,15 @@ class HomeAdapter(
     /** Drawer-door identity: names and counts for every live drawer (FILING_CABINET_SPEC.md §10). */
     fun drawerDoorInfo(): Map<String, com.eumeter.ui.model.DrawerDoorInfo> {
         val drawers = store.rows(T.DRAWERS).filter { it.isLive }
+        // Everything housed counts (§17), not only notes.
         val notes = store.rows(T.METRICS)
-            .filter { it.isLive && !it.optBoolean("isArchived") && com.eumeter.desktop.store.CabinetOps.isNote(it) }
+            .filter { it.isLive && !it.optBoolean("isArchived") }
             .groupingBy { com.eumeter.desktop.store.CabinetOps.drawerUidOf(it) ?: "" }.eachCount()
         val children = drawers.groupingBy { it.strOrNull("parentUid") ?: "" }.eachCount()
         return drawers.associate { d ->
             val uid = d.optString("uid")
             uid to com.eumeter.ui.model.DrawerDoorInfo(
-                name = d.optString("name").ifBlank { "Drawer" },
+                name = d.optString("name").ifBlank { "Cabinet" },
                 count = (notes[uid] ?: 0) + (children[uid] ?: 0),
                 isCabinet = d.isNull("parentUid"),
             )

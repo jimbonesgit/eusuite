@@ -75,9 +75,22 @@ class BackupRunner @Inject constructor(
         _state.value = State.Running(System.currentTimeMillis())
         com.eumeter.app.FreezeWatch.note("backup start [$trigger]")
         scope.launch {
-            _state.value = when (val result = backupUseCase(trigger = trigger)) {
-                is BackupResult.Success -> State.Done(result.filesWritten, result.filesCopied)
-                is BackupResult.Error   -> State.Failed(result.message)
+            // NEVER STUCK RUNNING. A run that threw (rather than returning
+            // an Error) left the state at Running for the life of the
+            // process: the sync arrow spun forever, and — because a start
+            // while Running is refused — nothing synced again until the
+            // app was killed. "eusync says carried but the arrow is still
+            // turning and the updates are missing" (Jim, 2026-09-23).
+            _state.value = try {
+                when (val result = backupUseCase(trigger = trigger)) {
+                    is BackupResult.Success -> State.Done(result.filesWritten, result.filesCopied)
+                    is BackupResult.Error   -> State.Failed(result.message)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                com.eumeter.app.FreezeWatch.note("backup threw [$trigger]: $e")
+                State.Failed(e.message ?: e::class.java.simpleName)
             }
             com.eumeter.app.FreezeWatch.note("backup end [$trigger]: ${_state.value::class.simpleName}")
             // The run that was in flight may have started BEFORE the change

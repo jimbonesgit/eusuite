@@ -118,7 +118,7 @@ class DesktopStore(
     var uidlessRows: Int = 0
         private set
 
-    var lastLoadedAt: Long = 0L
+    @Volatile var lastLoadedAt: Long = 0L
     /** True once this process has appended to its own journal (or created
      *  it): the tail then ends on a newline by construction. */
     @Volatile private var tailKnownClean = false
@@ -130,7 +130,8 @@ class DesktopStore(
      *  the two — i.e. only when data.json already holds what it would drop. */
     @Volatile private var lastJournalAppendAt: Long = 0L
     @Volatile private var lastSnapshotAt: Long = 0L
-        private set
+    /** Guards the own journal's append and its roll against each other. */
+    private val journalLock = Any()
 
     private val dataJson = File(folder, "data.json")
     private val journalDir = File(folder, Journal.DIR_NAME)
@@ -155,38 +156,95 @@ class DesktopStore(
     private val ownJournal = File(journalDir, Journal.fileNameFor(writerId))
 
     // ── Reading ──────────────────────────────────────────────────────────
+    //
+    // A FILE IS PARSED ONCE PER VERSION. data.json is ~12 MB on a real
+    // record, with every writer's journal beside it, and all of it was
+    // re-read and re-parsed on every load AND every snapshot. Worse, the
+    // folder watcher reloaded after this process's OWN writes — the journal
+    // append, then the data.json rewrite a few hundred milliseconds later —
+    // so a single tap cost two complete re-parses of the record, each held
+    // under the store monitor with every UI read queued behind it. That
+    // was the desktop's "not snappy": not the tap, the aftermath.
+    //
+    // Each file's parsed form is now kept with the (length, mtime) it was
+    // parsed at and reused until the file actually changes; the snapshot
+    // this process writes is seeded straight from memory, so re-reading our
+    // own write is free. Parsed rows are treated as immutable everywhere
+    // (edits copy), which is what makes sharing them safe.
+    private class ParsedFile<T>(val length: Long, val modified: Long, val value: T)
+    private val recordCache = HashMap<String, ParsedFile<JSONObject>>()
+    private val journalCache = HashMap<String, ParsedFile<List<Pair<String, JSONObject>>>>()
+    private val cacheLock = Any()
+
+    private fun <T> cached(
+        cache: HashMap<String, ParsedFile<T>>, f: File, parse: (File) -> T?,
+    ): T? {
+        val key = f.absolutePath
+        val len = f.length()
+        val mod = f.lastModified()
+        synchronized(cacheLock) { cache[key] }
+            ?.let { if (it.length == len && it.modified == mod) return it.value }
+        val value = runCatching { parse(f) }.getOrNull() ?: return null
+        // Only a version we can vouch for is kept: a file rewritten during
+        // the read is parsed again next time rather than remembered wrong.
+        if (f.length() == len && f.lastModified() == mod) {
+            synchronized(cacheLock) { cache[key] = ParsedFile(len, mod, value) }
+        }
+        return value
+    }
+
+    /** Parsed straight off a reader: a 12 MB record read as one String
+     *  costs that String and its char array on top of the parse. */
+    private fun parsedRecord(f: File): JSONObject? = cached(recordCache, f) { file ->
+        file.bufferedReader().use { JSONObject(org.json.JSONTokener(it)) }
+    }
+
+    private fun parsedJournal(f: File): List<Pair<String, JSONObject>> =
+        cached(journalCache, f) { Journal.parse(it.readText()) } ?: emptyList()
+
+    /** Drop cache entries for files that no longer exist (merged conflict copies, rolled journals). */
+    private fun pruneCaches() = synchronized(cacheLock) {
+        recordCache.keys.removeIf { !File(it).isFile }
+        journalCache.keys.removeIf { !File(it).isFile }
+    }
 
     private fun parseDiskCopies(): List<Pair<File, JSONObject>> =
         (folder.listFiles() ?: emptyArray())
             .filter { it.isFile && (it.name == "data.json" || MergeCore.DATA_JSON_CONFLICT.matches(it.name)) }
-            .mapNotNull { f ->
-                runCatching { JSONObject(f.readText()) }.getOrNull()?.let { f to it }
-            }
+            .mapNotNull { f -> parsedRecord(f)?.let { f to it } }
 
-    @Synchronized
-    fun load() {
+    /** Serialises whole loads against each other; the store monitor is
+     *  taken only for the short merge-and-swap at the end. Lock order is
+     *  loadLock → store monitor, never the reverse. */
+    private val loadLock = Any()
+
+    /**
+     * Re-read the folder into memory.
+     *
+     * THE PARSE RUNS OUTSIDE THE STORE MONITOR. This used to be one
+     * @Synchronized method: reading and parsing every disk copy and every
+     * journal happened with the monitor held, so a load triggered by the
+     * watcher stalled every rows()/entriesOf() call on the UI thread for
+     * the whole parse — a visible freeze on a real record each time the
+     * folder moved. Now the disk work builds a local table set with no
+     * lock at all, and the monitor is taken only to fold in-flight memory
+     * rows in and swap the maps. A save that lands mid-parse is not lost:
+     * its rows are in memory and win the LWW inside the locked phase.
+     *
+     * A table whose rows the load did not change keeps its map, its row
+     * list and its instances, and a load that changes nothing does not
+     * bump the revision — so the UI rebuilds only when there is something
+     * new to show.
+     */
+    fun load(): Unit = synchronized(loadLock) {
+        // The load's watermark is when it STARTED: a file that finished
+        // being written while we were parsing is newer than what we read,
+        // and must count as a change next time the watcher asks.
+        val startedAt = System.currentTimeMillis()
+        pruneCaches()
         val copies = parseDiskCopies()
-        latestSnapshot = copies.firstOrNull { it.first.name == "data.json" }?.second
+        val diskSnapshot = copies.firstOrNull { it.first.name == "data.json" }?.second
             ?: copies.maxByOrNull { it.first.lastModified() }?.second
-                ?: latestSnapshot
-
-        // User-identity convergence: every userUid in the MAIN folder's
-        // writers registry is this same person — settle on the smallest.
-        // (Room folders never run this; other people live there.)
-        if (!roomMode && userUid.isNotBlank()) {
-            latestSnapshot?.optJSONArray("writers")?.let { arr ->
-                var minUid = userUid
-                for (i in 0 until arr.length()) {
-                    val uu = (arr.optJSONObject(i)?.opt("userUid") as? String)
-                        ?.takeIf { it.isNotBlank() } ?: continue
-                    if (uu < minUid) minUid = uu
-                }
-                if (minUid != userUid) {
-                    userUid = minUid
-                    onUserUidAdopted?.invoke(minUid)
-                }
-            }
-        }
 
         // THE ARCHIVE IS READ BACK. Rolled journals stay out of the sync
         // surface (they are history, not transport) but they are still OUR
@@ -196,15 +254,21 @@ class DesktopStore(
         // wins or ties and nothing moves. This is the belt to the roll's
         // braces: even if a roll ever gets ahead of the snapshot again, the
         // rows come back instead of vanishing.
-        val journalRows = ((journalDir.listFiles() ?: emptyArray()) +
-            (archiveDir.listFiles() ?: emptyArray()))
+        // Live journals are cached (small, and re-read on every load);
+        // the archive is parsed each time — it never changes, but it only
+        // grows, and pinning every rolled row in memory would trade a
+        // background parse for a heap that never shrinks.
+        val journalRows = (journalDir.listFiles() ?: emptyArray())
             .filter { it.isFile && it.name.endsWith(".jsonl") }
-            .flatMap { f -> runCatching { Journal.parse(f.readText()) }.getOrDefault(emptyList()) }
+            .flatMap { f -> parsedJournal(f) } +
+            (archiveDir.listFiles() ?: emptyArray())
+                .filter { it.isFile && it.name.endsWith(".jsonl") }
+                .flatMap { f -> runCatching { Journal.parse(f.readText()) }.getOrDefault(emptyList()) }
 
-        uidlessRows = 0
+        var uidless = 0
         var maxStamp = 0L
         fun offer(map: LinkedHashMap<String, JSONObject>, row: JSONObject) {
-            val uid = MergeCore.uidOf(row) ?: run { uidlessRows++; return }
+            val uid = MergeCore.uidOf(row) ?: run { uidless++; return }
             maxStamp = maxOf(maxStamp, MergeCore.stampOf(row))
             val cur = map[uid]
             if (cur == null || MergeCore.stampOf(row) > MergeCore.stampOf(cur)) map[uid] = row
@@ -218,20 +282,59 @@ class DesktopStore(
             }
         }
         for ((t, row) in journalRows) fresh[t]?.let { offer(it, row) }
-        // In-flight local edits can never be lost by a refresh: LWW them in.
-        for ((t, map) in tables) for ((_, row) in map) offer(fresh.getValue(t), row)
 
-        for (t in tableKeys) {
-            tables.getValue(t).clear()
-            tables.getValue(t).putAll(fresh.getValue(t))
-            rowCache.remove(t); entriesIndex = null
-            nextId[t] = (tables.getValue(t).values.maxOfOrNull {
-                (it.opt("id") as? Number)?.toLong() ?: 0L
-            } ?: 0L) + 1
+        synchronized(this) {
+            if (diskSnapshot != null) latestSnapshot = diskSnapshot
+
+            // User-identity convergence: every userUid in the MAIN folder's
+            // writers registry is this same person — settle on the smallest.
+            // (Room folders never run this; other people live there.)
+            if (!roomMode && userUid.isNotBlank()) {
+                latestSnapshot?.optJSONArray("writers")?.let { arr ->
+                    var minUid = userUid
+                    for (i in 0 until arr.length()) {
+                        val uu = (arr.optJSONObject(i)?.opt("userUid") as? String)
+                            ?.takeIf { it.isNotBlank() } ?: continue
+                        if (uu < minUid) minUid = uu
+                    }
+                    if (minUid != userUid) {
+                        userUid = minUid
+                        onUserUidAdopted?.invoke(minUid)
+                    }
+                }
+            }
+
+            // In-flight local edits can never be lost by a refresh: LWW them in.
+            for ((t, map) in tables) for ((_, row) in map) offer(fresh.getValue(t), row)
+
+            var changed = false
+            for (t in tableKeys) {
+                val map = tables.getValue(t)
+                val next = fresh.getValue(t)
+                // Memory rows were offered into `next`, so it is a superset:
+                // the table moved only if a row is new or newer than ours.
+                var moved = next.size != map.size
+                if (!moved) {
+                    for ((uid, row) in next) {
+                        val cur = map[uid]
+                        if (cur == null || MergeCore.stampOf(row) > MergeCore.stampOf(cur)) { moved = true; break }
+                    }
+                }
+                if (!moved) continue
+                map.clear()
+                map.putAll(next)
+                rowCache.remove(t)
+                if (t == T.ENTRIES) entriesIndex = null
+                nextId[t] = (map.values.maxOfOrNull {
+                    (it.opt("id") as? Number)?.toLong() ?: 0L
+                } ?: 0L) + 1
+                changed = true
+            }
+            uidlessRows = uidless
+            SyncStamp.observe(maxStamp)
+            lastLoadedAt = startedAt
+            if (changed) _revision.value++
         }
-        SyncStamp.observe(maxStamp)
-        lastLoadedAt = System.currentTimeMillis()
-        _revision.value++
     }
 
     // ── Queries (UI reads) ───────────────────────────────────────────────
@@ -543,9 +646,11 @@ class DesktopStore(
                     raf.seek(len - 1); raf.read() == '\n'.code
                 }
             }.getOrDefault(true)
-            ownJournal.appendText((if (endsOnNewline) "" else "\n") + lines.toString())
-            tailKnownClean = true
-            lastJournalAppendAt = System.currentTimeMillis()
+            synchronized(journalLock) {
+                ownJournal.appendText((if (endsOnNewline) "" else "\n") + lines.toString())
+                tailKnownClean = true
+                lastJournalAppendAt = System.currentTimeMillis()
+            }
             rollJournalIfLarge()
         }
         dirty.values.forEach { it.clear() }
@@ -579,7 +684,7 @@ class DesktopStore(
      * The archive stays OUT of the sync surface — it is history, not
      * transport, and syncing it is what made the upload 200 MB.
      */
-    private fun rollJournalIfLarge() {
+    private fun rollJournalIfLarge(): Unit = synchronized(journalLock) {
         runCatching {
             if (ownJournal.length() < JOURNAL_ROLL_BYTES) return
             // ONLY ONCE THE SNAPSHOT HOLDS THEM. The comment above says
@@ -607,7 +712,8 @@ class DesktopStore(
             // again. Rolled journals belong beside the app's own config.
             val dest = File(archiveDir.apply { mkdirs() }, "$writerId-${Journal.maxStamp(text)}.jsonl")
             dest.writeText(text)
-            ownJournal.writeText(Journal.headerLine(writerId) + "\n")
+            // The header keeps the watermark across the roll, as the phone's does.
+            ownJournal.writeText(Journal.headerLine(writerId, since = Journal.maxStamp(text)) + "\n")
         }
     }
 
@@ -665,7 +771,11 @@ class DesktopStore(
         if (roomMode) fresh.put("kind", "eumeter-room-data")
         // Memory is read under the store monitor — briefly, rows only; the
         // heavy work below runs lock-free on the local `fresh`.
+        // WHEN memory was captured: every journal line appended before this
+        // moment is in this snapshot, which is what makes a roll safe.
+        var capturedAt = 0L
         synchronized(this) {
+            capturedAt = System.currentTimeMillis()
             for (t in tableKeys) {
                 val arr = JSONArray()
                 tables.getValue(t).values.forEach { arr.put(it) }
@@ -675,8 +785,16 @@ class DesktopStore(
                 // roomLayouts too: the phone writes that array into the
                 // main record, and a rewrite without it deleted it on every
                 // desktop save — perpetual churn (desktop push, phone re-add).
+                // A COPY of each array, not the instance: the previous
+                // snapshot is now also the cached parse of data.json (see
+                // the parse cache), so aliasing its arrays into `fresh`
+                // would have the retention merge below appending to the
+                // very "old" array it is reading.
                 for (k in listOf("panels", "panelMetrics", "panelGoalExprHistory", "roomLayouts")) {
-                    fresh.put(k, latestSnapshot?.optJSONArray(k) ?: JSONArray())
+                    val src = latestSnapshot?.optJSONArray(k)
+                    fresh.put(k, JSONArray().also { out ->
+                        if (src != null) for (i in 0 until src.length()) out.put(src.opt(i))
+                    })
                 }
             }
         }
@@ -725,8 +843,8 @@ class DesktopStore(
                 if (depth > 8) return emptyList()
                 return (dir.listFiles() ?: emptyArray()).filter { it.isDirectory }
                     .flatMap { d ->
-                        val own = runCatching { JSONObject(File(d, "data.json").readText()) }
-                            .getOrNull()
+                        val own = File(d, "data.json").takeIf { it.isFile }
+                            ?.let { parsedRecord(it) }
                             ?.takeIf { it.optString("kind") == "eumeter-room-data" }
                         val nested = File(d, "rooms").takeIf { it.isDirectory }
                             ?.let { collectRoomRecords(it, depth + 1) }.orEmpty()
@@ -777,16 +895,38 @@ class DesktopStore(
         fresh.put("journalWatermarks", marks)
 
         val tmp = File.createTempFile("data-", ".json.tmp", folder)
-        tmp.writeText(fresh.toString(2))
+        // Streamed: toString(2) materialised the whole record as one String
+        // (and writeText encoded a second copy) — tens of MB of garbage per
+        // snapshot on a real record, and the GC pauses that come with it
+        // land on every thread, the UI's included.
+        tmp.bufferedWriter().use { fresh.write(it, 2, 0) }
+        // Read off the temp file BEFORE the move: a rename keeps both, and
+        // reading them from data.json afterwards could pick up a peer's
+        // write that landed in between and mistake it for our own.
+        val writtenLength = tmp.length()
+        val writtenModified = tmp.lastModified()
         runCatching {
             Files.move(tmp.toPath(), dataJson.toPath(),
                 StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
         }.recoverCatching {
             Files.move(tmp.toPath(), dataJson.toPath(), StandardCopyOption.REPLACE_EXISTING)
         }.onSuccess {
-            // data.json now holds everything memory held — the journal may
-            // be rolled from here on (see rollJournalIfLarge).
-            lastSnapshotAt = System.currentTimeMillis()
+            // data.json now holds everything memory held when it was
+            // captured — the journal may be rolled up to then. The roll was
+            // only ever attempted from save(), right after an append, when
+            // this was always older: it never ran, and the desktop journal
+            // grew without bound (10.9 MB by 2026-09-26). Roll here, where
+            // the snapshot has just landed.
+            lastSnapshotAt = capturedAt
+            // What is on disk is exactly `fresh`: remember it as the parse
+            // of this version so nobody re-reads 12 MB to learn what we
+            // just wrote, and remember its stat so the watcher can tell our
+            // own write from a peer's.
+            ownSnapshotLength = writtenLength
+            ownSnapshotModified = writtenModified
+            synchronized(cacheLock) {
+                recordCache[dataJson.absolutePath] = ParsedFile(writtenLength, writtenModified, fresh)
+            }
             // THE MERGED COPIES GO. Every `data.conflict-N.json` parsed
             // above is now folded into the file just written, exactly as
             // the phone's backup does (BackupUseCase) — the desktop merged
@@ -797,6 +937,7 @@ class DesktopStore(
             copies.filter { it.first.name != "data.json" }.forEach { (f, _) ->
                 runCatching { f.delete() }
             }
+            rollJournalIfLarge()
         }
 
         // The merge may have preferred a newer disk version of some row —
@@ -809,13 +950,20 @@ class DesktopStore(
             for (t in tableKeys) {
                 val arr = fresh.optJSONArray(t) ?: continue
                 val map = tables.getValue(t)
-                rowCache.remove(t); entriesIndex = null
                 for (i in 0 until arr.length()) {
                     val row = arr.optJSONObject(i) ?: continue
                     val uid = MergeCore.uidOf(row) ?: continue
                     val cur = map[uid]
                     if (cur == null || MergeCore.stampOf(row) > MergeCore.stampOf(cur)) {
                         map[uid] = row
+                        // Only a table that actually moved loses its row
+                        // list: the lists' identity is what tells the
+                        // adapters (RowsMemo) they can keep their models,
+                        // and dropping every table here on every snapshot
+                        // made each capture rebuild the whole record's
+                        // entries on its next repaint.
+                        rowCache.remove(t)
+                        if (t == T.ENTRIES) entriesIndex = null
                         absorbed = true
                     }
                 }
@@ -832,18 +980,43 @@ class DesktopStore(
 
     // ── Folder watching ──────────────────────────────────────────────────
 
-    /** Reload when the sync client changes the folder under us. Debounced;
-     *  reloading our own writes is harmless (LWW keeps the newest). */
-    /** Re-read the folder if anything in it is newer than the last load —
-     *  a stat of the record and its journals, nothing more when quiet. */
+    /** The stat of the data.json THIS process last wrote (see writeSnapshot). */
+    @Volatile private var ownSnapshotLength = -1L
+    @Volatile private var ownSnapshotModified = -1L
+
+    /**
+     * Has anything OTHER THAN THIS PROCESS'S OWN WRITES touched the folder
+     * since [since]? Our own journal is known by name; our own snapshot by
+     * the stat recorded when it was moved into place. Everything else —
+     * a peer's journal, a data.json eusync replaced, a conflict copy — is
+     * a reason to load. Stats only, so it is free to ask when quiet.
+     *
+     * Skipping our own writes is safe because memory is always a superset
+     * of what we wrote: save() puts rows in memory before the journal, and
+     * writeSnapshot absorbs every newer disk row it merged before moving
+     * the file. There is nothing in either file this process has not seen.
+     */
+    private fun foreignChangeSince(since: Long): Boolean {
+        if (dataJson.isFile) {
+            val mod = dataJson.lastModified()
+            val own = mod == ownSnapshotModified && dataJson.length() == ownSnapshotLength
+            if (mod >= since && !own) return true
+        }
+        val conflictCopy = (folder.listFiles() ?: emptyArray()).any {
+            it.isFile && MergeCore.DATA_JSON_CONFLICT.matches(it.name) && it.lastModified() >= since
+        }
+        if (conflictCopy) return true
+        return (journalDir.listFiles() ?: emptyArray()).any {
+            it.isFile && it.name.endsWith(".jsonl") && it.name != ownJournal.name && it.lastModified() >= since
+        }
+    }
+
+    /** Re-read the folder if another writer has changed it since the last
+     *  load — a stat of the record and its journals, nothing more when quiet. */
     fun reloadIfChanged() {
         val since = lastLoadedAt
         if (since == 0L) return
-        val newest = listOfNotNull(
-            File(folder, "data.json").takeIf { it.isFile }?.lastModified(),
-            journalDir.listFiles()?.filter { it.isFile }?.maxOfOrNull { it.lastModified() },
-        ).maxOrNull() ?: return
-        if (newest > since) load()
+        if (foreignChangeSince(since)) load()
     }
 
     fun startWatching() {
@@ -870,8 +1043,9 @@ class DesktopStore(
                     // the rest of the session. An OVERFLOW (context null)
                     // means events were dropped — treat it as relevant.
                     runCatching {
+                        var overflow = false
                         val relevant = key.pollEvents().any { ev ->
-                            if (ev.kind() == StandardWatchEventKinds.OVERFLOW) return@any true
+                            if (ev.kind() == StandardWatchEventKinds.OVERFLOW) { overflow = true; return@any true }
                             val name = ev.context()?.toString() ?: ""
                             name.startsWith("data") && name.endsWith(".json") || name.endsWith(".jsonl")
                         }
@@ -879,7 +1053,13 @@ class DesktopStore(
                         if (relevant) {
                             // Debounce bursts (sync clients write in flurries).
                             Thread.sleep(700)
-                            runCatching { load() }
+                            // OUR OWN WRITES ARE NOT NEWS. Every save
+                            // appends our journal and, a beat later,
+                            // rewrites data.json; both raise events here,
+                            // and reloading on them re-parsed the whole
+                            // record twice per tap. Only another writer's
+                            // change is worth a load.
+                            if (overflow || foreignChangeSince(lastLoadedAt)) runCatching { load() }
                         }
                     }
                 }

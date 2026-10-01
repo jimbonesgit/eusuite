@@ -129,3 +129,25 @@ Direction to revisit: motion should feel organic and fluid, not snappy/mechanica
 - Touch targets minimum 48×48dp.
 - All interactive elements have `contentDescription` or semantic role.
 - Support font scale up to 1.5× without layout breakage.
+
+---
+
+## Noted for later: the outlined tile (2026-09-23)
+
+Not implemented; document now, handle later; app-wide for the time being the
+solid room colours stand.
+
+A desktop width mockup drew a room door as a **transparent tile with a
+one-pixel outline in the room's colour** (dim amber in the mockup), the label
+and value in the ordinary ink, bottom-left like every other panel. Jim's
+read: as a door it is about as preferable as the solid colour we have, but
+the aesthetic "really fits and is dynamic", and we should look for a place to
+use it. Candidates raised: **cabinets** (a drawer door as an outlined tile
+would separate "a place to enter" from "a metric to read" without a second
+colour system). Other natural fits, unconfirmed: spacers in edit mode, the
+empty drop target for a new page, a panel that is a window onto a room.
+
+Recipe, so it is reproducible: panel radius (12dp), no fill, 1px stroke in the
+subject's colour, label 11sp muted above a 17sp medium value, both pinned to
+the bottom-left with 6dp × 8dp padding. Hover/press may fill at low alpha of
+the same colour.

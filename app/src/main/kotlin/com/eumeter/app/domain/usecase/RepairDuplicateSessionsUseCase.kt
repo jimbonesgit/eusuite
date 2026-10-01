@@ -34,11 +34,14 @@ class RepairDuplicateSessionsUseCase @Inject constructor(
         val sessions = roomDao.getAllSessionsForBackup().filter { it.deletedAt == null }
         if (sessions.size < 2) return
         val linkedIds: Set<Long> = buildSet {
-            metricEntryDao.getAllForBackup().forEach { it.sessionId?.let(::add) }
-            pulseDao.getAllForBackup().forEach { it.sessionId?.let(::add) }
-            noteDao.getAllForBackup().forEach { it.sessionId?.let(::add) }
-            hueDao.getAllForBackup().forEach { it.sessionId?.let(::add) }
-            audioDao.getAllForBackup().forEach { it.sessionId?.let(::add) }
+            // Ids only: loading every row (each note version's text
+            // included) on every process start to collect these was a large
+            // share of a cold start's heap.
+            addAll(metricEntryDao.linkedSessionIds())
+            addAll(pulseDao.linkedSessionIds())
+            addAll(noteDao.linkedSessionIds())
+            addAll(hueDao.linkedSessionIds())
+            addAll(audioDao.linkedSessionIds())
         }
         val now = System.currentTimeMillis()
         val tombstoned = mutableSetOf<Long>()

@@ -62,6 +62,12 @@ interface MetricEntryDao {
     @Query("SELECT * FROM metric_entries WHERE deletedAt IS NULL ORDER BY timestamp DESC")
     fun observeAll(): Flow<List<MetricEntryEntity>>
 
+    /** ONE metric's live rows, newest first. Room still re-runs this on any
+     *  write to the table, but it reads and maps that metric's rows alone —
+     *  not every saved version of every note in the record. */
+    @Query("SELECT * FROM metric_entries WHERE deletedAt IS NULL AND metricId = :metricId ORDER BY timestamp DESC")
+    fun observeForMetric(metricId: Long): Flow<List<MetricEntryEntity>>
+
     /**
      * THE HOME PIPELINE'S VIEW OF THE TABLE. Every live row, but without the
      * writing: a standing note or to-do keeps every version it was ever
@@ -98,6 +104,10 @@ interface MetricEntryDao {
     @Query("SELECT * FROM metric_entries ORDER BY timestamp DESC")
     suspend fun getAllForBackup(): List<MetricEntryEntity>
 
+    /** Session ids in use — a set of numbers, not the rows. */
+    @Query("SELECT DISTINCT sessionId FROM metric_entries WHERE sessionId IS NOT NULL")
+    suspend fun linkedSessionIds(): List<Long>
+
     /** Rows stamped after [stamp] — edits AND tombstones (a delete restamps).
      *  The quick push's query: what changed, never the whole table. */
     @Query("SELECT * FROM metric_entries WHERE updatedAt > :stamp ORDER BY timestamp DESC")
@@ -116,6 +126,12 @@ interface MetricEntryDao {
      *  exists as a deleted row. */
     @Query("SELECT * FROM metric_entries WHERE uid = :uid LIMIT 1")
     suspend fun getByUidAny(uid: String): MetricEntryEntity?
+
+    /** Every uid one metric holds, tombstones included — an importer asks
+     *  "is this day already here" for thousands of derived uids at once,
+     *  and uid has no index: one query, not a table scan per day. */
+    @Query("SELECT uid FROM metric_entries WHERE metricId = :metricId")
+    suspend fun uidsForMetricAny(metricId: Long): List<String>
 
     @Query(
         """

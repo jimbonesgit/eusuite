@@ -96,10 +96,11 @@ data class CreateMetricUiState(
     val alarmItems: List<com.eumeter.ui.util.AlarmEditItem> = emptyList(), // alarm entry method
     val alarmsOn: Boolean = true,                      // alarm armed switch (home-panel tap toggles it)
     val alarmMessage: String = "",                     // optional message shown on ring
-    val alarmSound: String = "",                       // ring sound URI ("" = system default alarm)
+    val alarmSound: String = "",                       // ring sound: "" = random each ring, "system" = phone default, else a URI
     val alarmSnooze: String = "10",                    // snooze choices, comma-separated minutes ("" = none)
     val reminderItems: List<com.eumeter.ui.util.ReminderEditItem> = emptyList(), // REMINDER: the managed list
     val reminderMode: String = "single",               // REMINDER: "single" (the panel IS one reminder) | "manager" (a set behind a door)
+    val reminderClearWhenPassed: Boolean = false,      // REMINDER (single): the panel goes once it has fired and nothing is coming up
     val noteColourMode: String = "auto",               // NOTE panel colour: "auto" | "lit" | "unlit" | "length" (lerp by content length) | "checkDone" (bright when all tasks ticked) | "checkProgress" (lerp by tasks done)
     val noteLengthFull: String = "500",                // NOTE "length" mode: characters at which the panel is fully lit
     val todoCleanup: String = "reset",                 // TODO: finished-task sweep cadence: "reset" (with the reset) | "daily" | "weekly" | "monthly" | "never"
@@ -169,9 +170,10 @@ internal fun CreateMetricUiState.withTypeDefaults(): CreateMetricUiState = when 
     // countdown are opt-in toggles.
     Metric.InputType.DURATION ->
         copy(accumulate = true, resetMode = if (resetMode == "none") "fixed" else resetMode)
-    // Alarms start with one daily ring so the form is never a blank wall.
+    // An alarm opens as ONE quiet time field, empty — nothing is filled in
+    // for you; the save asks for a time if none was picked.
     Metric.InputType.ALARM ->
-        copy(alarmItems = alarmItems.ifEmpty { listOf(com.eumeter.ui.util.AlarmEditItem()) })
+        copy(alarmItems = alarmItems.ifEmpty { listOf(com.eumeter.ui.util.AlarmEditItem(type = "none")) })
     // Reminders likewise start with one item ready to fill in.
     Metric.InputType.REMINDER ->
         copy(reminderItems = reminderItems.ifEmpty { listOf(com.eumeter.ui.util.ReminderEditItem()) })
@@ -190,6 +192,7 @@ class CreateMetricViewModel @Inject constructor(
     private val surveyRepository: SurveyRepository,
     private val repairCabinets  : com.eumeter.app.domain.usecase.RepairCabinetsUseCase,
     private val nameScope       : com.eumeter.app.domain.usecase.MetricNameScopeUseCase,
+    private val exactAlarmAsk   : com.eumeter.app.data.time.ExactAlarmAsk,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -234,30 +237,10 @@ class CreateMetricViewModel @Inject constructor(
      * distinct from the standard metric presets) — visual distinction with
      * zero fuss; fully changeable.
      */
-    /** New alarm metrics default to the calmest-sounding system alarm tone we
-     *  can find by title — peaceful beats jarring; users can always change it. */
-    fun prefillAlarmSound() {
-        if (_uiState.value.alarmSound.isNotBlank()) return
-        // Dvořák first (Jim's pick), then anything calm-sounding by title.
-        val calm = listOf("dvorak", "dvořák", "sunrise", "dawn", "gentle", "calm", "peace", "soft",
-                          "morning", "breeze", "ocean", "stream", "flutter", "awaken", "serene", "chime")
-        val pick = runCatching {
-            val mgr = android.media.RingtoneManager(appContext).apply {
-                setType(android.media.RingtoneManager.TYPE_ALARM)
-            }
-            val cursor = mgr.cursor
-            val titles = buildList {
-                while (cursor.moveToNext()) {
-                    add(cursor.getString(android.media.RingtoneManager.TITLE_COLUMN_INDEX) to cursor.position)
-                }
-            }
-            // Keyword priority order, not device order — "dvorak" wins if present.
-            calm.firstNotNullOfOrNull { kw ->
-                titles.firstOrNull { it.first.lowercase().contains(kw) }
-            }?.let { mgr.getRingtoneUri(it.second).toString() }
-        }.getOrNull()
-        if (pick != null) update { copy(alarmSound = pick) }
-    }
+    /** New alarms start on RANDOM — a blank sound (Jim, 2026-09-24). The
+     *  calm-tone pre-fill this used to do is gone; kept as a no-op so the
+     *  create screen's call stays harmless. */
+    fun prefillAlarmSound() = Unit
 
     fun prefillRoomColour() {
         viewModelScope.launch {
@@ -297,19 +280,22 @@ class CreateMetricViewModel @Inject constructor(
     }
 
     fun save() {
-        // Alarms don't need names — "just an alarm at that time". Auto-name
-        // from the first configured time when left blank, BEFORE snapshotting.
-        _uiState.value.let { s0 ->
-            if (s0.inputType == Metric.InputType.ALARM && s0.name.isBlank()) {
-                val t = s0.alarmItems.firstOrNull()?.time?.trim().orEmpty().ifBlank { "alarm" }
-                _uiState.value = s0.copy(name = "Alarm $t")
-            }
-        }
         val state = _uiState.value
         val importedRoomCode = state.inputType == Metric.InputType.ROOM && state.roomImportCode.isNotBlank()
-        if (state.inputType != Metric.InputType.SPACER && !importedRoomCode && state.name.isBlank()) {
+        // Alarms don't need names — "just an alarm at that time" (Jim):
+        // left blank, one is made from the time below, deduped in scope.
+        val unnamedAlarm = state.inputType == Metric.InputType.ALARM && state.name.isBlank()
+        if (state.inputType != Metric.InputType.SPACER && !importedRoomCode && !unnamedAlarm &&
+            !state.isSingleReminder && state.name.isBlank()
+        ) {
             _uiState.value = state.copy(error = "Name is required")
             return
+        }
+        if (state.inputType == Metric.InputType.ALARM) {
+            com.eumeter.ui.util.alarmItemsProblem(state.alarmItems)?.let { why ->
+                _uiState.value = state.copy(error = why)
+                return
+            }
         }
         viewModelScope.launch {
             _uiState.value = state.copy(isSaving = true, error = null)
@@ -438,7 +424,19 @@ class CreateMetricViewModel @Inject constructor(
                     }
                 }
 
-                val trimmedName = state.name.trim()
+                // A SINGLE REMINDER IS NAMED BY ITS WORDS (or its time, when
+                // it has none), deduped in scope — never typed twice.
+                val state = if (state.isSingleReminder) state.withSingleReminderNamed() else state
+                val trimmedName = when {
+                    unnamedAlarm -> nameScope.freeName(
+                        com.eumeter.ui.time.alarmAutoName(
+                            com.eumeter.ui.util.firstAlarmTime(state.alarmItems),
+                        ),
+                        roomId = activeRoomStore.activeRoomId.value,
+                    )
+                    state.isSingleReminder -> nameScope.freeName(state.name, roomId = activeRoomStore.activeRoomId.value)
+                    else -> state.name.trim()
+                }
                 // Unique within the record it is being made in — this room,
                 // or the personal record — not across the whole device.
                 if (nameScope.nameTaken(trimmedName, roomId = activeRoomStore.activeRoomId.value)) {
@@ -458,23 +456,41 @@ class CreateMetricViewModel @Inject constructor(
                     }
                 }
                 val builtConfig = buildConfig(state)
-                // FILING (FILING_CABINET_SPEC.md §3, §16): a standing note
-                // made inside a drawer is filed there; one made on home (or
-                // a room's home) is filed AT HOME — the panel created below
-                // is its filing panel either way. Home is the top of the
-                // tree; no forced cabinet.
-                val config = if (state.inputType.isNoteLike) {
-                    val drawer = activeRoomStore.activeDrawerUid.value
-                    if (drawer != null) com.eumeter.app.domain.model.Filing.file(builtConfig, drawer)
-                    else com.eumeter.app.domain.model.Filing.fileAtHome(builtConfig)
-                } else builtConfig
+                // HOUSING (FILING_CABINET_SPEC.md §16, §17): anything made
+                // inside a cabinet is housed there — any type — and the
+                // panel created below is its filing panel. A NOTE made on a
+                // floor is UNSORTED until it is put in a cabinet (Jim,
+                // §17.9): "New notes go to" decides (Unsorted by default;
+                // Home is a valid, explicit choice; a room's floor always
+                // means the room's Unsorted). Its floor panel is then a
+                // window and the repair supplies the filing panel. Other
+                // metric types made on a floor simply live on the floor.
+                val activeDrawer = activeRoomStore.activeDrawerUid.value
+                val activeRoomId = activeRoomStore.activeRoomId.value
+                val config = when {
+                    activeDrawer != null -> com.eumeter.app.domain.model.Filing.file(builtConfig, activeDrawer)
+                    state.inputType.isNoteLike -> {
+                        val roomUid = activeRoomId?.let { rid -> roomDao.getRoomById(rid)?.takeIf { it.deletedAt == null }?.uid }
+                        val key = if (roomUid == null) settings.newNotesGoTo.first()
+                                  else com.eumeter.ui.cabinet.FilingKeys.UNSORTED
+                        val target = when {
+                            key == com.eumeter.ui.cabinet.FilingKeys.HOME -> null
+                            key == com.eumeter.ui.cabinet.FilingKeys.UNSORTED -> repairCabinets.ensureUnsorted(roomUid).uid
+                            else -> com.eumeter.ui.cabinet.FilingKeys.drawerUidOf(key)
+                                ?: repairCabinets.ensureUnsorted(roomUid).uid
+                        }
+                        if (target != null) com.eumeter.app.domain.model.Filing.file(builtConfig, target)
+                        else com.eumeter.app.domain.model.Filing.fileAtHome(builtConfig)
+                    }
+                    else -> builtConfig
+                }
                 // INTEGER = no decimal precision; NUMERIC = allows decimals.
                 // accumulate is now stored separately in config, orthogonal to storage type.
                 val effectiveInputType = if (
                     state.inputType == Metric.InputType.NUMERIC && !state.allowDecimals
                 ) Metric.InputType.INTEGER else state.inputType
                 val metric = Metric(
-                    name             = state.name.trim(),
+                    name             = trimmedName,
                     inputType        = effectiveInputType,
                     surveyId         = state.surveyId.takeIf { it > 0 && state.inputType == Metric.InputType.SURVEY },
                     config           = config,
@@ -511,9 +527,14 @@ class CreateMetricViewModel @Inject constructor(
                     )
                 }
 
-                if (state.inputType.isNoteLike && activeRoomStore.activeDrawerUid.value == null) {
+                // Housed somewhere other than the surface it was made on:
+                // the repair places its filing panel in that cabinet.
+                if (com.eumeter.app.domain.model.Filing.drawerUidOf(config) != activeDrawer) {
                     runCatching { repairCabinets() }
                 }
+                // A new alarm is armed the moment it is saved: ask for
+                // exact-alarm access NOW, not on some later panel tap.
+                if (state.inputType == Metric.InputType.ALARM && com.eumeter.ui.time.alarmsOn(config)) exactAlarmAsk.requestForAlarm()
                 _uiState.value = _uiState.value.copy(isSaving = false, savedSuccessfully = true)
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(isSaving = false, error = e.message)
@@ -556,4 +577,20 @@ class CreateMetricViewModel @Inject constructor(
 
 
     private fun String.trimOrNull(): String? = trim().ifBlank { null }
+}
+
+/** A reminder panel that IS one reminder (not a manager of a set). */
+val CreateMetricUiState.isSingleReminder: Boolean
+    get() = inputType == Metric.InputType.REMINDER && reminderMode != "manager"
+
+/**
+ * The single reminder's words carried into its name, and its automatic
+ * name into its words when there are none — so the one field is both,
+ * and the engines (which drop a wordless item) always have words to show.
+ */
+fun CreateMetricUiState.withSingleReminderNamed(): CreateMetricUiState {
+    val item = reminderItems.firstOrNull() ?: com.eumeter.ui.util.ReminderEditItem()
+    val time = com.eumeter.ui.util.firstAlarmTime(item.allSchedules)
+    val words = com.eumeter.ui.time.singleReminderName(item.text, time)
+    return copy(name = words, reminderItems = listOf(item.copy(text = words)))
 }

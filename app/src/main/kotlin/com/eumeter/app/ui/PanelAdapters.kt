@@ -206,4 +206,5 @@ fun AlarmEngine.PendingFire.toShared(): PendingFire =
         firedAt     = firedAt,
         timeLabel   = timeLabel,
         snoozeTimes = snoozeTimes,
+        snoozedUntil = snoozedUntil,
     )
