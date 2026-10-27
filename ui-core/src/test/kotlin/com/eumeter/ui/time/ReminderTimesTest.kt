@@ -12,6 +12,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.eumeter.ui.model.toConfigJson
 
 /** One reminder text, several independent times (Jim, 2026-09-21). */
 class ReminderTimesTest {
@@ -124,5 +125,45 @@ class ReminderTimesTest {
         assertFalse(isSingleReminderName("Chores", "call mom", "17:00"))
         assertFalse(reminderClearsWhenPassed("""{"reminderMode":"single"}"""))
         assertTrue(reminderClearsWhenPassed("""{"reminderMode":"single","clearWhenPassed":true}"""))
+    }
+
+    /** DONE LEAVES THE SET AND CAN COME BACK (Jim, 2026-10-01). */
+    @Test
+    fun `a done reminder waits aside and is restored as it was`() {
+        val json = """{"reminderMode":"manager","reminders":[{"text":"bins","anchor":"07:00","once":true,"armed":true},{"text":"water","none":true}]}"""
+        val (done, text) = configWithReminderDone(json, 0, "row-1", at = 5L)!!
+        assertEquals("bins", text)
+        assertEquals(listOf("water"), parseReminders(done).map { it.text })
+        assertEquals(setOf("row-1"), doneReminderEntryUids(done))
+        assertNull(configWithReminderDone(json, 5, "row-x"))
+        val back = configWithReminderRestored(done, "row-1")!!
+        assertEquals(listOf("water", "bins"), parseReminders(back).map { it.text })
+        assertEquals("07:00", parseReminderEditItems(back)[1].schedule.time)
+        assertTrue(doneReminderEntryUids(back).isEmpty())
+        assertNull(configWithReminderRestored(back, "row-1"))
+        // The waiting list survives the form's own save (an unknown key is carried).
+        val form = com.eumeter.ui.model.metricFormOf(name = "chores", inputType = com.eumeter.ui.model.PanelInputType.REMINDER, config = done)
+        assertEquals(setOf("row-1"), doneReminderEntryUids(form.toConfigJson()))
+    }
+
+    /** The day is never hidden: assumed "Today" while the time is ahead,
+     *  "Tomorrow" once it has passed; a chosen moment behind the clock is
+     *  flagged, an assumed one never is (Jim, 2026-10-09). */
+    @Test
+    fun `assumed day follows the clock and only a chosen past moment is flagged`() {
+        val now = java.util.Calendar.getInstance().apply {
+            set(2026, java.util.Calendar.OCTOBER, 9, 14, 30, 0); set(java.util.Calendar.MILLISECOND, 0)
+        }
+        assertEquals("Today", assumedDayLabel("once", "15:00", now))
+        assertEquals("Tomorrow", assumedDayLabel("once", "14:30", now))
+        assertEquals("Tomorrow", assumedDayLabel("once", "08:00", now))
+        assertEquals("Day", assumedDayLabel("none", "", now))
+        assertFalse(scheduleHasPassed("once", "08:00", "", now))
+        assertTrue(scheduleHasPassed("once", "08:00", "2026-10-09", now))
+        assertFalse(scheduleHasPassed("once", "15:00", "2026-10-09", now))
+        assertTrue(scheduleHasPassed("once", "23:00", "2026-10-08", now))
+        assertTrue(scheduleHasPassed("none", "", "2026-10-08", now))
+        assertFalse(scheduleHasPassed("none", "", "2026-10-09", now))
+        assertFalse(scheduleHasPassed("daily", "08:00", "2026-10-01", now))
     }
 }

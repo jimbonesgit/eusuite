@@ -136,4 +136,20 @@ class AlarmSetNoticeTest {
         assertNull(alarmSetNotice("""{"alarms":[]}"""))
         assertNull(alarmSetNotice(null))
     }
+
+    /** A settings save keeps the row's switch: a one-off that stood itself
+     *  down after ringing is not re-armed by saving its settings. */
+    @Test
+    fun `saving settings keeps the stored alarm switch`() {
+        val stored = """{"alarms":[{"anchor":"07:30","once":true}],"alarmsOn":false}"""
+        val fromForm = """{"alarms":[{"anchor":"07:45","once":true}],"alarmMessage":"up"}"""
+        val out = JSONObject(configKeepingStoredReminders(fromForm, stored))
+        assertFalse(out.getBoolean("alarmsOn"))
+        assertEquals("07:45", out.getJSONArray("alarms").getJSONObject(0).getString("anchor"))
+        // The other way too: switched on at the panel, saved from a form opened while off.
+        val on = JSONObject(configKeepingStoredReminders("""{"alarms":[],"alarmsOn":false}""", """{"alarms":[]}"""))
+        assertFalse(on.has("alarmsOn"))
+        // No stored row (a creation): the form's value stands.
+        assertFalse(JSONObject(configKeepingStoredReminders("""{"alarms":[],"alarmsOn":false}""", null)).getBoolean("alarmsOn"))
+    }
 }

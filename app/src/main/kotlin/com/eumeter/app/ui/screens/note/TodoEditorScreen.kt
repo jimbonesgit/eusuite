@@ -33,6 +33,7 @@ import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
@@ -138,8 +139,12 @@ class TodoEditorViewModel @Inject constructor(
     private val quickPush: com.eumeter.app.domain.usecase.QuickPushUseCase,
     private val addWindowUseCase: com.eumeter.app.domain.usecase.AddWindowUseCase,
     private val fileNote: com.eumeter.app.domain.usecase.FileNoteUseCase,
+    private val archiveNoteUseCase: com.eumeter.app.domain.usecase.ArchiveNoteUseCase,
     ingestBusy: com.eumeter.app.domain.usecase.IngestBusy,
 ) : ViewModel() {
+
+    /** DELETE this list (the editor's bin, after the ask): archived, every version kept — ArchiveNoteUseCase. */
+    fun archiveNote() { saveScope.launch { runCatching { flush() }; runCatching { archiveNoteUseCase(metricId) } } }
 
     /** True while a big ingest rewrites the record — the list stands down
      *  rather than taking ticks it might lose (see IngestBusy). */
@@ -505,6 +510,28 @@ fun TodoEditorScreen(
                         contentDescription = "File in\u2026",
                         tint               = if (filing?.loose == true) MaterialTheme.colorScheme.tertiary
                                              else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                // DELETE, after the ask (Jim, 2026-10-26) — the note editor's bin, here.
+                var askDelete by remember { mutableStateOf(false) }
+                IconButton(onClick = { askDelete = true }) {
+                    Icon(
+                        imageVector        = Icons.Outlined.Delete,
+                        contentDescription = "Delete\u2026",
+                        tint               = MaterialTheme.colorScheme.error,
+                    )
+                }
+                if (askDelete) {
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { askDelete = false },
+                        title = { Text("Delete this list?") },
+                        text = { Text("It goes to the archive: every version is kept, and Manage \u203A Archived brings it back to where it was.") },
+                        confirmButton = {
+                            androidx.compose.material3.TextButton(onClick = { askDelete = false; viewModel.archiveNote(); onBack() }) {
+                                Text("Delete", color = MaterialTheme.colorScheme.error)
+                            }
+                        },
+                        dismissButton = { androidx.compose.material3.TextButton(onClick = { askDelete = false }) { Text("Cancel") } },
                     )
                 }
                 IconButton(onClick = { viewModel.loadHistory(); showHistory = true }) {

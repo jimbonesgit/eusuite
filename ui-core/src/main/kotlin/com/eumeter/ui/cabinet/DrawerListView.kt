@@ -196,12 +196,13 @@ fun DrawerListView(
                     if (wide) {
                         Text(
                             item.name, style = MaterialTheme.typography.bodyLarge,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            // A long name wraps rather than losing its end.
+                            maxLines = 2, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.fillMaxWidth(),
                         )
                     } else {
                         Column(Modifier.fillMaxWidth()) {
-                            Text(item.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(item.name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             Text(
                                 text = listOfNotNull(
                                     item.detail.takeIf { it.isNotBlank() },

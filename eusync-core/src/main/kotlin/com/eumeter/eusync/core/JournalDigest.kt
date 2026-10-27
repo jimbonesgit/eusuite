@@ -324,6 +324,9 @@ object JournalDigest {
             val obj = runCatching { JSONObject(line) }.getOrNull() ?: continue
             // The header line names the writer, not a change.
             if (obj.has("kind")) {
+                // A SEALED SEGMENT repeats rows the live file already
+                // reported when they were news; nothing to say about it.
+                if (obj.optBoolean("sealed")) return null
                 since = maxOf(since, obj.optLong("since"))
                 continue
             }

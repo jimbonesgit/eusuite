@@ -844,14 +844,39 @@ internal fun EditStoredRowDialog(
     // WHICH value field this row uses. A metric entry holds exactly one, and
     // writing back to the wrong one would create a second value on the same
     // row — so the field it already has is the field we edit.
+    // BY THE METRIC'S TYPE, as the phone decides it (EntryEditSheet) — not
+    // by which column the row happens to hold. Chosen by column, a row whose
+    // value was null or absent showed no value field at all, and a boolean
+    // entry never had one: "you can't even edit it, just add a note and
+    // s***" (Jim, 2026-10-26). The column rule stays as the fallback for
+    // an entry whose metric cannot be found.
+    val metricRow = if (table == T.ENTRIES && row != null) {
+        val mUid = row.optString("metricUid")
+        val mId = row.optLong("metricId", -1L)
+        store.rows(T.METRICS).firstOrNull { m ->
+            (mUid.isNotBlank() && m.optString("uid") == mUid) || (mUid.isBlank() && mId > 0 && m.optLong("id") == mId)
+        }
+    } else null
+    val metricType = metricRow?.let {
+        runCatching { com.eumeter.ui.model.PanelInputType.valueOf(it.optString("inputType")) }.getOrNull()
+    }
     val valueField = when {
         table != T.ENTRIES -> null
+        metricType == com.eumeter.ui.model.PanelInputType.NUMERIC -> "valueNumeric"
+        metricType == com.eumeter.ui.model.PanelInputType.INTEGER || metricType?.name == "DURATION" -> "valueInt"
+        metricType == com.eumeter.ui.model.PanelInputType.BOOLEAN -> null
+        metricType == com.eumeter.ui.model.PanelInputType.STRING ||
+            metricType == com.eumeter.ui.model.PanelInputType.MULTIPLE_CHOICE ||
+            metricType == com.eumeter.ui.model.PanelInputType.NOTE ||
+            metricType == com.eumeter.ui.model.PanelInputType.TODO -> "valueText"
+        metricType != null && metricType.name in setOf("SURVEY", "ROOM", "SPACER", "WIDGET") -> null
         row?.has("valueNumeric") == true && !row.isNull("valueNumeric") -> "valueNumeric"
         row?.has("valueInt") == true && !row.isNull("valueInt") -> "valueInt"
         row?.has("valueText") == true && !row.isNull("valueText") -> "valueText"
         else -> null
     }
-    val initialValue = valueField?.let { row?.opt(it)?.toString() } ?: ""
+    val isBool = table == T.ENTRIES && metricType == com.eumeter.ui.model.PanelInputType.BOOLEAN
+    val initialValue = valueField?.let { f -> row?.opt(f)?.takeIf { it != JSONObject.NULL }?.toString() } ?: ""
     // Pulses keep their score in its own column, and it is the whole point
     // of the row — editable for the same reason a metric's value is.
     val pulseScore = if (table == T.PULSES) row?.optInt("score") else null
@@ -863,13 +888,22 @@ internal fun EditStoredRowDialog(
         textLabel = textField?.let { "note" },
         initialText = initialText,
         initialTags = initialTags,
+        initialValue = pulseScore?.toString() ?: initialValue,
+        valueMultiline = valueField == "valueText" && metricType != com.eumeter.ui.model.PanelInputType.MULTIPLE_CHOICE,
         valueLabel = when {
-            pulseScore != null -> "score (1–100)"
-            valueField == "valueText" -> "value"
+            pulseScore != null -> "score (1\u2013100)"
+            metricType?.name == "DURATION" -> "value (seconds)"
             valueField != null -> "value"
             else -> null
         },
-        initialValue = pulseScore?.toString() ?: initialValue,
+        boolValue = if (isBool) row?.optBoolean("valueBool") else null,
+        onFlipBool = if (isBool) { newValue, timestamp ->
+            store.editRow(table, uid) {
+                put("valueBool", newValue)
+                timestamp?.takeIf { it > 0L }?.let { put("timestamp", it) }
+            }
+            onClose()
+        } else null,
         initialTimestamp = row?.timestampMs?.takeIf { it > 0L },
         tzOffsetMin = row?.intOrNull("tzOffsetMin"),
         locked = row?.optLong("editLockedAt", 0L)?.let { it > 0L } ?: false,

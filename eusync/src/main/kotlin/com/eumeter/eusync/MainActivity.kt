@@ -78,6 +78,18 @@ import org.json.JSONObject
  */
 class MainActivity : ComponentActivity() {
 
+    // LOOKING, NOT DOING — see Looking. Up: eumeter's asks hold, timers
+    // step aside. Down: whatever was holding goes ahead.
+    override fun onStart() {
+        super.onStart()
+        Looking.shown = true
+    }
+
+    override fun onStop() {
+        Looking.shown = false
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val store = EusyncStore.get(this)
@@ -139,7 +151,8 @@ class MainActivity : ComponentActivity() {
         // thing that clears a stopped app's flag.
         //
         // The scheduling above has already done the entire job: the schedule
-        // is re-asserted and a full pass is queued. Nobody asked to LOOK at
+        // is re-asserted (the timers carry; nothing is queued by opening,
+        // see above). Nobody asked to LOOK at
         // eusync, so it does not stay — it hands the screen straight back to
         // where the user actually was. finish() rather than a launch intent,
         // so eumeter is simply revealed underneath rather than restarted: no
@@ -1659,9 +1672,11 @@ private fun EusyncApp(store: EusyncStore) {
         HomeScreen(
             rooms = rooms,
             busy = busy ?: bgOp.takeIf { it.isNotBlank() },
-            queuedNote = if (quickQueued && RoomSync.runningSince != 0L) {
-                "Quick sync will run as soon as this finishes \u2014 Stop lets it through now."
-            } else null,
+            queuedNote = when {
+                quickQueued && RoomSync.runningSince != 0L ->
+                    "Quick sync will run as soon as this finishes \u2014 Stop lets it through now."
+                else -> null
+            },
             error = error,
             accountName = if (account != null) store.accountName else null,
             folderConnected = baseFolder != null,

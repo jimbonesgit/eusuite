@@ -63,8 +63,9 @@ import com.eumeter.app.data.local.entity.TagEntity
         PanelGoalExprHistoryEntity::class,
         SyncHistoryEntity::class,
         DrawerEntity::class,
+        com.eumeter.app.data.local.entity.PhoneUseEntity::class,
     ],
-    version = 39,
+    version = 40,
     exportSchema = true,
 )
 abstract class EumeterDatabase : RoomDatabase() {
@@ -82,6 +83,7 @@ abstract class EumeterDatabase : RoomDatabase() {
     abstract fun roomDao(): RoomDao
     abstract fun syncDao(): SyncDao
     abstract fun drawerDao(): DrawerDao
+    abstract fun phoneUseDao(): com.eumeter.app.data.local.dao.PhoneUseDao
 }
 
 val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -609,6 +611,20 @@ val MIGRATION_31_32 = object : Migration(31, 32) {
                 "`writerId` TEXT NOT NULL)",
         )
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_sync_history_uid` ON `sync_history` (`uid`)")
+    }
+}
+
+val MIGRATION_39_40 = object : Migration(39, 40) {
+    // PHONE USE gets its own table — raw usage events kept apart from
+    // metric_entries (see PhoneUseEntity). Nothing existing changes.
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `phone_use` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`kind` TEXT NOT NULL, `pkg` TEXT NOT NULL, `start` INTEGER NOT NULL, `end` INTEGER NOT NULL, " +
+                "`tzOffsetMin` INTEGER, `tzId` TEXT)",
+        )
+        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_phone_use_kind_pkg_start` ON `phone_use` (`kind`, `pkg`, `start`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_phone_use_end` ON `phone_use` (`end`)")
     }
 }
 

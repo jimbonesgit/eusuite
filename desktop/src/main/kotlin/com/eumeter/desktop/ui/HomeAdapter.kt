@@ -94,7 +94,37 @@ class HomeAdapter(
     /** Memoised on the entries AND metrics tables: the id map comes from
      *  the latter. Converting every entry row was the single largest cost
      *  of a home repaint on a real record, and it ran per revision. */
-    private fun allEntries(): List<PanelEntry> = entriesMemo.get()
+    private fun allEntries(): List<PanelEntry> = entriesMemo.get() + phoneUseEntries()
+
+    // PHONE USE on home: only for its metrics, only the last week and a day
+    // of the phone's sealed files, recomputed when a new day file lands.
+    private var phoneSig: String? = null
+    private var phoneCache: List<PanelEntry> = emptyList()
+    private fun phoneUseEntries(): List<PanelEntry> {
+        val since = com.eumeter.desktop.store.PhoneUseFiles.dateDaysAgo(8)
+        val phoneMetrics = store.rows(T.METRICS).filter {
+            it.isLive && com.eumeter.app.domain.sync.PhoneUseFormat.keyOf(it.optString("config")) != null
+        }
+        if (phoneMetrics.isEmpty()) return emptyList()
+        val sig = com.eumeter.desktop.store.PhoneUseFiles.signature(store.folder, since) + "#" + phoneMetrics.size
+        if (sig == phoneSig) return phoneCache
+        val idOf = metrics().second
+        phoneCache = phoneMetrics.flatMap { m ->
+            val id = idOf[m.optString("uid")] ?: return@flatMap emptyList()
+            com.eumeter.desktop.store.PhoneUseFiles.entryRows(store.folder, m, since).orEmpty().map { r ->
+                PanelEntry(
+                    metricId = id,
+                    timestamp = r.optLong("timestamp"),
+                    valueInt = r.optLong("valueInt"),
+                    isBackfill = true,
+                    tzOffsetMin = if (r.has("tzOffsetMin")) r.optInt("tzOffsetMin") else null,
+                    uid = r.optString("uid"),
+                )
+            }
+        }
+        phoneSig = sig
+        return phoneCache
+    }
 
     private fun buildEntries(idOf: Map<String, Long>): List<PanelEntry> =
         store.rows(T.ENTRIES)
@@ -254,7 +284,7 @@ class HomeAdapter(
             .filter {
                 // Spacers and room doors hold no data; a surveys panel needs
                 // the survey machinery the desktop does not have yet.
-                it.inputType != PanelInputType.SPACER &&
+                it.inputType != PanelInputType.SPACER && it.inputType != PanelInputType.WIDGET &&
                     it.inputType != PanelInputType.ROOM
             }
             // STANDING NOTES ARE NOT METRICS HERE (Jim) — the phone's

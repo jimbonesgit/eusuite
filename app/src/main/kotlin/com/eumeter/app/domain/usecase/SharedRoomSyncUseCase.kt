@@ -191,10 +191,11 @@ class SharedRoomSyncUseCase @Inject constructor(
         val marks = JournalReadMarks(java.io.File(context.filesDir, "journal-read-marks-room-$roomUid.json"))
         val seen = marks.load()
         val reached = HashMap<String, JournalReadMarks.Mark>()
-        val ownJournal = Journal.fileNameFor(settings.getOrCreateInstallId())
+        val ownWriter = settings.getOrCreateInstallId()
         listing.firstOrNull { it.isDirectory && it.name == Journal.DIR_NAME }?.let { jd ->
             runCatching { jd.listFiles() }.getOrDefault(emptyArray())
-                .filter { !it.isDirectory && it.name?.endsWith(".jsonl") == true && it.name != ownJournal }
+                // Every journal file — live and sealed segments — except our own.
+                .filter { !it.isDirectory && it.name?.endsWith(".jsonl") == true && Journal.writerOf(it.name!!) != ownWriter }
                 .forEach { f ->
                     runCatching {
                         cr.openInputStream(f.uri)?.use { raw ->

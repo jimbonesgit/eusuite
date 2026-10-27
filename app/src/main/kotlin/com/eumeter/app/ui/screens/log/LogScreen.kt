@@ -61,6 +61,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
@@ -142,6 +143,9 @@ fun LogScreen(
     onOpenQuickNotes: () -> Unit = {},
     onOpenPeriodReports: () -> Unit = {},
     onOpenRoomDetail: (roomId: Long) -> Unit = {},
+    /** A standing-note version row's "Open in the editor": the real editor
+     *  on that version, saving into it (Jim, 2026-10-09). */
+    onOpenNoteVersion: (metricId: Long, entryId: Long) -> Unit = { _, _ -> },
     /** When set (jump-from-home), the log opens pre-filtered to this metric. */
     initialMetricId: Long? = null,
     viewModel: LogViewModel = hiltViewModel(),
@@ -157,7 +161,7 @@ fun LogScreen(
     if (showBackfillSheet) {
         val backfillMetrics = (uiState as? LogUiState.Success)?.allMetrics.orEmpty()
             .filter {
-                !it.isArchived && it.inputType != PanelInputType.SPACER &&
+                !it.isArchived && it.inputType != PanelInputType.SPACER && it.inputType != PanelInputType.WIDGET &&
                     it.inputType != PanelInputType.SURVEY && !it.inputType.isNoteLike
             }
         BackfillEntrySheet(
@@ -428,6 +432,7 @@ fun LogScreen(
                                         timeFormat = timeFormat,
                                         expanded   = state.expandedKey == "entry-${logEntry.entry.id}",
                                         viewModel  = viewModel,
+                                        onOpenNoteVersion = onOpenNoteVersion,
                                     )
                                     is LogEntry.NoteLogEntry -> NoteRow(
                                         note          = logEntry.note,
@@ -775,12 +780,32 @@ private fun MetricEntryRow(
     timeFormat : SimpleDateFormat,
     expanded   : Boolean,
     viewModel  : LogViewModel,
+    onOpenNoteVersion: (metricId: Long, entryId: Long) -> Unit = { _, _ -> },
 ) {
     val entry    = logEntry.entry
     val metric   = logEntry.metric
     val key      = "entry-${entry.id}"
     val editable = viewModel.isEditable(entry, metric)
     val isLocked = !editable
+    // THE EDITOR PROPER for a standing-note version (Jim, 2026-10-09:
+    // "editing a submitted standing note should let you see the editor
+    // again… maybe edit icon next to lock for edit proper"). The plain
+    // field below still edits the text in place; this opens the same
+    // version in the real editor. A locked one still asks first.
+    var confirmOpenVersion by remember(entry.id) { mutableStateOf(false) }
+    if (confirmOpenVersion) {
+        AlertDialog(
+            onDismissRequest = { confirmOpenVersion = false },
+            title   = { Text("Locked entry") },
+            text    = { Text("This entry is past its grace window. Edit anyway?") },
+            confirmButton = {
+                TextButton(onClick = { confirmOpenVersion = false; onOpenNoteVersion(entry.metricId, entry.id) }) { Text("Edit") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmOpenVersion = false }) { Text("Cancel") }
+            },
+        )
+    }
 
     val valueDisplay = entry.valueNumeric?.let { "%.4g".format(it) }
         ?: entry.valueInt?.toString()
@@ -858,6 +883,17 @@ private fun MetricEntryRow(
                     onDismiss     = { showAnnotate = false },
                 )
             }
+            if (metric.inputType == PanelInputType.NOTE && !entry.isReset && !entry.isSummary) {
+                IconButton(onClick = {
+                    if (isLocked) confirmOpenVersion = true else onOpenNoteVersion(entry.metricId, entry.id)
+                }) {
+                    Icon(
+                        Icons.Outlined.EditNote,
+                        contentDescription = "Open in the editor",
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
             // Lock icon is always tappable — locked entries can still be edited after
             // confirming in the dialog that appears via requestEdit.
             if (isLocked) {
@@ -925,7 +961,7 @@ private fun MetricEntryEditDetail(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            PanelInputType.SPACER -> {}
+            PanelInputType.SPACER, PanelInputType.WIDGET -> {}
             PanelInputType.ROOM   -> {}
         }
         // Note field (common)

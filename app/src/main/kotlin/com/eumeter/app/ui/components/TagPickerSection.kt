@@ -19,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.unit.dp
 
@@ -68,7 +69,6 @@ fun TagPickerSection(
 
     // Selected first is what makes collapsing safe: the tags already on the
     // entry can never be the ones hidden behind "+ n more".
-    val selectedTags   = allTags.filter { it in selected }
     val unselectedTags = allTags.filter { it !in selected }
 
     var expanded by remember { mutableStateOf(false) }
@@ -91,6 +91,14 @@ fun TagPickerSection(
     // The in-progress token is committed to the selection ON EVERY KEYSTROKE,
     // so a parent Save mid-typing keeps the tag — hitting enter is optional.
     var pendingApplied by remember { mutableStateOf<String?>(null) }
+    // THE ONE BEING TYPED SITS LAST (Jim, 2026-10-25: "adding to the end
+    // of the list until entered"). Sorted among the others it jumped about
+    // with every letter; at the end it stays put until it is confirmed and
+    // takes its alphabetical place like the rest.
+    val selectedTags = allTags.filter { it in selected && it != pendingApplied } + listOfNotNull(pendingApplied)
+    // Typing starts the moment the adder opens — no second tap on the field.
+    val adderFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    androidx.compose.runtime.LaunchedEffect(adding) { if (adding) runCatching { adderFocus.requestFocus() } }
 
     fun applyPartial(raw: String) {
         val token = raw.trim().replace(' ', '-')
@@ -107,6 +115,17 @@ fun TagPickerSection(
         pendingApplied = null
         newText = ""
         if (close) adding = false
+    }
+
+    // A TAG TYPED IS A TAG KEPT. The in-progress token already rides the
+    // entry on every keystroke; it reached the managed list only on the
+    // tick or Enter, so a tag typed and then saved from the note (or the
+    // picker folded away) was on the note and nowhere else (Jim,
+    // 2026-10-18). Closing the picker commits it like the tick does.
+    val latestPending by androidx.compose.runtime.rememberUpdatedState(pendingApplied)
+    val latestCreate  by androidx.compose.runtime.rememberUpdatedState(onCreateTag)
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { latestPending?.let { latestCreate?.invoke(it) } }
     }
 
     Column(modifier) {
@@ -153,18 +172,11 @@ fun TagPickerSection(
                 )
             }
         }
-        if (expanded) {
-            // Finding, not browsing: past the size where the list needed
-            // collapsing, scanning chips is slower than typing three letters.
-            androidx.compose.material3.OutlinedTextField(
-                value         = query,
-                onValueChange = { query = it },
-                placeholder   = { Text("search tags", style = MaterialTheme.typography.labelMedium) },
-                singleLine    = true,
-                textStyle     = MaterialTheme.typography.bodyMedium,
-                modifier      = Modifier.fillMaxWidth().padding(top = 4.dp),
-            )
-        }
+        // THE ADDER, RIGHT UNDER THE CHIPS (Jim, 2026-10-25: "new tag
+        // should just go right below the existing, not above"): the tag
+        // being typed shows as the last chip above it, and the field is
+        // focused as it opens. Still above the tag search, which comes
+        // second — finding an old tag is the rarer act.
         if (adding) {
             androidx.compose.material3.OutlinedTextField(
                 value         = newText,
@@ -196,11 +208,24 @@ fun TagPickerSection(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 4.dp)
+                    .focusRequester(adderFocus)
                     .onFocusChanged { st ->
                         if (!st.isFocused && adding && pendingApplied != null) {
                             commitPartial(close = true)
                         }
                     },
+            )
+        }
+        if (expanded) {
+            // Finding, not browsing: past the size where the list needed
+            // collapsing, scanning chips is slower than typing three letters.
+            androidx.compose.material3.OutlinedTextField(
+                value         = query,
+                onValueChange = { query = it },
+                placeholder   = { Text("search tags", style = MaterialTheme.typography.labelMedium) },
+                singleLine    = true,
+                textStyle     = MaterialTheme.typography.bodyMedium,
+                modifier      = Modifier.fillMaxWidth().padding(top = 4.dp),
             )
         }
     }

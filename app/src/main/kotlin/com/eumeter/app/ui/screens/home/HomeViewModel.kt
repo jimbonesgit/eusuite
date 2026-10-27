@@ -4,6 +4,7 @@ import com.eumeter.ui.note.*
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.eumeter.app.domain.model.Metric
+import com.eumeter.app.domain.model.MetricEntry
 import com.eumeter.app.domain.model.Panel
 import com.eumeter.app.domain.model.PanelWithMetrics
 import com.eumeter.app.domain.model.allMetricIds
@@ -62,6 +63,7 @@ class HomeViewModel @Inject constructor(
     private val panelRepository: PanelRepository,
     private val metricRepository: MetricRepository,
     private val entryUndoStore: EntryUndoStore,
+    private val archiveNoteUseCase: com.eumeter.app.domain.usecase.ArchiveNoteUseCase,
     private val resetMetrics: ResetMetricsUseCase,
     private val roomDao: RoomDao,
     private val drawerDao: com.eumeter.app.data.local.dao.DrawerDao,
@@ -401,6 +403,60 @@ class HomeViewModel @Inject constructor(
                 .map { com.eumeter.ui.grid.GridEdit.Box(it.panel.id, it.panel.gridCol, it.panel.gridRow, it.panel.gridColSpan, it.panel.gridRowSpan) },
         )
         return com.eumeter.ui.grid.GridEdit.firstFreeCell(colSpan, rowSpan, occupied)
+    }
+
+    /** NEW WIDGET: a WIDGET metric (no data) and its panel on the surface you
+     *  are looking at, at the next free spot. */
+    fun createWidget(name: String, spec: com.eumeter.ui.widget.WidgetSpec) {
+        viewModelScope.launch {
+            val page = currentPage.value
+            val surface = activeSurface()
+            val metricId = metricRepository.insertMetric(
+                Metric(
+                    name = name.ifBlank { spec.kind.title },
+                    inputType = Metric.InputType.WIDGET,
+                    config = spec.toConfig(),
+                    createdAt = System.currentTimeMillis(),
+                ),
+            )
+            val (col, row) = firstFreeOn(surface, page)
+            panelRepository.insertPanel(
+                Panel(
+                    gridCol = col, gridRow = row, gridColSpan = 1, gridRowSpan = 1,
+                    gridPage = page, roomId = surface.roomId, drawerUid = surface.drawerUid,
+                ),
+                listOf(metricId),
+            )
+        }
+    }
+
+    /** SEVERAL WIDGETS AT ONCE (the app picker's batch add): one coroutine,
+     *  one after another, so each lands on the next free spot rather than
+     *  all of them on the same one. */
+    fun createWidgets(items: List<Pair<String, com.eumeter.ui.widget.WidgetSpec>>) {
+        if (items.isEmpty()) return
+        viewModelScope.launch {
+            val page = currentPage.value
+            val surface = activeSurface()
+            items.forEach { (name, spec) ->
+                val metricId = metricRepository.insertMetric(
+                    Metric(
+                        name = name.ifBlank { spec.kind.title },
+                        inputType = Metric.InputType.WIDGET,
+                        config = spec.toConfig(),
+                        createdAt = System.currentTimeMillis(),
+                    ),
+                )
+                val (col, row) = firstFreeOn(surface, page)
+                panelRepository.insertPanel(
+                    Panel(
+                        gridCol = col, gridRow = row, gridColSpan = 1, gridRowSpan = 1,
+                        gridPage = page, roomId = surface.roomId, drawerUid = surface.drawerUid,
+                    ),
+                    listOf(metricId),
+                )
+            }
+        }
     }
 
     /** "New drawer" (§17.2): an EMPTY compound panel on the surface you are
@@ -813,7 +869,7 @@ class HomeViewModel @Inject constructor(
         val uids = inRecord.map { it.uid }.toSet()
         val scopes = nameScope.snapshot()
         val metrics = allMetrics.value.filter { m ->
-            if (m.isArchived || m.inputType == Metric.InputType.SPACER || m.inputType == Metric.InputType.ROOM) return@filter false
+            if (m.isArchived || m.inputType == Metric.InputType.SPACER || m.inputType == Metric.InputType.WIDGET || m.inputType == Metric.InputType.ROOM) return@filter false
             val d = com.eumeter.app.domain.model.Filing.drawerUidOf(m.config)
             if (d != null) d in uids else (scopes.scopeRoomId(m.id) == roomId)
         }
@@ -871,6 +927,9 @@ class HomeViewModel @Inject constructor(
             metricRepository.updateMetric(m.copy(name = t, config = cfg.toString()))
         }
     }
+
+    /** The row menu's Delete for a note: archive it (ArchiveNoteUseCase), after the ask. */
+    fun archiveNote(metricId: Long) { viewModelScope.launch { archiveNoteUseCase(metricId) } }
 
     /** Where a note can be filed (recents first) — the editor's File-in list, for the row menu. */
     suspend fun noteDestinations(metricId: Long) = fileNote.destinations(metricId)
@@ -1010,7 +1069,7 @@ class HomeViewModel @Inject constructor(
             .flatMap { metricsOf(it) }
             .distinctBy { it.id }
             .filter {
-                it.inputType != Metric.InputType.SPACER &&
+                it.inputType != Metric.InputType.SPACER && it.inputType != Metric.InputType.WIDGET &&
                     it.inputType != Metric.InputType.ROOM
             }
             .map { m ->
@@ -1482,13 +1541,41 @@ class HomeViewModel @Inject constructor(
                 JSONObject(metric?.config ?: "{}").optBoolean("accumulate", metric?.inputType == Metric.InputType.INTEGER)
             } catch (_: Exception) { false }
             val valueInt = if (isAccum) acc else {
-                val latest = metricRepository.getLatestEntry(metricId)?.valueInt ?: (currentInt ?: 0L)
+                // THE BASE IS THIS PERIOD'S. The newest row overall can be
+                // yesterday's — after a reset, or after a zone jump crossed
+                // the anchor — and building on it made one tap read as two
+                // (a count of 1 from the day before, plus this tap, where
+                // the panel had shown nothing). Only an entry inside the
+                // metric's current period is a base; otherwise the shown
+                // value (null after a reset = 0) is.
+                val latest = metric?.let { latestEntryInPeriod(it) }?.valueInt ?: (currentInt ?: 0L)
                 latest + acc
             }
             val entryId = logMetricEntry(metricId = metricId, valueInt = valueInt)
             markRecentlyLogged(metricId, entryId)
             incrementJobs.remove(metricId)
         }
+    }
+
+    /**
+     * The newest USER entry of [metric] that is inside its CURRENT period —
+     * fixed periods by the entry's recorded wall clock, rolling by elapsed
+     * time (PeriodStart), none = the newest overall. Null when nothing in
+     * this period has been logged yet.
+     */
+    private suspend fun latestEntryInPeriod(metric: Metric): MetricEntry? {
+        val cfg = com.eumeter.ui.model.ConfigCache.parse(metric.config)
+        val now = System.currentTimeMillis()
+        val period = when (com.eumeter.app.domain.effectiveResetMode(cfg, metric.inputType)) {
+            "fixed" -> com.eumeter.ui.time.PeriodStart.fixed(cfg.optString("periodResetAnchor", "04:00"), now)
+            "rolling" -> com.eumeter.ui.time.PeriodStart.rolling(
+                (cfg.optDouble("periodHours", 24.0) * 3_600_000.0).toLong(), now,
+            )
+            else -> com.eumeter.ui.time.PeriodStart.ALL
+        }
+        return metricRepository.observeEntriesForMetric(metric.id).first()
+            .filter { !it.isReset && !it.isSummary && period.contains(it.timestamp, it.tzOffsetMin) }
+            .maxWithOrNull(compareBy<MetricEntry> { it.timestamp }.thenBy { it.id })
     }
 
     fun tapIncrementNumeric(metricId: Long, currentNumeric: Double?, increment: Double = 1.0) {
@@ -1503,7 +1590,8 @@ class HomeViewModel @Inject constructor(
                 JSONObject(metric?.config ?: "{}").optBoolean("accumulate", false)
             } catch (_: Exception) { false }
             val valueNumeric = if (isAccum) acc else {
-                val latest = metricRepository.getLatestEntry(metricId)?.valueNumeric ?: (currentNumeric ?: 0.0)
+                // This period's base only — see tapIncrement.
+                val latest = metric?.let { latestEntryInPeriod(it) }?.valueNumeric ?: (currentNumeric ?: 0.0)
                 latest + acc
             }
             val entryId = logMetricEntry(metricId = metricId, valueNumeric = valueNumeric)
@@ -1582,7 +1670,37 @@ class HomeViewModel @Inject constructor(
         removePanel(prompt.panelId, skipDoorPrompt = true)
     }
 
-    fun removePanel(panelId: Long, skipDoorPrompt: Boolean = false) {
+    /**
+     * REMOVING A PANEL IS CASUAL; ARCHIVING A NOTE IS NOT (Jim,
+     * 2026-10-25). A window — a panel of something that lives elsewhere too
+     * — goes at once, with the undo chip. But a panel that is the ONLY place
+     * a metric lives takes the metric to the archive with it, and that used
+     * to happen with the same X, no warning, nothing: "if I think I delete a
+     * window and the note is gone, that's obviously awful". The spec said
+     * so from the start (FILING_CABINET_SPEC.md §3: removing a filing panel
+     * is "archive this note" and ASKS). This is the ask: what would be
+     * archived, and where it can be found again.
+     */
+    data class ArchiveAsk(
+        val panelId: Long,
+        /** The metrics the removal would archive, by name. */
+        val names: List<String>,
+        /** True when at least one of them is a note or to-do. */
+        val notes: Boolean,
+    )
+
+    private val _archiveAsk = MutableStateFlow<ArchiveAsk?>(null)
+    val archiveAsk: StateFlow<ArchiveAsk?> = _archiveAsk.asStateFlow()
+
+    fun dismissArchiveAsk() { _archiveAsk.value = null }
+
+    /** The ask was answered "archive": the removal proceeds as asked. */
+    fun confirmArchiveAsk(ask: ArchiveAsk) {
+        _archiveAsk.value = null
+        removePanel(ask.panelId, skipDoorPrompt = true, archiveConfirmed = true)
+    }
+
+    fun removePanel(panelId: Long, skipDoorPrompt: Boolean = false, archiveConfirmed: Boolean = false) {
         viewModelScope.launch {
             val allPanels = panelRepository.observePanelsWithMetrics().first()
             val pwm = allPanels.firstOrNull { it.panel.id == panelId } ?: return@launch
@@ -1624,6 +1742,15 @@ class HomeViewModel @Inject constructor(
             // should NOT be archived — only true orphans.
             val idsInOtherPanels = allPanels.filter { it.panel.id != panelId }.allMetricIds()
             val toArchive = (idsInSubtree - idsInOtherPanels).toList()
+            if (toArchive.isNotEmpty() && !archiveConfirmed) {
+                val metrics = toArchive.mapNotNull { metricRepository.getMetricById(it) }
+                _archiveAsk.value = ArchiveAsk(
+                    panelId = panelId,
+                    names   = metrics.map { it.name },
+                    notes   = metrics.any { it.inputType.isNoteLike },
+                )
+                return@launch
+            }
             _lastRemovedPanel.value = RemovedPanelSnapshot(
                 panel             = pwm.panel,
                 metricIds         = pwm.metrics.map { it.id },
@@ -1631,6 +1758,37 @@ class HomeViewModel @Inject constructor(
             )
             panelRepository.deletePanel(pwm.panel)
             toArchive.forEach { metricRepository.setArchived(it, true) }
+        }
+    }
+
+    /**
+     * TIDY A CABINET'S SURFACE (Jim, 2026-10-25: "tons of weird super dead
+     * space" in a cabinet never rearranged, and "loose notes shouldn't
+     * appear in front of folders"). Per page: the doors first, then
+     * everything else, each group in its present reading order, packed
+     * from the top-left with no gaps. Spans are kept. Only asked for —
+     * never a standing rule, since a gap someone leaves is theirs.
+     */
+    fun tidyDrawerSurface(drawerUid: String) {
+        viewModelScope.launch {
+            val tops = panelRepository.observePanelsWithMetrics().first()
+                .filter { it.panel.parentPanelId == null && it.panel.drawerUid == drawerUid }
+            fun isDoor(pwm: PanelWithMetrics): Boolean = pwm.metrics.isEmpty() && pwm.childPanels.isEmpty() &&
+                com.eumeter.ui.model.ConfigCache.parse(pwm.panel.displayConfig).let { o ->
+                    o.optLong("roomDoorFor", -1L) > 0 || o.optString("drawerDoorFor", "").isNotBlank()
+                }
+            tops.groupBy { it.panel.gridPage }.forEach { (_, group) ->
+                val ordered = group.sortedWith(
+                    compareBy<PanelWithMetrics>({ if (isDoor(it)) 0 else 1 }, { it.panel.gridRow }, { it.panel.gridCol }),
+                )
+                val occupied = mutableSetOf<Pair<Int, Int>>()
+                for (pwm in ordered) {
+                    val p = pwm.panel
+                    val (c, r) = com.eumeter.ui.grid.GridEdit.firstFreeCell(p.gridColSpan, p.gridRowSpan, occupied)
+                    for (dr in 0 until p.gridRowSpan) for (dc in 0 until p.gridColSpan) occupied += (c + dc) to (r + dr)
+                    if (c != p.gridCol || r != p.gridRow) panelRepository.updatePanel(p.copy(gridCol = c, gridRow = r))
+                }
+            }
         }
     }
 

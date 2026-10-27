@@ -48,6 +48,7 @@ private fun PanelInputType.displayName(): String = when (this) {
     PanelInputType.MULTIPLE_CHOICE -> "Multiple Choice"
     PanelInputType.SURVEY -> "Survey"
     PanelInputType.SPACER -> "Spacer"
+    PanelInputType.WIDGET -> "Widget"
     PanelInputType.NOTE -> "Standing Note"
     PanelInputType.TODO -> "To-do list"
     PanelInputType.ROOM -> "Room"
@@ -298,7 +299,7 @@ fun buildLogState(
         .groupBy { it.entry.metricId }
     val perMetricRows = source.metrics
         .filter {
-            it.inputType != PanelInputType.SPACER &&
+            it.inputType != PanelInputType.SPACER && it.inputType != PanelInputType.WIDGET &&
                 it.inputType != PanelInputType.ROOM &&
                 it.id !in roomOwnedMetricIds
         }
@@ -447,7 +448,7 @@ fun buildGrid(
     columns: Int = GRID_COLUMNS_MAX,
 ): LogGrid {
     val gridMetrics = metrics.filter {
-        it.inputType != PanelInputType.SPACER && it.inputType != PanelInputType.ROOM
+        it.inputType != PanelInputType.SPACER && it.inputType != PanelInputType.WIDGET && it.inputType != PanelInputType.ROOM
     }
     if (gridMetrics.isEmpty()) return LogGrid(emptyList(), 0)
 

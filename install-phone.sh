@@ -7,9 +7,6 @@ cd "$(dirname "$0")"
 JBR=/home/jim/Downloads/android-studio-panda4-patch1-linux/android-studio/jbr
 ADB=/home/jim/Android/Sdk/platform-tools/adb
 
-java -cp gradle/wrapper/gradle-wrapper.jar org.gradle.wrapper.GradleWrapperMain \
-  -Dorg.gradle.java.home="$JBR" :app:assembleDebug :eusync:assembleDebug
-
 # WHICH PHONE. Wireless debugging routinely leaves the SAME phone listed
 # twice (two _adb-tls-connect transports), and a bare `adb install` then
 # fails with "more than one device" — which, under `set -e`, aborted this
@@ -25,7 +22,11 @@ mapfile -t SERIALS < <(
   "$ADB" devices | sed -n 's/[[:space:]]*device$//p' | grep -v '^List of devices'
 )
 if [ "${#SERIALS[@]}" -eq 0 ]; then
-  echo "No device. Plug in USB, or reconnect wireless debugging." >&2
+  echo "=============================================" >&2
+  echo "NOTHING INSTALLED — adb sees no phone." >&2
+  echo "Plug in USB (check the phone is in file-transfer / debugging mode," >&2
+  echo "not charge-only), or reconnect wireless debugging, then rerun." >&2
+  echo "=============================================" >&2
   exit 1
 fi
 TARGET="${SERIALS[0]}"
@@ -33,6 +34,15 @@ if [ "${#SERIALS[@]}" -gt 1 ]; then
   echo "${#SERIALS[@]} transports listed (usually one phone twice over wireless)."
   echo "Installing to: $TARGET"
 fi
+
+# Check the phone BEFORE the minute-long build. A "No device" line after a
+# wall of Gradle output ending in BUILD SUCCESSFUL reads as success — that is
+# exactly how a 2026-10-11 run "installed" nothing. Fail first, fail loudly.
+echo "Device: $TARGET"
+
+java -cp gradle/wrapper/gradle-wrapper.jar org.gradle.wrapper.GradleWrapperMain \
+  -Dorg.gradle.java.home="$JBR" :app:assembleDebug :eusync:assembleDebug
+
 
 install_to() {
   # An install can fail for reasons a rebuild won't fix — a signature clash

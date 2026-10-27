@@ -847,7 +847,8 @@ fun PulseOverlay(
                 // Note button — drag reveals radial menu, release on option fires it; tap toggles menu
                 NoteButton(
                     hasRecentPulse     = false,
-                    onTap              = { noteMenuExpanded = !noteMenuExpanded },
+                    // A tap while a home drawer is open only puts the drawer away.
+                    onTap              = { if (!com.eumeter.app.ui.OpenDrawerGate.closeIfOpen()) noteMenuExpanded = !noteMenuExpanded },
                     onDragMenuReveal   = { noteMenuExpanded = true },
                     onDragUpdate       = { dragPos ->
                         if (noteMenuExpanded && noteButtonCenterScreen != Offset.Zero) {
@@ -977,6 +978,8 @@ fun PulseOverlay(
                 HueButton(
                     isActive           = isHueGestureActive || huePanelOpen,
                     onTap              = {
+                        // A tap while a home drawer is open only puts the drawer away.
+                        if (!huePanelOpen && com.eumeter.app.ui.OpenDrawerGate.closeIfOpen()) return@HueButton
                         if (huePanelOpen) {
                             // Commit: use current preview, or fall back to last remembered position
                             val posToCommit = if (hueTapPreviewPos != Offset.Zero) hueTapPreviewPos else lastHueTapPos

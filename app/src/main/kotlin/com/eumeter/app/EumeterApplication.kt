@@ -41,6 +41,7 @@ class EumeterApplication : Application() {
     @Inject lateinit var repairSuffixedNames: com.eumeter.app.domain.usecase.RepairSuffixedNamesUseCase
     @Inject lateinit var repairOrphanRoomCaptures: RepairOrphanRoomCapturesUseCase
     @Inject lateinit var settings: SettingsDataStore
+    @Inject lateinit var phoneUseImport: com.eumeter.app.domain.usecase.PhoneUseImportUseCase
     @Inject lateinit var metricRepository: MetricRepository
     @Inject lateinit var panelRepository: PanelRepository
     @Inject lateinit var timeKeeper: TimeKeeper
@@ -57,6 +58,9 @@ class EumeterApplication : Application() {
         // seed lands carry writerId "" and are treated as legacy (harmless,
         // merely anonymous). The max-known-stamp seed restores clock
         // monotonicity across process death even if the wall clock regressed.
+        // The day change hour, for the shared time code (random alarms draw
+        // inside the person's own day).
+        appScope.launch { settings.dayChangeTime.collect { com.eumeter.ui.time.DayStart.set(it) } }
         appScope.launch {
             com.eumeter.app.domain.sync.SyncStamp.writerId = settings.getOrCreateInstallId()
             runCatching { syncDao.maxKnownStamp() }.getOrNull()
@@ -97,6 +101,10 @@ class EumeterApplication : Application() {
         appScope.launch {
             generatePeriodReports()
         }
+        // Where the phone is now — the backstop to the zone-change receiver.
+        runCatching { com.eumeter.app.domain.ZoneTimeline.record(this) }
+        // Phone use: does nothing unless switched on AND access granted.
+        appScope.launch { runCatching { phoneUseImport.run() } }
         appScope.launch {
             // Filing first: an unfiled note gets its cabinet and filing
             // panel here, so the archive invariant below never has to

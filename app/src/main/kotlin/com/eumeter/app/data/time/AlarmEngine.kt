@@ -129,6 +129,10 @@ class AlarmEngine @Inject constructor(
          *  the pending ring, persisted with it: the scheduled signal dies
          *  with a reboot, and this is what re-arms it. */
         val snoozedUntil: Long? = null,
+        /** When the sound now due last STARTED — the ring, or the end of
+         *  its latest snooze. The guard and the alarm screen restart a
+         *  silent ring only within [AlarmRingService.MAX_RING_MS] of it. */
+        val ringingSince: Long = firedAt,
     ) {
         val snoozeCount: Int get() = snoozeTimes.size
     }
@@ -157,7 +161,20 @@ class AlarmEngine @Inject constructor(
         // still get re-armed below.
         runCatching { settleSnoozes() }
         runCatching { moveLegacyDefaultToRandom() }
+        runCatching { markLegacyQuickAlarmsOnce() }
         rescheduleAll()
+    }
+
+    /** Quick alarms from before the "once" flag rang daily — see
+     *  configMarkingLegacyQuickAlarmOnce. Idempotent; cheap. */
+    private suspend fun markLegacyQuickAlarmsOnce() {
+        metricRepository.observeActive().first()
+            .filter { it.inputType == Metric.InputType.ALARM }
+            .forEach { m ->
+                com.eumeter.ui.time.configMarkingLegacyQuickAlarmOnce(m.name, m.config)?.let { fixed ->
+                    metricRepository.updateMetric(m.copy(config = fixed))
+                }
+            }
     }
 
     /** Caller must hold [mutex]. */
@@ -258,11 +275,14 @@ class AlarmEngine @Inject constructor(
 
     /** Receiver entry point: an alarm signal arrived for [metricId]. */
     suspend fun onFired(metricId: Long) {
-        val metric = metricRepository.getMetricById(metricId) ?: return
+        val metric = metricRepository.getMetricById(metricId)
+        if (metric == null) { AlarmLog.append(context, "fire: metric $metricId not found"); return }
         if (metric.isArchived || metric.inputType != Metric.InputType.ALARM || !alarmsOn(metric.config)) {
+            AlarmLog.append(context, "fire: '${metric.name}' not armed any more (archived=${metric.isArchived}, on=${alarmsOn(metric.config)}) — signal dropped")
             scheduler.cancelAlarm(metricId)
             return
         }
+        AlarmLog.append(context, "fire: '${metric.name}' exact=${!scheduler.exactGrantMissing()} (${AlarmLog.audioState(context)})")
         val now = System.currentTimeMillis()
         // The recorded label is the ACTUAL ring moment — honest even when the
         // OS delivered late or the ring came from an interval spec.
@@ -286,15 +306,20 @@ class AlarmEngine @Inject constructor(
             persist()
         }
         val fire = _pendingFires.value[metricId]
+        AlarmLog.append(context, "fire: '${metric.name}' rang $label, sound ${fire?.soundTitle} (${fire?.soundUri ?: "phone default"})")
         ring(metricId, metric.name, metric.config, label, fire?.soundUri)
         // One-shot alarms disarm after ringing — the panel tap re-arms for the
         // next occurrence. Only when EVERY spec is one-shot; mixed schedules
         // keep running.
         val specs = parseAlarmSpecs(metric.config)
         if (specs.isNotEmpty() && specs.all { it is AlarmSpec.Once }) {
-            val cfg = runCatching { JSONObject(metric.config ?: "{}") }.getOrElse { JSONObject() }
+            // Re-read, not the row from before the ring: ringing takes a
+            // moment, and writing the stale copy back would undo anything
+            // saved to this alarm meanwhile.
+            val fresh = metricRepository.getMetricById(metricId) ?: metric
+            val cfg = runCatching { JSONObject(fresh.config ?: "{}") }.getOrElse { JSONObject() }
             cfg.put("alarmsOn", false)
-            metricRepository.updateMetric(metric.copy(config = cfg.toString()))
+            metricRepository.updateMetric(fresh.copy(config = cfg.toString()))
         }
         rescheduleAll()
     }
@@ -312,11 +337,12 @@ class AlarmEngine @Inject constructor(
             // The snooze is over either way; a ring stored before snoozes
             // were recorded has no time to clear and rings all the same.
             if (f.snoozedUntil == null) f
-            else f.copy(snoozedUntil = null).also {
+            else f.copy(snoozedUntil = null, ringingSince = System.currentTimeMillis()).also {
                 _pendingFires.value = _pendingFires.value + (metricId to it)
                 persist()
             }
         }
+        AlarmLog.append(context, "snooze over: metric $metricId rings again")
         // THE RING MUST ARRIVE AS A NEW NOTIFICATION. Posted over the snoozed
         // one it would only be an update, and Android opens a full-screen
         // intent for a notification that is new — so the snoozed one goes
@@ -329,7 +355,54 @@ class AlarmEngine @Inject constructor(
         // it off during the snooze still calls the ring off.
         val specs = parseAlarmSpecs(metric.config)
         val oneShot = specs.isNotEmpty() && specs.all { it is AlarmSpec.Once }
-        if (!alarmsOn(metric.config) && !oneShot) return
+        if (!alarmsOn(metric.config) && !oneShot) { AlarmLog.append(context, "snooze over: '${metric.name}' was switched off — no ring"); return }
+        ring(metricId, metric.name, metric.config, fire.timeLabel, fire.soundUri)
+    }
+
+    /**
+     * THE RING GUARD. A little after every ring starts, and each minute
+     * while it should be sounding, a signal lands here and asks the one
+     * question that matters: is anything actually sounding? If not — the
+     * service refused, killed, or never started — the ring is started
+     * again, and the notification re-posted NEW so the full-screen intent
+     * puts the alarm screen up (which, in front, can start the service
+     * itself). It stands down once the ring is answered, snoozed, or has
+     * gone unanswered for [AlarmRingService.MAX_RING_MS].
+     */
+    suspend fun onRingGuard(metricId: Long) {
+        ensureLoaded()
+        val fire = _pendingFires.value[metricId]
+        val now = System.currentTimeMillis()
+        if (fire == null) { AlarmLog.append(context, "guard: metric $metricId answered — standing down"); return }
+        if (fire.snoozedUntil != null) { AlarmLog.append(context, "guard: metric $metricId snoozed — standing down"); return }
+        if (now - fire.ringingSince > AlarmRingService.MAX_RING_MS) {
+            AlarmLog.append(context, "guard: metric $metricId unanswered past the cap — standing down")
+            return
+        }
+        if (AlarmRingService.playing(metricId)) {
+            scheduler.scheduleRingGuard(metricId, now + GUARD_EVERY_MS)
+            return
+        }
+        AlarmLog.append(context, "guard: metric $metricId should be ringing and is NOT — starting it again")
+        val metric = metricRepository.getMetricById(metricId) ?: return
+        cancelAlarmNotification(context, metricId)
+        ring(metricId, metric.name, metric.config, fire.timeLabel, fire.soundUri)
+    }
+
+    /**
+     * THE ALARM SCREEN'S OWN CHANCE: it is on screen (a full-screen intent
+     * put it there), so the app is in front and may start the ring service
+     * however the signal that fired got treated. Called when it shows a
+     * ring that is not sounding.
+     */
+    suspend fun ringIfSilent(metricId: Long) {
+        ensureLoaded()
+        val fire = _pendingFires.value[metricId] ?: return
+        if (fire.snoozedUntil != null) return
+        if (System.currentTimeMillis() - fire.ringingSince > AlarmRingService.MAX_RING_MS) return
+        if (AlarmRingService.playing(metricId)) return
+        val metric = metricRepository.getMetricById(metricId) ?: return
+        AlarmLog.append(context, "screen: '${metric.name}' shown with nothing sounding — starting the ring from the screen")
         ring(metricId, metric.name, metric.config, fire.timeLabel, fire.soundUri)
     }
 
@@ -338,6 +411,7 @@ class AlarmEngine @Inject constructor(
     suspend fun snooze(metricId: Long, minutes: Int) {
         // QUIET FIRST, unconditionally — see stopRinging.
         stopRinging(metricId)
+        AlarmLog.append(context, "snooze: metric $metricId for $minutes min")
         // A SNOOZE HALF DONE IS AN ALARM THAT NEVER RINGS AGAIN: silenced
         // above, and nothing scheduled to bring it back. The ring screen
         // closes as it asks for the snooze, which cancels the scope it asked
@@ -414,8 +488,13 @@ class AlarmEngine @Inject constructor(
     fun stopRinging(metricId: Long) {
         AlarmRingService.stop(context)
         AlarmSoundPlayer.stop()
+        scheduler.cancelRingGuard(metricId)
         cancelAlarmNotification(context, metricId)
     }
+
+    /** The guard's first look comes this long after a ring starts, then every [GUARD_EVERY_MS]. */
+    private val GUARD_FIRST_MS = 30_000L
+    private val GUARD_EVERY_MS = 60_000L
 
     private fun ring(metricId: Long, name: String, config: String?, label: String, soundUri: String?) {
         // Null sound = the phone's default tone (SYSTEM, or no library).
@@ -425,14 +504,20 @@ class AlarmEngine @Inject constructor(
         )
         if (!started) {
             // Android refused the foreground start (an inexact alarm, say):
-            // ring the old way rather than not at all.
+            // ring the old way rather than not at all — LOOPING, in this
+            // process, for as long as it lives; the notification's
+            // full-screen intent puts the alarm screen up, which starts
+            // the service from the front; the guard checks in 30 s.
+            AlarmLog.append(context, "ring: '$name' falling back to the in-process player")
             postAlarmNotification(
                 context, metricId, name, label,
                 message       = alarmMessage(config),
                 snoozeMinutes = alarmSnoozeMinutes(config),
             )
-            AlarmSoundPlayer.play(context, soundUri)
+            AlarmSoundPlayer.play(context, soundUri, loop = true)
         }
+        // THE GUARD: whatever happened above, something checks on it soon.
+        scheduler.scheduleRingGuard(metricId, System.currentTimeMillis() + GUARD_FIRST_MS)
         // UP ON SCREEN NOW when Android lets us start it directly (eumeter in
         // front). Otherwise the full-screen intent does it over the lock
         // screen, and the heads-up does it while the phone is in use.
@@ -453,6 +538,7 @@ class AlarmEngine @Inject constructor(
         // OFF MEANS OFF: silence first, before any bookkeeping can bail out.
         stopRinging(metricId)
         scheduler.cancelSnoozeRing(metricId)
+        AlarmLog.append(context, "off: metric $metricId")
         ensureLoaded()
         val fire = mutex.withLock {
             val f = _pendingFires.value[metricId] ?: return null
@@ -482,6 +568,7 @@ class AlarmEngine @Inject constructor(
     suspend fun dismissAsMissed(metricId: Long) {
         stopRinging(metricId)
         scheduler.cancelSnoozeRing(metricId)
+        AlarmLog.append(context, "no response: metric $metricId written off by hand")
         ensureLoaded()
         val fire = mutex.withLock {
             val f = _pendingFires.value[metricId] ?: return
@@ -548,6 +635,7 @@ internal fun pendingFiresToJson(fires: Collection<AlarmEngine.PendingFire>): Str
             f.soundTitle?.let { put("soundTitle", it) }
             if (f.snoozeTimes.isNotEmpty()) put("snoozeTimes", JSONArray(f.snoozeTimes))
             f.snoozedUntil?.let { put("snoozedUntil", it) }
+            put("ringingSince", f.ringingSince)
         })
     }
     return arr.toString()
@@ -570,6 +658,7 @@ internal fun pendingFiresFromJson(json: String): Map<Long, AlarmEngine.PendingFi
             soundUri    = o.optString("soundUri", "").ifBlank { null },
             soundTitle  = o.optString("soundTitle", "").ifBlank { null },
             snoozedUntil = if (o.has("snoozedUntil") && !o.isNull("snoozedUntil")) o.getLong("snoozedUntil") else null,
+            ringingSince = o.optLong("ringingSince", o.getLong("firedAt")),
         )
     }.associateBy { it.metricId }
 }.getOrElse { emptyMap() }

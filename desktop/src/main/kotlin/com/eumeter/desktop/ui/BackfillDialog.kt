@@ -67,7 +67,7 @@ internal fun BackfillDialog(
         store.rows(T.METRICS).filter { row ->
             row.isLive && !row.optBoolean("isArchived") &&
                 row.optString("inputType") !in
-                setOf("SPACER", "SURVEY", "ROOM", "NOTE", "TODO")
+                setOf("SPACER", "WIDGET", "SURVEY", "ROOM", "NOTE", "TODO")
         }.sortedBy { TapLog.labelOf(it).lowercase() }
     }
 

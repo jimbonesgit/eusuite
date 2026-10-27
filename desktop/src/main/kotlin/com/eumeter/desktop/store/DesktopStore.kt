@@ -258,8 +258,19 @@ class DesktopStore(
         // the archive is parsed each time — it never changes, but it only
         // grows, and pinning every rolled row in memory would trade a
         // background parse for a heap that never shrinks.
-        val journalRows = (journalDir.listFiles() ?: emptyArray())
+        val liveJournals = (journalDir.listFiles() ?: emptyArray())
             .filter { it.isFile && it.name.endsWith(".jsonl") }
+        // A PEER'S JOURNAL COMPACTED PAST WHAT WE READ = a hole; say so
+        // and ask for the record (JournalGaps).
+        runCatching {
+            JournalGaps.check(
+                surface = if (roomMode) roomUid else "home",
+                journals = liveJournals.filter { Journal.writerOf(it.name) != writerId },
+                parsed = ::parsedJournal,
+                requestRecord = !roomMode,
+            )
+        }
+        val journalRows = liveJournals
             .flatMap { f -> parsedJournal(f) } +
             (archiveDir.listFiles() ?: emptyArray())
                 .filter { it.isFile && it.name.endsWith(".jsonl") }
@@ -686,34 +697,47 @@ class DesktopStore(
      */
     private fun rollJournalIfLarge(): Unit = synchronized(journalLock) {
         runCatching {
+            retireSealedSegments()
             if (ownJournal.length() < JOURNAL_ROLL_BYTES) return
-            // ONLY ONCE THE SNAPSHOT HOLDS THEM. The comment above says
-            // rolling is safe "because the rows are already in data.json" —
-            // under deferSnapshots that was simply not true: the roll ran
-            // from save() BEFORE scheduleSnapshot(), so the rows lived in
-            // the journal alone, and truncating it put them nowhere this
-            // device reads (load() never looks at the archive). With eusync
-            // then replacing data.json wholesale from a peer, a standing
-            // note saved seconds earlier was gone on the SAME machine after
-            // a restart — the loss Jim hit. A roll deferred by one save is
-            // free; a roll that races the snapshot costs the write.
-            //
-            // The test is a WATERMARK, not the pending flag: the flag is
-            // cleared before writeSnapshot() runs (and that write can itself
-            // bail out — see the "write in progress" early return), so a
-            // clear flag never meant the rows were on disk. This asks the
-            // only question that matters: has a snapshot actually LANDED
-            // since the lines we are about to truncate were appended?
+            // ONLY ONCE THE SNAPSHOT HOLDS THEM — this device's own belt:
+            // load() reads the archive and the segments, but a seal that
+            // races a deferred snapshot costs nothing to defer by one save.
             if (lastSnapshotAt < lastJournalAppendAt) return
+            // SEAL, DON'T COMPACT (Jim, 2026-10-28). The rows go whole
+            // into a segment BESIDE the live file — journal/<writer>.<stamp>
+            // .jsonl, sealed, uploaded once by eusync's quick pass like any
+            // journal file, read by every peer like any journal file — and
+            // the live file restarts at that watermark (Journal.seal). The
+            // old roll archived the rows locally and replaced the folder
+            // copy; a peer that had not pulled yet got a hole (the phone's
+            // did exactly this on 2026-10-27). A segment is retired only
+            // once a CARRIED snapshot holds its rows (retireSealedSegments).
             val text = ownJournal.readText()
-            // OUTSIDE the record folder: anything ending .jsonl under it is
-            // treated as a journal and synced (MirrorSync.isJournalPath), so
-            // an archive kept inside would be the 204 MB upload all over
-            // again. Rolled journals belong beside the app's own config.
-            val dest = File(archiveDir.apply { mkdirs() }, "$writerId-${Journal.maxStamp(text)}.jsonl")
-            dest.writeText(text)
-            // The header keeps the watermark across the roll, as the phone's does.
-            ownJournal.writeText(Journal.headerLine(writerId, since = Journal.maxStamp(text)) + "\n")
+            val (segment, live) = Journal.seal(text, writerId) ?: return
+            val name = Journal.segmentName(writerId, Journal.maxStamp(text))
+            // The local archive stays as this machine's own history, outside
+            // the sync surface (load() reads it back).
+            File(archiveDir.apply { mkdirs() }, name).writeText(segment)
+            File(journalDir, name).writeText(segment)
+            ownJournal.writeText(live)
+        }
+    }
+
+    @Volatile private var lastRetireAt = 0L
+
+    /** Sealed segments of ours that a snapshot eusync has CARRIED already
+     *  holds (EusyncCarried.carriedSnapshotMtime) leave the folder; the
+     *  carriers propagate the deletion. Looked at every few minutes, not
+     *  on every save — the carrier's state file is not small. */
+    private fun retireSealedSegments() {
+        val now = System.currentTimeMillis()
+        if (now - lastRetireAt < RETIRE_INTERVAL_MS) return
+        lastRetireAt = now
+        val carried = EusyncCarried.carriedSnapshotMtime() ?: return
+        val keepAfter = carried - JOURNAL_ROLL_CARRY_MARGIN_MS
+        (journalDir.listFiles() ?: emptyArray()).forEach { f ->
+            val stamp = Journal.segmentStamp(f.name, writerId) ?: return@forEach
+            if (stamp <= keepAfter) f.delete()
         }
     }
 
@@ -1207,7 +1231,15 @@ class DesktopStore(
         const val SNAPSHOT_DEBOUNCE_MS = 350L
 
         /** Roll the journal past this size (the phone's own threshold). */
-        const val JOURNAL_ROLL_BYTES = 128_000L
+        // 512 K, not 128 K: a single standing-note version can be 64 K+,
+        // and rolling after every second save churned an archive file per
+        // minute. The whole file is re-uploaded on each change, so this is
+        // the ceiling on that upload too.
+        const val JOURNAL_ROLL_BYTES = 512_000L
+        /** A snapshot's rows may be stamped a little before its file time
+         *  was taken; rows this close to it stay live (see rollJournalIfLarge). */
+        const val JOURNAL_ROLL_CARRY_MARGIN_MS = 15 * 60_000L
+        const val RETIRE_INTERVAL_MS = 10 * 60_000L
 
         /** Rolled journals live OUTSIDE the record folder: they are history,
          *  not transport, and syncing them cost a 204 MB upload. */

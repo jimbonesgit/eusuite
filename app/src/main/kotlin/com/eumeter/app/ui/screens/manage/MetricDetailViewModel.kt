@@ -34,6 +34,7 @@ class MetricDetailViewModel @Inject constructor(
     private val nameScope       : com.eumeter.app.domain.usecase.MetricNameScopeUseCase,
     private val roomDao         : com.eumeter.app.data.local.dao.RoomDao,
     private val exactAlarmAsk   : com.eumeter.app.data.time.ExactAlarmAsk,
+    private val fileNote        : com.eumeter.app.domain.usecase.FileNoteUseCase,
     surveyRepository            : SurveyRepository,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
@@ -79,7 +80,49 @@ class MetricDetailViewModel @Inject constructor(
             original = metric
             if (metric != null) _uiState.value = metric.toUiState()
             _hasEntries.value = metricEntryDao.countAllForMetric(metricId) > 0
+            if (metric?.inputType?.isNoteLike == true) refreshFiling()
         }
+    }
+
+    // ── Filing (Jim, 2026-10-25: "quickly refile a note's home location
+    // without opening it"). Housing is a record fact about the note, so it
+    // sits here with the note's other facts: long-press the panel, gear,
+    // "Change…" — the note itself never opens. The same File-in picker and
+    // the same move as the editor's and a drop onto a door.
+    private val _filedIn = MutableStateFlow<String?>(null)
+    /** "Work › Invoices", "Unsorted" or "Home" — where the note is housed; null until known. */
+    val filedIn: StateFlow<String?> = _filedIn.asStateFlow()
+
+    private val _fileDestinations = MutableStateFlow<List<com.eumeter.ui.cabinet.WindowDestination>?>(null)
+    val fileDestinations: StateFlow<List<com.eumeter.ui.cabinet.WindowDestination>?> = _fileDestinations.asStateFlow()
+
+    fun openFileIn() { viewModelScope.launch { _fileDestinations.value = fileNote.destinations(metricId) } }
+    fun closeFileIn() { _fileDestinations.value = null }
+
+    fun fileAt(key: String, newDrawerName: String? = null) {
+        viewModelScope.launch {
+            fileNote.fileAt(metricId, key, newDrawerName)
+            _fileDestinations.value = null
+            refreshFiling()
+        }
+    }
+
+    /**
+     * Re-read the metric after a refile. save() carries the loaded config
+     * forward (buildSharedConfig's existingConfig), so a stale [original]
+     * would write the OLD drawerUid back over the move on Save.
+     */
+    private suspend fun refreshFiling() {
+        metricRepository.getMetricById(metricId)?.let { original = it }
+        val dests = fileNote.destinations(metricId)
+        val byKey = dests.associateBy { it.key }
+        _filedIn.value = dests.firstOrNull { it.current }?.let { cur ->
+            val path = ArrayDeque<String>()
+            var node: com.eumeter.ui.cabinet.WindowDestination? = cur
+            var hops = 0
+            while (node != null && hops++ < 32) { path.addFirst(node.label); node = node.parentKey?.let { byKey[it] } }
+            path.joinToString(" \u203A ")
+        } ?: "Home"
     }
 
     fun update(block: CreateMetricUiState.() -> CreateMetricUiState) {

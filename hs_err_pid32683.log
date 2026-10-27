@@ -1,0 +1,1856 @@
+#
+# A fatal error has been detected by the Java Runtime Environment:
+#
+#  SIGSEGV (0xb) at pc=0x00007c923484798b, pid=32683, tid=32746
+#
+# JRE version: OpenJDK Runtime Environment Temurin-17.0.20.1+1 (17.0.20.1+1) (build 17.0.20.1+1)
+# Java VM: OpenJDK 64-Bit Server VM Temurin-17.0.20.1+1 (17.0.20.1+1, mixed mode, tiered, compressed oops, compressed class ptrs, g1 gc, linux-amd64)
+# Problematic frame:
+# C  [libc.so.6+0x4798b]
+#
+# Core dump will be written. Default location: Determined by the following: "/usr/share/apport/apport -p%p -s%s -c%c -d%d -P%P -u%u -g%g -F%F -- %E" (alternatively, falling back to /home/jim/Documents/GitHub/measure/core.32683)
+#
+# If you would like to submit a bug report, please visit:
+#   https://github.com/adoptium/adoptium-support/issues
+# The crash happened outside the Java Virtual Machine in native code.
+# See problematic frame for where to report the bug.
+#
+
+---------------  S U M M A R Y ------------
+
+Command Line: -Djpackage.app-version=1.16.12 -Dcompose.application.resources.dir=/opt/eusync/lib/app/resources -Dcompose.application.configure.swing.globals=true -Dawt.application.name=eusync --add-opens=java.desktop/sun.awt.X11=ALL-UNNAMED -Dskiko.library.path=/opt/eusync/lib/app -Djpackage.app-path=/opt/eusync/bin/eusync com.eumeter.eusync.desktop.MainKt --hidden
+
+Host: 11th Gen Intel(R) Core(TM) i7-1185G7 @ 3.00GHz, 8 cores, 30G, Ubuntu 24.04.5 LTS
+Time: Fri Oct 16 21:20:10 2026 EDT elapsed time: 230927.903150 seconds (2d 16h 8m 47s)
+
+---------------  T H R E A D  ---------------
+
+Current thread (0x00007c922c751ae0):  JavaThread "AWT-XAWT" daemon [_thread_in_native, id=32746, stack(0x00007c91afe00000,0x00007c91aff00000)]
+
+Stack: [0x00007c91afe00000,0x00007c91aff00000],  sp=0x00007c91afefe7a0,  free space=1017k
+Native frames: (J=compiled Java code, j=interpreted, Vv=VM code, C=native code)
+C  [libc.so.6+0x4798b]
+C  [libc.so.6+0x47bbe]
+C  [libX11.so.6+0x3db62]
+C  [libX11.so.6+0x40915]  _XIOError+0x75
+C  [libX11.so.6+0x44a7d]  _XEventsQueued+0x8d
+C  [libX11.so.6+0x378c8]  XEventsQueued+0x68
+J 3186  sun.awt.X11.XlibWrapper.XEventsQueued(JI)I java.desktop@17.0.20.1 (0 bytes) @ 0x00007c9224ca7b61 [0x00007c9224ca7aa0+0x00000000000000c1]
+J 8230% c2 sun.awt.X11.XToolkit.run(Z)V java.desktop@17.0.20.1 (391 bytes) @ 0x00007c922515b500 [0x00007c922515b420+0x00000000000000e0]
+j  sun.awt.X11.XToolkit.run()V+5 java.desktop@17.0.20.1
+j  java.lang.Thread.run()V+11 java.base@17.0.20.1
+v  ~StubRoutines::call_stub
+V  [libjvm.so+0x82bc75]  JavaCalls::call_helper(JavaValue*, methodHandle const&, JavaCallArguments*, JavaThread*)+0x315
+V  [libjvm.so+0x82d46b]  JavaCalls::call_virtual(JavaValue*, Handle, Klass*, Symbol*, Symbol*, JavaThread*)+0x1cb
+V  [libjvm.so+0x8f8143]  thread_entry(JavaThread*, JavaThread*)+0xa3
+V  [libjvm.so+0xe68fa6]  JavaThread::thread_main_inner()+0x196
+V  [libjvm.so+0xe6c87a]  Thread::call_run()+0xaa
+V  [libjvm.so+0xc29493]  thread_native_entry(Thread*)+0xe3
+C  [libc.so.6+0x9cb84]
+
+Java frames: (J=compiled Java code, j=interpreted, Vv=VM code)
+J 3186  sun.awt.X11.XlibWrapper.XEventsQueued(JI)I java.desktop@17.0.20.1 (0 bytes) @ 0x00007c9224ca7aec [0x00007c9224ca7aa0+0x000000000000004c]
+J 8230% c2 sun.awt.X11.XToolkit.run(Z)V java.desktop@17.0.20.1 (391 bytes) @ 0x00007c922515b500 [0x00007c922515b420+0x00000000000000e0]
+j  sun.awt.X11.XToolkit.run()V+5 java.desktop@17.0.20.1
+j  java.lang.Thread.run()V+11 java.base@17.0.20.1
+v  ~StubRoutines::call_stub
+
+siginfo: si_signo: 11 (SIGSEGV), si_code: 128 (SI_KERNEL), si_addr: 0x0000000000000000
+
+Registers:
+RAX=0x00100eb9d4adeb00, RBX=0x00007c9234a05fa8, RCX=0x0000000000000001, RDX=0x0000000000000007
+RSP=0x00007c91afefe7a0, RBP=0x00007c91afefe7f0, RSI=0x00007c9144817cf0, RDI=0x00007c9144000068
+R8 =0x00000007c9144817, R9 =0x0000000000000007, R10=0x00007c9144817d00, R11=0x8d784669d56c77c0
+R12=0x0000000000000b38, R13=0x0000000000000000, R14=0x0000000000000001, R15=0x00007c9144816f20
+RIP=0x00007c923484798b, EFLAGS=0x0000000000010206, CSGSFS=0x002b000000000033, ERR=0x0000000000000000
+  TRAPNO=0x000000000000000d
+
+XMM[0]=0x0000000000000000 0x0000000000000000
+XMM[1]=0x0000000000000000 0x00007c9144000090
+XMM[2]=0x0000000000000000 0x00007c91afefe649
+XMM[3]=0x00007c91afefe660 0x00007c91afefe6e0
+XMM[4]=0x0000000000000000 0x00007c922c751ae0
+XMM[5]=0x0000000000000000 0x00007c922c751ae0
+XMM[6]=0x00007c91e883f290 0x00007c91e883f330
+XMM[7]=0x00007c91e883f3b8 0x00007c91e883f500
+XMM[8]=0x7c00b684128b00b6 0x9600b62a7c00b694
+XMM[9]=0x0000000000000000 0x00002f0000000f00
+XMM[10]=0x0000000000000000 0x000000b400000034
+XMM[11]=0x0000000000000000 0x00170037001f003f
+XMM[12]=0x0000000000000000 0x0000008400000004
+XMM[13]=0x0000000000000000 0x12835b01d807aa98
+XMM[14]=0x0000000000000000 0x59f111f13956c25b
+XMM[15]=0x0000000000000000 0x71374491428a2f98
+  MXCSR=0x00001fa0
+
+
+Register to memory mapping:
+
+RAX=0x00100eb9d4adeb00 is an unknown value
+RBX=0x00007c9234a05fa8: <offset 0x0000000000205fa8> in /lib/x86_64-linux-gnu/libc.so.6 at 0x00007c9234800000
+RCX=0x0000000000000001 is an unknown value
+RDX=0x0000000000000007 is an unknown value
+RSP=0x00007c91afefe7a0 is pointing into the stack for thread: 0x00007c922c751ae0
+RBP=0x00007c91afefe7f0 is pointing into the stack for thread: 0x00007c922c751ae0
+RSI=0x00007c9144817cf0 points into unknown readable memory: 0x0000000000000000 | 00 00 00 00 00 00 00 00
+RDI=0x00007c9144000068 points into unknown readable memory: 0x00007c9144817cf0 | f0 7c 81 44 91 7c 00 00
+R8 =0x00000007c9144817 is an unallocated location in the heap
+R9 =0x0000000000000007 is an unknown value
+R10=0x00007c9144817d00 points into unknown readable memory: 0x00007c968d953577 | 77 35 95 8d 96 7c 00 00
+R11=0x8d784669d56c77c0 is an unknown value
+R12=0x0000000000000b38 is an unknown value
+R13=0x0 is NULL
+R14=0x0000000000000001 is an unknown value
+R15=0x00007c9144816f20 points into unknown readable memory: 0x00007c9144817f90 | 90 7f 81 44 91 7c 00 00
+
+
+Top of Stack: (sp=0x00007c91afefe7a0)
+0x00007c91afefe7a0:   0000000100000000 0000000000000000
+0x00007c91afefe7b0:   0000000000000000 00007c9234a04680
+0x00007c91afefe7c0:   00007c91afefe7f0 00007c922c6e9d10
+0x00007c91afefe7d0:   00007c920841eb50 0000000000000000
+0x00007c91afefe7e0:   00007c91afefe8d0 00007c922c751ae0
+0x00007c91afefe7f0:   00007c91afefe800 00007c9234847bbe
+0x00007c91afefe800:   00007c91afefe810 00007c920841eb62
+0x00007c91afefe810:   00007c91afefe840 00007c9208421915
+0x00007c91afefe820:   0000000000000001 00007c922c6e9d10
+0x00007c91afefe830:   0000000000000001 0000000000000000
+0x00007c91afefe840:   00007c91afefe860 00007c9208425a7d
+0x00007c91afefe850:   00007c922c6e9d10 00007c922c6e9d10
+0x00007c91afefe860:   00007c91afefe890 00007c92084188c8
+0x00007c91afefe870:   0000000000000000 0000000000000001
+0x00007c91afefe880:   0000000000000000 00000000c216388e
+0x00007c91afefe890:   00007c91afefe8e0 00007c9224ca7b61
+0x00007c91afefe8a0:   000000065ebfc020 00007c92340d27b2
+0x00007c91afefe8b0:   0000000610879ec8 000000065ebfc0a8
+0x00007c91afefe8c0:   000000065ebfc0f8 0000000000000009
+0x00007c91afefe8d0:   0000000610b42340 00007c9224635aa5
+0x00007c91afefe8e0:   0000000000000000 00007c922515b500
+0x00007c91afefe8f0:   00007c91e897786b c2165667c204fb1f
+0x00007c91afefe900:   c216566700000000 000000061027dbc0
+0x00007c91afefe910:   0000000001600002 000000061027d8f8
+0x00007c91afefe920:   0000000000000000 000000061027dc10
+0x00007c91afefe930:   0000000610852218 00007c9224540260
+0x00007c91afefe940:   000000065ebfc008 0000000000000000
+0x00007c91afefe950:   0000000000000009 0000000000000000
+0x00007c91afefe960:   00007c91afefe9c8 00007c9224540260
+0x00007c91afefe970:   deaddeaf00000000 000000061027dbc0
+0x00007c91afefe980:   00007c91afefe980 00007c91e897779d
+0x00007c91afefe990:   00007c91afefe9d8 00007c91e8995eb0 
+
+Instructions: (pc=0x00007c923484798b)
+0x00007c923484788b:   00 00 75 02 c9 c3 e8 8a 08 0f 00 66 2e 0f 1f 84
+0x00007c923484789b:   00 00 00 00 00 f3 0f 1e fa 55 48 89 e5 41 54 49
+0x00007c92348478ab:   89 fc 53 48 89 d3 e8 1a ff ff ff 85 c0 78 4b 41
+0x00007c92348478bb:   0f b7 4c 24 02 41 0f b7 44 24 04 89 ca c1 e0 04
+0x00007c92348478cb:   66 c1 ea 0c c1 e1 14 0f b7 d2 09 d0 41 0f b7 14
+0x00007c92348478db:   24 0d 00 00 f0 3f c1 e2 04 48 c1 e0 20 09 ca 48
+0x00007c92348478eb:   09 d0 66 48 0f 6e c0 f2 0f 5c 05 0e f5 18 00 31
+0x00007c92348478fb:   c0 f2 0f 11 03 5b 41 5c 5d c3 b8 ff ff ff ff eb
+0x00007c923484790b:   f4 0f 1f 40 00 f3 0f 1e fa 55 48 89 e5 41 57 41
+0x00007c923484791b:   56 41 89 fe 41 55 41 54 53 48 83 ec 28 48 89 75
+0x00007c923484792b:   c8 89 55 b4 84 c9 0f 85 2e 02 00 00 48 8d 1d 6a
+0x00007c923484793b:   e6 1b 00 31 c0 ba 01 00 00 00 f0 0f b1 13 0f 85
+0x00007c923484794b:   37 02 00 00 48 8b 45 c8 4c 8b 38 4d 85 ff 0f 84
+0x00007c923484795b:   b1 00 00 00 45 31 ed 66 0f 1f 44 00 00 49 8b 47
+0x00007c923484796b:   08 48 85 c0 0f 84 63 01 00 00 48 83 e8 01 4c 8b
+0x00007c923484797b:   25 20 e6 1b 00 49 89 47 08 48 c1 e0 05 4c 01 f8
+0x00007c923484798b:   48 8b 48 10 48 83 f9 03 0f 84 ff 00 00 00 48 83
+0x00007c923484799b:   f9 04 0f 84 9d 00 00 00 48 83 f9 02 75 bf 48 8b
+0x00007c92348479ab:   48 18 48 8b 70 20 48 89 c8 44 89 e9 48 c1 c8 11
+0x00007c92348479bb:   64 48 33 04 25 30 00 00 00 87 0b 83 f9 01 0f 8f
+0x00007c92348479cb:   59 01 00 00 44 89 f7 ff d0 b9 01 00 00 00 44 89
+0x00007c92348479db:   e8 f0 0f b1 0b 0f 85 a2 00 00 00 48 8b 05 b3 e5
+0x00007c92348479eb:   1b 00 4c 39 e0 0f 84 72 ff ff ff 48 8b 45 c8 4c
+0x00007c92348479fb:   8b 38 4d 85 ff 0f 85 62 ff ff ff 66 2e 0f 1f 84
+0x00007c9234847a0b:   00 00 00 00 00 31 c0 c6 05 cf e9 1b 00 01 87 03
+0x00007c9234847a1b:   83 f8 01 0f 8f 55 01 00 00 80 7d b4 00 0f 85 41
+0x00007c9234847a2b:   01 00 00 44 89 f7 e8 ca 68 0a 00 66 2e 0f 1f 84
+0x00007c9234847a3b:   00 00 00 00 00 48 8b 48 18 4c 8b 40 20 48 c7 40
+0x00007c9234847a4b:   10 00 00 00 00 48 89 c8 44 89 e9 48 c1 c8 11 64
+0x00007c9234847a5b:   48 33 04 25 30 00 00 00 87 0b 83 f9 01 0f 8f da
+0x00007c9234847a6b:   00 00 00 44 89 f6 4c 89 c7 ff d0 b9 01 00 00 00
+0x00007c9234847a7b:   44 89 e8 f0 0f b1 0b 0f 84 5e ff ff ff 48 89 df 
+
+
+Stack slot to memory mapping:
+stack at sp + 0 slots: 0x0000000100000000 is an unknown value
+stack at sp + 1 slots: 0x0 is NULL
+stack at sp + 2 slots: 0x0 is NULL
+stack at sp + 3 slots: 0x00007c9234a04680: <offset 0x0000000000204680> in /lib/x86_64-linux-gnu/libc.so.6 at 0x00007c9234800000
+stack at sp + 4 slots: 0x00007c91afefe7f0 is pointing into the stack for thread: 0x00007c922c751ae0
+stack at sp + 5 slots: 0x00007c922c6e9d10 points into unknown readable memory: 0x0000000000000000 | 00 00 00 00 00 00 00 00
+stack at sp + 6 slots: 0x00007c920841eb50: _XDefaultIOErrorExit+0x0000000000000000 in /lib/x86_64-linux-gnu/libX11.so.6 at 0x00007c92083e1000
+stack at sp + 7 slots: 0x0 is NULL
+
+
+Compiled method (n/a) 230928048 3186     n 0       sun.awt.X11.XlibWrapper::XEventsQueued (native)
+ total in heap  [0x00007c9224ca7910,0x00007c9224ca7c80] = 880
+ relocation     [0x00007c9224ca7a70,0x00007c9224ca7aa0] = 48
+ main code      [0x00007c9224ca7aa0,0x00007c9224ca7c80] = 480
+
+[Constant Pool (empty)]
+
+[MachCode]
+[Entry Point]
+  # {method} {0x00007c91e89d6098} 'XEventsQueued' '(JI)I' in 'sun/awt/X11/XlibWrapper'
+  # parm0:    rsi:rsi   = long
+  # parm1:    rdx       = int
+  #           [sp+0x50]  (sp of caller)
+  0x00007c9224ca7aa0: 448b 5608 | 49bb 0000 | 0000 0800 | 0000 4d03 | d349 3bc2 | 0f84 0600 
+
+  0x00007c9224ca7ab8: ;   {runtime_call ic_miss_stub}
+  0x00007c9224ca7ab8: 0000 e9c1 | 068e ff90 
+[Verified Entry Point]
+  0x00007c9224ca7ac0: 8984 2400 | c0fe ff55 | 488b ec48 | 83ec 4048 | 8bca 488b 
+
+  0x00007c9224ca7ad4: ;   {oop(a 'java/lang/Class'{0x0000000610b42340} = 'sun/awt/X11/XlibWrapper')}
+  0x00007c9224ca7ad4: d649 be40 | 23b4 1006 | 0000 004c | 8974 2430 | 4c8d 7424 | 3049 8bf6 
+
+  0x00007c9224ca7aec: ;   {internal_word}
+  0x00007c9224ca7aec: c5f8 7749 | baec 7aca | 2492 7c00 | 004d 8997 | 9802 0000 | 4989 a790 
+
+  0x00007c9224ca7b04: ;   {external_word}
+  0x00007c9224ca7b04: 0200 0080 | 3d17 57a6 | 0f00 0f84 | 3600 0000 
+
+  0x00007c9224ca7b14: ;   {metadata({method} {0x00007c91e89d6098} 'XEventsQueued' '(JI)I' in 'sun/awt/X11/XlibWrapper')}
+  0x00007c9224ca7b14: 5652 5148 | be98 609d | e891 7c00 | 0049 8bff | f7c4 0f00 | 0000 0f84 | 1200 0000 | 4883 ec08 
+  0x00007c9224ca7b34: ;   {runtime_call SharedRuntime::dtrace_method_entry(JavaThread*, Method*)}
+  0x00007c9224ca7b34: e8c7 ae43 | 0f48 83c4 | 08e9 0500 
+
+  0x00007c9224ca7b40: ;   {runtime_call SharedRuntime::dtrace_method_entry(JavaThread*, Method*)}
+  0x00007c9224ca7b40: 0000 e8b9 | ae43 0f59 | 5a5e 498d | bfb0 0200 | 0041 c787 | 3803 0000 | 0400 0000 
+
+  0x00007c9224ca7b5c: ;   {runtime_call Java_sun_awt_X11_XlibWrapper_XEventsQueued}
+  0x00007c9224ca7b5c: e8ff 2e3e | e3c5 f877 | 41c7 8738 | 0300 0005 | 0000 00f0 | 8344 24c0 | 0049 3baf | 4003 0000 
+  0x00007c9224ca7b7c: 0f87 1100 | 0000 4181 | bf28 0300 | 0000 0000 | 000f 8424 | 0000 00c5 | f877 4889 | 45f8 498b 
+  0x00007c9224ca7b9c: ff4c 8be4 | 4883 ec00 | 4883 e4f0 
+
+  0x00007c9224ca7ba8: ;   {runtime_call JavaThread::check_special_condition_for_native_trans(JavaThread*)}
+  0x00007c9224ca7ba8: e813 745c | 0f49 8be4 | 4d33 e448 | 8b45 f841 | c787 3803 | 0000 0800 | 0000 4181 | bfa8 0300 
+  0x00007c9224ca7bc8: 0002 0000 | 000f 8484 
+
+  0x00007c9224ca7bd0: ;   {external_word}
+  0x00007c9224ca7bd0: 0000 0080 | 3d4b 56a6 | 0f00 0f84 | 3800 0000 | 4889 45f8 
+
+  0x00007c9224ca7be4: ;   {metadata({method} {0x00007c91e89d6098} 'XEventsQueued' '(JI)I' in 'sun/awt/X11/XlibWrapper')}
+  0x00007c9224ca7be4: 48be 9860 | 9de8 917c | 0000 498b | fff7 c40f | 0000 000f | 8412 0000 | 0048 83ec 
+
+  0x00007c9224ca7c00: ;   {runtime_call SharedRuntime::dtrace_method_exit(JavaThread*, Method*)}
+  0x00007c9224ca7c00: 08e8 aaae | 430f 4883 | c408 e905 
+
+  0x00007c9224ca7c0c: ;   {runtime_call SharedRuntime::dtrace_method_exit(JavaThread*, Method*)}
+  0x00007c9224ca7c0c: 0000 00e8 | 9cae 430f | 488b 45f8 | 49c7 8790 | 0200 0000 | 0000 0049 | c787 9802 | 0000 0000 
+  0x00007c9224ca7c2c: 0000 c5f8 | 7749 8b8f | d800 0000 | c781 0001 | 0000 0000 | 0000 c949 | 817f 0800 | 0000 000f 
+  0x00007c9224ca7c4c: 8501 0000 
+
+  0x00007c9224ca7c50: ;   {runtime_call StubRoutines (1)}
+  0x00007c9224ca7c50: 00c3 e9a9 | ff88 ffc5 | f877 4889 | 45f8 4c8b | e448 83ec | 0048 83e4 
+
+  0x00007c9224ca7c68: ;   {runtime_call SharedRuntime::reguard_yellow_pages()}
+  0x00007c9224ca7c68: f0e8 b2bc | 430f 498b | e44d 33e4 | 488b 45f8 | e956 ffff | fff4 f4f4 
+[/MachCode]
+
+
+Compiled method (c2) 230928124 8230 % !   4       sun.awt.X11.XToolkit::run @ 59 (391 bytes)
+ total in heap  [0x00007c922515ad90,0x00007c9225162e18] = 32904
+ relocation     [0x00007c922515aef0,0x00007c922515b420] = 1328
+ main code      [0x00007c922515b420,0x00007c922515ff00] = 19168
+ stub code      [0x00007c922515ff00,0x00007c9225160298] = 920
+ oops           [0x00007c9225160298,0x00007c92251602e0] = 72
+ metadata       [0x00007c92251602e0,0x00007c92251604f0] = 528
+ scopes data    [0x00007c92251604f0,0x00007c9225161b28] = 5688
+ scopes pcs     [0x00007c9225161b28,0x00007c9225162668] = 2880
+ dependencies   [0x00007c9225162668,0x00007c92251626e0] = 120
+ handler table  [0x00007c92251626e0,0x00007c9225162ce0] = 1536
+ nul chk table  [0x00007c9225162ce0,0x00007c9225162e18] = 312
+
+[Constant Pool (empty)]
+
+[MachCode]
+[Verified Entry Point]
+  # {method} {0x00007c91e8977a38} 'run' '(Z)V' in 'sun/awt/X11/XToolkit'
+  0x00007c922515b420: ;   {runtime_call os::breakpoint()}
+  0x00007c922515b420: e8fb 8cec | 0e66 6666 | 0f1f 8400 | 0000 0000 | 8984 2400 | c0fe ff55 | 4883 ec70 | 488b 5e38 
+  0x00007c922515b440: 488b 6e28 | 448b 5e30 | 4489 5c24 | 104d 8b97 | 8802 0000 | 4d8b 124c | 8954 2428 | 488b fe49 
+  0x00007c922515b460: bad0 520e | 3492 7c00 | 0041 ffd2 | 4885 db0f | 844b 1600 | 0044 8b53 
+
+  0x00007c922515b478: ;   {metadata('sun/awt/X11/XToolkit')}
+  0x00007c922515b478: 0841 81fa | f079 0a00 | 0f85 8b2a | 0000 4c8b | d34c 8bc5 | 4885 ed0f | 8433 1600 | 0044 8b5d 
+  0x00007c922515b498: ;   {metadata('sun/awt/X11/XEvent')}
+  0x00007c922515b498: 0841 81fb | 58da 1400 | 0f85 6e2a | 0000 4c89 | 4424 384c | 8954 2418 | 4c8b 5424 | 2849 c1ea 
+  0x00007c922515b4b8: 0344 8954 | 2408 eb2a | 4b8d 14dc 
+
+  0x00007c922515b4c4: ;   {oop(a 'jdk/internal/misc/Unsafe'{0x000000061026e798})}
+  0x00007c922515b4c4: 48be 98e7 | 2610 0600 
+
+  0x00007c922515b4cc: ;   {optimized virtual_call}
+  0x00007c922515b4cc: 0000 90e8 
+
+  0x00007c922515b4d0: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [40]=Oop [56]=Oop }
+                      ;*invokevirtual unpark {reexecute=0 rethrow=0 return_oop=0}
+                      ; - java.util.concurrent.locks.LockSupport::unpark@8
+                      ; - java.util.concurrent.locks.AbstractQueuedSynchronizer::signalNext@30
+                      ; - java.util.concurrent.locks.AbstractQueuedSynchronizer::release@12
+                      ; - java.util.concurrent.locks.ReentrantLock::unlock@5
+                      ; - sun.awt.SunToolkit::awtUnlock@3
+                      ; - sun.awt.X11.XToolkit::getNextTaskTime@24
+                      ; - sun.awt.X11.XToolkit::run@83
+  0x00007c922515b4d0: acd1 42ff | 48c7 c6ff 
+
+  0x00007c922515b4d8: ;   {static_call}
+  0x00007c922515b4d8: ffff ffe8 
+
+  0x00007c922515b4dc: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [40]=Oop [56]=Oop }
+                      ;*invokestatic waitForEvents {reexecute=0 rethrow=0 return_oop=0}
+                      ; - sun.awt.X11.XToolkit::run@86
+  0x00007c922515b4dc: 6061 beff | 4d8b 9748 
+
+  0x00007c922515b4e4: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [40]=Oop [56]=Oop }
+                      ;*goto {reexecute=1 rethrow=0 return_oop=0}
+                      ; - (reexecute) sun.awt.X11.XToolkit::run@89
+                      ;   {poll}
+  0x00007c922515b4e4: 0300 0041 | 8502 48be | 109d 6e2c | 927c 0000 | ba01 0000 
+
+  0x00007c922515b4f8: ;   {static_call}
+  0x00007c922515b4f8: 0066 90e8 
+
+  0x00007c922515b4fc: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [40]=Oop [56]=Oop }
+                      ;*invokestatic XEventsQueued {reexecute=0 rethrow=0 return_oop=0}
+                      ; - sun.awt.X11.XToolkit::run@63
+  0x00007c922515b4fc: c0c5 b4ff | 85c0 0f85 | 0a03 0000 | 48be 109d | 6e2c 927c | 0000 ba02 
+
+  0x00007c922515b514: ;   {static_call}
+  0x00007c922515b514: 0000 00e8 
+
+  0x00007c922515b518: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [40]=Oop [56]=Oop }
+                      ;*invokestatic XEventsQueued {reexecute=0 rethrow=0 return_oop=0}
+                      ; - sun.awt.X11.XToolkit::run@73
+  0x00007c922515b518: a4c5 b4ff | 85c0 0f85 | 970e 0000 
+
+  0x00007c922515b524: ;   {oop(a 'sun/util/logging/PlatformLogger'{0x00000006108731a8})}
+  0x00007c922515b524: 48be a831 | 8710 0600 
+
+  0x00007c922515b52c: ;   {oop(a 'sun/util/logging/PlatformLogger$Level'{0x0000000610879ec8})}
+  0x00007c922515b52c: 0000 48ba | c89e 8710 | 0600 0000 
+
+  0x00007c922515b538: ;   {optimized virtual_call}
+  0x00007c922515b538: 6666 90e8 
+
+  0x00007c922515b53c: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [40]=Oop [56]=Oop }
+                      ;*invokevirtual isLoggable {reexecute=0 rethrow=0 return_oop=0}
+                      ; - sun.awt.X11.XToolkit::callTimeoutTasks@6
+                      ; - sun.awt.X11.XToolkit::run@79
+  0x00007c922515b53c: 60b8 cbff | 85c0 0f85 | 940e 0000 
+
+  0x00007c922515b548: ;   {oop(a 'java/lang/Class'{0x000000061027da68} = 'sun/awt/X11/XToolkit')}
+  0x00007c922515b548: 49ba 68da | 2710 0600 | 0000 458b | 9ac4 0000 | 0045 85db | 0f85 9a0e | 0000 4c8b | 5424 184d 
+  0x00007c922515b568: 85d2 0f84 | 1e0e 0000 
+
+  0x00007c922515b570: ;   {oop(a 'java/util/concurrent/locks/ReentrantLock'{0x0000000610b1c490})}
+  0x00007c922515b570: 49ba 90c4 | b110 0600 | 0000 418b | 5a0c 85db | 0f84 120e | 0000 33c0 | 41bb 0100 | 0000 f045 
+  0x00007c922515b590: 0fb1 5cdc | 1041 0f94 | c345 0fb6 | db49 8d2c | dc45 85db | 0f84 6201 | 0000 4180 | 7f38 000f 
+  0x00007c922515b5b0: 85df 0100 | 0044 8b54 | 2408 4589 | 54dc 0c4c | 8b54 2428 | 4c8b dd4d | 33d3 49c1 | ea16 4d85 
+  0x00007c922515b5d0: d274 1a49 | c1eb 0948 | bf00 c0c7 | 1792 7c00 | 0049 03fb | 803f 040f | 85df 0100 | 0041 ba01 
+  0x00007c922515b5f0: 0000 0045 | 85d2 0f84 | 3805 0000 
+
+  0x00007c922515b5fc: ;   {oop(a 'java/lang/Class'{0x000000061027da68} = 'sun/awt/X11/XToolkit')}
+  0x00007c922515b5fc: 49ba 68da | 2710 0600 | 0000 458b | 9ac4 0000 | 0045 85db | 0f85 0a0e 
+
+  0x00007c922515b614: ;   {oop(a 'java/util/concurrent/locks/ReentrantLock'{0x0000000610b1c490})}
+  0x00007c922515b614: 0000 49ba | 90c4 b110 | 0600 0000 | 458b 6a0c 
+
+  0x00007c922515b624: ; implicit exception: dispatches to 0x00007c922515ef03
+  0x00007c922515b624: 478b 44ec | 1047 8b54 | ec0c 418b | d8ff cb4d | 8bda 49c1 | e303 4c8b | 4c24 284d | 3bd9 0f85 
+  0x00007c922515b644: fc0d 0000 | 4183 f801 | 0f85 f400 | 0000 bd01 | 0000 0041 | 83f8 010f | 85ec 0000 | 0041 807f 
+  0x00007c922515b664: 3800 0f85 | f000 0000 | 4789 64ec | 0c43 895c | ec10 f083 | 4424 c000 | 85ed 0f84 | 50fe ffff 
+  0x00007c922515b684: 478b 5cec | 1445 85db | 0f84 42fe | ffff 478b | 5cdc 1445 | 85db 0f84 | 34fe ffff | 478b 54dc 
+  0x00007c922515b6a4: 0c45 85d2 | 0f84 26fe | ffff 478b | 4cdc 0c45 | 8bc1 4183 | e0fe 418b | c1f0 470f | b144 dc0c 
+  0x00007c922515b6c4: 410f 94c2 | 450f b6d2 | 4585 d20f | 8437 1600 | 0047 8b5c | dc18 4585 | db0f 85dd | fdff ffbe 
+  0x00007c922515b6e4: 45ff ffff | 488b 6c24 | 1848 8944 | 24f8 8b44 | 2410 8944 | 2408 488b | 4424 f844 | 895c 2418 
+  0x00007c922515b704: ;   {runtime_call UncommonTrapBlob}
+  0x00007c922515b704: 6666 90e8 
+
+  0x00007c922515b708: ; ImmutableOopMap {rbp=Oop [24]=NarrowOop [56]=Oop }
+                      ;*ifnull {reexecute=1 rethrow=0 return_oop=0}
+                      ; - (reexecute) java.util.concurrent.locks.LockSupport::unpark@1
+                      ; - java.util.concurrent.locks.AbstractQueuedSynchronizer::signalNext@30
+                      ; - java.util.concurrent.locks.AbstractQueuedSynchronizer::release@12
+                      ; - java.util.concurrent.locks.ReentrantLock::unlock@5
+                      ; - sun.awt.SunToolkit::awtUnlock@3
+                      ; - sun.awt.X11.XToolkit::getNextTaskTime@24
+                      ; - sun.awt.X11.XToolkit::run@83
+  0x00007c922515b708: 7453 43ff | 458b 54dc | 0c49 c1e2 | 034c 8b5c | 2428 4d3b | d375 3545 | 8b5c dc10 | 41ff c345 
+  0x00007c922515b728: 85db 0f8c | 6413 0000 | 4589 5cdc | 10f0 8344 | 24c0 0041 | ba01 0000 | 00e9 adfe | ffff 33ed 
+  0x00007c922515b748: e90a ffff | ff33 ede9 | 1dff ffff | 4533 d2e9 | 97fe ffff | 478b 54ec | 0c45 85d2 | 0f84 02ff 
+  0x00007c922515b768: ffff 4d8b | 5f20 498b | fa48 c1e7 | 034d 85db | 0f84 7f0d | 0000 4d8b | 5730 4b89 | 7c1a f849 
+  0x00007c922515b788: 83c3 f84d | 895f 20e9 | d8fe ffff | 458b 5cdc | 0c45 85db | 0f84 13fe | ffff 4d8b | 5720 498b 
+  0x00007c922515b7a8: fb48 c1e7 | 034d 85d2 | 0f84 5c0d | 0000 4d8b | 5f30 4b89 | 7c13 f849 | 83c2 f84d | 8957 20e9 
+  0x00007c922515b7c8: e9fd ffff | 4d8b 5740 | 4d8b 5f50 | f083 4424 | c000 803f | 000f 840a | feff ff44 | 8827 4d85 
+  0x00007c922515b7e8: d275 1549 | 8bf7 49ba | d09d ad33 | 927c 0000 | 41ff d2e9 | edfd ffff | 4b89 7c13 | f849 83c2 
+  0x00007c922515b808: f84d 8957 | 40e9 dbfd | ffff 4c8b | 5424 3849 | 8b52 1048 | be10 9d6e | 2c92 7c00 
+
+  0x00007c922515b824: ;   {static_call}
+  0x00007c922515b824: 0066 90e8 
+
+  0x00007c922515b828: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [40]=Oop [56]=Oop }
+                      ;*invokestatic XNextEvent {reexecute=0 rethrow=0 return_oop=0}
+                      ; - sun.awt.X11.XToolkit::run@99
+  0x00007c922515b828: 14f6 0100 
+
+  0x00007c922515b82c: ;   {oop(a 'sun/util/logging/PlatformLogger'{0x00000006108521f8})}
+  0x00007c922515b82c: 49ba f821 | 8510 0600 | 0000 418b | 6a0c 458b 
+
+  0x00007c922515b83c: ;   {metadata('jdk/internal/logger/LazyLoggers$JdkLazyLogger')}
+  0x00007c922515b83c: 5cec 0841 | 81fb e8f9 | 0a00 0f85 | f81c 0000 | 4d8d 14ec | 4c89 5424 | 2041 8b6a | 0c45 8b54 
+  0x00007c922515b85c: ;   {metadata('jdk/internal/logger/LazyLoggers$LazyLoggerAccessor')}
+  0x00007c922515b85c: ec08 4181 | faf8 ff0a | 000f 8501 | 1d00 004d | 8d14 ec4c | 8954 2430 | 458b 5a20 | 4585 db0f 
+  0x00007c922515b87c: 84ee 0e00 | 004f 8d14 | dc45 8b5a 
+
+  0x00007c922515b888: ;   {metadata('sun/util/logging/internal/LoggingProviderImpl$JULWrapper')}
+  0x00007c922515b888: 0841 81fb | 2847 1e00 | 0f85 fe1c 
+
+  0x00007c922515b894: ;   {oop(a 'java/util/logging/Level'[9] {0x0000000610aa0488})}
+  0x00007c922515b894: 0000 49bb | 8804 aa10 | 0600 0000 | 458b 4314 | 458b 4a0c 
+
+  0x00007c922515b8a8: ; implicit exception: dispatches to 0x00007c922515ef74
+  0x00007c922515b8a8: 478b 5ccc | 1047 8b54 | dc0c 438b | 6cc4 0c41 | 3bea 0f8d | cf25 0000 | 4c8b 5424 | 3849 8b6a 
+  0x00007c922515b8c8: ;   {oop(a 'java/lang/Class'{0x0000000610b8da20} = 'sun/awt/X11/Native')}
+  0x00007c922515b8c8: 1049 ba20 | dab8 1006 | 0000 0045 | 3b62 700f | 8440 1c00 | 004c 8bd5 | 458b 1241 | 83fa 0e74 
+  0x00007c922515b8e8: ;   {oop(a 'java/lang/Class'{0x000000061027da68} = 'sun/awt/X11/XToolkit')}
+  0x00007c922515b8e8: 1149 ba68 | da27 1006 | 0000 0049 | ff82 e800 
+
+  0x00007c922515b8f8: ;   {oop(a 'java/lang/Class'{0x000000061027da68} = 'sun/awt/X11/XToolkit')}
+  0x00007c922515b8f8: 0000 49ba | 68da 2710 | 0600 0000 | 450f b69a | 5401 0000 | 4585 db0f | 84d1 0000 
+
+  0x00007c922515b914: ;   {oop(a 'sun/util/logging/PlatformLogger'{0x00000006108521f8})}
+  0x00007c922515b914: 0049 baf8 | 2185 1006 | 0000 0041 | 8b6a 0c45 | 8b5c ec08 
+
+  0x00007c922515b928: ;   {metadata('jdk/internal/logger/LazyLoggers$JdkLazyLogger')}
+  0x00007c922515b928: 4181 fbe8 | f90a 000f | 85d7 1c00 | 004d 8d14 | ec4c 8954 | 2420 418b | 6a0c 458b 
+
+  0x00007c922515b944: ;   {metadata('jdk/internal/logger/LazyLoggers$LazyLoggerAccessor')}
+  0x00007c922515b944: 54ec 0841 | 81fa f8ff | 0a00 0f85 | e01c 0000 | 4d8d 14ec | 4c89 5424 | 3045 8b5a | 2045 85db 
+  0x00007c922515b964: 0f84 3f0f | 0000 4f8d | 14dc 458b 
+
+  0x00007c922515b970: ;   {metadata('sun/util/logging/internal/LoggingProviderImpl$JULWrapper')}
+  0x00007c922515b970: 5a08 4181 | fb28 471e | 000f 85dd 
+
+  0x00007c922515b97c: ;   {oop(a 'java/util/logging/Level'[9] {0x0000000610aa0488})}
+  0x00007c922515b97c: 1c00 0049 | bb88 04aa | 1006 0000 | 0045 8b43 | 1445 8b4a | 0c47 8b5c | cc10 478b | 54dc 0c43 
+  0x00007c922515b99c: 8b6c c40c | 413b ea0f | 8d1b 2500 | 004c 8b54 | 2438 498b 
+
+  0x00007c922515b9b0: ;   {oop(a 'java/lang/Class'{0x0000000610b8da20} = 'sun/awt/X11/Native')}
+  0x00007c922515b9b0: 6a10 49ba | 20da b810 | 0600 0000 | 453b 6270 | 0f84 031c 
+
+  0x00007c922515b9c4: ;   {oop(a 'java/lang/Class'{0x000000061027da68} = 'sun/awt/X11/XToolkit')}
+  0x00007c922515b9c4: 0000 49ba | 68da 2710 | 0600 0000 | 458b 9238 | 0100 004c | 8bdd 458b | 0345 3bc2 | 0f84 8d08 
+  0x00007c922515b9e4: 0000 488b 
+
+  0x00007c922515b9e8: ;   {static_call}
+  0x00007c922515b9e8: 7424 38e8 
+
+  0x00007c922515b9ec: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [40]=Oop [56]=Oop }
+                      ;*invokestatic processEvent {reexecute=0 rethrow=0 return_oop=0}
+                      ; - sun.awt.X11.XToolkit::run@141
+  0x00007c922515b9ec: d076 cff8 | 85c0 0f84 | 0b02 0000 
+
+  0x00007c922515b9f8: ;   {static_call}
+  0x00007c922515b9f8: 6666 90e8 
+
+  0x00007c922515b9fc: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [40]=Oop [56]=Oop }
+                      ;*invokestatic awtUnlock {reexecute=0 rethrow=0 return_oop=0}
+                      ; - sun.awt.X11.XToolkit::run@154
+  0x00007c922515b9fc: 80d6 42ff | 4d8b 9748 
+
+  0x00007c922515ba04: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [40]=Oop [56]=Oop }
+                      ;*goto {reexecute=1 rethrow=0 return_oop=0}
+                      ; - (reexecute) sun.awt.X11.XToolkit::run@157
+                      ;   {poll}
+  0x00007c922515ba04: 0300 0041 | 8502 4c8b | 5424 2845 | 0fb6 522d | 4585 d274 
+
+  0x00007c922515ba18: ;   {static_call}
+  0x00007c922515ba18: 2366 90e8 
+
+  0x00007c922515ba1c: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [40]=Oop [56]=Oop }
+                      ;*invokestatic getAppContext {reexecute=0 rethrow=0 return_oop=1}
+                      ; - sun.awt.X11.XToolkit::run@17
+  0x00007c922515ba1c: 60d6 42ff | 4885 c00f | 8483 2700 | 0048 8bf0 
+
+  0x00007c922515ba2c: ;   {optimized virtual_call}
+  0x00007c922515ba2c: 6666 90e8 
+
+  0x00007c922515ba30: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [40]=Oop [56]=Oop }
+                      ;*invokevirtual isDisposed {reexecute=0 rethrow=0 return_oop=0}
+                      ; - sun.awt.X11.XToolkit::run@20
+  0x00007c922515ba30: 4ccc 42ff | 85c0 0f85 | e808 0000 
+
+  0x00007c922515ba3c: ;   {oop(a 'java/util/concurrent/locks/ReentrantLock'{0x0000000610b1c490})}
+  0x00007c922515ba3c: 49ba 90c4 | b110 0600 | 0000 458b | 5a0c 458b | eb45 85db | 0f84 462b | 0000 33c0 | 41bb 0100 
+  0x00007c922515ba5c: 0000 f047 | 0fb1 5cec | 1041 0f94 | c345 0fb6 | db4f 8d14 | ec49 8bda | 4585 db0f | 84a1 0f00 
+  0x00007c922515ba7c: 0041 807f | 3800 0f85 | 171a 0000 | 458b dd44 | 8b54 2408 | 4789 54dc | 0c4c 8b54 | 2428 4c8b 
+  0x00007c922515ba9c: db4d 33d3 | 49c1 ea16 | 4d85 d274 | 1a49 c1eb | 0948 bf00 | c0c7 1792 | 7c00 0049 | 03fb 803f 
+  0x00007c922515babc: 040f 8514 | 1a00 0041 | bb01 0000 | 0045 85db | 0f84 da21 | 0000 448b | 5c24 1041 | 83fb 010f 
+  0x00007c922515badc: 847f 0f00 
+
+  0x00007c922515bae0: ;   {oop(a 'sun/util/logging/PlatformLogger'{0x00000006108731a8})}
+  0x00007c922515bae0: 0048 bea8 | 3187 1006 
+
+  0x00007c922515bae8: ;   {oop(a 'sun/util/logging/PlatformLogger$Level'{0x0000000610879ec8})}
+  0x00007c922515bae8: 0000 0048 | bac8 9e87 | 1006 0000 
+
+  0x00007c922515baf4: ;   {optimized virtual_call}
+  0x00007c922515baf4: 0066 90e8 
+
+  0x00007c922515baf8: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [40]=Oop [56]=Oop }
+                      ;*invokevirtual isLoggable {reexecute=0 rethrow=0 return_oop=0}
+                      ; - sun.awt.X11.XToolkit::callTimeoutTasks@6
+                      ; - sun.awt.X11.XToolkit::run@56
+  0x00007c922515baf8: a4b2 cbff | 85c0 0f85 | f12a 0000 
+
+  0x00007c922515bb04: ;   {oop(a 'java/lang/Class'{0x000000061027da68} = 'sun/awt/X11/XToolkit')}
+  0x00007c922515bb04: 49ba 68da | 2710 0600 | 0000 418b | aac4 0000 | 0085 ed0f | 84cd f9ff | ffbe 45ff | ffff 48ff 
+  0x00007c922515bb24: 7424 1848 | 8f44 2408 
+
+  0x00007c922515bb2c: ;   {runtime_call UncommonTrapBlob}
+  0x00007c922515bb2c: 6666 90e8 
+
+  0x00007c922515bb30: ; ImmutableOopMap {rbp=NarrowOop [8]=Oop [56]=Oop }
+                      ;*ifnull {reexecute=1 rethrow=0 return_oop=0}
+                      ; - (reexecute) sun.awt.X11.XToolkit::callTimeoutTasks@43
+                      ; - sun.awt.X11.XToolkit::run@56
+  0x00007c922515bb30: 4c4f 43ff | 458b 54dc | 1045 85d2 | 0f85 5307 | 0000 33c0 | 41bb 0100 | 0000 f045 | 0fb1 5cdc 
+  0x00007c922515bb50: 1041 0f94 | c245 0fb6 | d245 85d2 | 0f84 3307 | 0000 4180 | 7f38 000f | 8584 0b00 | 0044 8b54 
+  0x00007c922515bb70: 2408 4589 | 54dc 0c4c | 8b54 2428 | 4c8b dd4d | 33d3 49c1 | ea16 4d85 | d274 1a49 | c1eb 0948 
+  0x00007c922515bb90: bf00 c0c7 | 1792 7c00 | 0049 03fb | 803f 040f | 8584 0b00 | 0041 ba01 | 0000 0045 | 85d2 0f85 
+  0x00007c922515bbb0: 48fa ffff | 488b f533 | d2b9 0100 | 0000 4533 | c045 33c9 | 33ff 4533 | d24c 8914 
+
+  0x00007c922515bbcc: ;   {optimized virtual_call}
+  0x00007c922515bbcc: 2466 90e8 
+
+  0x00007c922515bbd0: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [40]=Oop [56]=Oop }
+                      ;*invokevirtual acquire {reexecute=0 rethrow=0 return_oop=0}
+                      ; - java.util.concurrent.locks.AbstractQueuedSynchronizer::acquire@15
+                      ; - java.util.concurrent.locks.ReentrantLock$Sync::lock@9
+                      ; - java.util.concurrent.locks.ReentrantLock::lock@4
+                      ; - sun.awt.SunToolkit::awtLock@3
+                      ; - sun.awt.X11.XToolkit::getNextTaskTime@0
+                      ; - sun.awt.X11.XToolkit::run@83
+  0x00007c922515bbd0: acca 42ff | e923 faff | ff0f 1f80 | 0000 0000 | 458b 501c | 4d8b 9f48 
+
+  0x00007c922515bbe8: ; ImmutableOopMap {r10=NarrowOop [8]=NarrowOop [12]=NarrowOop [24]=Oop [40]=Oop [48]=Oop [56]=Oop [80]=Oop }
+                      ;*goto {reexecute=1 rethrow=0 return_oop=0}
+                      ; - (reexecute) java.util.TreeMap::getEntry@72
+                      ; - java.util.TreeMap::get@2
+                      ; - sun.awt.X11.XToolkit::windowToXWindow@13
+                      ; - sun.awt.X11.XToolkit::run@198
+                      ;   {poll}
+  0x00007c922515bbe8: 0300 0041 | 8503 4585 | d20f 8491 | 0400 0049 | c1e2 034d | 8bc2 e930 | 0400 0048 | 8b74 2438 
+  0x00007c922515bc08: ;   {static_call}
+  0x00007c922515bc08: 6666 90e8 
+
+  0x00007c922515bc0c: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [40]=Oop [56]=Oop }
+                      ;*invokestatic processEvent {reexecute=0 rethrow=0 return_oop=0}
+                      ; - sun.awt.X11.XToolkit::run@148
+  0x00007c922515bc0c: d05f cff8 | 85c0 0f85 | e0fd ffff 
+
+  0x00007c922515bc18: ;   {oop(a 'sun/util/logging/PlatformLogger'{0x0000000610873220})}
+  0x00007c922515bc18: 48be 2032 | 8710 0600 
+
+  0x00007c922515bc20: ;   {oop(a 'sun/util/logging/PlatformLogger$Level'{0x0000000610879ec8})}
+  0x00007c922515bc20: 0000 48ba | c89e 8710 | 0600 0000 
+
+  0x00007c922515bc2c: ;   {optimized virtual_call}
+  0x00007c922515bc2c: 6666 90e8 
+
+  0x00007c922515bc30: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [40]=Oop [56]=Oop }
+                      ;*invokevirtual isLoggable {reexecute=0 rethrow=0 return_oop=0}
+                      ; - sun.awt.X11.XToolkit::run@166
+  0x00007c922515bc30: 6cb1 cbff | 85c0 0f84 | 9000 0000 | 498b 8f08 | 0100 004c | 8bd1 4983 | c218 4d3b | 9718 0100 
+  0x00007c922515bc50: 000f 8399 | 1900 004d | 8997 0801 | 0000 410f | 0d8a c000 | 0000 48c7 | 0101 0000 | 0041 0f0d 
+  0x00007c922515bc70: 8a00 0100 
+
+  0x00007c922515bc74: ;   {metadata('java/lang/Object'[])}
+  0x00007c922515bc74: 00c7 4108 | 107b 0500 | 410f 0d8a | 4001 0000 | c741 0c01 | 0000 0041 | 0f0d 8a80 | 0100 004c 
+  0x00007c922515bc94: 8bd1 4983 | c210 c5fd | efc0 c4c1 | 79d6 024c | 8b54 2438 | 4d8b da49 | c1eb 0344 
+
+  0x00007c922515bcb0: ;   {oop("{0}"{0x00000006100bc138})}
+  0x00007c922515bcb0: 8959 1048 | ba38 c10b | 1006 0000 
+
+  0x00007c922515bcbc: ;   {oop(a 'sun/util/logging/PlatformLogger'{0x0000000610873220})}
+  0x00007c922515bcbc: 0048 be20 | 3287 1006 
+
+  0x00007c922515bcc4: ;   {optimized virtual_call}
+  0x00007c922515bcc4: 0000 00e8 
+
+  0x00007c922515bcc8: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [40]=Oop [56]=Oop }
+                      ;*invokevirtual finer {reexecute=0 rethrow=0 return_oop=0}
+                      ; - sun.awt.X11.XToolkit::run@186
+  0x00007c922515bcc8: b4c9 42ff 
+
+  0x00007c922515bccc: ;   {oop(a 'sun/util/logging/PlatformLogger'{0x00000006108521f8})}
+  0x00007c922515bccc: 49ba f821 | 8510 0600 | 0000 418b | 6a0c 458b 
+
+  0x00007c922515bcdc: ;   {metadata('jdk/internal/logger/LazyLoggers$JdkLazyLogger')}
+  0x00007c922515bcdc: 5cec 0841 | 81fb e8f9 | 0a00 0f85 | f424 0000 | 4d8d 14ec | 4c89 5424 | 2041 8b6a | 0c45 8b54 
+  0x00007c922515bcfc: ;   {metadata('jdk/internal/logger/LazyLoggers$LazyLoggerAccessor')}
+  0x00007c922515bcfc: ec08 4181 | faf8 ff0a | 000f 85fd | 2400 004d | 8d14 ec4c | 8954 2430 | 458b 5a20 | 4585 db0f 
+  0x00007c922515bd1c: 8466 1300 | 004f 8d14 | dc45 8b5a 
+
+  0x00007c922515bd28: ;   {metadata('sun/util/logging/internal/LoggingProviderImpl$JULWrapper')}
+  0x00007c922515bd28: 0841 81fb | 2847 1e00 | 0f85 fa24 
+
+  0x00007c922515bd34: ;   {oop(a 'java/util/logging/Level'[9] {0x0000000610aa0488})}
+  0x00007c922515bd34: 0000 49bb | 8804 aa10 | 0600 0000 | 458b 4314 | 458b d845 | 8b52 0c45 | 8bc2 478b | 54d4 1047 
+  0x00007c922515bd54: 8b4c d40c 
+
+  0x00007c922515bd58: ; implicit exception: dispatches to 0x00007c922515f250
+  0x00007c922515bd58: 438b 6cdc | 0c41 3be9 | 0f8d 8e27 
+
+  0x00007c922515bd64: ;   {oop(a 'sun/util/logging/PlatformLogger'{0x00000006108521f8})}
+  0x00007c922515bd64: 0000 49ba | f821 8510 | 0600 0000 | 458b 520c 
+
+  0x00007c922515bd74: ; implicit exception: dispatches to 0x00007c922515f260
+  0x00007c922515bd74: 478b 5cd4 | 084c 8b44 | 2438 4d8b | 4010 4c89 
+
+  0x00007c922515bd84: ;   {oop(a 'java/lang/Class'{0x0000000610b42340} = 'sun/awt/X11/XlibWrapper')}
+  0x00007c922515bd84: 4424 2049 | b840 23b4 | 1006 0000 | 0045 8b48 | 7044 894c 
+
+  0x00007c922515bd98: ;   {metadata('jdk/internal/logger/LazyLoggers$JdkLazyLogger')}
+  0x00007c922515bd98: 240c 4181 | fbe8 f90a | 000f 85a9 | 2400 0049 | c1e2 034c | 8954 2430 | 418b 6a0c 
+
+  0x00007c922515bdb4: ; implicit exception: dispatches to 0x00007c922515f270
+  0x00007c922515bdb4: 458b 5cec 
+
+  0x00007c922515bdb8: ;   {metadata('jdk/internal/logger/LazyLoggers$LazyLoggerAccessor')}
+  0x00007c922515bdb8: 0841 81fb | f8ff 0a00 | 0f85 aa24 | 0000 4d8d | 14ec 4c89 | 5424 4045 | 8b52 2045 | 85d2 0f84 
+  0x00007c922515bdd8: e513 0000 | 49c1 e203 
+
+  0x00007c922515bde0: ; implicit exception: dispatches to 0x00007c922515f3ec
+  0x00007c922515bde0: 458b 4208 
+
+  0x00007c922515bde4: ;   {metadata('sun/util/logging/internal/LoggingProviderImpl$JULWrapper')}
+  0x00007c922515bde4: 4181 f828 | 471e 000f | 85a7 2400 
+
+  0x00007c922515bdf0: ;   {oop(a 'java/util/logging/Level'[9] {0x0000000610aa0488})}
+  0x00007c922515bdf0: 0049 bb88 | 04aa 1006 | 0000 0045 | 8b5b 1445 | 8b42 0c47 | 8b4c c410 
+
+  0x00007c922515be08: ; implicit exception: dispatches to 0x00007c922515f2a0
+  0x00007c922515be08: 478b 54cc | 0c43 8b6c | dc0c 413b | ea0f 8d11 
+
+  0x00007c922515be18: ;   {oop(a 'sun/util/logging/PlatformLogger'{0x00000006108521f8})}
+  0x00007c922515be18: 2700 0049 | baf8 2185 | 1006 0000 | 0041 8b6a | 0c45 8b5c 
+
+  0x00007c922515be2c: ;   {metadata('jdk/internal/logger/LazyLoggers$JdkLazyLogger')}
+  0x00007c922515be2c: ec08 4181 | fbe8 f90a | 000f 857d | 2400 004d | 8d14 ec4c | 8954 2430 | 418b 6a0c 
+
+  0x00007c922515be48: ; implicit exception: dispatches to 0x00007c922515f2d0
+  0x00007c922515be48: 458b 54ec 
+
+  0x00007c922515be4c: ;   {metadata('jdk/internal/logger/LazyLoggers$LazyLoggerAccessor')}
+  0x00007c922515be4c: 0841 81fa | f8ff 0a00 | 0f85 8624 | 0000 4d8d | 14ec 4c89 | 5424 4045 | 8b5a 2045 | 85db 0f84 
+  0x00007c922515be6c: 8b14 0000 | 4f8d 14dc 
+
+  0x00007c922515be74: ; implicit exception: dispatches to 0x00007c922515f420
+  0x00007c922515be74: 458b 4208 
+
+  0x00007c922515be78: ;   {metadata('sun/util/logging/internal/LoggingProviderImpl$JULWrapper')}
+  0x00007c922515be78: 4181 f828 | 471e 000f | 8583 2400 
+
+  0x00007c922515be84: ;   {oop(a 'java/util/logging/Level'[9] {0x0000000610aa0488})}
+  0x00007c922515be84: 0049 bb88 | 04aa 1006 | 0000 0045 | 8b43 1445 | 8b52 0c47 | 8b4c d410 
+
+  0x00007c922515be9c: ; implicit exception: dispatches to 0x00007c922515f300
+  0x00007c922515be9c: 478b 4ccc | 0c43 8b6c | c40c 413b | e90f 8db5 
+
+  0x00007c922515beac: ;   {oop(a 'java/lang/Class'{0x0000000610b42340} = 'sun/awt/X11/XlibWrapper')}
+  0x00007c922515beac: 2600 0049 | ba40 23b4 | 1006 0000 | 0045 8b9a | 1001 0000 
+
+  0x00007c922515bec0: ;   {oop(a 'java/lang/Class'{0x0000000610b8da20} = 'sun/awt/X11/Native')}
+  0x00007c922515bec0: 49ba 20da | b810 0600 | 0000 458b | 5270 4c8b | 4424 2041 | 83fb 200f | 844a 0600 | 0045 85d2 
+  0x00007c922515bee0: 0f84 9a24 | 0000 4d8b | 5020 4c89 
+
+  0x00007c922515beec: ;   {oop(a 'java/lang/Class'{0x000000061027da68} = 'sun/awt/X11/XToolkit')}
+  0x00007c922515beec: 5424 2049 | ba68 da27 | 1006 0000 | 0045 8b92 | 8800 0000 | 4489 5424 | 0c45 85d2 | 0f84 ba22 
+  0x00007c922515bf0c: 0000 49c1 | e203 4c89 | 5424 304c | 8b44 2430 | 488d 5c24 | 6049 8b00 | 48f7 c002 | 0000 0075 
+  0x00007c922515bf2c: 2448 83c8 | 0148 8903 | f049 0fb1 | 180f 843e | 0000 0048 | 2bc4 4881 | e007 f0ff | ff48 8903 
+  0x00007c922515bf4c: e92c 0000 | 004c 8bd8 | 4833 c0f0 | 4d0f b17b | 3e48 c703 | 0300 0000 | 0f84 1300 | 0000 4c3b 
+  0x00007c922515bf6c: f80f 850a | 0000 0049 | ff83 8600 | 0000 4833 | c00f 85a5 
+
+  0x00007c922515bf80: ;   {oop(a 'java/lang/Class'{0x000000061027da68} = 'sun/awt/X11/XToolkit')}
+  0x00007c922515bf80: 2300 0049 | ba68 da27 | 1006 0000 | 0045 8b9a | 8800 0000 | 4489 5c24 | 144c 8b54 | 2420 4983 
+  0x00007c922515bfa0: fa80 7c0a | 4983 fa7f | 0f8e 350a | 0000 498b | 8708 0100 | 004c 8bd0 | 4983 c218 | 4d3b 9718 
+  0x00007c922515bfc0: 0100 000f | 83eb 1500 | 004d 8997 | 0801 0000 | 410f 0d8a | c000 0000 | 48c7 0001 | 0000 004c 
+  0x00007c922515bfe0: 8bd0 4983 
+
+  0x00007c922515bfe4: ;   {metadata('java/lang/Long')}
+  0x00007c922515bfe4: c210 c740 | 08d0 6905 | 0044 8960 | 0cc5 fdef | c0c4 c179 | d602 4c8b | 5424 204c | 8950 1048 
+  0x00007c922515c004: 8944 2450 | 448b 5424 | 1447 8b54 | d41c 418b | ea44 8b5c | 2414 478b | 54dc 2085 | ed0f 8570 
+  0x00007c922515c024: 0400 0045 | 85d2 745c | 49c1 e203 | 4d8b c241 | 8b68 1045 | 8b54 ec08 
+
+  0x00007c922515c03c: ;   {metadata('java/lang/Long')}
+  0x00007c922515c03c: 4181 fad0 | 6905 000f | 853a 2100 | 004d 8d14 | ec4d 8b52 | 104c 8b5c | 2420 4d3b | da0f 8c24 
+  0x00007c922515c05c: 0300 004d | 3bda 7408 | 41bb 0100 | 0000 eb03 | 4533 db45 | 85db 7d09 | 458b 5018 | e967 fbff 
+  0x00007c922515c07c: ff45 85db | 0f8f 5afb | ffff eb03 | 4533 c04d | 85c0 0f84 | 2003 0000 | 458b 5014 | 498b ea48 
+  0x00007c922515c09c: c1e5 0348 | 85ed 0f84 | 690f 0000 | 448b 5d08 
+
+  0x00007c922515c0ac: ;   {metadata('sun/awt/X11/XBaseWindow')}
+  0x00007c922515c0ac: 49ba d044 | 2600 0800 | 0000 49b8 | 0000 0000 | 0800 0000 | 4d03 c34d | 8b58 384d | 3bda 0f85 
+  0x00007c922515c0cc: 8a22 0000 | 4c8b 5c24 | 3048 8d44 | 2460 4881 | 3800 0000 | 000f 8483 | 0000 004d | 8b13 49f7 
+  0x00007c922515c0ec: c202 0000 | 0074 6f49 | 81ba 8600 | 0000 0000 | 0000 7409 | 49ff 8a86 | 0000 00eb | 5149 8b82 
+  0x00007c922515c10c: 9600 0000 | 490b 828e | 0000 0075 | 0a49 c742 | 3e00 0000 | 00eb 4749 | 81ba 9e00 | 0000 0000 
+  0x00007c922515c12c: 0000 7425 | 4833 c049 | c742 3e00 | 0000 00f0 | 8304 2400 | 4981 ba9e | 0000 0000 | 0000 0075 
+  0x00007c922515c14c: 0df0 4d0f | b17a 3e75 | 0583 c801 | eb10 f7c0 | 0000 0000 | eb08 4c8b | 10f0 4d0f | b113 0f85 
+  0x00007c922515c16c: cd21 0000 | 4885 ed0f | 84c5 0300 
+
+  0x00007c922515c178: ;   {oop(a 'sun/awt/X11/XKeyboardFocusManagerPeer'{0x00000006102c79a8})}
+  0x00007c922515c178: 0048 bea8 | 792c 1006 
+
+  0x00007c922515c180: ;   {optimized virtual_call}
+  0x00007c922515c180: 0000 00e8 
+
+  0x00007c922515c184: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [40]=Oop [56]=Oop }
+                      ;*invokevirtual getCurrentFocusOwner {reexecute=0 rethrow=0 return_oop=1}
+                      ; - sun.awt.X11.XToolkit::run@207
+  0x00007c922515c184: f8c4 42ff | 4889 4424 | 2048 85c0 | 0f84 b503 
+
+  0x00007c922515c194: ;   {static_call}
+  0x00007c922515c194: 0000 90e8 
+
+  0x00007c922515c198: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [32]=Oop [40]=Oop [56]=Oop }
+                      ;*invokestatic getComponentAccessor {reexecute=0 rethrow=0 return_oop=1}
+                      ; - sun.awt.X11.XToolkit::run@217
+  0x00007c922515c198: e4ce 42ff 
+
+  0x00007c922515c19c: ; implicit exception: dispatches to 0x00007c922515f353
+  0x00007c922515c19c: 448b 5808 
+
+  0x00007c922515c1a0: ;   {metadata('java/awt/Component$1')}
+  0x00007c922515c1a0: 4181 fb18 | 5424 000f | 85fb 2100 | 004c 8b54 | 2420 418b | 6a40 458b 
+
+  0x00007c922515c1b8: ;   {metadata('sun/awt/X11/XWindow')}
+  0x00007c922515c1b8: 54ec 0849 | bb40 4926 | 0008 0000 | 0049 b800 | 0000 0008 | 0000 004d | 03c2 4d8b | 5040 4d3b 
+  0x00007c922515c1d8: d30f 85e9 | 2100 0049 | 8d34 ec66 | 9048 b8ff | ffff ffff 
+
+  0x00007c922515c1ec: ;   {virtual_call}
+  0x00007c922515c1ec: ffff ffe8 
+
+  0x00007c922515c1f0: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [40]=Oop [56]=Oop }
+                      ;*invokevirtual getContentWindow {reexecute=0 rethrow=0 return_oop=0}
+                      ; - sun.awt.X11.XToolkit::run@239
+  0x00007c922515c1f0: 8cc9 42ff | 4889 4424 
+
+  0x00007c922515c1f8: ;   {oop(a 'sun/util/logging/PlatformLogger'{0x0000000610879b48})}
+  0x00007c922515c1f8: 3048 be48 | 9b87 1006 
+
+  0x00007c922515c200: ;   {oop(a 'sun/util/logging/PlatformLogger$Level'{0x0000000610879e38})}
+  0x00007c922515c200: 0000 0048 | ba38 9e87 | 1006 0000 
+
+  0x00007c922515c20c: ;   {optimized virtual_call}
+  0x00007c922515c20c: 0066 90e8 
+
+  0x00007c922515c210: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [40]=Oop [56]=Oop }
+                      ;*invokevirtual isLoggable {reexecute=0 rethrow=0 return_oop=0}
+                      ; - sun.awt.X11.XToolkit::run@249
+  0x00007c922515c210: 8cab cbff | 85c0 7429 | 488b 7424 
+
+  0x00007c922515c21c: ;   {optimized virtual_call}
+  0x00007c922515c21c: 3866 90e8 
+
+  0x00007c922515c220: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [40]=Oop [56]=Oop }
+                      ;*invokevirtual get_type {reexecute=0 rethrow=0 return_oop=0}
+                      ; - sun.awt.X11.XToolkit::run@256
+  0x00007c922515c220: 5cc4 42ff | 83f8 020f | 842b 0300 | 0048 8b74 
+
+  0x00007c922515c230: ;   {optimized virtual_call}
+  0x00007c922515c230: 2438 90e8 
+
+  0x00007c922515c234: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [40]=Oop [56]=Oop }
+                      ;*invokevirtual get_type {reexecute=0 rethrow=0 return_oop=0}
+                      ; - sun.awt.X11.XToolkit::run@264
+  0x00007c922515c234: 48c4 42ff | 83f8 030f | 8417 0300 | 004c 8b54 | 2438 498b | 7210 488b 
+
+  0x00007c922515c24c: ;   {static_call}
+  0x00007c922515c24c: 5424 30e8 
+
+  0x00007c922515c250: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [40]=Oop [56]=Oop }
+                      ;*invokestatic XFilterEvent {reexecute=0 rethrow=0 return_oop=0}
+                      ; - sun.awt.X11.XToolkit::run@291
+  0x00007c922515c250: 6cef 0100 | 85c0 0f84 | 2803 0000 
+
+  0x00007c922515c25c: ;   {static_call}
+  0x00007c922515c25c: 6666 90e8 
+
+  0x00007c922515c260: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [40]=Oop [56]=Oop }
+                      ;*invokestatic awtUnlock {reexecute=0 rethrow=0 return_oop=0}
+                      ; - sun.awt.X11.XToolkit::run@297
+  0x00007c922515c260: 1cce 42ff | 4d8b 9748 
+
+  0x00007c922515c268: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [40]=Oop [56]=Oop }
+                      ;*goto {reexecute=1 rethrow=0 return_oop=0}
+                      ; - (reexecute) sun.awt.X11.XToolkit::run@300
+                      ;   {poll}
+  0x00007c922515c268: 0300 0041 | 8502 e997 | f7ff ff4c | 8b54 2418 | 4d85 d20f | 84ab 1c00 | 0048 8b74 | 2418 488b 
+  0x00007c922515c288: ;   {optimized virtual_call}
+  0x00007c922515c288: 5424 38e8 
+
+  0x00007c922515c28c: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [40]=Oop [56]=Oop }
+                      ;*invokevirtual processXkbChanges {reexecute=0 rethrow=0 return_oop=0}
+                      ; - sun.awt.X11.XToolkit::run@137
+  0x00007c922515c28c: ba3d 0000 | e951 f7ff | ff45 33d2 | e90e f9ff | ff48 8944 | 2430 eb3a | 448b 5008 
+
+  0x00007c922515c2a8: ;   {metadata('java/lang/ThreadDeath')}
+  0x00007c922515c2a8: 4181 fa28 | 3704 0074 | 6348 8944 | 2430 eb26 | 448b 5808 
+
+  0x00007c922515c2bc: ;   {metadata('java/lang/ThreadDeath')}
+  0x00007c922515c2bc: 4181 fb28 | 3704 0074 | 4f48 8944 | 2430 eb12 | 448b 5008 
+
+  0x00007c922515c2d0: ;   {metadata('java/lang/ThreadDeath')}
+  0x00007c922515c2d0: 4181 fa28 | 3704 0074 | 3b48 8944 
+
+  0x00007c922515c2dc: ;   {static_call}
+  0x00007c922515c2dc: 2430 90e8 
+
+  0x00007c922515c2e0: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [40]=Oop [48]=Oop [56]=Oop }
+                      ;*invokestatic ungrabInput {reexecute=0 rethrow=0 return_oop=0}
+                      ; - sun.awt.X11.XToolkit::run@366
+  0x00007c922515c2e0: 9ccd 42ff | 488b 7424 
+
+  0x00007c922515c2e8: ;   {static_call}
+  0x00007c922515c2e8: 3066 90e8 
+
+  0x00007c922515c2ec: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [40]=Oop [56]=Oop }
+                      ;*invokestatic processException {reexecute=0 rethrow=0 return_oop=0}
+                      ; - sun.awt.X11.XToolkit::run@370
+  0x00007c922515c2ec: 90cd 42ff 
+
+  0x00007c922515c2f0: ;   {static_call}
+  0x00007c922515c2f0: 6666 90e8 
+
+  0x00007c922515c2f4: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [40]=Oop [56]=Oop }
+                      ;*invokestatic awtUnlock {reexecute=0 rethrow=0 return_oop=0}
+                      ; - sun.awt.X11.XToolkit::run@373
+  0x00007c922515c2f4: 88cd 42ff | 4d8b 8f48 
+
+  0x00007c922515c2fc: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [40]=Oop [56]=Oop }
+                      ;*goto {reexecute=1 rethrow=0 return_oop=0}
+                      ; - (reexecute) sun.awt.X11.XToolkit::run@387
+                      ;   {poll}
+  0x00007c922515c2fc: 0300 0041 | 8501 e903 | f7ff ff44 
+
+  0x00007c922515c308: ;   {metadata('java/lang/ThreadDeath')}
+  0x00007c922515c308: 8b58 0841 | 81fb 2837 | 0400 7589 
+
+  0x00007c922515c314: ;   {static_call}
+  0x00007c922515c314: 6666 90e8 
+
+  0x00007c922515c318: ; ImmutableOopMap {}
+                      ;*invokestatic ungrabInput {reexecute=0 rethrow=0 return_oop=0}
+                      ; - sun.awt.X11.XToolkit::run@358
+  0x00007c922515c318: 64cd 42ff 
+
+  0x00007c922515c31c: ;   {static_call}
+  0x00007c922515c31c: 6666 90e8 
+
+  0x00007c922515c320: ; ImmutableOopMap {}
+                      ;*invokestatic awtUnlock {reexecute=0 rethrow=0 return_oop=0}
+                      ; - sun.awt.X11.XToolkit::run@361
+  0x00007c922515c320: 5ccd 42ff | 4883 c470 | 5d49 3ba7 | b803 0000 | 0f82 3f00 | 0000 498b | fff7 c40f | 0000 000f 
+  0x00007c922515c340: 8412 0000 | 0048 83ec 
+
+  0x00007c922515c348: ;   {runtime_call SharedRuntime::enable_stack_reserved_zone(JavaThread*)}
+  0x00007c922515c348: 08e8 4290 | f80e 4883 | c408 e905 
+
+  0x00007c922515c354: ;   {runtime_call SharedRuntime::enable_stack_reserved_zone(JavaThread*)}
+  0x00007c922515c354: 0000 00e8 | 3490 f80e 
+
+  0x00007c922515c35c: ;   {runtime_call delayed StackOverflowError throw_exception}
+  0x00007c922515c35c: e91f 353e 
+
+  0x00007c922515c360: ;   {external_word}
+  0x00007c922515c360: ff48 bf52 | 5739 3492 | 7c00 0048 
+
+  0x00007c922515c36c: ;   {runtime_call MacroAssembler::debug64(char*, long, long*)}
+  0x00007c922515c36c: 83e4 f0e8 | bce4 da0e 
+
+  0x00007c922515c374: ;   {poll_return}
+  0x00007c922515c374: f449 3ba7 | 4003 0000 | 0f87 563b | 0000 c341 | bbff ffff | ffe9 e1fc | ffff bef6 
+
+  0x00007c922515c390: ;   {runtime_call UncommonTrapBlob}
+  0x00007c922515c390: ffff ffe8 
+
+  0x00007c922515c394: ; ImmutableOopMap {[56]=Oop }
+                      ;*invokevirtual getNextTaskTime {reexecute=0 rethrow=0 return_oop=0}
+                      ; - sun.awt.X11.XToolkit::run@83
+  0x00007c922515c394: e846 43ff | bef6 ffff | ff48 8944 | 24f8 8b44 | 2410 8944 | 2408 488b 
+
+  0x00007c922515c3ac: ;   {runtime_call UncommonTrapBlob}
+  0x00007c922515c3ac: 4424 f8e8 
+
+  0x00007c922515c3b0: ; ImmutableOopMap {[24]=Oop [56]=Oop }
+                      ;*invokevirtual lock {reexecute=0 rethrow=0 return_oop=0}
+                      ; - java.util.concurrent.locks.ReentrantLock::lock@4
+                      ; - sun.awt.SunToolkit::awtLock@3
+                      ; - sun.awt.X11.XToolkit::getNextTaskTime@0
+                      ; - sun.awt.X11.XToolkit::run@83
+  0x00007c922515c3b0: cc46 43ff | 33ed e9e4 | fcff ffbe | 45ff ffff | 4889 4424 | f88b 4424 | 1089 4424 | 0848 8b44 
+  0x00007c922515c3d0: 24f8 8944 
+
+  0x00007c922515c3d4: ;   {runtime_call UncommonTrapBlob}
+  0x00007c922515c3d4: 240c 90e8 
+
+  0x00007c922515c3d8: ; ImmutableOopMap {[24]=Oop [56]=Oop }
+                      ;*ifne {reexecute=1 rethrow=0 return_oop=0}
+                      ; - (reexecute) sun.awt.X11.XToolkit::run@76
+  0x00007c922515c3d8: a446 43ff | be45 ffff | ff48 8944 | 24f8 8b44 | 2410 8944 | 2408 488b | 4424 f889 
+
+  0x00007c922515c3f4: ;   {runtime_call UncommonTrapBlob}
+  0x00007c922515c3f4: 4424 0ce8 
+
+  0x00007c922515c3f8: ; ImmutableOopMap {[24]=Oop [56]=Oop }
+                      ;*ifeq {reexecute=1 rethrow=0 return_oop=0}
+                      ; - (reexecute) sun.awt.X11.XToolkit::callTimeoutTasks@9
+                      ; - sun.awt.X11.XToolkit::run@79
+  0x00007c922515c3f8: 8446 43ff | be45 ffff | ff48 8944 | 24f8 8b44 | 2410 8944 | 2408 488b | 4424 f844 | 895c 240c 
+  0x00007c922515c418: ;   {runtime_call UncommonTrapBlob}
+  0x00007c922515c418: 6666 90e8 
+
+  0x00007c922515c41c: ; ImmutableOopMap {[12]=NarrowOop [24]=Oop [56]=Oop }
+                      ;*ifnull {reexecute=1 rethrow=0 return_oop=0}
+                      ; - (reexecute) sun.awt.X11.XToolkit::callTimeoutTasks@43
+                      ; - sun.awt.X11.XToolkit::run@79
+  0x00007c922515c41c: 6046 43ff | be45 ffff | ff48 8944 | 24f8 8b44 | 2410 8944 | 2408 488b | 4424 f844 | 895c 240c 
+  0x00007c922515c43c: ;   {runtime_call UncommonTrapBlob}
+  0x00007c922515c43c: 6666 90e8 
+
+  0x00007c922515c440: ; ImmutableOopMap {[12]=NarrowOop [24]=Oop [56]=Oop }
+                      ;*ifnull {reexecute=1 rethrow=0 return_oop=0}
+                      ; - (reexecute) sun.awt.X11.XToolkit::getNextTaskTime@6
+                      ; - sun.awt.X11.XToolkit::run@83
+  0x00007c922515c440: 3c46 43ff | be45 ffff | ff48 8b6c | 2418 4889 | 4424 f88b | 4424 1089 | 4424 0848 | 8b44 24f8 
+  0x00007c922515c460: 4489 6c24 | 1889 5c24 | 1c44 8954 
+
+  0x00007c922515c46c: ;   {runtime_call UncommonTrapBlob}
+  0x00007c922515c46c: 2420 90e8 
+
+  0x00007c922515c470: ; ImmutableOopMap {rbp=Oop [24]=NarrowOop [32]=NarrowOop [40]=Oop [56]=Oop }
+                      ;*if_acmpeq {reexecute=1 rethrow=0 return_oop=0}
+                      ; - (reexecute) java.util.concurrent.locks.ReentrantLock$Sync::tryRelease@14
+                      ; - java.util.concurrent.locks.AbstractQueuedSynchronizer::release@2
+                      ; - java.util.concurrent.locks.ReentrantLock::unlock@5
+                      ; - sun.awt.SunToolkit::awtUnlock@3
+                      ; - sun.awt.X11.XToolkit::getNextTaskTime@24
+                      ; - sun.awt.X11.XToolkit::run@83
+  0x00007c922515c470: 0c46 43ff | 4c8b 5424 | 4045 8b52 | 184d 8b9f 
+
+  0x00007c922515c480: ; ImmutableOopMap {r10=NarrowOop rbp=NarrowOop [8]=NarrowOop [12]=NarrowOop [24]=Oop [32]=Oop [40]=Oop [48]=Oop [56]=Oop [80]=Oop }
+                      ;*goto {reexecute=1 rethrow=0 return_oop=0}
+                      ; - (reexecute) java.util.TreeMap::getEntryUsingComparator@69
+                      ; - java.util.TreeMap::getEntry@9
+                      ; - java.util.TreeMap::get@2
+                      ; - sun.awt.X11.XToolkit::windowToXWindow@13
+                      ; - sun.awt.X11.XToolkit::run@198
+  0x00007c922515c480: 4803 0000 
+
+  0x00007c922515c484: ;   {poll}
+  0x00007c922515c484: 4185 0345 | 85d2 745f | 49c1 e203 | 4c89 5424 | 40eb 1745 | 85d2 744f | 4d8d 1cec | 4c89 5c24 
+  0x00007c922515c4a4: 2049 c1e2 | 034c 8954 | 2440 4c8b | 5424 4045 | 8b52 1049 | 8bca 48c1 | e103 488b | 7424 2048 
+  0x00007c922515c4c4: 8b54 2450 | 9048 b8ff | ffff ffff 
+
+  0x00007c922515c4d0: ;   {virtual_call}
+  0x00007c922515c4d0: ffff ffe8 
+
+  0x00007c922515c4d4: ; ImmutableOopMap {rbp=NarrowOop [8]=NarrowOop [12]=NarrowOop [24]=Oop [32]=Oop [40]=Oop [48]=Oop [56]=Oop [64]=Oop [80]=Oop }
+                      ;*invokeinterface compare {reexecute=0 rethrow=0 return_oop=0}
+                      ; - java.util.TreeMap::getEntryUsingComparator@29
+                      ; - java.util.TreeMap::getEntry@9
+                      ; - java.util.TreeMap::get@2
+                      ; - sun.awt.X11.XToolkit::windowToXWindow@13
+                      ; - sun.awt.X11.XToolkit::run@198
+  0x00007c922515c4d4: a8c6 42ff | 85c0 7c98 | 85c0 7e13 | 4c8b 5424 | 4045 8b52 | 1ceb 9245 | 33d2 4c89 | 5424 404c 
+  0x00007c922515c4f4: 8b44 2440 | e98e fbff | ff49 8bf7 | 49ba a09d | ad33 927c | 0000 41ff | d2e9 5af1 | ffff 498b 
+  0x00007c922515c514: f749 baa0 | 9dad 3392 | 7c00 0041 | ffd2 e98e | f0ff ff45 | 85d2 0f84 | 8820 0000 | 4d63 5020 
+  0x00007c922515c534: 4c89 5424 | 20e9 b1f9 | ffff 4533 | d24c 8954 | 2430 e9ae | fcff ff45 | 33d2 4c89 | 5424 30e9 
+  0x00007c922515c554: a1fc ffff | 488b 7424 
+
+  0x00007c922515c55c: ;   {static_call}
+  0x00007c922515c55c: 3866 90e8 
+
+  0x00007c922515c560: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [40]=Oop [56]=Oop }
+                      ;*invokestatic valueOf {reexecute=0 rethrow=0 return_oop=1}
+                      ; - sun.awt.X11.XToolkit::run@275
+  0x00007c922515c560: 1ccb 42ff | bead ffff | ff8b 6c24 | 1048 ff74 | 2418 488f | 4424 0848 | 8944 2420 
+
+  0x00007c922515c57c: ;   {runtime_call UncommonTrapBlob}
+  0x00007c922515c57c: 6666 90e8 
+
+  0x00007c922515c580: ; ImmutableOopMap {[8]=Oop [32]=Oop [56]=Oop }
+                      ;*invokedynamic {reexecute=0 rethrow=0 return_oop=0}
+                      ; - sun.awt.X11.XToolkit::run@278
+  0x00007c922515c580: fc44 43ff 
+
+  0x00007c922515c584: ;   {oop(a 'sun/util/logging/PlatformLogger'{0x0000000610879b48})}
+  0x00007c922515c584: 48be 489b | 8710 0600 
+
+  0x00007c922515c58c: ;   {oop(a 'sun/util/logging/PlatformLogger$Level'{0x0000000610879e38})}
+  0x00007c922515c58c: 0000 48ba | 389e 8710 | 0600 0000 
+
+  0x00007c922515c598: ;   {optimized virtual_call}
+  0x00007c922515c598: 6666 90e8 
+
+  0x00007c922515c59c: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [40]=Oop [56]=Oop }
+                      ;*invokevirtual isLoggable {reexecute=0 rethrow=0 return_oop=0}
+                      ; - sun.awt.X11.XToolkit::run@309
+  0x00007c922515c59c: 00a8 cbff | 85c0 7429 | 488b 7424 
+
+  0x00007c922515c5a8: ;   {optimized virtual_call}
+  0x00007c922515c5a8: 3866 90e8 
+
+  0x00007c922515c5ac: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [40]=Oop [56]=Oop }
+                      ;*invokevirtual get_type {reexecute=0 rethrow=0 return_oop=0}
+                      ; - sun.awt.X11.XToolkit::run@316
+  0x00007c922515c5ac: d0c0 42ff | 83f8 020f | 842c 0500 | 0048 8b74 
+
+  0x00007c922515c5bc: ;   {optimized virtual_call}
+  0x00007c922515c5bc: 2438 90e8 
+
+  0x00007c922515c5c0: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [40]=Oop [56]=Oop }
+                      ;*invokevirtual get_type {reexecute=0 rethrow=0 return_oop=0}
+                      ; - sun.awt.X11.XToolkit::run@324
+  0x00007c922515c5c0: bcc0 42ff | 83f8 030f | 8418 0500 | 004c 8b54 | 2418 4d85 | d20f 843d | 2000 0048 | 8b74 2418 
+  0x00007c922515c5e0: 488b 5424 
+
+  0x00007c922515c5e4: ;   {optimized virtual_call}
+  0x00007c922515c5e4: 3866 90e8 
+
+  0x00007c922515c5e8: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [40]=Oop [56]=Oop }
+                      ;*invokevirtual dispatchEvent {reexecute=0 rethrow=0 return_oop=0}
+                      ; - sun.awt.X11.XToolkit::run@348
+  0x00007c922515c5e8: b471 cff8 
+
+  0x00007c922515c5ec: ;   {oop(a 'java/util/concurrent/locks/ReentrantLock'{0x0000000610b1c490})}
+  0x00007c922515c5ec: 49ba 90c4 | b110 0600 | 0000 458b | 5a0c 418b | db47 8b44 | dc10 478b | 54dc 0c41 | 8be8 ffcd 
+  0x00007c922515c60c: 4d8b da49 | c1e3 034c | 8b4c 2428 | 4d3b d90f | 8570 2200 | 0041 83f8 | 010f 85aa | 0400 0041 
+  0x00007c922515c62c: bd01 0000 | 0041 83f8 | 010f 85a2 | 0400 0041 | 807f 3800 | 0f85 3610 | 0000 4589 | 64dc 0c44 
+  0x00007c922515c64c: 8bdb 4389 | 6cdc 10f0 | 8344 24c0 | 0045 85ed | 0f84 96fc | ffff 478b | 54dc 1445 | 85d2 0f84 
+  0x00007c922515c66c: 88fc ffff | 478b 5cd4 | 1445 8bd3 | 4585 db0f | 8477 fcff | ff47 8b44 | dc0c 4585 | c00f 8469 
+  0x00007c922515c68c: fcff ff47 | 8b5c dc0c | 458b c34f | 8d1c d445 | 8bc8 4183 | e1fe 418b | c0f0 470f | b14c d40c 
+  0x00007c922515c6ac: 400f 94c5 | 400f b6ed | 4d8b 8f48 
+
+  0x00007c922515c6b8: ; ImmutableOopMap {r10=NarrowOop r11=Oop [8]=NarrowOop [24]=Oop [40]=Oop [56]=Oop }
+                      ;*ifeq {reexecute=1 rethrow=0 return_oop=0}
+                      ; - (reexecute) jdk.internal.misc.Unsafe::getAndBitwiseAndInt@21
+                      ; - java.util.concurrent.locks.AbstractQueuedSynchronizer$Node::getAndUnsetStatus@10
+                      ; - java.util.concurrent.locks.AbstractQueuedSynchronizer::signalNext@22
+                      ; - java.util.concurrent.locks.AbstractQueuedSynchronizer::release@12
+                      ; - java.util.concurrent.locks.ReentrantLock::unlock@5
+                      ; - sun.awt.SunToolkit::awtUnlock@3
+                      ; - sun.awt.X11.XToolkit::run@351
+                      ;   {poll}
+  0x00007c922515c6b8: 0300 0041 | 8501 85ed | 0f84 fa24 | 0000 458b | da43 8b6c | dc18 85ed | 0f84 1a25 | 0000 498d 
+  0x00007c922515c6d8: ;   {oop(a 'jdk/internal/misc/Unsafe'{0x000000061026e798})}
+  0x00007c922515c6d8: 14ec 48be | 98e7 2610 | 0600 0000 
+
+  0x00007c922515c6e4: ;   {optimized virtual_call}
+  0x00007c922515c6e4: 6666 90e8 
+
+  0x00007c922515c6e8: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [40]=Oop [56]=Oop }
+                      ;*invokevirtual unpark {reexecute=0 rethrow=0 return_oop=0}
+                      ; - java.util.concurrent.locks.LockSupport::unpark@8
+                      ; - java.util.concurrent.locks.AbstractQueuedSynchronizer::signalNext@30
+                      ; - java.util.concurrent.locks.AbstractQueuedSynchronizer::release@12
+                      ; - java.util.concurrent.locks.ReentrantLock::unlock@5
+                      ; - sun.awt.SunToolkit::awtUnlock@3
+                      ; - sun.awt.X11.XToolkit::run@351
+  0x00007c922515c6e8: 94bf 42ff | e907 fcff | ff45 8b5c | dc0c 4585 | db0f 846e | f4ff ff4d | 8b57 2049 | 8bfb 48c1 
+  0x00007c922515c708: e703 4d85 | d20f 84e9 | 1700 004d | 8b5f 304b | 897c 13f8 | 4983 c2f8 | 4d89 5720 | e944 f4ff 
+  0x00007c922515c728: ff4d 8b57 | 404d 8b5f | 50f0 8344 | 24c0 0080 | 3f00 0f84 | 65f4 ffff | 4488 274d | 85d2 7515 
+  0x00007c922515c748: 498b f749 | bad0 9dad | 3392 7c00 | 0041 ffd2 | e948 f4ff | ff4b 897c | 13f8 4983 | c2f8 4d89 
+  0x00007c922515c768: 5740 e936 | f4ff ff4c | 8b44 2430 | 488d 5c24 | 6049 8b00 | 48f7 c002 | 0000 0075 | 2448 83c8 
+  0x00007c922515c788: 0148 8903 | f049 0fb1 | 180f 843e | 0000 0048 | 2bc4 4881 | e007 f0ff | ff48 8903 | e92c 0000 
+  0x00007c922515c7a8: 004c 8bd8 | 4833 c0f0 | 4d0f b17b | 3e48 c703 | 0300 0000 | 0f84 1300 | 0000 4c3b | f80f 850a 
+  0x00007c922515c7c8: 0000 0049 | ff83 8600 | 0000 4833 | c00f 854d | 1e00 004c | 8b54 2430 | 453b 621c | 0f84 2603 
+  0x00007c922515c7e8: 0000 453b | 6220 0f84 | 4805 0000 | 4c8b 5424 | 3041 8b5a | 204c 8b5c | 2430 488d | 4424 6048 
+  0x00007c922515c808: 8138 0000 | 0000 0f84 | 8300 0000 | 4d8b 1349 | f7c2 0200 | 0000 746f | 4981 ba86 | 0000 0000 
+  0x00007c922515c828: 0000 0074 | 0949 ff8a | 8600 0000 | eb51 498b | 8296 0000 | 0049 0b82 | 8e00 0000 | 750a 49c7 
+  0x00007c922515c848: 423e 0000 | 0000 eb47 | 4981 ba9e | 0000 0000 | 0000 0074 | 2548 33c0 | 49c7 423e | 0000 0000 
+  0x00007c922515c868: f083 0424 | 0049 81ba | 9e00 0000 | 0000 0000 | 750d f04d | 0fb1 7a3e | 7505 83c8 | 01eb 10f7 
+  0x00007c922515c888: c000 0000 | 00eb 084c | 8b10 f04d | 0fb1 130f | 85a0 1d00 | 004c 8bd3 | 49c1 e203 | e9dc efff 
+  0x00007c922515c8a8: ff4c 8b44 | 2430 488d | 5c24 6049 | 8b00 48f7 | c002 0000 | 0075 2448 | 83c8 0148 | 8903 f049 
+  0x00007c922515c8c8: 0fb1 180f | 843e 0000 | 0048 2bc4 | 4881 e007 | f0ff ff48 | 8903 e92c | 0000 004c | 8bd8 4833 
+  0x00007c922515c8e8: c0f0 4d0f | b17b 3e48 | c703 0300 | 0000 0f84 | 1300 0000 | 4c3b f80f | 850a 0000 | 0049 ff83 
+  0x00007c922515c908: 8600 0000 | 4833 c00f | 8545 1d00 | 004c 8b54 | 2430 453b | 621c 0f84 | 7f04 0000 | 453b 6220 
+  0x00007c922515c928: 0f84 7206 | 0000 4c8b | 5424 3041 | 8b5a 204c | 8b5c 2430 | 488d 4424 | 6048 8138 | 0000 0000 
+  0x00007c922515c948: 0f84 8300 | 0000 4d8b | 1349 f7c2 | 0200 0000 | 746f 4981 | ba86 0000 | 0000 0000 | 0074 0949 
+  0x00007c922515c968: ff8a 8600 | 0000 eb51 | 498b 8296 | 0000 0049 | 0b82 8e00 | 0000 750a | 49c7 423e | 0000 0000 
+  0x00007c922515c988: eb47 4981 | ba9e 0000 | 0000 0000 | 0074 2548 | 33c0 49c7 | 423e 0000 | 0000 f083 | 0424 0049 
+  0x00007c922515c9a8: 81ba 9e00 | 0000 0000 | 0000 750d | f04d 0fb1 | 7a3e 7505 | 83c8 01eb | 10f7 c000 | 0000 00eb 
+  0x00007c922515c9c8: 084c 8b10 | f04d 0fb1 | 130f 859d | 1e00 004c | 8bd3 49c1 | e203 e98b | efff ff45 | 8bd2 418b 
+  0x00007c922515c9e8: ea81 c580 | 0000 0081 | fd00 0100 | 000f 83c5 | 1e00 004d 
+
+  0x00007c922515c9fc: ;   {oop(a 'java/lang/Long'[256] {0x000000061010c6c0})}
+  0x00007c922515c9fc: 63d2 49bb | c0c6 1010 | 0600 0000 | 478b 9c93 | 1002 0000 | 4f8d 14dc | 4c89 5424 | 50e9 eaf5 
+  0x00007c922515ca1c: ffff 458b | dd47 8b54 | dc0c 49c1 | e203 4c8b | 5c24 284d | 3bd3 0f85 | e005 0000 | 438b 6cec 
+  0x00007c922515ca3c: 10ff c585 | ed0f 8cb2 | 1e00 0045 | 8bdd 4389 | 6cdc 10f0 | 8344 24c0 | 0041 bb01 | 0000 00e9 
+  0x00007c922515ca5c: 69f0 ffff 
+
+  0x00007c922515ca60: ;   {static_call}
+  0x00007c922515ca60: 6666 90e8 
+
+  0x00007c922515ca64: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [40]=Oop [56]=Oop }
+                      ;*invokestatic getDisplay {reexecute=0 rethrow=0 return_oop=0}
+                      ; - sun.awt.X11.XToolkit::run@37
+  0x00007c922515ca64: 18c6 42ff | 4c8b 5c24 | 3849 8b53 | 1048 8bf0 
+
+  0x00007c922515ca74: ;   {static_call}
+  0x00007c922515ca74: 6666 90e8 
+
+  0x00007c922515ca78: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [40]=Oop [56]=Oop }
+                      ;*invokestatic XNextSecondaryLoopEvent {reexecute=0 rethrow=0 return_oop=0}
+                      ; - sun.awt.X11.XToolkit::run@44
+  0x00007c922515ca78: 04c6 42ff | 85c0 0f84 | 8305 0000 | 41bb 0100 | 0000 4489 | 5c24 10e9 | 98ed ffff | be45 ffff 
+  0x00007c922515ca98: ff48 8b6c | 2418 4889 | 4424 f88b | 4424 1089 | 4424 0848 | 8b44 24f8 | 895c 2418 | 4489 5c24 
+  0x00007c922515cab8: ;   {runtime_call UncommonTrapBlob}
+  0x00007c922515cab8: 2066 90e8 
+
+  0x00007c922515cabc: ; ImmutableOopMap {rbp=Oop [24]=NarrowOop [56]=Oop }
+                      ;*ifge {reexecute=1 rethrow=0 return_oop=0}
+                      ; - (reexecute) java.util.concurrent.locks.ReentrantLock$NonfairSync::initialTryLock@36
+                      ; - java.util.concurrent.locks.ReentrantLock$Sync::lock@1
+                      ; - java.util.concurrent.locks.ReentrantLock::lock@4
+                      ; - sun.awt.SunToolkit::awtLock@3
+                      ; - sun.awt.X11.XToolkit::getNextTaskTime@0
+                      ; - sun.awt.X11.XToolkit::run@83
+  0x00007c922515cabc: c03f 43ff | 4533 d2e9 | c1e9 ffff | 4533 db4c | 895c 2438 | e9d6 e9ff | ff45 33ed | e954 fbff 
+  0x00007c922515cadc: ff45 33ed | e966 fbff | ff48 8b74 
+
+  0x00007c922515cae8: ;   {static_call}
+  0x00007c922515cae8: 2438 90e8 
+
+  0x00007c922515caec: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [40]=Oop [56]=Oop }
+                      ;*invokestatic valueOf {reexecute=0 rethrow=0 return_oop=1}
+                      ; - sun.awt.X11.XToolkit::run@335
+  0x00007c922515caec: 90c5 42ff | bead ffff | ff8b 6c24 | 1048 ff74 | 2418 488f | 4424 0848 | 8944 2418 
+
+  0x00007c922515cb08: ;   {runtime_call UncommonTrapBlob}
+  0x00007c922515cb08: 6666 90e8 
+
+  0x00007c922515cb0c: ; ImmutableOopMap {[8]=Oop [24]=Oop [56]=Oop }
+                      ;*invokedynamic {reexecute=0 rethrow=0 return_oop=0}
+                      ; - sun.awt.X11.XToolkit::run@338
+  0x00007c922515cb0c: 703f 43ff | 4c8b 5c24 | 3048 8d44 | 2460 4881 | 3800 0000 | 000f 8483 | 0000 004d | 8b13 49f7 
+  0x00007c922515cb2c: c202 0000 | 0074 6f49 | 81ba 8600 | 0000 0000 | 0000 7409 | 49ff 8a86 | 0000 00eb | 5149 8b82 
+  0x00007c922515cb4c: 9600 0000 | 490b 828e | 0000 0075 | 0a49 c742 | 3e00 0000 | 00eb 4749 | 81ba 9e00 | 0000 0000 
+  0x00007c922515cb6c: 0000 7425 | 4833 c049 | c742 3e00 | 0000 00f0 | 8304 2400 | 4981 ba9e | 0000 0000 | 0000 0075 
+  0x00007c922515cb8c: 0df0 4d0f | b17a 3e75 | 0583 c801 | eb10 f7c0 | 0000 0000 | eb08 4c8b | 10f0 4d0f | b113 0f85 
+  0x00007c922515cbac: 941d 0000 | 4c8b 5424 | 3041 8b6a | 1485 ed0f | 8553 1d00 | 0049 8bf2 
+
+  0x00007c922515cbc4: ;   {static_call}
+  0x00007c922515cbc4: 33d2 90e8 
+
+  0x00007c922515cbc8: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [32]=Oop [40]=Oop [48]=Oop [56]=Oop }
+                      ;*invokestatic getLogger {reexecute=0 rethrow=0 return_oop=1}
+                      ; - jdk.internal.logger.LazyLoggers$LazyLoggerAccessor::platform@62
+                      ; - jdk.internal.logger.LazyLoggers$LazyLoggerWrapper::platformProxy@4
+                      ; - jdk.internal.logger.AbstractLoggerWrapper::log@1
+                      ; - sun.util.logging.PlatformLogger::finest@12
+                      ; - sun.awt.X11.XEvent::get_type@5
+                      ; - sun.awt.X11.XToolkit::run@103
+  0x00007c922515cbc8: b4c4 42ff | 488b e84c | 8b44 2430 | 488d 5c24 | 6049 8b00 | 48f7 c002 | 0000 0075 | 2448 83c8 
+  0x00007c922515cbe8: 0148 8903 | f049 0fb1 | 180f 843e | 0000 0048 | 2bc4 4881 | e007 f0ff | ff48 8903 | e92c 0000 
+  0x00007c922515cc08: 004c 8bd0 | 4833 c0f0 | 4d0f b17a | 3e48 c703 | 0300 0000 | 0f84 1300 | 0000 4c3b | f80f 850a 
+  0x00007c922515cc28: 0000 0049 | ff82 8600 | 0000 4833 | c00f 8526 | 1d00 0048 | 8b74 2430 
+
+  0x00007c922515cc40: ;   {optimized virtual_call}
+  0x00007c922515cc40: 488b d5e8 
+
+  0x00007c922515cc44: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [32]=Oop [40]=Oop [48]=Oop [56]=Oop }
+                      ;*invokevirtual setWrappedIfNotSet {reexecute=0 rethrow=0 return_oop=0}
+                      ; - jdk.internal.logger.LazyLoggers$LazyLoggerAccessor::platform@72
+                      ; - jdk.internal.logger.LazyLoggers$LazyLoggerWrapper::platformProxy@4
+                      ; - jdk.internal.logger.AbstractLoggerWrapper::log@1
+                      ; - sun.util.logging.PlatformLogger::finest@12
+                      ; - sun.awt.X11.XEvent::get_type@5
+                      ; - sun.awt.X11.XToolkit::run@103
+  0x00007c922515cc44: 38ba 42ff | 4c8b 5424 | 3045 3b62 | 200f 84c9 | 0300 004c | 8b54 2430 | 418b 6a20 | 4c8b 5c24 
+  0x00007c922515cc64: 3048 8d44 | 2460 4881 | 3800 0000 | 000f 8483 | 0000 004d | 8b13 49f7 | c202 0000 | 0074 6f49 
+  0x00007c922515cc84: 81ba 8600 | 0000 0000 | 0000 7409 | 49ff 8a86 | 0000 00eb | 5149 8b82 | 9600 0000 | 490b 828e 
+  0x00007c922515cca4: 0000 0075 | 0a49 c742 | 3e00 0000 | 00eb 4749 | 81ba 9e00 | 0000 0000 | 0000 7425 | 4833 c049 
+  0x00007c922515ccc4: c742 3e00 | 0000 00f0 | 8304 2400 | 4981 ba9e | 0000 0000 | 0000 0075 | 0df0 4d0f | b17a 3e75 
+  0x00007c922515cce4: 0583 c801 | eb10 f7c0 | 0000 0000 | eb08 4c8b | 10f0 4d0f | b113 0f85 | 751c 0000 | 4c8b d549 
+  0x00007c922515cd04: c1e2 03e9 | 79eb ffff | be45 ffff | ff48 8b6c | 2418 4889 | 4424 f88b | 4424 1089 | 4424 0848 
+  0x00007c922515cd24: 8b44 24f8 | 4489 5c24 | 1844 894c | 241c 4489 
+
+  0x00007c922515cd34: ;   {runtime_call UncommonTrapBlob}
+  0x00007c922515cd34: 5424 20e8 
+
+  0x00007c922515cd38: ; ImmutableOopMap {rbp=Oop [24]=NarrowOop [56]=Oop }
+                      ;*ifeq {reexecute=1 rethrow=0 return_oop=0}
+                      ; - (reexecute) jdk.internal.misc.Unsafe::getAndBitwiseAndInt@21
+                      ; - java.util.concurrent.locks.AbstractQueuedSynchronizer$Node::getAndUnsetStatus@10
+                      ; - java.util.concurrent.locks.AbstractQueuedSynchronizer::signalNext@22
+                      ; - java.util.concurrent.locks.AbstractQueuedSynchronizer::release@12
+                      ; - java.util.concurrent.locks.ReentrantLock::unlock@5
+                      ; - sun.awt.SunToolkit::awtUnlock@3
+                      ; - sun.awt.X11.XToolkit::getNextTaskTime@24
+                      ; - sun.awt.X11.XToolkit::run@83
+  0x00007c922515cd38: 443d 43ff | 458b 5a1c | 498b f348 
+
+  0x00007c922515cd44: ;   {static_call}
+  0x00007c922515cd44: c1e6 03e8 
+
+  0x00007c922515cd48: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [32]=Oop [40]=Oop [48]=Oop [56]=Oop }
+                      ;*invokestatic convert {reexecute=0 rethrow=0 return_oop=1}
+                      ; - jdk.internal.logger.LazyLoggers$LazyLoggerAccessor::platform@34
+                      ; - jdk.internal.logger.LazyLoggers$LazyLoggerWrapper::platformProxy@4
+                      ; - jdk.internal.logger.AbstractLoggerWrapper::log@1
+                      ; - sun.util.logging.PlatformLogger::finest@12
+                      ; - sun.awt.X11.XEvent::get_type@5
+                      ; - sun.awt.X11.XToolkit::run@103
+  0x00007c922515cd48: 34c3 42ff | 488b d841 | 807f 3800 | 0f85 2513 | 0000 4c8b | db49 c1eb | 034c 8b54 | 2430 4589 
+  0x00007c922515cd68: 5a20 4c8b | db4d 33da | 49c1 eb16 | 4d85 db74 | 1f48 85db | 741a 49c1 | ea09 48bf | 00c0 c717 
+  0x00007c922515cd88: 927c 0000 | 4903 fa80 | 3f04 0f85 | 2313 0000 | f083 4424 | c000 e951 | faff ff4c | 8b5c 2430 
+  0x00007c922515cda8: 488d 4424 | 6048 8138 | 0000 0000 | 0f84 8300 | 0000 4d8b | 1349 f7c2 | 0200 0000 | 746f 4981 
+  0x00007c922515cdc8: ba86 0000 | 0000 0000 | 0074 0949 | ff8a 8600 | 0000 eb51 | 498b 8296 | 0000 0049 | 0b82 8e00 
+  0x00007c922515cde8: 0000 750a | 49c7 423e | 0000 0000 | eb47 4981 | ba9e 0000 | 0000 0000 | 0074 2548 | 33c0 49c7 
+  0x00007c922515ce08: 423e 0000 | 0000 f083 | 0424 0049 | 81ba 9e00 | 0000 0000 | 0000 750d | f04d 0fb1 | 7a3e 7505 
+  0x00007c922515ce28: 83c8 01eb | 10f7 c000 | 0000 00eb | 084c 8b10 | f04d 0fb1 | 130f 8505 | 1d00 004c | 8b54 2430 
+  0x00007c922515ce48: 418b 6a14 | 85ed 0f85 | c41c 0000 | 498b f233 
+
+  0x00007c922515ce58: ;   {static_call}
+  0x00007c922515ce58: d266 90e8 
+
+  0x00007c922515ce5c: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [32]=Oop [40]=Oop [48]=Oop [56]=Oop }
+                      ;*invokestatic getLogger {reexecute=0 rethrow=0 return_oop=1}
+                      ; - jdk.internal.logger.LazyLoggers$LazyLoggerAccessor::platform@62
+                      ; - jdk.internal.logger.LazyLoggers$LazyLoggerWrapper::platformProxy@4
+                      ; - jdk.internal.logger.AbstractLoggerWrapper::log@1
+                      ; - sun.util.logging.PlatformLogger::finest@12
+                      ; - sun.awt.X11.XEvent::get_type@5
+                      ; - sun.awt.X11.XToolkit::run@126
+  0x00007c922515ce5c: 20c2 42ff | 488b e84c | 8b44 2430 | 488d 5c24 | 6049 8b00 | 48f7 c002 | 0000 0075 | 2448 83c8 
+  0x00007c922515ce7c: 0148 8903 | f049 0fb1 | 180f 843e | 0000 0048 | 2bc4 4881 | e007 f0ff | ff48 8903 | e92c 0000 
+  0x00007c922515ce9c: 004c 8bd0 | 4833 c0f0 | 4d0f b17a | 3e48 c703 | 0300 0000 | 0f84 1300 | 0000 4c3b | f80f 850a 
+  0x00007c922515cebc: 0000 0049 | ff82 8600 | 0000 4833 | c00f 8596 | 1c00 0048 | 8b74 2430 
+
+  0x00007c922515ced4: ;   {optimized virtual_call}
+  0x00007c922515ced4: 488b d5e8 
+
+  0x00007c922515ced8: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [32]=Oop [40]=Oop [48]=Oop [56]=Oop }
+                      ;*invokevirtual setWrappedIfNotSet {reexecute=0 rethrow=0 return_oop=0}
+                      ; - jdk.internal.logger.LazyLoggers$LazyLoggerAccessor::platform@72
+                      ; - jdk.internal.logger.LazyLoggers$LazyLoggerWrapper::platformProxy@4
+                      ; - jdk.internal.logger.AbstractLoggerWrapper::log@1
+                      ; - sun.util.logging.PlatformLogger::finest@12
+                      ; - sun.awt.X11.XEvent::get_type@5
+                      ; - sun.awt.X11.XToolkit::run@126
+  0x00007c922515ced8: a4b7 42ff | 4c8b 5424 | 3045 3b62 | 200f 844a | 0500 004c | 8b54 2430 | 418b 6a20 | 4c8b 5c24 
+  0x00007c922515cef8: 3048 8d44 | 2460 4881 | 3800 0000 | 000f 8483 | 0000 004d | 8b13 49f7 | c202 0000 | 0074 6f49 
+  0x00007c922515cf18: 81ba 8600 | 0000 0000 | 0000 7409 | 49ff 8a86 | 0000 00eb | 5149 8b82 | 9600 0000 | 490b 828e 
+  0x00007c922515cf38: 0000 0075 | 0a49 c742 | 3e00 0000 | 00eb 4749 | 81ba 9e00 | 0000 0000 | 0000 7425 | 4833 c049 
+  0x00007c922515cf58: c742 3e00 | 0000 00f0 | 8304 2400 | 4981 ba9e | 0000 0000 | 0000 0075 | 0df0 4d0f | b17a 3e75 
+  0x00007c922515cf78: 0583 c801 | eb10 f7c0 | 0000 0000 | eb08 4c8b | 10f0 4d0f | b113 0f85 | e51b 0000 | 4c8b d549 
+  0x00007c922515cf98: c1e2 03e9 | cee9 ffff | 458b 5a1c | 498b f348 
+
+  0x00007c922515cfa8: ;   {static_call}
+  0x00007c922515cfa8: c1e6 03e8 
+
+  0x00007c922515cfac: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [32]=Oop [40]=Oop [48]=Oop [56]=Oop }
+                      ;*invokestatic convert {reexecute=0 rethrow=0 return_oop=1}
+                      ; - jdk.internal.logger.LazyLoggers$LazyLoggerAccessor::platform@34
+                      ; - jdk.internal.logger.LazyLoggers$LazyLoggerWrapper::platformProxy@4
+                      ; - jdk.internal.logger.AbstractLoggerWrapper::log@1
+                      ; - sun.util.logging.PlatformLogger::finest@12
+                      ; - sun.awt.X11.XEvent::get_type@5
+                      ; - sun.awt.X11.XToolkit::run@126
+  0x00007c922515cfac: d0c0 42ff | 488b d841 | 807f 3800 | 0f85 4311 | 0000 4c8b | db49 c1eb | 034c 8b54 | 2430 4589 
+  0x00007c922515cfcc: 5a20 4c8b | db4d 33da | 49c1 eb16 | 4d85 db74 | 1f48 85db | 741a 49c1 | ea09 48bf | 00c0 c717 
+  0x00007c922515cfec: 927c 0000 | 4903 fa80 | 3f04 0f85 | 4111 0000 | f083 4424 | c000 e927 
+
+  0x00007c922515d004: ;   {static_call}
+  0x00007c922515d004: f9ff ffe8 
+
+  0x00007c922515d008: ; ImmutableOopMap {}
+                      ;*invokestatic awtUnlock {reexecute=0 rethrow=0 return_oop=0}
+                      ; - sun.awt.X11.XToolkit::run@50
+  0x00007c922515d008: 74c0 42ff | e913 f3ff | ff33 ede9 | b8f0 ffff | 4533 dbe9 | a9ea ffff | 458b 5a1c | 498b f348 
+  0x00007c922515d028: ;   {static_call}
+  0x00007c922515d028: c1e6 03e8 
+
+  0x00007c922515d02c: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [32]=Oop [40]=Oop [48]=Oop [56]=Oop }
+                      ;*invokestatic convert {reexecute=0 rethrow=0 return_oop=1}
+                      ; - jdk.internal.logger.LazyLoggers$LazyLoggerAccessor::platform@87
+                      ; - jdk.internal.logger.LazyLoggers$LazyLoggerWrapper::platformProxy@4
+                      ; - jdk.internal.logger.AbstractLoggerWrapper::log@1
+                      ; - sun.util.logging.PlatformLogger::finest@12
+                      ; - sun.awt.X11.XEvent::get_type@5
+                      ; - sun.awt.X11.XToolkit::run@103
+  0x00007c922515d02c: 50c0 42ff | 488b d841 | 807f 3800 | 0f85 b213 | 0000 4c8b | db49 c1eb | 034c 8b54 | 2430 4589 
+  0x00007c922515d04c: 5a20 4c8b | db4d 33da | 49c1 eb16 | 4d85 db74 | 1f48 85db | 741a 49c1 | ea09 48bf | 00c0 c717 
+  0x00007c922515d06c: 927c 0000 | 4903 fa80 | 3f04 0f85 | b013 0000 | f083 4424 | c000 e9d0 | fbff ff4c | 8b44 2430 
+  0x00007c922515d08c: 488d 5c24 | 6049 8b00 | 48f7 c002 | 0000 0075 | 2448 83c8 | 0148 8903 | f049 0fb1 | 180f 843e 
+  0x00007c922515d0ac: 0000 0048 | 2bc4 4881 | e007 f0ff | ff48 8903 | e92c 0000 | 004c 8bd8 | 4833 c0f0 | 4d0f b17b 
+  0x00007c922515d0cc: 3e48 c703 | 0300 0000 | 0f84 1300 | 0000 4c3b | f80f 850a | 0000 0049 | ff83 8600 | 0000 4833 
+  0x00007c922515d0ec: c00f 8525 | 1b00 004c | 8b54 2430 | 453b 621c | 0f84 b505 | 0000 453b | 6220 0f84 | 450c 0000 
+  0x00007c922515d10c: 4c8b 5424 | 3041 8b5a | 204c 8b5c | 2430 488d | 4424 6048 | 8138 0000 | 0000 0f84 | 8300 0000 
+  0x00007c922515d12c: 4d8b 1349 | f7c2 0200 | 0000 746f | 4981 ba86 | 0000 0000 | 0000 0074 | 0949 ff8a | 8600 0000 
+  0x00007c922515d14c: eb51 498b | 8296 0000 | 0049 0b82 | 8e00 0000 | 750a 49c7 | 423e 0000 | 0000 eb47 | 4981 ba9e 
+  0x00007c922515d16c: 0000 0000 | 0000 0074 | 2548 33c0 | 49c7 423e | 0000 0000 | f083 0424 | 0049 81ba | 9e00 0000 
+  0x00007c922515d18c: 0000 0000 | 750d f04d | 0fb1 7a3e | 7505 83c8 | 01eb 10f7 | c000 0000 | 00eb 084c | 8b10 f04d 
+  0x00007c922515d1ac: 0fb1 130f | 85a0 1a00 | 004c 8bd3 | 49c1 e203 | e964 ebff | ff4c 8b44 | 2440 488d | 5c24 6049 
+  0x00007c922515d1cc: 8b00 48f7 | c002 0000 | 0075 2448 | 83c8 0148 | 8903 f049 | 0fb1 180f | 843e 0000 | 0048 2bc4 
+  0x00007c922515d1ec: 4881 e007 | f0ff ff48 | 8903 e92c | 0000 004c | 8bd8 4833 | c0f0 4d0f | b17b 3e48 | c703 0300 
+  0x00007c922515d20c: 0000 0f84 | 1300 0000 | 4c3b f80f | 850a 0000 | 0049 ff83 | 8600 0000 | 4833 c00f | 8500 1a00 
+  0x00007c922515d22c: 004c 8b54 | 2440 453b | 621c 0f84 | 7806 0000 | 453b 6220 | 0f84 750b | 0000 4c8b | 5424 4041 
+  0x00007c922515d24c: 8b5a 204c | 8b5c 2440 | 488d 4424 | 6048 8138 | 0000 0000 | 0f84 8300 | 0000 4d8b | 1349 f7c2 
+  0x00007c922515d26c: 0200 0000 | 746f 4981 | ba86 0000 | 0000 0000 | 0074 0949 | ff8a 8600 | 0000 eb51 | 498b 8296 
+  0x00007c922515d28c: 0000 0049 | 0b82 8e00 | 0000 750a | 49c7 423e | 0000 0000 | eb47 4981 | ba9e 0000 | 0000 0000 
+  0x00007c922515d2ac: 0074 2548 | 33c0 49c7 | 423e 0000 | 0000 f083 | 0424 0049 | 81ba 9e00 | 0000 0000 | 0000 750d 
+  0x00007c922515d2cc: f04d 0fb1 | 7a3e 7505 | 83c8 01eb | 10f7 c000 | 0000 00eb | 084c 8b10 | f04d 0fb1 | 130f 8583 
+  0x00007c922515d2ec: 1900 004c | 8bd3 49c1 | e203 e9e5 | eaff ff4c | 8b44 2440 | 488d 5c24 | 6049 8b00 | 48f7 c002 
+  0x00007c922515d30c: 0000 0075 | 2448 83c8 | 0148 8903 | f049 0fb1 | 180f 843e | 0000 0048 | 2bc4 4881 | e007 f0ff 
+  0x00007c922515d32c: ff48 8903 | e92c 0000 | 004c 8bd8 | 4833 c0f0 | 4d0f b17b | 3e48 c703 | 0300 0000 | 0f84 1300 
+  0x00007c922515d34c: 0000 4c3b | f80f 850a | 0000 0049 | ff83 8600 | 0000 4833 | c00f 85da | 1800 004c | 8b54 2440 
+  0x00007c922515d36c: 453b 621c | 0f84 3a07 | 0000 453b | 6220 0f84 | a60a 0000 | 4c8b 5424 | 4041 8b5a | 204c 8b5c 
+  0x00007c922515d38c: 2440 488d | 4424 6048 | 8138 0000 | 0000 0f84 | 8300 0000 | 4d8b 1349 | f7c2 0200 | 0000 746f 
+  0x00007c922515d3ac: 4981 ba86 | 0000 0000 | 0000 0074 | 0949 ff8a | 8600 0000 | eb51 498b | 8296 0000 | 0049 0b82 
+  0x00007c922515d3cc: 8e00 0000 | 750a 49c7 | 423e 0000 | 0000 eb47 | 4981 ba9e | 0000 0000 | 0000 0074 | 2548 33c0 
+  0x00007c922515d3ec: 49c7 423e | 0000 0000 | f083 0424 | 0049 81ba | 9e00 0000 | 0000 0000 | 750d f04d | 0fb1 7a3e 
+  0x00007c922515d40c: 7505 83c8 | 01eb 10f7 | c000 0000 | 00eb 084c | 8b10 f04d | 0fb1 130f | 8566 1800 
+
+  0x00007c922515d428: ;   {no_reloc}
+  0x00007c922515d428: 004c 8bd3 | 49c1 e203 | e93f eaff | ff45 8b5a | 1c49 8bf3 | 48c1 e603 
+
+  0x00007c922515d440: ;   {static_call}
+  0x00007c922515d440: 6666 90e8 
+
+  0x00007c922515d444: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [32]=Oop [40]=Oop [48]=Oop [56]=Oop }
+                      ;*invokestatic convert {reexecute=0 rethrow=0 return_oop=1}
+                      ; - jdk.internal.logger.LazyLoggers$LazyLoggerAccessor::platform@87
+                      ; - jdk.internal.logger.LazyLoggers$LazyLoggerWrapper::platformProxy@4
+                      ; - jdk.internal.logger.AbstractLoggerWrapper::log@1
+                      ; - sun.util.logging.PlatformLogger::finest@12
+                      ; - sun.awt.X11.XEvent::get_type@5
+                      ; - sun.awt.X11.XToolkit::run@126
+  0x00007c922515d444: 38bc 42ff | 488b d841 | 807f 3800 | 0f85 1c10 | 0000 4c8b | db49 c1eb | 034c 8b54 | 2430 4589 
+  0x00007c922515d464: 5a20 4c8b | db4d 33da | 49c1 eb16 | 4d85 db74 | 1f48 85db | 741a 49c1 | ea09 48bf | 00c0 c717 
+  0x00007c922515d484: 927c 0000 | 4903 fa80 | 3f04 0f85 | 1a10 0000 | f083 4424 | c000 e94c | faff ff47 | 8b5c ec0c 
+  0x00007c922515d4a4: 4585 db0f | 84db e5ff | ff4d 8b57 | 2049 8bfb | 48c1 e703 | 4d85 d20f | 841f 1100 | 004d 8b5f 
+  0x00007c922515d4c4: 304b 897c | 13f8 4983 | c2f8 4d89 | 5720 e9b1 | e5ff ff4d | 8b57 504d | 8b5f 40f0 | 8344 24c0 
+  0x00007c922515d4e4: 0080 3f00 | 0f84 d5e5 | ffff 4488 | 274d 85db | 7515 498b | f749 bad0 | 9dad 3392 | 7c00 0041 
+  0x00007c922515d504: ffd2 e9b8 | e5ff ff4b | 897c 1af8 | 4983 c3f8 | 4d89 5f40 | e9a6 e5ff | ffbe f6ff | ffff 4889 
+  0x00007c922515d524: 4424 f88b | 4424 1089 | 4424 0848 | 8b44 24f8 | 48ff 7424 | 1848 8f44 
+
+  0x00007c922515d53c: ;   {runtime_call UncommonTrapBlob}
+  0x00007c922515d53c: 2410 90e8 
+
+  0x00007c922515d540: ; ImmutableOopMap {[16]=Oop [56]=Oop }
+                      ;*invokevirtual getInt {reexecute=0 rethrow=0 return_oop=0}
+                      ; - sun.awt.X11.Native::getInt@4
+                      ; - sun.awt.X11.XEvent::get_type@14
+                      ; - sun.awt.X11.XToolkit::run@103
+  0x00007c922515d540: 3c35 43ff | bede ffff | ff48 8944 | 24f8 8b44 | 2410 8944 | 2408 488b | 4424 f848 | ff74 2418 
+  0x00007c922515d560: 488f 4424 
+
+  0x00007c922515d564: ;   {runtime_call UncommonTrapBlob}
+  0x00007c922515d564: 1066 90e8 
+
+  0x00007c922515d568: ; ImmutableOopMap {rbp=NarrowOop [16]=Oop [56]=Oop }
+                      ;*invokeinterface log {reexecute=0 rethrow=0 return_oop=0}
+                      ; - sun.util.logging.PlatformLogger::finest@12
+                      ; - sun.awt.X11.XEvent::get_type@5
+                      ; - sun.awt.X11.XToolkit::run@103
+  0x00007c922515d568: 1435 43ff | bede ffff | ff48 8944 | 24f8 8b44 | 2410 8944 | 2408 488b | 4424 f848 | ff74 2418 
+  0x00007c922515d588: 488f 4424 
+
+  0x00007c922515d58c: ;   {runtime_call UncommonTrapBlob}
+  0x00007c922515d58c: 1066 90e8 
+
+  0x00007c922515d590: ; ImmutableOopMap {rbp=NarrowOop [16]=Oop [32]=Oop [56]=Oop }
+                      ;*invokeinterface platform {reexecute=0 rethrow=0 return_oop=0}
+                      ; - jdk.internal.logger.LazyLoggers$LazyLoggerWrapper::platformProxy@4
+                      ; - jdk.internal.logger.AbstractLoggerWrapper::log@1
+                      ; - sun.util.logging.PlatformLogger::finest@12
+                      ; - sun.awt.X11.XEvent::get_type@5
+                      ; - sun.awt.X11.XToolkit::run@103
+  0x00007c922515d590: ec34 43ff | bede ffff | ff8b 6c24 | 1048 ff74 | 2418 488f | 4424 084c | 8954 2420 
+
+  0x00007c922515d5ac: ;   {runtime_call UncommonTrapBlob}
+  0x00007c922515d5ac: 6666 90e8 
+
+  0x00007c922515d5b0: ; ImmutableOopMap {[8]=Oop [32]=Oop [56]=Oop }
+                      ;*invokeinterface log {reexecute=0 rethrow=0 return_oop=0}
+                      ; - jdk.internal.logger.AbstractLoggerWrapper::log@34
+                      ; - sun.util.logging.PlatformLogger::finest@12
+                      ; - sun.awt.X11.XEvent::get_type@5
+                      ; - sun.awt.X11.XToolkit::run@103
+  0x00007c922515d5b0: cc34 43ff 
+
+  0x00007c922515d5b4: ;   {metadata('java/lang/Long')}
+  0x00007c922515d5b4: 48be d069 | 0500 0800 
+
+  0x00007c922515d5bc: ;   {runtime_call _new_instance_Java}
+  0x00007c922515d5bc: 0000 90e8 
+
+  0x00007c922515d5c0: ; ImmutableOopMap {[8]=NarrowOop [12]=NarrowOop [20]=NarrowOop [24]=Oop [40]=Oop [48]=Oop [56]=Oop }
+                      ;*new {reexecute=0 rethrow=0 return_oop=1}
+                      ; - java.lang.Long::valueOf@31
+                      ; - sun.awt.X11.XToolkit::windowToXWindow@10
+                      ; - sun.awt.X11.XToolkit::run@198
+  0x00007c922515d5c0: bc84 4dff | e931 eaff | ffbe f6ff | ffff 4889 | 4424 f88b | 4424 1089 | 4424 0848 | 8b44 24f8 
+  0x00007c922515d5e0: 48ff 7424 | 1848 8f44 
+
+  0x00007c922515d5e8: ;   {runtime_call UncommonTrapBlob}
+  0x00007c922515d5e8: 2410 90e8 
+
+  0x00007c922515d5ec: ; ImmutableOopMap {[16]=Oop [56]=Oop }
+                      ;*invokevirtual getInt {reexecute=0 rethrow=0 return_oop=0}
+                      ; - sun.awt.X11.Native::getInt@4
+                      ; - sun.awt.X11.XEvent::get_type@14
+                      ; - sun.awt.X11.XToolkit::run@126
+  0x00007c922515d5ec: 9034 43ff 
+
+  0x00007c922515d5f0: ;   {metadata('java/lang/Object'[])}
+  0x00007c922515d5f0: 48be 107b | 0500 0800 | 0000 ba01 
+
+  0x00007c922515d5fc: ;   {runtime_call _new_array_Java}
+  0x00007c922515d5fc: 0000 00e8 
+
+  0x00007c922515d600: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [40]=Oop [56]=Oop }
+                      ;*anewarray {reexecute=0 rethrow=0 return_oop=1}
+                      ; - sun.awt.X11.XToolkit::run@179
+  0x00007c922515d600: 7c87 4dff | 488b c8e9 | 97e6 ffff | bede ffff | ff48 8944 | 24f8 8b44 | 2410 8944 | 2408 488b 
+  0x00007c922515d620: 4424 f848 | ff74 2418 | 488f 4424 
+
+  0x00007c922515d62c: ;   {runtime_call UncommonTrapBlob}
+  0x00007c922515d62c: 1066 90e8 
+
+  0x00007c922515d630: ; ImmutableOopMap {rbp=NarrowOop [16]=Oop [56]=Oop }
+                      ;*invokeinterface log {reexecute=0 rethrow=0 return_oop=0}
+                      ; - sun.util.logging.PlatformLogger::finest@12
+                      ; - sun.awt.X11.XEvent::get_type@5
+                      ; - sun.awt.X11.XToolkit::run@126
+  0x00007c922515d630: 4c34 43ff | bede ffff | ff48 8944 | 24f8 8b44 | 2410 8944 | 2408 488b | 4424 f848 | ff74 2418 
+  0x00007c922515d650: 488f 4424 
+
+  0x00007c922515d654: ;   {runtime_call UncommonTrapBlob}
+  0x00007c922515d654: 1066 90e8 
+
+  0x00007c922515d658: ; ImmutableOopMap {rbp=NarrowOop [16]=Oop [32]=Oop [56]=Oop }
+                      ;*invokeinterface platform {reexecute=0 rethrow=0 return_oop=0}
+                      ; - jdk.internal.logger.LazyLoggers$LazyLoggerWrapper::platformProxy@4
+                      ; - jdk.internal.logger.AbstractLoggerWrapper::log@1
+                      ; - sun.util.logging.PlatformLogger::finest@12
+                      ; - sun.awt.X11.XEvent::get_type@5
+                      ; - sun.awt.X11.XToolkit::run@126
+  0x00007c922515d658: 2434 43ff | bede ffff | ff8b 6c24 | 1048 ff74 | 2418 488f | 4424 084c | 8954 2420 
+
+  0x00007c922515d674: ;   {runtime_call UncommonTrapBlob}
+  0x00007c922515d674: 6666 90e8 
+
+  0x00007c922515d678: ; ImmutableOopMap {[8]=Oop [32]=Oop [56]=Oop }
+                      ;*invokeinterface log {reexecute=0 rethrow=0 return_oop=0}
+                      ; - jdk.internal.logger.AbstractLoggerWrapper::log@34
+                      ; - sun.util.logging.PlatformLogger::finest@12
+                      ; - sun.awt.X11.XEvent::get_type@5
+                      ; - sun.awt.X11.XToolkit::run@126
+  0x00007c922515d678: 0434 43ff | 448b db47 | 8b5c dc0c | 4585 db0f | 84b9 efff | ff4d 8b57 | 2049 8bfb | 48c1 e703 
+  0x00007c922515d698: 4d85 d20f | 8443 1200 | 004d 8b5f | 304b 897c | 13f8 4983 | c2f8 4d89 | 5720 e98f | efff ff4c 
+  0x00007c922515d6b8: 8b5c 2430 | 488d 4424 | 6048 8138 | 0000 0000 | 0f84 8300 | 0000 4d8b | 1349 f7c2 | 0200 0000 
+  0x00007c922515d6d8: 746f 4981 | ba86 0000 | 0000 0000 | 0074 0949 | ff8a 8600 | 0000 eb51 | 498b 8296 | 0000 0049 
+  0x00007c922515d6f8: 0b82 8e00 | 0000 750a | 49c7 423e | 0000 0000 | eb47 4981 | ba9e 0000 | 0000 0000 | 0074 2548 
+  0x00007c922515d718: 33c0 49c7 | 423e 0000 | 0000 f083 | 0424 0049 | 81ba 9e00 | 0000 0000 | 0000 750d | f04d 0fb1 
+  0x00007c922515d738: 7a3e 7505 | 83c8 01eb | 10f7 c000 | 0000 00eb | 084c 8b10 | f04d 0fb1 | 130f 85b1 | 1500 004c 
+  0x00007c922515d758: 8b54 2430 | 418b 6a14 | 85ed 0f85 | 6e15 0000 | 498b f233 
+
+  0x00007c922515d76c: ;   {static_call}
+  0x00007c922515d76c: d266 90e8 
+
+  0x00007c922515d770: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [32]=Oop [40]=Oop [48]=Oop [56]=Oop }
+                      ;*invokestatic getLogger {reexecute=0 rethrow=0 return_oop=1}
+                      ; - jdk.internal.logger.LazyLoggers$LazyLoggerAccessor::platform@62
+                      ; - jdk.internal.logger.LazyLoggers$LazyLoggerWrapper::platformProxy@4
+                      ; - jdk.internal.logger.AbstractLoggerWrapper::log@1
+                      ; - sun.util.logging.PlatformLogger::finest@12
+                      ; - sun.awt.X11.XEvent::get_xany@5
+                      ; - sun.awt.X11.XToolkit::run@192
+  0x00007c922515d770: 0cb9 42ff | 488b e84c | 8b44 2430 | 488d 5c24 | 6049 8b00 | 48f7 c002 | 0000 0075 | 2448 83c8 
+  0x00007c922515d790: 0148 8903 | f049 0fb1 | 180f 843e | 0000 0048 | 2bc4 4881 | e007 f0ff | ff48 8903 | e92c 0000 
+  0x00007c922515d7b0: 004c 8bd8 | 4833 c0f0 | 4d0f b17b | 3e48 c703 | 0300 0000 | 0f84 1300 | 0000 4c3b | f80f 850a 
+  0x00007c922515d7d0: 0000 0049 | ff83 8600 | 0000 4833 | c00f 85fa | 1500 0048 | 8b74 2430 
+
+  0x00007c922515d7e8: ;   {optimized virtual_call}
+  0x00007c922515d7e8: 488b d5e8 
+
+  0x00007c922515d7ec: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [32]=Oop [40]=Oop [48]=Oop [56]=Oop }
+                      ;*invokevirtual setWrappedIfNotSet {reexecute=0 rethrow=0 return_oop=0}
+                      ; - jdk.internal.logger.LazyLoggers$LazyLoggerAccessor::platform@72
+                      ; - jdk.internal.logger.LazyLoggers$LazyLoggerWrapper::platformProxy@4
+                      ; - jdk.internal.logger.AbstractLoggerWrapper::log@1
+                      ; - sun.util.logging.PlatformLogger::finest@12
+                      ; - sun.awt.X11.XEvent::get_xany@5
+                      ; - sun.awt.X11.XToolkit::run@192
+  0x00007c922515d7ec: 90ae 42ff | 4c8b 5424 | 3045 3b62 | 200f 8445 | 0700 004c | 8b54 2430 | 418b 6a20 | 4c8b 5c24 
+  0x00007c922515d80c: 3048 8d44 | 2460 4881 | 3800 0000 | 000f 8483 | 0000 004d | 8b13 49f7 | c202 0000 | 0074 6f49 
+  0x00007c922515d82c: 81ba 8600 | 0000 0000 | 0000 7409 | 49ff 8a86 | 0000 00eb | 5149 8b82 | 9600 0000 | 490b 828e 
+  0x00007c922515d84c: 0000 0075 | 0a49 c742 | 3e00 0000 | 00eb 4749 | 81ba 9e00 | 0000 0000 | 0000 7425 | 4833 c049 
+  0x00007c922515d86c: c742 3e00 | 0000 00f0 | 8304 2400 | 4981 ba9e | 0000 0000 | 0000 0075 | 0df0 4d0f | b17a 3e75 
+  0x00007c922515d88c: 0583 c801 | eb10 f7c0 | 0000 0000 | eb08 4c8b | 10f0 4d0f | b113 0f85 | 7115 0000 | 4c8b d549 
+  0x00007c922515d8ac: c1e2 03e9 | 71e4 ffff | 4c8b 5c24 | 4048 8d44 | 2460 4881 | 3800 0000 | 000f 8483 | 0000 004d 
+  0x00007c922515d8cc: 8b13 49f7 | c202 0000 | 0074 6f49 | 81ba 8600 | 0000 0000 | 0000 7409 | 49ff 8a86 | 0000 00eb 
+  0x00007c922515d8ec: 5149 8b82 | 9600 0000 | 490b 828e | 0000 0075 | 0a49 c742 | 3e00 0000 | 00eb 4749 | 81ba 9e00 
+  0x00007c922515d90c: 0000 0000 | 0000 7425 | 4833 c049 | c742 3e00 | 0000 00f0 | 8304 2400 | 4981 ba9e | 0000 0000 
+  0x00007c922515d92c: 0000 0075 | 0df0 4d0f | b17a 3e75 | 0583 c801 | eb10 f7c0 | 0000 0000 | eb08 4c8b | 10f0 4d0f 
+  0x00007c922515d94c: b113 0f85 | 1014 0000 | 4c8b 5424 | 4041 8b6a | 1485 ed0f | 85c0 1300 | 0049 8bf2 
+
+  0x00007c922515d968: ;   {static_call}
+  0x00007c922515d968: 33d2 90e8 
+
+  0x00007c922515d96c: ; ImmutableOopMap {[8]=NarrowOop [12]=NarrowOop [24]=Oop [40]=Oop [48]=Oop [56]=Oop [64]=Oop }
+                      ;*invokestatic getLogger {reexecute=0 rethrow=0 return_oop=1}
+                      ; - jdk.internal.logger.LazyLoggers$LazyLoggerAccessor::platform@62
+                      ; - jdk.internal.logger.LazyLoggers$LazyLoggerWrapper::platformProxy@4
+                      ; - jdk.internal.logger.AbstractLoggerWrapper::log@1
+                      ; - sun.util.logging.PlatformLogger::finest@12
+                      ; - sun.awt.X11.XAnyEvent::<init>@16
+                      ; - sun.awt.X11.XEvent::get_xany@18
+                      ; - sun.awt.X11.XToolkit::run@192
+  0x00007c922515d96c: 10b7 42ff | 488b e84c | 8b44 2440 | 488d 5c24 | 6049 8b00 | 48f7 c002 | 0000 0075 | 2448 83c8 
+  0x00007c922515d98c: 0148 8903 | f049 0fb1 | 180f 843e | 0000 0048 | 2bc4 4881 | e007 f0ff | ff48 8903 | e92c 0000 
+  0x00007c922515d9ac: 004c 8bd8 | 4833 c0f0 | 4d0f b17b | 3e48 c703 | 0300 0000 | 0f84 1300 | 0000 4c3b | f80f 850a 
+  0x00007c922515d9cc: 0000 0049 | ff83 8600 | 0000 4833 | c00f 8512 | 1400 0048 | 8b74 2440 
+
+  0x00007c922515d9e4: ;   {optimized virtual_call}
+  0x00007c922515d9e4: 488b d5e8 
+
+  0x00007c922515d9e8: ; ImmutableOopMap {[8]=NarrowOop [12]=NarrowOop [24]=Oop [40]=Oop [48]=Oop [56]=Oop [64]=Oop }
+                      ;*invokevirtual setWrappedIfNotSet {reexecute=0 rethrow=0 return_oop=0}
+                      ; - jdk.internal.logger.LazyLoggers$LazyLoggerAccessor::platform@72
+                      ; - jdk.internal.logger.LazyLoggers$LazyLoggerWrapper::platformProxy@4
+                      ; - jdk.internal.logger.AbstractLoggerWrapper::log@1
+                      ; - sun.util.logging.PlatformLogger::finest@12
+                      ; - sun.awt.X11.XAnyEvent::<init>@16
+                      ; - sun.awt.X11.XEvent::get_xany@18
+                      ; - sun.awt.X11.XToolkit::run@192
+  0x00007c922515d9e8: 94ac 42ff | 4c8b 5424 | 4045 3b62 | 200f 84b3 | 0500 004c | 8b54 2440 | 418b 6a20 | 4c8b 5c24 
+  0x00007c922515da08: 4048 8d44 | 2460 4881 | 3800 0000 | 000f 8483 | 0000 004d | 8b13 49f7 | c202 0000 | 0074 6f49 
+  0x00007c922515da28: 81ba 8600 | 0000 0000 | 0000 7409 | 49ff 8a86 | 0000 00eb | 5149 8b82 | 9600 0000 | 490b 828e 
+  0x00007c922515da48: 0000 0075 | 0a49 c742 | 3e00 0000 | 00eb 4749 | 81ba 9e00 | 0000 0000 | 0000 7425 | 4833 c049 
+  0x00007c922515da68: c742 3e00 | 0000 00f0 | 8304 2400 | 4981 ba9e | 0000 0000 | 0000 0075 | 0df0 4d0f | b17a 3e75 
+  0x00007c922515da88: 0583 c801 | eb10 f7c0 | 0000 0000 | eb08 4c8b | 10f0 4d0f | b113 0f85 | 9213 0000 | 4c8b d549 
+  0x00007c922515daa8: c1e2 03e9 | 30e3 ffff | 4c8b 5c24 | 4048 8d44 | 2460 4881 | 3800 0000 | 000f 8483 | 0000 004d 
+  0x00007c922515dac8: 8b13 49f7 | c202 0000 | 0074 6f49 | 81ba 8600 | 0000 0000 | 0000 7409 | 49ff 8a86 | 0000 00eb 
+  0x00007c922515dae8: 5149 8b82 | 9600 0000 | 490b 828e | 0000 0075 | 0a49 c742 | 3e00 0000 | 00eb 4749 | 81ba 9e00 
+  0x00007c922515db08: 0000 0000 | 0000 7425 | 4833 c049 | c742 3e00 | 0000 00f0 | 8304 2400 | 4981 ba9e | 0000 0000 
+  0x00007c922515db28: 0000 0075 | 0df0 4d0f | b17a 3e75 | 0583 c801 | eb10 f7c0 | 0000 0000 | eb08 4c8b | 10f0 4d0f 
+  0x00007c922515db48: b113 0f85 | 7012 0000 | 4c8b 5424 | 4041 8b6a | 1485 ed0f | 8520 1200 | 0049 8bf2 
+
+  0x00007c922515db64: ;   {static_call}
+  0x00007c922515db64: 33d2 90e8 
+
+  0x00007c922515db68: ; ImmutableOopMap {[8]=NarrowOop [12]=NarrowOop [24]=Oop [40]=Oop [48]=Oop [56]=Oop [64]=Oop }
+                      ;*invokestatic getLogger {reexecute=0 rethrow=0 return_oop=1}
+                      ; - jdk.internal.logger.LazyLoggers$LazyLoggerAccessor::platform@62
+                      ; - jdk.internal.logger.LazyLoggers$LazyLoggerWrapper::platformProxy@4
+                      ; - jdk.internal.logger.AbstractLoggerWrapper::log@1
+                      ; - sun.util.logging.PlatformLogger::finest@12
+                      ; - sun.awt.X11.XAnyEvent::get_window@5
+                      ; - sun.awt.X11.XToolkit::run@195
+  0x00007c922515db68: 14b5 42ff | 488b e84c | 8b44 2440 | 488d 5c24 | 6049 8b00 | 48f7 c002 | 0000 0075 | 2448 83c8 
+  0x00007c922515db88: 0148 8903 | f049 0fb1 | 180f 843e | 0000 0048 | 2bc4 4881 | e007 f0ff | ff48 8903 | e92c 0000 
+  0x00007c922515dba8: 004c 8bd0 | 4833 c0f0 | 4d0f b17a | 3e48 c703 | 0300 0000 | 0f84 1300 | 0000 4c3b | f80f 850a 
+  0x00007c922515dbc8: 0000 0049 | ff82 8600 | 0000 4833 | c00f 852a | 1200 0048 | 8b74 2440 
+
+  0x00007c922515dbe0: ;   {optimized virtual_call}
+  0x00007c922515dbe0: 488b d5e8 
+
+  0x00007c922515dbe4: ; ImmutableOopMap {[8]=NarrowOop [12]=NarrowOop [24]=Oop [40]=Oop [48]=Oop [56]=Oop [64]=Oop }
+                      ;*invokevirtual setWrappedIfNotSet {reexecute=0 rethrow=0 return_oop=0}
+                      ; - jdk.internal.logger.LazyLoggers$LazyLoggerAccessor::platform@72
+                      ; - jdk.internal.logger.LazyLoggers$LazyLoggerWrapper::platformProxy@4
+                      ; - jdk.internal.logger.AbstractLoggerWrapper::log@1
+                      ; - sun.util.logging.PlatformLogger::finest@12
+                      ; - sun.awt.X11.XAnyEvent::get_window@5
+                      ; - sun.awt.X11.XToolkit::run@195
+  0x00007c922515dbe4: 98aa 42ff | 4c8b 5424 | 4045 3b62 | 200f 8420 | 0400 004c | 8b54 2440 | 418b 6a20 | 4c8b 5c24 
+  0x00007c922515dc04: 4048 8d44 | 2460 4881 | 3800 0000 | 000f 8483 | 0000 004d | 8b13 49f7 | c202 0000 | 0074 6f49 
+  0x00007c922515dc24: 81ba 8600 | 0000 0000 | 0000 7409 | 49ff 8a86 | 0000 00eb | 5149 8b82 | 9600 0000 | 490b 828e 
+  0x00007c922515dc44: 0000 0075 | 0a49 c742 | 3e00 0000 | 00eb 4749 | 81ba 9e00 | 0000 0000 | 0000 7425 | 4833 c049 
+  0x00007c922515dc64: c742 3e00 | 0000 00f0 | 8304 2400 | 4981 ba9e | 0000 0000 | 0000 0075 | 0df0 4d0f | b17a 3e75 
+  0x00007c922515dc84: 0583 c801 | eb10 f7c0 | 0000 0000 | eb08 4c8b | 10f0 4d0f | b113 0f85 | b311 0000 | 4c8b d549 
+  0x00007c922515dca4: c1e2 03e9 | c8e1 ffff | 478b 5cec | 1045 85db | 0f85 8202 | 0000 33c0 | 41bb 0100 | 0000 f047 
+  0x00007c922515dcc4: 0fb1 5cec | 1041 0f94 | c345 0fb6 | db45 85db | 0f84 6202 | 0000 4180 | 7f38 000f | 850e 0b00 
+  0x00007c922515dce4: 0044 8b44 | 2408 4789 | 44ec 0c4c | 8b54 2428 | 4c8b db4d | 33d3 49c1 | ea16 4d85 | d274 1a49 
+  0x00007c922515dd04: c1eb 0948 | bf00 c0c7 | 1792 7c00 | 0049 03fb | 803f 040f | 8511 0b00 | 0041 bb01 | 0000 0045 
+  0x00007c922515dd24: 85db 0f85 | a6dd ffff | 488b f333 | d2b9 0100 | 0000 4533 | c045 33c9 | 33ff 4533 | d24c 8914 
+  0x00007c922515dd44: ;   {optimized virtual_call}
+  0x00007c922515dd44: 2466 90e8 
+
+  0x00007c922515dd48: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [40]=Oop [56]=Oop }
+                      ;*invokevirtual acquire {reexecute=0 rethrow=0 return_oop=0}
+                      ; - java.util.concurrent.locks.AbstractQueuedSynchronizer::acquire@15
+                      ; - java.util.concurrent.locks.ReentrantLock$Sync::lock@9
+                      ; - java.util.concurrent.locks.ReentrantLock::lock@4
+                      ; - sun.awt.SunToolkit::awtLock@3
+                      ; - sun.awt.X11.XToolkit::run@29
+  0x00007c922515dd48: 34a9 42ff | e981 ddff | ff45 8b5a | 1c49 8bf3 | 48c1 e603 
+
+  0x00007c922515dd5c: ;   {static_call}
+  0x00007c922515dd5c: 6666 90e8 
+
+  0x00007c922515dd60: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [32]=Oop [40]=Oop [48]=Oop [56]=Oop }
+                      ;*invokestatic convert {reexecute=0 rethrow=0 return_oop=1}
+                      ; - jdk.internal.logger.LazyLoggers$LazyLoggerAccessor::platform@34
+                      ; - jdk.internal.logger.LazyLoggers$LazyLoggerWrapper::platformProxy@4
+                      ; - jdk.internal.logger.AbstractLoggerWrapper::log@1
+                      ; - sun.util.logging.PlatformLogger::finest@12
+                      ; - sun.awt.X11.XEvent::get_xany@5
+                      ; - sun.awt.X11.XToolkit::run@192
+  0x00007c922515dd60: 1cb3 42ff | 488b d841 | 807f 3800 | 0f85 fb08 | 0000 4c8b | db49 c1eb | 034c 8b54 | 2430 4589 
+  0x00007c922515dd80: 5a20 4c8b | db4d 33da | 49c1 eb16 | 4d85 db74 | 1f48 85db | 741a 49c1 | ea09 48bf | 00c0 c717 
+  0x00007c922515dda0: 927c 0000 | 4903 fa80 | 3f04 0f85 | 7109 0000 | f083 4424 | c000 e951 | f3ff ff45 | 8b52 1c49 
+  0x00007c922515ddc0: 8bf2 48c1 
+
+  0x00007c922515ddc4: ;   {static_call}
+  0x00007c922515ddc4: e603 90e8 
+
+  0x00007c922515ddc8: ; ImmutableOopMap {[8]=NarrowOop [12]=NarrowOop [24]=Oop [40]=Oop [48]=Oop [56]=Oop [64]=Oop }
+                      ;*invokestatic convert {reexecute=0 rethrow=0 return_oop=1}
+                      ; - jdk.internal.logger.LazyLoggers$LazyLoggerAccessor::platform@34
+                      ; - jdk.internal.logger.LazyLoggers$LazyLoggerWrapper::platformProxy@4
+                      ; - jdk.internal.logger.AbstractLoggerWrapper::log@1
+                      ; - sun.util.logging.PlatformLogger::finest@12
+                      ; - sun.awt.X11.XAnyEvent::<init>@16
+                      ; - sun.awt.X11.XEvent::get_xany@18
+                      ; - sun.awt.X11.XToolkit::run@192
+  0x00007c922515ddc8: b4b2 42ff | 488b d841 | 807f 3800 | 0f85 cf08 | 0000 4c8b | d349 c1ea | 034c 8b5c | 2440 4589 
+  0x00007c922515dde8: 5320 4d8b | d34c 8bdb | 4d33 da49 | c1eb 164d | 85db 741f | 4885 db74 | 1a49 c1ea | 0948 bf00 
+  0x00007c922515de08: c0c7 1792 | 7c00 0049 | 03fa 803f | 040f 854c | 0900 00f0 | 8344 24c0 | 00e9 20f4 | ffff 458b 
+  0x00007c922515de28: 5a1c 498b | f348 c1e6 
+
+  0x00007c922515de30: ;   {static_call}
+  0x00007c922515de30: 0366 90e8 
+
+  0x00007c922515de34: ; ImmutableOopMap {[8]=NarrowOop [12]=NarrowOop [24]=Oop [40]=Oop [48]=Oop [56]=Oop [64]=Oop }
+                      ;*invokestatic convert {reexecute=0 rethrow=0 return_oop=1}
+                      ; - jdk.internal.logger.LazyLoggers$LazyLoggerAccessor::platform@34
+                      ; - jdk.internal.logger.LazyLoggers$LazyLoggerWrapper::platformProxy@4
+                      ; - jdk.internal.logger.AbstractLoggerWrapper::log@1
+                      ; - sun.util.logging.PlatformLogger::finest@12
+                      ; - sun.awt.X11.XAnyEvent::get_window@5
+                      ; - sun.awt.X11.XToolkit::run@195
+  0x00007c922515de34: 48b2 42ff | 488b d841 | 807f 3800 | 0f85 9f08 | 0000 4c8b | db49 c1eb | 034c 8b54 | 2440 4589 
+  0x00007c922515de54: 5a20 4c8b | db4d 33da | 49c1 eb16 | 4d85 db74 | 1f48 85db | 741a 49c1 | ea09 48bf | 00c0 c717 
+  0x00007c922515de74: 927c 0000 | 4903 fa80 | 3f04 0f85 | 2909 0000 | f083 4424 | c000 e9f1 | f4ff ffbe | 45ff ffff 
+  0x00007c922515de94: 4889 4424 | f88b 4424 | 1089 4424 | 0848 8b44 | 24f8 48ff | 7424 1848 | 8f44 2410 | 4489 4c24 
+  0x00007c922515deb4: 0c44 8944 | 2428 4489 
+
+  0x00007c922515debc: ;   {runtime_call UncommonTrapBlob}
+  0x00007c922515debc: 5424 30e8 
+
+  0x00007c922515dec0: ; ImmutableOopMap {[12]=NarrowOop [16]=Oop [40]=NarrowOop [56]=Oop }
+                      ;*if_icmplt {reexecute=1 rethrow=0 return_oop=0}
+                      ; - (reexecute) java.util.logging.Logger::isLoggable@13
+                      ; - java.util.logging.Logger::log@2
+                      ; - sun.util.logging.internal.LoggingProviderImpl$JULWrapper::log@10
+                      ; - jdk.internal.logger.AbstractLoggerWrapper::log@34
+                      ; - sun.util.logging.PlatformLogger::finest@12
+                      ; - sun.awt.X11.XEvent::get_type@5
+                      ; - sun.awt.X11.XToolkit::run@103
+  0x00007c922515dec0: bc2b 43ff | be45 ffff | ff48 8944 | 24f8 8b44 | 2410 8944 | 2408 488b | 4424 f848 | ff74 2418 
+  0x00007c922515dee0: 488f 4424 | 1044 894c | 240c 4489 | 4424 2844 | 8954 2430 
+
+  0x00007c922515def4: ;   {runtime_call UncommonTrapBlob}
+  0x00007c922515def4: 6666 90e8 
+
+  0x00007c922515def8: ; ImmutableOopMap {[12]=NarrowOop [16]=Oop [40]=NarrowOop [56]=Oop }
+                      ;*if_icmplt {reexecute=1 rethrow=0 return_oop=0}
+                      ; - (reexecute) java.util.logging.Logger::isLoggable@13
+                      ; - java.util.logging.Logger::log@2
+                      ; - sun.util.logging.internal.LoggingProviderImpl$JULWrapper::log@10
+                      ; - jdk.internal.logger.AbstractLoggerWrapper::log@34
+                      ; - sun.util.logging.PlatformLogger::finest@12
+                      ; - sun.awt.X11.XEvent::get_type@5
+                      ; - sun.awt.X11.XToolkit::run@126
+  0x00007c922515def8: 842b 43ff | 498b f749 | baa0 9dad | 3392 7c00 | 0041 ffd2 | e95c dcff | ff4c 8bc5 | be8d ffff 
+  0x00007c922515df18: ff8b 6c24 | 104c 8944 | 2408 4889 
+
+  0x00007c922515df24: ;   {runtime_call UncommonTrapBlob}
+  0x00007c922515df24: 5c24 10e8 
+
+  0x00007c922515df28: ; ImmutableOopMap {[8]=Oop [16]=Oop }
+                      ;*invokestatic getDisplay {reexecute=0 rethrow=0 return_oop=0}
+                      ; - sun.awt.X11.XToolkit::run@59
+  0x00007c922515df28: 542b 43ff | bef6 ffff | ff8b 6c24 
+
+  0x00007c922515df34: ;   {runtime_call UncommonTrapBlob}
+  0x00007c922515df34: 1066 90e8 
+
+  0x00007c922515df38: ; ImmutableOopMap {[56]=Oop }
+                      ;*invokevirtual processXkbChanges {reexecute=0 rethrow=0 return_oop=0}
+                      ; - sun.awt.X11.XToolkit::run@137
+  0x00007c922515df38: 442b 43ff | 4533 dbe9 | dffd ffff | 458b 521c | 498b f248 
+
+  0x00007c922515df4c: ;   {static_call}
+  0x00007c922515df4c: c1e6 03e8 
+
+  0x00007c922515df50: ; ImmutableOopMap {[8]=NarrowOop [24]=Oop [32]=Oop [40]=Oop [48]=Oop [56]=Oop }
+                      ;*invokestatic convert {reexecute=0 rethrow=0 return_oop=1}
+                      ; - jdk.internal.logger.LazyLoggers$LazyLoggerAccessor::platform@87
+                      ; - jdk.internal.logger.LazyLoggers$LazyLoggerWrapper::platformProxy@4
+                      ; - jdk.internal.logger.AbstractLoggerWrapper::log@1
+                      ; - sun.util.logging.PlatformLogger::finest@12
+                      ; - sun.awt.X11.XEvent::get_xany@5
+                      ; - sun.awt.X11.XToolkit::run@192
+  0x00007c922515df50: 2cb1 42ff | 488b d841 | 807f 3800 | 0f85 300a | 0000 4c8b | d349 c1ea | 034c 8b5c | 2430 4589 
+  0x00007c922515df70: 5320 4d8b | d34c 8bdb | 4d33 da49 | c1eb 164d | 85db 741f | 4885 db74 | 1a49 c1ea | 0948 bf00 
+  0x00007c922515df90: c0c7 1792 | 7c00 0049 | 03fa 803f | 040f 85a3 | 0a00 00f0 | 8344 24c0 | 00e9 51f8 | ffff 458b 
+  0x00007c922515dfb0: 5a1c 498b | f348 c1e6 
+
+  0x00007c922515dfb8: ;   {static_call}
+  0x00007c922515dfb8: 0366 90e8 
+
+  0x00007c922515dfbc: ; ImmutableOopMap {[8]=NarrowOop [12]=NarrowOop [24]=Oop [40]=Oop [48]=Oop [56]=Oop [64]=Oop }
+                      ;*invokestatic convert {reexecute=0 rethrow=0 return_oop=1}
+                      ; - jdk.internal.logger.LazyLoggers$LazyLoggerAccessor::platform@87
+                      ; - jdk.internal.logger.LazyLoggers$LazyLoggerWrapper::platformProxy@4
+                      ; - jdk.internal.logger.AbstractLoggerWrapper::log@1
+                      ; - sun.util.logging.PlatformLogger::finest@12
+                      ; - sun.awt.X11.XAnyEvent::<init>@16
+                      ; - sun.awt.X11.XEvent::get_xany@18
+                      ; - sun.awt.X11.XToolkit::run@192
+  0x00007c922515dfbc: c0b0 42ff | 488b d841 | 807f 3800 | 0f85 000a | 0000 4c8b | db49 c1eb | 034c 8b54 | 2440 4589 
+  0x00007c922515dfdc: 5a20 4c8b | db4d 33da | 49c1 eb16 | 4d85 db74 | 1f48 85db | 741a 49c1 | ea09 48bf | 00c0 c717 
+  0x00007c922515dffc: 927c 0000 | 4903 fa80 | 3f04 0f85 | 800a 0000 | f083 4424 | c000 e9e4 | f9ff ff45 | 8b5a 1c49 
+  0x00007c922515e01c: 8bf3 48c1 
+
+  0x00007c922515e020: ;   {static_call}
+  0x00007c922515e020: e603 90e8 
+
+  0x00007c922515e024: ; ImmutableOopMap {[8]=NarrowOop [12]=NarrowOop [24]=Oop [40]=Oop [48]=Oop [56]=Oop [64]=Oop }
+                      ;*invokestatic convert {reexecute=0 rethrow=0 return_oop=1}
+                      ; - jdk.internal.logger.LazyLoggers$LazyLoggerAccessor::platform@87
+                      ; - jdk.internal.logger.LazyLoggers$LazyLoggerWrapper::platformProxy@4
+                      ; - jdk.internal.logger.AbstractLoggerWrapper::log@1
+                      ; - sun.util.logging.PlatformLogger::finest@12
+                      ; - sun.awt.X11.XAnyEvent::get_window@5
+                      ; - sun.awt.X11.XToolkit::run@195
+  0x00007c922515e024: 58b0 42ff | 488b d841 | 807f 3800 | 0f85 d409 | 0000 4c8b | db49 c1eb | 034c 8b54 | 2440 4589 
+  0x00007c922515e044: 5a20 4c8b | db4d 33da | 49c1 eb16 | 4d85 db74 | 1f48 85db | 741a 49c1 | ea09 48bf | 00c0 c717 
+  0x00007c922515e064: 927c 0000 | 4903 fa80 | 3f04 0f85 | 5e0a 0000 | f083 4424 | c000 e978 | fbff ff4c | 8b54 2430 
+  0x00007c922515e084: 458b 5220 | 4585 d20f | 84c9 ecff | ff4d 8b5f | 2049 8bfa | 48c1 e703 | 4d85 db0f | 84f1 0a00 
+  0x00007c922515e0a4: 004d 8b57 | 304b 897c | 1af8 4983 | c3f8 4d89 | 5f20 e99f | ecff ff4d | 8b57 504d | 8b5f 40f0 
+  0x00007c922515e0c4: 8344 24c0 | 0080 3f00 | 0f84 c6ec | ffff 4488 | 274d 85db | 7515 498b | f749 bad0 | 9dad 3392 
+  0x00007c922515e0e4: 7c00 0041 | ffd2 e9a9 | ecff ff4b | 897c 1af8 | 4983 c3f8 | 4d89 5f40 | e997 ecff | ff4c 8b54 
+  0x00007c922515e104: 2430 458b | 5220 4585 | d20f 84ab | eeff ff4d | 8b5f 2049 | 8bfa 48c1 | e703 4d85 | db0f 8484 
+  0x00007c922515e124: 0a00 004d | 8b57 304b | 897c 1af8 | 4983 c3f8 | 4d89 5f20 | e981 eeff | ff4d 8b57 | 504d 8b5f 
+  0x00007c922515e144: 40f0 8344 | 24c0 0080 | 3f00 0f84 | a8ee ffff | 4488 274d | 85db 7515 | 498b f749 | bad0 9dad 
+  0x00007c922515e164: 3392 7c00 | 0041 ffd2 | e98b eeff | ff4b 897c | 1af8 4983 | c3f8 4d89 | 5f40 e979 | eeff ffbe 
+  0x00007c922515e184: deff ffff | 4889 4424 | f88b 4424 | 1089 4424 | 0848 8b44 | 24f8 48ff | 7424 1848 | 8f44 2410 
+  0x00007c922515e1a4: ;   {runtime_call UncommonTrapBlob}
+  0x00007c922515e1a4: 6666 90e8 
+
+  0x00007c922515e1a8: ; ImmutableOopMap {rbp=NarrowOop [12]=NarrowOop [16]=Oop [56]=Oop }
+                      ;*checkcast {reexecute=0 rethrow=0 return_oop=0}
+                      ; - java.lang.Long::compareTo@2
+                      ; - java.util.TreeMap::getEntry@37
+                      ; - java.util.TreeMap::get@2
+                      ; - sun.awt.X11.XToolkit::windowToXWindow@13
+                      ; - sun.awt.X11.XToolkit::run@198
+  0x00007c922515e1a8: d428 43ff | bef6 ffff | ff48 8944 | 24f8 8b44 | 2410 8944 | 2408 488b 
+
+  0x00007c922515e1c0: ;   {runtime_call UncommonTrapBlob}
+  0x00007c922515e1c0: 4424 f8e8 
+
+  0x00007c922515e1c4: ; ImmutableOopMap {[24]=Oop [56]=Oop }
+                      ;*invokevirtual isDisposed {reexecute=0 rethrow=0 return_oop=0}
+                      ; - sun.awt.X11.XToolkit::run@20
+  0x00007c922515e1c4: b828 43ff | bef6 ffff | ff8b 6c24 | 1048 ff74 | 2418 488f 
+
+  0x00007c922515e1d8: ;   {runtime_call UncommonTrapBlob}
+  0x00007c922515e1d8: 4424 08e8 
+
+  0x00007c922515e1dc: ; ImmutableOopMap {[8]=Oop [56]=Oop }
+                      ;*monitorenter {reexecute=0 rethrow=0 return_oop=0}
+                      ; - sun.awt.X11.XToolkit::windowToXWindow@5
+                      ; - sun.awt.X11.XToolkit::run@198
+  0x00007c922515e1dc: a028 43ff | bede ffff | ff48 8944 | 24f8 8b44 | 2410 8944 | 2408 488b | 4424 f848 | ff74 2418 
+  0x00007c922515e1fc: 488f 4424 
+
+  0x00007c922515e200: ;   {runtime_call UncommonTrapBlob}
+  0x00007c922515e200: 1066 90e8 
+
+  0x00007c922515e204: ; ImmutableOopMap {rbp=NarrowOop [16]=Oop [56]=Oop }
+                      ;*invokeinterface log {reexecute=0 rethrow=0 return_oop=0}
+                      ; - sun.util.logging.PlatformLogger::finest@12
+                      ; - sun.awt.X11.XEvent::get_xany@5
+                      ; - sun.awt.X11.XToolkit::run@192
+  0x00007c922515e204: 7828 43ff | bede ffff | ff48 8944 | 24f8 8b44 | 2410 8944 | 2408 488b | 4424 f848 | ff74 2418 
+  0x00007c922515e224: 488f 4424 
+
+  0x00007c922515e228: ;   {runtime_call UncommonTrapBlob}
+  0x00007c922515e228: 1066 90e8 
+
+  0x00007c922515e22c: ; ImmutableOopMap {rbp=NarrowOop [16]=Oop [32]=Oop [56]=Oop }
+                      ;*invokeinterface platform {reexecute=0 rethrow=0 return_oop=0}
+                      ; - jdk.internal.logger.LazyLoggers$LazyLoggerWrapper::platformProxy@4
+                      ; - jdk.internal.logger.AbstractLoggerWrapper::log@1
+                      ; - sun.util.logging.PlatformLogger::finest@12
+                      ; - sun.awt.X11.XEvent::get_xany@5
+                      ; - sun.awt.X11.XToolkit::run@192
+  0x00007c922515e22c: 5028 43ff | bede ffff | ff8b 6c24 | 1048 ff74 | 2418 488f | 4424 084c | 8954 2420 
+
+  0x00007c922515e248: ;   {runtime_call UncommonTrapBlob}
+  0x00007c922515e248: 6666 90e8 
+
+  0x00007c922515e24c: ; ImmutableOopMap {[8]=Oop [32]=Oop [56]=Oop }
+                      ;*invokeinterface log {reexecute=0 rethrow=0 return_oop=0}
+                      ; - jdk.internal.logger.AbstractLoggerWrapper::log@34
+                      ; - sun.util.logging.PlatformLogger::finest@12
+                      ; - sun.awt.X11.XEvent::get_xany@5
+                      ; - sun.awt.X11.XToolkit::run@192
+  0x00007c922515e24c: 3028 43ff | bede ffff | ff8b 6c24 | 1048 ff74 | 2418 488f | 4424 1044 | 8954 2408 
+
+  0x00007c922515e268: ;   {runtime_call UncommonTrapBlob}
+  0x00007c922515e268: 6666 90e8 
+
+  0x00007c922515e26c: ; ImmutableOopMap {[8]=NarrowOop [12]=NarrowOop [16]=Oop [56]=Oop }
+                      ;*invokeinterface log {reexecute=0 rethrow=0 return_oop=0}
+                      ; - sun.util.logging.PlatformLogger::finest@12
+                      ; - sun.awt.X11.XAnyEvent::<init>@16
+                      ; - sun.awt.X11.XEvent::get_xany@18
+                      ; - sun.awt.X11.XToolkit::run@192
+  0x00007c922515e26c: 1028 43ff | bede ffff | ff48 8944 | 24f8 8b44 | 2410 8944 | 2408 488b | 4424 f848 | ff74 2418 
+  0x00007c922515e28c: 488f 4424 
+
+  0x00007c922515e290: ;   {runtime_call UncommonTrapBlob}
+  0x00007c922515e290: 1066 90e8 
+
+  0x00007c922515e294: ; ImmutableOopMap {rbp=NarrowOop [12]=NarrowOop [16]=Oop [48]=Oop [56]=Oop }
+                      ;*invokeinterface platform {reexecute=0 rethrow=0 return_oop=0}
+                      ; - jdk.internal.logger.LazyLoggers$LazyLoggerWrapper::platformProxy@4
+                      ; - jdk.internal.logger.AbstractLoggerWrapper::log@1
+                      ; - sun.util.logging.PlatformLogger::finest@12
+                      ; - sun.awt.X11.XAnyEvent::<init>@16
+                      ; - sun.awt.X11.XEvent::get_xany@18
+                      ; - sun.awt.X11.XToolkit::run@192
+  0x00007c922515e294: e827 43ff | bede ffff | ff8b 6c24 | 1048 ff74 | 2418 488f | 4424 104c | 8954 2428 
+
+  0x00007c922515e2b0: ;   {runtime_call UncommonTrapBlob}
+  0x00007c922515e2b0: 6666 90e8 
+
+  0x00007c922515e2b4: ; ImmutableOopMap {[12]=NarrowOop [16]=Oop [40]=Oop [56]=Oop }
+                      ;*invokeinterface log {reexecute=0 rethrow=0 return_oop=0}
+                      ; - jdk.internal.logger.AbstractLoggerWrapper::log@34
+                      ; - sun.util.logging.PlatformLogger::finest@12
+                      ; - sun.awt.X11.XAnyEvent::<init>@16
+                      ; - sun.awt.X11.XEvent::get_xany@18
+                      ; - sun.awt.X11.XToolkit::run@192
+  0x00007c922515e2b4: c827 43ff | bede ffff | ff48 8944 | 24f8 8b44 | 2410 8944 | 2408 488b | 4424 f848 | ff74 2418 
+  0x00007c922515e2d4: 488f 4424 
+
+  0x00007c922515e2d8: ;   {runtime_call UncommonTrapBlob}
+  0x00007c922515e2d8: 1066 90e8 
+
+  0x00007c922515e2dc: ; ImmutableOopMap {rbp=NarrowOop [12]=NarrowOop [16]=Oop [56]=Oop }
+                      ;*invokeinterface log {reexecute=0 rethrow=0 return_oop=0}

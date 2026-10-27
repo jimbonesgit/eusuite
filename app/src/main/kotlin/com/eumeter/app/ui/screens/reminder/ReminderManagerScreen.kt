@@ -44,6 +44,8 @@ fun ReminderManagerScreen(
     val metric by viewModel.metric.collectAsStateWithLifecycle()
     val history by viewModel.history.collectAsStateWithLifecycle()
     val items = metric?.let { parseReminderEditItems(it.config) } ?: emptyList()
+    // Which "done" rows still have their reminder waiting to come back.
+    val restorable = metric?.let { com.eumeter.ui.time.doneReminderEntryUids(it.config) } ?: emptySet()
     Surface(Modifier.fillMaxSize()) {
         ReminderManagerContent(
             title         = metric?.name ?: "Reminders",
@@ -51,9 +53,10 @@ fun ReminderManagerScreen(
             onItemsChange = { base, next -> viewModel.replaceItems(base, next) },
             onToggleArmed = { index, armed -> viewModel.setArmed(index, armed) },
             onDone        = { index -> viewModel.markDone(index) },
+            onRestore     = { uid -> viewModel.restore(uid) },
             onBack        = onBack,
             onOpenSettings = { onOpenMetricSettings(viewModel.metricId) },
-            history       = history,
+            history       = history.map { it.copy(restorable = it.uid in restorable) },
             draftKey      = "m:" + viewModel.metricId,
             modifier      = Modifier
                 .fillMaxSize()
@@ -84,12 +87,20 @@ class ReminderManagerViewModel @Inject constructor(
             rows.filter { !it.isReset && !it.isSummary }
                 .sortedByDescending { it.timestamp }
                 .take(40)
-                .map { ReminderFiring(it.timestamp, it.valueText.orEmpty(), it.valueInt != null) }
+                .map { ReminderFiring(it.timestamp, it.valueText.orEmpty(), it.valueInt != null, uid = it.uid.orEmpty()) }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    fun markDone(index: Int) {
-        viewModelScope.launch { reminderEngine.markDone(metricId, index) }
+    /** The completion row's uid, minted here so the screen has its Undo
+     *  handle at once; the engine writes under it. */
+    fun markDone(index: Int): String {
+        val uid = com.eumeter.app.domain.sync.SyncStamp.newUid()
+        viewModelScope.launch { reminderEngine.markDone(metricId, index, uid) }
+        return uid
+    }
+
+    fun restore(entryUid: String) {
+        viewModelScope.launch { reminderEngine.restoreDone(metricId, entryUid) }
     }
 
     fun replaceItems(base: List<ReminderEditItem>, items: List<ReminderEditItem>) {

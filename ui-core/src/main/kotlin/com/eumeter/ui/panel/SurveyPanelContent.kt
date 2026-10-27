@@ -45,6 +45,7 @@ import com.eumeter.ui.util.label
 @Composable
 fun SurveyPanelContent(
     metric: PanelMetric,
+    displayConfig: String = "{}",
     recentlyLogged: Boolean = false,
     goalSaturation: Float? = null,
     activeThisPeriod: Boolean = true,
@@ -101,13 +102,13 @@ fun SurveyPanelContent(
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(
+            PanelName(
                 text      = metric.label(),
                 style     = MaterialTheme.typography.bodySmall,
+                displayConfig = displayConfig,
                 color     = contentColor,
                 textAlign = TextAlign.Center,
                 maxLines  = 2,
-                overflow  = TextOverflow.Ellipsis,
             )
             Text(
                 text      = "survey",

@@ -82,6 +82,14 @@ class FileNoteUseCase @Inject constructor(
     suspend fun destinationsForRecord(roomUid: String?, current: String? = null): List<WindowDestination> {
         val drawers = drawerDao.getLive()
         val unsortedUid = SyncStamp.unsortedUidFor(roomUid)
+        // The notes filed in each drawer, by name — shown under an opened
+        // row for reference (Jim, 2026-10-22).
+        val notesIn: Map<String, List<String>> = metricRepository.observeActive().first()
+            .filter { it.inputType == com.eumeter.app.domain.model.Metric.InputType.NOTE ||
+                it.inputType == com.eumeter.app.domain.model.Metric.InputType.TODO }
+            .mapNotNull { m -> com.eumeter.app.domain.model.Filing.drawerUidOf(m.config)?.let { it to m.name } }
+            .groupBy({ it.first }, { it.second })
+            .mapValues { (_, names) -> names.sortedBy { it.lowercase() } }
         // Unsorted is one node whether or not its row exists yet.
         fun keyOf(uid: String) = if (uid == unsortedUid) FilingKeys.UNSORTED else FilingKeys.drawer(uid)
         val all = mutableListOf<WindowDestination>()
@@ -93,6 +101,7 @@ class FileNoteUseCase @Inject constructor(
         all += WindowDestination(
             FilingKeys.UNSORTED, SyncStamp.UNSORTED_CABINET_NAME, "loose notes, to sort later",
             current = current == unsortedUid,
+            contents = notesIn[unsortedUid].orEmpty(),
         )
         drawers
             .filter { it.uid != unsortedUid }
@@ -105,6 +114,7 @@ class FileNoteUseCase @Inject constructor(
                     "cabinet",
                     parentKey = d.parentUid?.let { keyOf(it) },
                     current = d.uid == current,
+                    contents = notesIn[d.uid].orEmpty(),
                 )
             }
         // Recents first, in recency order, as a small group above the tree;

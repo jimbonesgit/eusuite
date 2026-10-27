@@ -25,9 +25,16 @@ class PendingFireJsonTest {
             soundUri     = "content://media/alarm/3",
             soundTitle   = "Oxygen",
             snoozedUntil = 2_300_000L,
+            ringingSince = 1_700_000L,
         )
         val back = pendingFiresFromJson(pendingFiresToJson(listOf(fire)))
         assertEquals(mapOf(7L to fire), back)
+    }
+
+    @Test
+    fun `a ring stored before ringingSince existed counts from its ring`() {
+        val back = pendingFiresFromJson("""[{"metricId":7,"firedAt":1000000,"timeLabel":"07:30"}]""")
+        assertEquals(1_000_000L, back.getValue(7).ringingSince)
     }
 
     @Test

@@ -2,6 +2,7 @@ package com.eumeter.app.domain.repository
 
 import com.eumeter.app.domain.model.Metric
 import com.eumeter.app.domain.model.MetricEntry
+import com.eumeter.app.domain.model.VersionMeta
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -43,6 +44,12 @@ interface MetricRepository {
     suspend fun getMetricUid(id: Long): String?
     suspend fun enforceEntryLocks(nowEpochMillis: Long)
     suspend fun getRawEntriesInRange(metricId: Long, startMs: Long, endMs: Long): List<MetricEntry>
+    /** Stamps of this metric's reset rows — period boundaries, no text. */
+    suspend fun getResetTimestamps(metricId: Long): List<Long>
+    /** Stamp of the newest version row (not reset, not summary), or null. */
+    suspend fun getLatestVersionTimestamp(metricId: Long): Long?
+    /** Version rows from [startMs] on, text-free (see [VersionMeta]). */
+    suspend fun getVersionMetasFrom(metricId: Long, startMs: Long): List<VersionMeta>
     suspend fun hasSummaryEntryInRange(metricId: Long, startMs: Long, endMs: Long): Boolean
     suspend fun getOldestRawEntry(metricId: Long): MetricEntry?
 }

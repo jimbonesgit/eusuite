@@ -18,6 +18,12 @@ class TrayStatusTextTest {
     }
 
     @Test
+    fun `offline is neither syncing nor an error`() {
+        assertEquals(OFFLINE_NOTE, trayStatusText(TrayKind.OFFLINE, ""))
+        assertEquals("Offline — waiting for a connection", trayStatusText(TrayKind.OFFLINE, ""))
+    }
+
+    @Test
     fun `at rest the note stands`() {
         assertEquals("record carried", trayStatusText(TrayKind.IDLE, "record carried"))
         assertEquals("Idle", trayStatusText(TrayKind.IDLE, ""))

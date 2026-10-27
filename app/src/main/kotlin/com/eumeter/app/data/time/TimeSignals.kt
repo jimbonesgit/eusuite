@@ -37,11 +37,16 @@ const val ALARM_SNOOZED_CHANNEL_ID = "alarm-snoozed"
 private const val OLD_ALARM_CHANNEL_ID = "alarm-rings"
 
 /**
- * Reminder nudges: DEFAULT importance on purpose — a reminder is the thing
- * that obeys the device's sound rules instead of overriding them. Silent
- * phone = silent reminder; DND decides; nothing here escalates.
+ * Reminder nudges: HIGH importance — a banner that drops down over whatever
+ * is on screen (James, 2026-10-02: "reminders should have banners"; at
+ * DEFAULT one could fire with nobody noticing). Still a notification, not
+ * a ring: the device's own sound and Do-Not-Disturb rules decide the rest.
  */
-const val REMINDER_CHANNEL_ID = "reminders"
+const val REMINDER_CHANNEL_ID = "reminders-v2"
+
+/** The DEFAULT-importance channel reminders had. Replaced, not edited: a
+ *  channel's importance can never be raised once it exists. */
+private const val OLD_REMINDER_CHANNEL_ID = "reminders"
 
 fun ensureTimeChannel(context: Context) {
     val mgr = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -54,13 +59,19 @@ fun ensureTimeChannel(context: Context) {
             ).apply { description = "Countdown completions" }
         )
     }
+    if (mgr.getNotificationChannel(OLD_REMINDER_CHANNEL_ID) != null) {
+        runCatching { mgr.deleteNotificationChannel(OLD_REMINDER_CHANNEL_ID) }
+    }
     if (mgr.getNotificationChannel(REMINDER_CHANNEL_ID) == null) {
         mgr.createNotificationChannel(
             NotificationChannel(
                 REMINDER_CHANNEL_ID,
                 "Reminders",
-                NotificationManager.IMPORTANCE_DEFAULT,
-            ).apply { description = "Reminder nudges" }
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply {
+                description = "Reminder nudges"
+                lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+            }
         )
     }
     if (mgr.getNotificationChannel(OLD_ALARM_CHANNEL_ID) != null) {
@@ -99,27 +110,32 @@ fun ensureTimeChannel(context: Context) {
 
 /**
  * Plays the ring sound on the ALARM stream. One ring at a time per process;
- * respond/snooze/dismiss stop it. Non-looping — system alarm tones end on
- * their own, so an ignored ring can't blare forever.
+ * respond/snooze/dismiss stop it. The sound-setting previews play once;
+ * the engine's fallback ring (when Android refused the ring service) LOOPS
+ * — a single short tone in a process about to end was a silent alarm
+ * (James, 2026-10-27).
  */
 object AlarmSoundPlayer {
     private var current: android.media.Ringtone? = null
 
-    fun play(context: Context, soundUri: String?) {
+    fun play(context: Context, soundUri: String?, loop: Boolean = false) {
         stop()
         val uri = soundUri?.takeIf { it.isNotBlank() }?.let { runCatching { android.net.Uri.parse(it) }.getOrNull() }
             ?: android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM)
             ?: return
-        runCatching {
+        val r = runCatching {
             android.media.RingtoneManager.getRingtone(context, uri)?.apply {
                 audioAttributes = android.media.AudioAttributes.Builder()
                     .setUsage(android.media.AudioAttributes.USAGE_ALARM)
                     .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
                     .build()
+                if (loop && Build.VERSION.SDK_INT >= 28) isLooping = true
                 current = this
                 play()
             }
         }
+        if (loop) r.onFailure { AlarmLog.append(context, "fallback player failed: $it") }
+            .onSuccess { if (it == null) AlarmLog.append(context, "fallback player: no ringtone for $uri") }
     }
 
     fun stop() {
@@ -164,6 +180,30 @@ class TimeSignalScheduler @Inject constructor(
 
     fun scheduleReminder(metricId: Long, atMs: Long) =
         schedule(TimeSignalReceiver.ACTION_REMINDER_FIRE, metricId, atMs)
+
+    /** THE RING GUARD: a signal a little after a ring starts (and every
+     *  minute while it should be sounding) that checks something IS
+     *  sounding and starts the ring again if not. Exact and while-idle,
+     *  never shown as "the next alarm". */
+    fun scheduleRingGuard(metricId: Long, atMs: Long) {
+        val pi = guardIntent(metricId)
+        val canExact = Build.VERSION.SDK_INT < 31 || alarmManager.canScheduleExactAlarms()
+        runCatching {
+            if (canExact) alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMs, pi)
+            else alarmManager.setWindow(AlarmManager.RTC_WAKEUP, atMs, 30_000L, pi)
+        }
+    }
+
+    fun cancelRingGuard(metricId: Long) { runCatching { alarmManager.cancel(guardIntent(metricId)) } }
+
+    private fun guardIntent(metricId: Long): PendingIntent =
+        PendingIntent.getBroadcast(
+            context, RING_GUARD_REQUEST or (metricId.toInt() and 0x0FFFFFFF),
+            Intent(context, TimeSignalReceiver::class.java)
+                .setAction(TimeSignalReceiver.ACTION_ALARM_RING_GUARD)
+                .putExtra(TimeSignalReceiver.EXTRA_METRIC_ID, metricId),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
 
     fun cancelReminder(metricId: Long) =
         cancel(TimeSignalReceiver.ACTION_REMINDER_FIRE, metricId)
@@ -226,6 +266,10 @@ class TimeSignalScheduler @Inject constructor(
 /** Request code of the alarm clock's show intent — odd, where a countdown's
  *  own MainActivity intent is always even, and clear of the reminder bit. */
 private const val ALARM_CLOCK_SHOW_REQUEST = 0x30000001
+
+/** Request-code space of the ring guard's broadcasts — its own high bits,
+ *  so no metric's fire/snooze/reminder code can collide with it. */
+private const val RING_GUARD_REQUEST = 0x50000000
 
 /** Notification ids: distinct per metric, distinct per signal kind. */
 internal fun notificationId(metricId: Long, alarm: Boolean): Int =
@@ -406,6 +450,9 @@ fun postReminderNotification(
         .addAction(0, "Done", done)
         .setAutoCancel(true)
         .setCategory(NotificationCompat.CATEGORY_REMINDER)
+        // Pre-channel Android reads this instead of the channel's importance.
+        .setPriority(NotificationCompat.PRIORITY_HIGH)
+        .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
         .build()
     runCatching { NotificationManagerCompat.from(context).notify(id, notification) }
 }

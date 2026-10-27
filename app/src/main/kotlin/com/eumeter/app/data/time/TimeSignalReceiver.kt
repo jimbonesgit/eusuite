@@ -39,6 +39,7 @@ class TimeSignalReceiver : BroadcastReceiver() {
                     ACTION_COUNTDOWN_DUE        -> timeKeeper.completeDueCountdowns()
                     ACTION_ALARM_FIRE           -> if (metricId > 0) alarmEngine.onFired(metricId)
                     ACTION_ALARM_SNOOZE_FIRE    -> if (metricId > 0) alarmEngine.onSnoozeRing(metricId)
+                    ACTION_ALARM_RING_GUARD     -> if (metricId > 0) alarmEngine.onRingGuard(metricId)
                     ACTION_ALARM_SNOOZE_REQUEST -> {
                         val mins = intent.getIntExtra(EXTRA_SNOOZE_MINUTES, 0)
                         if (metricId > 0 && mins > 0) alarmEngine.snooze(metricId, mins)
@@ -59,6 +60,7 @@ class TimeSignalReceiver : BroadcastReceiver() {
         const val ACTION_COUNTDOWN_DUE        = "com.eumeter.app.COUNTDOWN_DUE"
         const val ACTION_ALARM_FIRE           = "com.eumeter.app.ALARM_FIRE"
         const val ACTION_ALARM_SNOOZE_FIRE    = "com.eumeter.app.ALARM_SNOOZE_FIRE"
+        const val ACTION_ALARM_RING_GUARD     = "com.eumeter.app.ALARM_RING_GUARD"
         const val ACTION_ALARM_SNOOZE_REQUEST = "com.eumeter.app.ALARM_SNOOZE_REQUEST"
         const val ACTION_ALARM_RESPOND        = "com.eumeter.app.ALARM_RESPOND"
         const val ACTION_REMINDER_FIRE        = "com.eumeter.app.REMINDER_FIRE"

@@ -102,6 +102,7 @@ private fun isKeptReminder(o: JSONObject): Boolean =
 
 private fun parseOneSpec(o: JSONObject): AlarmSpec? {
     if (o.optBoolean("none", false)) return null
+    randomSpecOf(o)?.let { return it }
     val every = o.optInt("every", -1)
     if (every > 0) {
         val unit = o.optString("unit", "")
@@ -156,6 +157,63 @@ fun configWithReminderArmed(config: String?, index: Int, armed: Boolean? = null)
         kept++
     }
     return null
+}
+
+// ── DONE IS CLEARED, NOT LOST (Jim, 2026-10-01: "done things should not
+// continue to show up … the done area needs a button to return to undone").
+// A reminder marked done leaves the set and waits under "doneReminders"
+// with the uid of the row that recorded it, so Undo — right after, or from
+// the history — puts it back exactly as it was. Capped: the oldest fall off.
+
+const val DONE_REMINDERS = "doneReminders"
+private const val DONE_REMINDERS_KEPT = 50
+
+/**
+ * Moves the [index]-th parseable item out of the set, tagged with
+ * [entryUid] (the completion row) and [at]. Returns the new config and
+ * the item's text, or null when [index] doesn't resolve.
+ */
+fun configWithReminderDone(config: String?, index: Int, entryUid: String, at: Long = System.currentTimeMillis()): Pair<String, String>? {
+    val cfg = runCatching { JSONObject(config ?: "{}") }.getOrElse { return null }
+    val arr = cfg.optJSONArray("reminders") ?: return null
+    var kept = 0
+    for (i in 0 until arr.length()) {
+        val o = arr.optJSONObject(i) ?: continue
+        if (!isKeptReminder(o)) continue
+        if (kept == index) {
+            arr.remove(i)
+            val done = cfg.optJSONArray(DONE_REMINDERS) ?: JSONArray().also { cfg.put(DONE_REMINDERS, it) }
+            done.put(JSONObject(o.toString()).put("doneAt", at).put("entryUid", entryUid))
+            while (done.length() > DONE_REMINDERS_KEPT) done.remove(0)
+            return cfg.toString() to o.optString("text")
+        }
+        kept++
+    }
+    return null
+}
+
+/** Puts the done reminder recorded by [entryUid] back into the set, at
+ *  the end, as it was. Null when nothing is waiting under that uid. */
+fun configWithReminderRestored(config: String?, entryUid: String): String? {
+    val cfg = runCatching { JSONObject(config ?: "{}") }.getOrElse { return null }
+    val done = cfg.optJSONArray(DONE_REMINDERS) ?: return null
+    for (i in 0 until done.length()) {
+        val o = done.optJSONObject(i) ?: continue
+        if (o.optString("entryUid") != entryUid) continue
+        done.remove(i)
+        val back = JSONObject(o.toString()).apply { remove("doneAt"); remove("entryUid") }
+        val arr = cfg.optJSONArray("reminders") ?: JSONArray().also { cfg.put("reminders", it) }
+        arr.put(back)
+        return cfg.toString()
+    }
+    return null
+}
+
+/** The completion rows whose reminder is waiting to be restored. */
+fun doneReminderEntryUids(config: String?): Set<String> {
+    val cfg = runCatching { JSONObject(config ?: "{}") }.getOrElse { return emptySet() }
+    val done = cfg.optJSONArray(DONE_REMINDERS) ?: return emptySet()
+    return (0 until done.length()).mapNotNull { done.optJSONObject(it)?.optString("entryUid")?.takeIf { u -> u.isNotBlank() } }.toSet()
 }
 
 /** Disarms every item in [indices] (the parseReminders index space) in one
@@ -304,10 +362,26 @@ fun nextReminderAt(
  * keeps the editor's write.
  */
 fun configKeepingStoredReminders(newConfig: String, storedConfig: String?): String {
-    if (reminderMode(newConfig) != "manager") return newConfig
-    val stored = runCatching { JSONObject(storedConfig ?: return newConfig).optJSONArray("reminders") }
-        .getOrNull() ?: return newConfig
+    val storedCfg = runCatching { JSONObject(storedConfig ?: return newConfig) }.getOrNull() ?: return newConfig
     val cfg = runCatching { JSONObject(newConfig) }.getOrElse { return newConfig }
-    cfg.put("reminders", stored)
-    return cfg.toString()
+    // THE ALARM SWITCH IS THE PANEL'S, NOT THE FORM'S. The form loads
+    // `alarmsOn` when it opens and wrote it back on save — so a one-off
+    // that had rung and stood itself down was re-armed by any later save
+    // of its settings, which is one way "one-off alarms stay armed"
+    // (Jim, 2026-10-09). Whatever the row holds now is kept.
+    var touched = false
+    if (cfg.has("alarms") || storedCfg.has("alarms")) {
+        val storedOn = if (storedCfg.has("alarmsOn")) storedCfg.optBoolean("alarmsOn", true) else null
+        val formOn = if (cfg.has("alarmsOn")) cfg.optBoolean("alarmsOn", true) else null
+        if (storedOn != formOn) {
+            cfg.remove("alarmsOn")
+            if (storedOn != null) cfg.put("alarmsOn", storedOn)
+            touched = true
+        }
+    }
+    if (reminderMode(newConfig) == "manager") {
+        storedCfg.optJSONArray("reminders")?.let { cfg.put("reminders", it); touched = true }
+    }
+    // Untouched = the form's own string, byte for byte.
+    return if (touched) cfg.toString() else newConfig
 }

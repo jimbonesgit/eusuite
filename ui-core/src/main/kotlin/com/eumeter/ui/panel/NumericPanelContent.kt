@@ -612,14 +612,14 @@ private fun NumericOrIntegerContent(
                 // default, so this draws exactly as it always did unless the
                 // panel was deliberately restyled.
                 val ts = PanelTextStyle.of(displayConfig)
-                Text(
+                PanelName(
                     text     = metric.label(),
                     style    = ts.applyTo(
                         MaterialTheme.typography.bodySmall,
                         contentColor.copy(alpha = 0.7f),
                     ),
+                    displayConfig = displayConfig,
                     maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
                     // NAME TOP-LEFT, on every kind of panel (Jim, 2026-09-23:
                     // "name top left seems universally achievable, contents
                     // then can vary"). Notes, timers and alarms already did.

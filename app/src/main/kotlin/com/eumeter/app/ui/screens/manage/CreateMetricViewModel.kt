@@ -135,6 +135,22 @@ data class CreateMetricUiState(
 )
 
 /**
+ * Anything the user has actually put into the form — what a pull-down
+ * discard would throw away. Looks past the seeds every form starts with
+ * (one empty alarm time, one empty reminder item), so a form that was only
+ * opened still counts as blank.
+ */
+internal fun CreateMetricUiState.hasUserContent(): Boolean =
+    name.isNotBlank() || displayName.isNotBlank() || description.isNotBlank() ||
+    tags.isNotBlank() || unit.isNotBlank() || goalValue.isNotBlank() ||
+    roomPrompts.isNotBlank() || roomImportCode.isNotBlank() ||
+    multipleChoiceOptions.any { it.isNotBlank() } || timerPresets.isNotEmpty() ||
+    alarmMessage.isNotBlank() || alarmItems.any { it.type != "none" || it.date.isNotBlank() } ||
+    reminderItems.any {
+        it.text.isNotBlank() || it.schedule.type != "none" || it.schedule.date.isNotBlank() || it.also.isNotEmpty()
+    }
+
+/**
  * Apply sensible per-type defaults when the user switches input types.
  * Called from the type-picker dropdown onClick in both Create and Edit screens.
  *

@@ -43,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -187,6 +188,14 @@ fun EditCaptureDialog(
      */
     valueLabel: String? = null,
     initialValue: String = "",
+    /** A text value that is prose (a string metric, a note version): a tall field, not one line. */
+    valueMultiline: Boolean = false,
+    /**
+     * A BOOLEAN entry's value — the phone's "yes → set to no" flip, which
+     * saves at once together with the pending time. Null = not a boolean.
+     */
+    boolValue: Boolean? = null,
+    onFlipBool: ((newValue: Boolean, timestamp: Long?) -> Unit)? = null,
     /**
      * WHEN IT WAS RECORDED, and the offset it was recorded at. The phone has
      * had a wheel for this since the log gained editing; the desktop could
@@ -246,12 +255,20 @@ fun EditCaptureDialog(
                         value = value,
                         onValueChange = { value = it },
                         label = { Text(valueLabel) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().onEnterKey {
-                            onSave(text, tags, value, pendingTimestamp)
-                        },
+                        singleLine = !valueMultiline,
+                        modifier = if (valueMultiline) Modifier.fillMaxWidth().height(160.dp)
+                        else Modifier.fillMaxWidth().onEnterKey { onSave(text, tags, value, pendingTimestamp) },
                     )
                     Spacer(Modifier.height(8.dp))
+                }
+                if (boolValue != null && onFlipBool != null) {
+                    // The phone's flip, verbatim: everything visible saves
+                    // together, the pending time included.
+                    TextButton(
+                        onClick = { onFlipBool(!boolValue, pendingTimestamp) },
+                        modifier = Modifier.handCursor(),
+                    ) { Text(if (boolValue) "yes \u2192 set to no" else "no \u2192 set to yes") }
+                    Spacer(Modifier.height(4.dp))
                 }
                 if (textLabel != null) {
                     OutlinedTextField(
@@ -402,7 +419,10 @@ fun TagField(
 
     FlowRow(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         // What this entry is tagged with — always visible, always removable.
-        selected.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it }).forEach { tag ->
+        // The one being typed sits LAST, as on the phone (it jumped about
+        // the sorted row with every letter).
+        (selected.filter { it != pendingApplied }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it }) +
+            listOfNotNull(pendingApplied)).forEach { tag ->
             FilterChip(
                 selected = true,
                 onClick = { toggle(tag) },
@@ -465,6 +485,9 @@ fun TagField(
         }
     }
     if (adding) {
+        // Typing starts as the field opens — the phone's rule.
+        val adderFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+        androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { adderFocus.requestFocus() } }
         OutlinedTextField(
             value = newText,
             onValueChange = { newText = it; applyPartial(it) },
@@ -474,6 +497,7 @@ fun TagField(
             // Enter finalises, as ImeAction.Done does on the phone.
             modifier = modifier
                 .padding(top = 4.dp)
+                .focusRequester(adderFocus)
                 .onFocusChanged { st ->
                     if (!st.isFocused && adding && pendingApplied != null) finalizePartial()
                 }

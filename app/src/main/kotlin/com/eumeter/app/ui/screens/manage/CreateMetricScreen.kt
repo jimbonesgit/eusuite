@@ -48,11 +48,15 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.eumeter.app.domain.model.Metric
+
+/** How far the pulled form moves per unit of finger travel: a rubber band, not a slide. */
+private const val PULL_FOLLOW = 0.5f
 
 @OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
@@ -71,6 +75,7 @@ fun CreateMetricScreen(
     viewModel: CreateMetricViewModel = hiltViewModel(),
 ) {
     val state             by viewModel.uiState.collectAsStateWithLifecycle()
+    val saveFocus = androidx.compose.ui.platform.LocalFocusManager.current
     val availableTagNames by viewModel.availableTagNames.collectAsStateWithLifecycle()
     val availableSurveys  by viewModel.availableSurveys.collectAsStateWithLifecycle()
 
@@ -99,9 +104,19 @@ fun CreateMetricScreen(
     // pull the screen down, and release past the threshold to dismiss
     // without saving. The ViewModel is scoped to this NavBackStackEntry, so
     // closing and re-opening "New Metric" yields a fresh, empty form.
+    //
+    // A DELIBERATE pull, not a twitch (Jim, 2026-10-09: "pull down is too
+    // easily triggered to discard stuff being made, it's just too trigger
+    // happy"). Three guards: the form follows the finger at half speed, so
+    // it reads as a rubber band rather than a page sliding away; the
+    // release threshold is a third of the screen (never under 200dp)
+    // instead of 80dp; and a form that already has anything typed in it
+    // asks before it goes — a blank form still just closes.
     val density = LocalDensity.current
-    val dismissThresholdPx = with(density) { 80.dp.toPx() }
+    var containerHeightPx by remember { mutableStateOf(0f) }
+    val dismissThresholdPx = with(density) { maxOf(200.dp.toPx(), containerHeightPx * 0.35f) }
     var pulledDown by remember { mutableStateOf(0f) }
+    var confirmDiscard by remember { mutableStateOf(false) }
     val nestedScrollConn = remember {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
@@ -121,6 +136,23 @@ fun CreateMetricScreen(
             }
         }
     }
+    if (confirmDiscard) {
+        val what = when (lockedType) {
+            Metric.InputType.ROOM     -> "room"
+            Metric.InputType.NOTE     -> "standing note"
+            Metric.InputType.TODO     -> "to-do list"
+            Metric.InputType.ALARM    -> "alarm"
+            Metric.InputType.REMINDER -> "reminder"
+            else                      -> "metric"
+        }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmDiscard = false },
+            title = { Text("Discard this new $what?") },
+            text  = { Text("What you have filled in so far will be lost.") },
+            confirmButton = { TextButton(onClick = { confirmDiscard = false; onBack() }) { Text("Discard") } },
+            dismissButton = { TextButton(onClick = { confirmDiscard = false }) { Text("Keep editing") } },
+        )
+    }
 
     // Rendered as a regular in-NavHost screen (NOT a ModalBottomSheet).
     // ModalBottomSheet lives in its own Android Window, which would sit above
@@ -138,7 +170,9 @@ fun CreateMetricScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer { translationY = pulledDown }
+                .onSizeChanged { containerHeightPx = it.height.toFloat() }
+                // Half speed: the form lags the finger, a rubber band.
+                .graphicsLayer { translationY = pulledDown * PULL_FOLLOW }
                 .nestedScroll(nestedScrollConn)
                 .pointerInput(Unit) {
                     // Observer-only: detect when all pointers lift and decide
@@ -148,8 +182,11 @@ fun CreateMetricScreen(
                             val ev = awaitPointerEvent(PointerEventPass.Final)
                             val allUp = ev.changes.all { !it.pressed }
                             if (allUp && pulledDown > 0f) {
-                                if (pulledDown > dismissThresholdPx) onBack()
-                                else pulledDown = 0f
+                                val past = pulledDown > dismissThresholdPx
+                                pulledDown = 0f
+                                if (past) {
+                                    if (state.hasUserContent()) confirmDiscard = true else onBack()
+                                }
                             }
                         }
                     }
@@ -316,7 +353,12 @@ fun CreateMetricScreen(
             Spacer(Modifier.height(16.dp))
 
             FilledTonalButton(
-                onClick  = viewModel::save,
+                // A TYPED TIME COUNTS ON SAVE. The quiet time and day fields commit
+                // when they lose focus, and a tap on a button does not take focus
+                // on a phone: "5pm" then Save stored a reminder with no time,
+                // which never fires (Jim, 2026-10-02). Clearing focus first
+                // commits whatever is typed, synchronously, before save() reads it.
+                onClick  = { saveFocus.clearFocus(); viewModel.save() },
                 enabled  = !state.isSaving,
                 modifier = Modifier.fillMaxWidth(),
             ) {

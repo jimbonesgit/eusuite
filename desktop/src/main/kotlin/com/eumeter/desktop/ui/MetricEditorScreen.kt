@@ -107,6 +107,7 @@ internal fun typeDescription(type: PanelInputType): String = when (type) {
     PanelInputType.MULTIPLE_CHOICE -> "Pick one of your own predefined options each time you log."
     PanelInputType.SURVEY          -> "A multi-question form — each completion is one dated response."
     PanelInputType.SPACER          -> "A blank panel for visual spacing on the home grid — holds no data."
+    PanelInputType.WIDGET          -> "A panel that does something on a device — flashlight, camera, an app, a website. Holds no data."
     PanelInputType.NOTE            -> "A living document you keep editing — pages, markdown, full history kept. An optional reset period logs and clears it each cycle (e.g. a daily diary)."
     PanelInputType.TODO            -> "A task list with markdown checkboxes. Panel colour follows completion; an optional reset period clears finished tasks each cycle — unchecked ones carry over, completed ones stay in history."
     PanelInputType.ROOM            -> "A separate homescreen you enter through this panel, with its own panels and its own record. Sessions are optional per room \u2014 off unless you switch them on \u2014 and when on, starting one times the visit and makes it one data point (study or experiment data). Otherwise a room is simply somewhere to keep and record things."
@@ -123,6 +124,7 @@ internal fun typeLabel(type: PanelInputType): String = when (type) {
     PanelInputType.MULTIPLE_CHOICE -> "Multiple Choice"
     PanelInputType.SURVEY -> "Survey"
     PanelInputType.SPACER -> "Spacer"
+    PanelInputType.WIDGET -> "Widget"
     PanelInputType.NOTE -> "Standing Note"
     PanelInputType.TODO -> "To-do list"
     PanelInputType.ROOM -> "Room"
@@ -1522,31 +1524,24 @@ private fun ReminderTypeFields(form: MetricForm, on: (MetricForm) -> Unit) {
         )
         Spacer(Modifier.height(6.dp))
         // Main time plus any extra times for the same text — the shared editor.
-        // ONCE IT HAS PASSED, THE PANEL GOES (Jim, 2026-10-01): a one-off
-        // that has fired, with nothing coming up, takes its panel with it —
-        // the firing stays in the record. Behind More; shown once asked
-        // for, or while it is on.
-        var clearRevealed by remember { mutableStateOf(false) }
-        com.eumeter.ui.reminder.ReminderTimesFields(
-            item = item, verb = "reminds",
-            extras = if (clearRevealed || form.reminderClearWhenPassed) emptyList()
-                     else listOf("Remove panel once passed" to { clearRevealed = true }),
-        ) { block ->
+        com.eumeter.ui.reminder.ReminderTimesFields(item = item, verb = "reminds") { block ->
             updateItem { block() }
         }
-        if (clearRevealed || form.reminderClearWhenPassed) {
-            Spacer(Modifier.height(4.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    "Remove the panel once it has passed",
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.weight(1f),
-                )
-                Switch(
-                    checked = form.reminderClearWhenPassed,
-                    onCheckedChange = { on -> up { copy(reminderClearWhenPassed = on) } },
-                )
-            }
+        // ONCE IT HAS PASSED, THE PANEL GOES — a one-off that has fired,
+        // with nothing coming up, takes its panel with it; the firing stays
+        // in the record. Always in view (Jim, 2026-10-02: "should be
+        // shown automatically, not only if you hit More").
+        Spacer(Modifier.height(4.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Text(
+                "Remove the panel once it has passed",
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
+            )
+            Switch(
+                checked = form.reminderClearWhenPassed,
+                onCheckedChange = { on -> up { copy(reminderClearWhenPassed = on) } },
+            )
         }
         Spacer(Modifier.height(12.dp))
     }
@@ -1556,51 +1551,55 @@ private fun ReminderTypeFields(form: MetricForm, on: (MetricForm) -> Unit) {
 
 /**
  * The QUICK ALARM (Jim, 2026-09-23), the phone's editor line for line:
- * one quiet time field; name (optional), message, sound and snooze behind
- * the time's "More", shown once they hold something.
+ * an optional name, the time with its repeat, and snooze in view; message
+ * and sound behind the time's "More", each with a ✕ back.
  */
 @Composable
 private fun AlarmTypeFields(form: MetricForm, on: (MetricForm) -> Unit) {
     fun up(block: MetricForm.() -> MetricForm) = on(form.block())
+    // NAME AND SNOOZE ARE IN VIEW (Jim, 2026-10-02); message and sound
+    // come from More, each with a ✕ that clears it and puts it back there.
     var revealed by remember {
         mutableStateOf(buildSet {
-            if (form.name.isNotBlank() &&
-                !com.eumeter.ui.time.isAutoAlarmNameFor(form.name, com.eumeter.ui.util.firstAlarmTime(form.alarmItems))
-            ) add("name")
             if (form.alarmMessage.isNotBlank()) add("message")
             if (form.alarmSound.isNotBlank()) add("sound")
-            if (form.alarmSnooze.trim() != "10") add("snooze")
         })
     }
-    val more = listOf("name" to "Name", "message" to "Message on ring", "sound" to "Ring sound", "snooze" to "Snooze")
+    val more = listOf("message" to "Message on ring", "sound" to "Ring sound")
         .filter { it.first !in revealed }
         .map { (key, label) -> label to { revealed = revealed + key } }
+    val autoNamed = form.name.isBlank() ||
+        com.eumeter.ui.time.isAutoAlarmNameFor(form.name, com.eumeter.ui.util.firstAlarmTime(form.alarmItems))
     Spacer(Modifier.height(4.dp))
+    OutlinedTextField(
+        value         = if (autoNamed) "" else form.name,
+        onValueChange = { v -> up { copy(name = v) } },
+        label         = { Text("Name (optional)") },
+        placeholder   = { Text("The time names it otherwise") },
+        singleLine    = true,
+        modifier      = Modifier.fillMaxWidth(),
+    )
+    Spacer(Modifier.height(8.dp))
     com.eumeter.ui.time.AlarmTimesFields(
         items  = form.alarmItems,
         update = { items -> up { copy(alarmItems = items) } },
         extras = more,
     )
 
-    if ("name" in revealed) {
-        Spacer(Modifier.height(8.dp))
-        OutlinedTextField(
-            value         = form.name,
-            onValueChange = { v -> up { copy(name = v) } },
-            label         = { Text("Name (optional)") },
-            singleLine    = true,
-            modifier      = Modifier.fillMaxWidth(),
-        )
-    }
     if ("message" in revealed) {
         Spacer(Modifier.height(8.dp))
-        OutlinedTextField(
-            value         = form.alarmMessage,
-            onValueChange = { v -> up { copy(alarmMessage = v) } },
-            label         = { Text("Message on ring") },
-            singleLine    = true,
-            modifier      = Modifier.fillMaxWidth(),
-        )
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            OutlinedTextField(
+                value         = form.alarmMessage,
+                onValueChange = { v -> up { copy(alarmMessage = v) } },
+                label         = { Text("Message on ring") },
+                singleLine    = true,
+                modifier      = Modifier.weight(1f),
+            )
+            IconButton(onClick = { revealed = revealed - "message"; up { copy(alarmMessage = "") } }) {
+                Icon(Icons.Outlined.Close, contentDescription = "No message")
+            }
+        }
     }
     if ("sound" in revealed) {
         // Ring sound: the library lives on the phone (the device that rings),
@@ -1621,12 +1620,15 @@ private fun AlarmTypeFields(form: MetricForm, on: (MetricForm) -> Unit) {
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
             )
+            IconButton(onClick = { revealed = revealed - "sound"; up { copy(alarmSound = "") } }) {
+                Icon(Icons.Outlined.Close, contentDescription = "Back to the default sound")
+            }
         }
     }
     // Snooze: its own switch; the minutes are typed freely (the switch
     // used to be "is the field non-blank", which made clearing the field
     // to type your own switch snooze off — Jim: "buggy").
-    if ("snooze" in revealed) {
+    run {
         var snoozeOn by remember { mutableStateOf(form.alarmSnooze.isNotBlank()) }
         Spacer(Modifier.height(4.dp))
         Row(

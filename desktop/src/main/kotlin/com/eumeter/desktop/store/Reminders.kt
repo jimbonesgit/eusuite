@@ -28,7 +28,13 @@ import java.util.TimeZone
  * on the phone — desktop room stores are opened ad hoc and a background
  * ticker on them would outlive the visit.
  */
-class ReminderTicker(private val store: DesktopStore) {
+class ReminderTicker(
+    private val store: DesktopStore,
+    /** How a nudge reaches the person: (title, body, icon). The system's
+     *  own notifications in the app; tests pass a recorder, so a test run
+     *  never pops notifications on the machine it runs on. */
+    private val notifier: (String, String, String) -> Unit = ::systemNotify,
+) {
 
     private companion object {
         /** An alarm ring older than this at tick time is not announced. */
@@ -140,6 +146,7 @@ class ReminderTicker(private val store: DesktopStore) {
      */
     fun tickAlarms(from: Long, to: Long): Int {
         var fired = 0
+        com.eumeter.ui.time.DayStart.set(RecordSettings.dayChangeTime(store))
         store.rows(T.METRICS)
             .filter { it.isLive && !it.optBoolean("isArchived") && it.optString("inputType") == "ALARM" }
             .forEach { metric ->
@@ -162,6 +169,20 @@ class ReminderTicker(private val store: DesktopStore) {
                 val title = com.eumeter.ui.time.alarmMessage(config) ?: name.ifBlank { "Alarm" }
                 notify(title, "Alarm · ${fmt.format(Date(latest))}", icon = "alarm-clock")
                 fired++
+                // A ONE-OFF STANDS DOWN ONCE IT HAS RUNG — the phone's rule
+                // (AlarmEngine.onFired), now kept here too. Without it a
+                // desktop that never heard back from the phone showed the
+                // same "one-off" every day, and its panel stayed lit: "one
+                // off alarms should reset after ringing, right now they
+                // stay armed so it acts more like a daily repeat" (Jim,
+                // 2026-10-09). The switch, not the time: a tap arms it
+                // again for the next time the clock reads it.
+                val specs = com.eumeter.ui.time.parseAlarmSpecs(config)
+                if (specs.isNotEmpty() && specs.all { it is AlarmSpec.Once }) {
+                    val cfg = runCatching { JSONObject(config ?: "{}") }.getOrElse { JSONObject() }
+                    cfg.put("alarmsOn", false)
+                    store.editRow(T.METRICS, metric.optString("uid")) { put("config", cfg.toString()) }
+                }
             }
         return fired
     }
@@ -169,15 +190,18 @@ class ReminderTicker(private val store: DesktopStore) {
     /** The system's own notification — native chrome, native sound rules.
      *  Quietly a no-op where notify-send isn't installed; the entry is
      *  recorded either way, and the phone notified regardless. */
-    private fun notify(title: String, body: String, icon: String = "appointment-soon") {
-        runCatching {
-            ProcessBuilder(
-                "notify-send", "--app-name=eumeter",
-                "--icon=$icon", title, body,
-            )
-                .redirectOutput(ProcessBuilder.Redirect.DISCARD)
-                .redirectError(ProcessBuilder.Redirect.DISCARD)
-                .start()
-        }
+    private fun notify(title: String, body: String, icon: String = "appointment-soon") =
+        notifier(title, body, icon)
+}
+
+private fun systemNotify(title: String, body: String, icon: String) {
+    runCatching {
+        ProcessBuilder(
+            "notify-send", "--app-name=eumeter",
+            "--icon=$icon", title, body,
+        )
+            .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+            .redirectError(ProcessBuilder.Redirect.DISCARD)
+            .start()
     }
 }

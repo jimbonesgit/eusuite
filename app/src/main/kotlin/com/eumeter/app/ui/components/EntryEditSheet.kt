@@ -82,7 +82,7 @@ fun EntryEditSheet(
         metric.inputType == Metric.InputType.DURATION
     val isBool    = metric.inputType == Metric.InputType.BOOLEAN
     val hasValueField = !isBool && metric.inputType != Metric.InputType.SURVEY &&
-        metric.inputType != Metric.InputType.ROOM && metric.inputType != Metric.InputType.SPACER
+        metric.inputType != Metric.InputType.ROOM && metric.inputType != Metric.InputType.SPACER && metric.inputType != Metric.InputType.WIDGET
 
     fun buildSaved(): MetricEntry? {
         var e = entry.copy(

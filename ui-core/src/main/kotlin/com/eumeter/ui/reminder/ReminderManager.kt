@@ -15,7 +15,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Circle
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DragIndicator
 import androidx.compose.material.icons.outlined.Settings
@@ -92,11 +92,14 @@ fun ReminderManagerContent(
     items        : List<ReminderEditItem>,
     onItemsChange: (base: List<ReminderEditItem>, next: List<ReminderEditItem>) -> Unit,
     onToggleArmed: (index: Int, armed: Boolean) -> Unit,
-    /** The check: the [index]-th record row was DONE. The host records the
-     *  completion; the manager then takes the row out of the set, exactly
-     *  as ✕ does — done and deleted look the same here, and differ only in
-     *  what the record keeps (Jim, 2026-10-01). */
-    onDone       : (index: Int) -> Unit = {},
+    /** The check: the [index]-th record row is DONE. The host records the
+     *  completion and takes the row out of the set (configWithReminderDone),
+     *  returning the completion row's uid — the handle Undo and the
+     *  history's Restore hand back through [onRestore]. Null = nothing done.
+     *  Done and deleted look the same on screen; they differ in what the
+     *  record keeps, and in that done can be undone (Jim, 2026-10-01). */
+    onDone       : (index: Int) -> String? = { null },
+    onRestore    : (entryUid: String) -> Unit = {},
     onBack       : () -> Unit,
     onOpenSettings: () -> Unit,
     /** Past firings of this set, newest first — see [ReminderFiring]. */
@@ -120,6 +123,10 @@ fun ReminderManagerContent(
     // before the record moved is carried onto the record on return
     // rather than written over it.
     var base by remember { mutableStateOf(stashed?.base ?: items) }
+    // JUST DONE: (completion row uid, words) — the quick way back, for a
+    // few seconds, before the history's Restore is the way.
+    var justDone by remember { mutableStateOf<Pair<String, String>?>(null) }
+    LaunchedEffect(justDone) { if (justDone != null) { delay(8_000L); justDone = null } }
     // IS THE OPEN ROW BEING BUILT NEW — started by "Add reminder", or by
     // Enter from the new row above it? Only then does Enter carry on to
     // the next one; in a reminder that already existed, Enter is Save.
@@ -495,23 +502,35 @@ fun ReminderManagerContent(
                             }
                             // TWO WAYS OUT, both offered (Jim, 2026-09-30): the
                             // check says DONE — the completion goes into the
-                            // record, then the reminder goes from the set — and
+                            // record and the reminder goes from the set, with
+                            // Undo for a moment and Restore in the history — and
                             // ✕ says delete, which only takes it from the set.
-                            // Both clear it; what differs is what stays behind.
-                            // The check is the to-do tile's, and nothing a row
-                            // without its words can be: it was never a reminder.
+                            // A CHECK, not a circle (Jim, 2026-10-01: "I
+                            // specifically requested a check … an empty circle
+                            // looks like a multi select"). Nothing a row without
+                            // its words can be: it was never a reminder.
                             if (item.text.isNotBlank()) IconButton(onClick = {
                                 flushText()
-                                onDone(recordIndexOf(index))
-                                pendingText = null
-                                editing = null
-                                fresh = false
-                                commit(draft.toMutableList().also { it.removeAt(index) })
+                                val uid = onDone(recordIndexOf(index))
+                                if (uid != null) {
+                                    val gone = draft[index]
+                                    pendingText = null
+                                    editing = null
+                                    fresh = false
+                                    // The host took it out of the record; the
+                                    // copy and its base follow, no write of ours.
+                                    draft = draft.filterIndexed { i, _ -> i != index }
+                                    val goneStored = reminderItemsAsStored(listOf(gone)).firstOrNull()
+                                    base = base.toMutableList().also { b ->
+                                        val at = b.indexOf(goneStored); if (at >= 0) b.removeAt(at)
+                                    }
+                                    justDone = uid to gone.text
+                                }
                             }) {
                                 Icon(
-                                    Icons.Outlined.Circle,
+                                    Icons.Outlined.Check,
                                     contentDescription = "Done",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                                 )
                             }
                             IconButton(onClick = {
@@ -588,6 +607,22 @@ fun ReminderManagerContent(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                 }
             }
+            // THE QUICK WAY BACK, for a moment after a check.
+            justDone?.let { (uid, words) ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        text = "Done · $words",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = { justDone = null; onRestore(uid) }) { Text("Undo") }
+                }
+            }
             Spacer(Modifier.height(4.dp))
             // Quiet, like the rest: Enter in a new reminder here starts the
             // next one and a pasted list becomes several — no caption needed.
@@ -637,7 +672,12 @@ fun ReminderManagerContent(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
-                        if (f.answered) Text(
+                        // A reminder checked off by hand can come back from here.
+                        if (f.restorable) TextButton(
+                            onClick = { onRestore(f.uid) },
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        ) { Text("Restore", style = MaterialTheme.typography.labelSmall) }
+                        else if (f.answered) Text(
                             "done",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary,
@@ -665,7 +705,11 @@ private fun ReminderEditItem.isUntouchedBlank(): Boolean =
 private val reminderDraftStash = HashMap<String, ReminderDraftStash>()
 
 /** One past firing of a reminder set: when, what it said, whether it was answered. */
-data class ReminderFiring(val at: Long, val text: String, val answered: Boolean)
+data class ReminderFiring(
+    val at: Long, val text: String, val answered: Boolean,
+    /** The row's uid, and whether its reminder waits to be restored. */
+    val uid: String = "", val restorable: Boolean = false,
+)
 
 /** "9h 12m" / "42m" / "under a minute" — coarse on purpose. */
 private fun formatWaitShort(ms: Long): String {

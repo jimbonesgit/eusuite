@@ -12,12 +12,15 @@ import com.eumeter.app.domain.repository.MetricRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flatMapLatest
+import com.eumeter.app.data.local.entity.asEntry
 import org.json.JSONObject
 import javax.inject.Inject
 
 class MetricRepositoryImpl @Inject constructor(
     private val metricDao: MetricDao,
     private val entryDao: MetricEntryDao,
+    private val phoneUseDao: com.eumeter.app.data.local.dao.PhoneUseDao,
     private val goalExprHistoryDao: GoalExprHistoryDao,
 ) : MetricRepository {
 
@@ -32,8 +35,17 @@ class MetricRepositoryImpl @Inject constructor(
             // Full-table row mapping — never on the collector's (main) thread.
             .flowOn(kotlinx.coroutines.Dispatchers.Default)
 
+    // A PHONE-USE metric's entries are its events, from their own table
+    // (PhoneUseFormat); every other metric's are its rows.
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     override fun observeEntriesForMetric(metricId: Long): Flow<List<MetricEntry>> =
-        entryDao.observeForMetric(metricId).map { list -> list.map { it.toDomain() } }
+        kotlinx.coroutines.flow.flow { emit(metricDao.getById(metricId)?.config) }
+            .flatMapLatest { config ->
+                val key = com.eumeter.app.domain.sync.PhoneUseFormat.keyOf(config)
+                if (key != null) phoneUseDao.observeFor(key.kind, key.pkg)
+                    .map { rows -> rows.map { r -> r.asEntry(metricId) } }
+                else entryDao.observeForMetric(metricId).map { list -> list.map { it.toDomain() } }
+            }
             .flowOn(kotlinx.coroutines.Dispatchers.Default)
 
     override fun observeAllEntriesLite(): Flow<List<MetricEntry>> =
@@ -169,6 +181,17 @@ class MetricRepositoryImpl @Inject constructor(
 
     override suspend fun getRawEntriesInRange(metricId: Long, startMs: Long, endMs: Long): List<MetricEntry> =
         entryDao.getRawEntriesInRange(metricId, startMs, endMs).map { it.toDomain() }
+
+    override suspend fun getResetTimestamps(metricId: Long): List<Long> =
+        entryDao.getResetTimestamps(metricId)
+
+    override suspend fun getLatestVersionTimestamp(metricId: Long): Long? =
+        entryDao.getLatestVersionTimestamp(metricId)
+
+    override suspend fun getVersionMetasFrom(metricId: Long, startMs: Long): List<com.eumeter.app.domain.model.VersionMeta> =
+        entryDao.getVersionMetasFrom(metricId, startMs).map {
+            com.eumeter.app.domain.model.VersionMeta(it.uid, it.basedOnUids, it.timestamp, it.writerId, it.updatedAt)
+        }
 
     override suspend fun hasSummaryEntryInRange(metricId: Long, startMs: Long, endMs: Long): Boolean =
         entryDao.countSummaryEntriesInRange(metricId, startMs, endMs) > 0

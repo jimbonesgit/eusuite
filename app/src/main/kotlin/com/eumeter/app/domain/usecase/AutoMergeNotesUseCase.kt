@@ -82,15 +82,25 @@ class AutoMergeNotesUseCase @Inject constructor(
             val byUid = versions.associateBy { it.uid }
             val current = byUid[currentUid] ?: continue
             val fork = byUid[forkUid] ?: continue
-            // No shared ancestor = the empty document (two chain roots —
-            // both wrote the note's first lines). See tryAutoMerge.
-            val baseUid = VersionGraph.commonAncestor(scoped, currentUid, forkUid)
-            val base = baseUid?.let { byUid[it] }
+            // The base, or no merge: VersionGraph.mergeBase. A missing
+            // parent (a version this device never received) is a hole in
+            // the history, not two fresh starts — merging across it doubled
+            // a note (2026-10-11). [known] spans every period.
+            val mineText = current.valueText ?: ""
+            val theirsText = fork.valueText ?: ""
+            val known = versions.mapNotNull { it.uid }.toSet()
+            val baseText = when (
+                val b = VersionGraph.mergeBase(scoped, known, currentUid, forkUid, mineText, theirsText)
+            ) {
+                is VersionGraph.MergeBase.Version -> byUid[b.uid]?.valueText ?: ""
+                VersionGraph.MergeBase.Empty -> ""
+                VersionGraph.MergeBase.Unsafe -> continue
+            }
 
             val result = TextMerge.merge(
-                base = base?.valueText ?: "",
-                mine = current.valueText ?: "",
-                theirs = fork.valueText ?: "",
+                base = baseText,
+                mine = mineText,
+                theirs = theirsText,
             )
             // A conflict belongs to the user; an unchanged merge is a no-op.
             if (!result.clean) continue

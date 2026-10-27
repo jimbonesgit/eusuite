@@ -110,9 +110,22 @@ internal object RecordStreaming {
     /** Streams a journal file line by line into [sink]. False if reading failed
      *  part-way (rows already delivered stay valid — every row is idempotent). */
     fun forEachJournalRow(input: InputStream, sink: (String, JSONObject) -> Unit): Boolean =
+        forEachJournalRow(input, null, sink)
+
+    /** As above; [onSince] is told the header's `since` when the stream
+     *  starts at the header (a first read, or a rolled journal). */
+    fun forEachJournalRow(
+        input: InputStream,
+        onSince: ((Long) -> Unit)?,
+        sink: (String, JSONObject) -> Unit,
+    ): Boolean =
         runCatching {
             input.bufferedReader(Charsets.UTF_8).useLines { lines ->
-                for (l in lines) Journal.parseLine(l)?.let { (t, row) -> sink(t, row) }
+                for (l in lines) {
+                    val parsed = Journal.parseLine(l)
+                    if (parsed != null) sink(parsed.first, parsed.second)
+                    else if (onSince != null) Journal.sinceOf(l).takeIf { it > 0L }?.let(onSince)
+                }
             }
             true
         }.getOrDefault(false)
@@ -193,20 +206,23 @@ internal class ForeignRows(
  * A changed head (the writer rolled it) or a shorter file means start over.
  */
 internal class JournalReadMarks(private val file: File) {
-    data class Mark(val offset: Long, val head: Int)
+    /** [maxStamp]: the highest row stamp read from this journal so far —
+     *  what a later header's `since` is checked against (a journal
+     *  compacted past it has a hole this device never read). */
+    data class Mark(val offset: Long, val head: Int, val maxStamp: Long = 0L)
 
     fun load(): Map<String, Mark> = runCatching {
         val o = org.json.JSONObject(file.readText())
         o.keys().asSequence().associateWith { k ->
             val m = o.getJSONObject(k)
-            Mark(m.getLong("offset"), m.getInt("head"))
+            Mark(m.getLong("offset"), m.getInt("head"), m.optLong("maxStamp", 0L))
         }
     }.getOrDefault(emptyMap())
 
     fun save(marks: Map<String, Mark>) {
         runCatching {
             val o = org.json.JSONObject()
-            marks.forEach { (k, m) -> o.put(k, org.json.JSONObject().put("offset", m.offset).put("head", m.head)) }
+            marks.forEach { (k, m) -> o.put(k, org.json.JSONObject().put("offset", m.offset).put("head", m.head).put("maxStamp", m.maxStamp)) }
             val tmp = File(file.parentFile, file.name + ".tmp")
             tmp.writeText(o.toString())
             if (!tmp.renameTo(file)) file.writeText(o.toString())

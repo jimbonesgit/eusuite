@@ -74,6 +74,16 @@ class SyncRequestReceiver : BroadcastReceiver() {
             }
             return
         }
+        // WHY eumeter asked, in the history: a hole it found in another
+        // device's journal (BackupUseCase.noteJournalGap) is worth a line
+        // here, where the full check it triggers is also recorded.
+        intent.getStringExtra("history_note")?.takeIf { it.isNotBlank() }?.let { note ->
+            runCatching {
+                val store = EusyncStore.get(context)
+                val main = store.rooms().firstOrNull { it.kind == "main" }?.name ?: "your eumeter record"
+                store.addSyncEvent(main, ok = true, note = note)
+            }
+        }
         // THE RECORD ALONE — eumeter's home arrow. The rooms shared in
         // place travel with the record's surface anyway; joined rooms have
         // their own arrow in their own banner.
@@ -90,18 +100,21 @@ class SyncRequestReceiver : BroadcastReceiver() {
             // wants the round trip. Carry that file, then take everyone
             // else's — the fastest possible "my note is on the other
             // device, and I have theirs".
+            // These three are eumeter's AUTOMATIC asks (nobody pressed a
+            // sync button): they wait a short grace and hold while the
+            // eusync screen is up — see Looking.
             quick && changed != null ->
                 EusyncWorker.quickSyncNow(
                     context.applicationContext, changedPath = changed,
-                    append = intent.getBooleanExtra("append", false),
+                    append = intent.getBooleanExtra("append", false), fromEumeter = true,
                 )
             // Quick with nothing named: opening the app or a note, where
             // there is nothing new to send but other devices' recent work
             // is wanted now.
-            quick -> EusyncWorker.quickSyncNow(context.applicationContext)
+            quick -> EusyncWorker.quickSyncNow(context.applicationContext, fromEumeter = true)
             // Everything else is a full pass — eumeter finished a real
             // backup and the whole record may have moved.
-            else -> EusyncWorker.requestNow(context.applicationContext, changedPath = changed)
+            else -> EusyncWorker.requestNow(context.applicationContext, changedPath = changed, fromEumeter = true)
         }
     }
 }

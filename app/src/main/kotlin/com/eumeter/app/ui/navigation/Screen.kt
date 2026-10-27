@@ -60,8 +60,11 @@ sealed class Screen(val route: String) {
     }
 
     // ── Note editor ──────────────────────────────────────────────────────────
-    data object NoteEditor : Screen("note/{metricId}") {
+    data object NoteEditor : Screen("note/{metricId}?entryId={entryId}") {
         fun route(metricId: Long) = "note/$metricId"
+        /** The SAME editor on one past version (a submitted day): what it
+         *  saves goes into that version, in place. */
+        fun routeVersion(metricId: Long, entryId: Long) = "note/$metricId?entryId=$entryId"
     }
 
     // ── Reminder manager ─────────────────────────────────────────────────────

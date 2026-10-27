@@ -341,7 +341,7 @@ fun MetricForm.toConfigJson(): String {
             }
         }
 
-        PanelInputType.SPACER, PanelInputType.ROOM -> Unit
+        PanelInputType.SPACER, PanelInputType.ROOM, PanelInputType.WIDGET -> Unit
     }
 
     if (goalPeriodMode != "same") {

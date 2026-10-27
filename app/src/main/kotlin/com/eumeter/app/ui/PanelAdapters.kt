@@ -52,6 +52,7 @@ fun Metric.InputType.toPanelInputType(): PanelInputType = when (this) {
     Metric.InputType.MULTIPLE_CHOICE -> PanelInputType.MULTIPLE_CHOICE
     Metric.InputType.SURVEY          -> PanelInputType.SURVEY
     Metric.InputType.SPACER          -> PanelInputType.SPACER
+    Metric.InputType.WIDGET          -> PanelInputType.WIDGET
     Metric.InputType.NOTE            -> PanelInputType.NOTE
     Metric.InputType.ROOM            -> PanelInputType.ROOM
     Metric.InputType.DURATION        -> PanelInputType.DURATION
@@ -68,6 +69,7 @@ fun PanelInputType.toDomainInputType(): Metric.InputType = when (this) {
     PanelInputType.MULTIPLE_CHOICE -> Metric.InputType.MULTIPLE_CHOICE
     PanelInputType.SURVEY          -> Metric.InputType.SURVEY
     PanelInputType.SPACER          -> Metric.InputType.SPACER
+    PanelInputType.WIDGET          -> Metric.InputType.WIDGET
     PanelInputType.NOTE            -> Metric.InputType.NOTE
     PanelInputType.ROOM            -> Metric.InputType.ROOM
     PanelInputType.DURATION        -> Metric.InputType.DURATION

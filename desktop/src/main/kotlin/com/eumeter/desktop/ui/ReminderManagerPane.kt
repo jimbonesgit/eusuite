@@ -39,12 +39,18 @@ internal fun ReminderManagerPane(
     val items = remember(config) { parseReminderEditItems(config) }
     // Past firings, newest first — the rows the ticker (or the phone) wrote.
     val rev by store.revision.collectAsState()
-    val history = remember(rev, uid) {
+    val history = remember(rev, uid, config) {
+        val restorable = com.eumeter.ui.time.doneReminderEntryUids(config)
         store.entriesOf(uid)
             .filter { it.isLive && !it.optBoolean("isReset") && !it.optBoolean("isSummary") }
             .sortedByDescending { it.timestampMs }
             .take(40)
-            .map { ReminderFiring(it.timestampMs, it.optString("valueText"), !it.isNull("valueInt")) }
+            .map {
+                ReminderFiring(
+                    it.timestampMs, it.optString("valueText"), !it.isNull("valueInt"),
+                    uid = it.optString("uid"), restorable = it.optString("uid") in restorable,
+                )
+            }
     }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         ReminderManagerContent(
@@ -73,17 +79,22 @@ internal fun ReminderManagerPane(
                     }
                 }
             },
-            // DONE IS A RECORD: the completion is written as a row of the
-            // metric — a firing answered by hand, which is what the history
-            // shows as "done". Taking the reminder out of the set is the
-            // manager's own commit, the same as ✕.
+            // DONE IS A RECORD, AND REVERSIBLE: the reminder moves out of the
+            // set (kept aside under the completion row's uid) and the
+            // completion is written as a row of the metric — a firing
+            // answered by hand, which the history shows as "done" with
+            // Restore beside it.
             onDone = { index ->
                 synchronized(store) {
                     val now = store.row(T.METRICS, uid)?.optString("config")?.ifBlank { null }
                     val at = System.currentTimeMillis()
-                    val text = com.eumeter.ui.time.parseReminders(now).getOrNull(index)?.text ?: return@synchronized
+                    val entryUid = com.eumeter.app.domain.sync.SyncStamp.newUid()
+                    val (out, text) = com.eumeter.ui.time.configWithReminderDone(now, index, entryUid, at)
+                        ?: return@synchronized null
+                    store.editRow(T.METRICS, uid) { put("config", out) }
                     val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
                     store.newRow(T.ENTRIES) {
+                        put("uid", entryUid)
                         put("timestamp", at)
                         put("tzOffsetMin", java.util.TimeZone.getDefault().getOffset(at) / 60_000)
                         put("tzId", java.util.TimeZone.getDefault().id)
@@ -96,6 +107,16 @@ internal fun ReminderManagerPane(
                         put("isReset", false)
                         put("isBackfill", false)
                         put("inRoomOnly", false)
+                    }
+                    entryUid
+                }
+            },
+            onRestore = { entryUid ->
+                synchronized(store) {
+                    val now = store.row(T.METRICS, uid)?.optString("config")?.ifBlank { null }
+                    com.eumeter.ui.time.configWithReminderRestored(now, entryUid)?.let { out ->
+                        store.editRow(T.METRICS, uid) { put("config", out) }
+                        if (store.row(T.ENTRIES, entryUid) != null) store.tombstone(T.ENTRIES, entryUid)
                     }
                 }
             },

@@ -290,6 +290,33 @@ fun wallClockPeriodOf(anchor: String, timestamp: Long, tzOffsetMin: Int?): Long 
     periodAnchorMs(anchor, wallClockMs(timestamp, tzOffsetMin))
 
 /**
+ * WHEN a fixed boundary was crossed, as an instant for the reset row.
+ *
+ * Crossing the anchor is one of three things: time passing, the clock
+ * being set forward, or the ZONE changing — and the rule is the same for
+ * all three (Jim, 2026-10-25: "when you pass the day change time by any
+ * means it resets and the day is new, separate from prior"). Ordinarily
+ * the boundary's instant is [latestAnchor] — "today's 04:00" — and it lies
+ * after the last entry it closes. But when a zone change is what crossed
+ * it, today's 04:00 recomputed in the NEW zone can be an instant BEFORE
+ * the entry: logged at 02:00 at home, then the clock set four hours
+ * ahead, the new zone's 04:00 is 00:00 at home — two hours before the
+ * entry was made. A reset row stamped there sits behind the entry it was
+ * meant to close, and every consumer that orders by instant ("newest
+ * entry", "entries since the last reset", a non-accumulating tap's base)
+ * reads yesterday's entry as today's.
+ *
+ * A boundary must come after what it closes. When the anchor instant does
+ * not, the crossing happened by a jump some time after the last entry,
+ * and the row goes just after that entry. Its identity is unchanged: the
+ * derived uid labels the LOCAL DATE of the boundary (SyncStamp.resetUid),
+ * and a moment after the entry, in the new zone, is the same date as the
+ * new zone's 04:00 was.
+ */
+fun resetInstantFor(latestAnchor: Long, lastUserTs: Long): Long =
+    if (latestAnchor > lastUserTs) latestAnchor else lastUserTs + 1
+
+/**
  * True when [uid] names an AUTOMATIC period reset — a row the reset engine
  * derived from metric + boundary (see SyncStamp.resetUid in :core-sync; its
  * prefix is mirrored here because :ui-core does not depend on that module).

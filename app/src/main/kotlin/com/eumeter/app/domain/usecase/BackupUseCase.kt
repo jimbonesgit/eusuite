@@ -738,7 +738,9 @@ class BackupUseCase @Inject constructor(
                 newLines.append(Journal.line(table, row)).append('\n')
             }
         }
-        written += writeRecordFile(cr, root, rootFiles, dataJsonCopies, mergedCopies, mainFile, changedPaths)
+        val mainWritten = writeRecordFile(cr, root, rootFiles, dataJsonCopies, mergedCopies, mainFile, changedPaths)
+        written += mainWritten
+        if (mainWritten > 0) markSnapshotWritten("data.json")
         mainFile.delete()
 
         // ── Each room's record — a room is a SUB-APP, fully separated. ──
@@ -803,14 +805,11 @@ class BackupUseCase @Inject constructor(
             }
             runCatching {
                 val journalDir = findOrCreateDirectory(cr, root, rootFilesHealed, Journal.DIR_NAME)
-                if (content.length > MAIN_JOURNAL_BUDGET) {
-                    val archiveName = "$writerInstallId-${Journal.maxStamp(content)}.jsonl"
-                    if (archiveLocally(archiveName, content)) {
-                        content = Journal.headerLine(writerInstallId, since = Journal.maxStamp(content)) + "\n"
-                        writeMirror(mirror, content)
-                        diag("JOURNAL compacted to archive/$archiveName")
-                    }
-                }
+                // Over budget: SEALED into a segment beside the live file
+                // (Journal.seal) — nothing leaves the folder here. Segments a
+                // carried snapshot already holds are retired after.
+                content = sealIfOverBudget(cr, journalDir, writerInstallId, content, MAIN_JOURNAL_BUDGET, Journal.DIR_NAME, "", mirror)
+                retireSealedSegments(journalDir, writerInstallId, "data.json", Journal.DIR_NAME)
                 if (writeTextFile(
                         cr, journalDir, Journal.fileNameFor(writerInstallId), content,
                         listing = journalDir.listFiles(), dirName = Journal.DIR_NAME,
@@ -889,11 +888,13 @@ class BackupUseCase @Inject constructor(
             diag("ROOM-JOURNAL ${newlyIn.size} metric(s) moved into room ${roomUid.take(8)} — re-journaled with history")
         }
         newLines.append(forced)
-        written += writeRecordFile(
+        val roomWritten = writeRecordFile(
             cr, dir, listing, roomCopies,
             roomCopies.filter { f -> mergedFiles.any { it.uri == f.uri } }.map { Triple(it, "", JSONObject()) },
             recordFile, changedPaths, label = label,
         )
+        written += roomWritten
+        if (roomWritten > 0) markSnapshotWritten("$label/data.json")
         recordFile.delete()
 
         if (newLines.isNotEmpty() || mirrorText.isNotBlank()) {
@@ -903,12 +904,9 @@ class BackupUseCase @Inject constructor(
                 writeMirror(mirror, content)
             }
             val journalDir = findOrCreateDirectory(cr, dir, listing, Journal.DIR_NAME)
-            if (content.length > ROOM_JOURNAL_BUDGET) {
-                if (archiveLocally("room-$roomUid-$writerInstallId-${Journal.maxStamp(content)}.jsonl", content)) {
-                    content = Journal.headerLine(writerInstallId, since = Journal.maxStamp(content)) + "\n"
-                    writeMirror(mirror, content)
-                }
-            }
+            // Same as the main journal: sealed into a segment, retired once carried.
+            content = sealIfOverBudget(cr, journalDir, writerInstallId, content, ROOM_JOURNAL_BUDGET, "$label/journal", "room-$roomUid-", mirror)
+            retireSealedSegments(journalDir, writerInstallId, "$label/data.json", "$label/journal")
             if (writeTextFile(
                     cr, journalDir, Journal.fileNameFor(writerInstallId), content,
                     listing = journalDir.listFiles(), dirName = "$label/journal",
@@ -1008,6 +1006,109 @@ class BackupUseCase @Inject constructor(
      * uploaded to Drive and downloaded to every device (1.2 GB of repeats
      * by 2026-09-26, while the roll bug was re-journaling everything).
      */
+    /**
+     * Rows stamped after this must survive a journal roll — see
+     * Journal.rollKeepAfter for the rule and the 2026-10-27 loss behind it.
+     * Two confirmations gate it, both from eusync's reports
+     * (EusyncStatusReceiver): its last successful carry (okAt), and the
+     * last snapshot of [dataPath] it is known to have carried
+     * (carriedSnapshotStartedAt.<path>, the moment that pass read the
+     * database). No carry ever = local-only use: roll all.
+     */
+    private fun journalRollKeepAfter(dataPath: String): Long {
+        val p = context.getSharedPreferences("eusync_status", Context.MODE_PRIVATE)
+        val okAt = p.getLong("okAt", 0L)
+        val carried = p.getLong("carriedSnapshotStartedAt.$dataPath", 0L)
+        return Journal.rollKeepAfter(okAt, carried, JOURNAL_ROLL_CARRY_MARGIN_MS)
+    }
+
+    /**
+     * SEAL, DON'T COMPACT (Jim, 2026-10-28: "just add new ones and have
+     * small chunks that get through easily"). Over [budget], the live
+     * journal's rows go whole into a SEGMENT beside it in the folder —
+     * journal/<writer>.<stamp>.jsonl, sealed, never rewritten, uploaded
+     * once — and the live file restarts at that watermark (Journal.seal).
+     * Peers read every journal file in the folder, so the segment is
+     * delivered exactly as the live file was; nothing leaves the folder.
+     * A local copy is kept too (journal-archive/), as before. Returns the
+     * live content to write: unchanged under budget, or when the segment
+     * could not be written (then nothing restarts and nothing is lost).
+     */
+    internal fun sealIfOverBudget(
+        cr: ContentResolver,
+        journalDir: DocumentFile,
+        writerId: String,
+        content: String,
+        budget: Int,
+        dirName: String,
+        archivePrefix: String,
+        mirror: File,
+    ): String {
+        if (content.length <= budget) return content
+        val (segment, live) = Journal.seal(content, writerId) ?: return content
+        val name = Journal.segmentName(writerId, Journal.maxStamp(content))
+        archiveLocally(archivePrefix + name, segment)
+        val ok = runCatching {
+            writeTextFile(cr, journalDir, name, segment, listing = journalDir.listFiles(), dirName = dirName)
+        }.getOrDefault(false)
+        if (!ok) {
+            diag("JOURNAL-SEAL couldn't write $dirName/$name — live journal kept whole")
+            return content
+        }
+        writeMirror(mirror, live)
+        diag("JOURNAL sealed ${segment.count { it == '\n' } - 1} row(s) into $dirName/$name")
+        return live
+    }
+
+    /** [sealIfOverBudget] for the main journal — the quick push's entry. */
+    internal fun sealMainIfOverBudget(cr: ContentResolver, journalDir: DocumentFile, writerId: String, content: String, mirror: File): String =
+        sealIfOverBudget(cr, journalDir, writerId, content, MAIN_JOURNAL_BUDGET, Journal.DIR_NAME, "", mirror)
+
+    /** Sealed segments a CARRIED snapshot already holds leave the folder
+     *  (Journal.rollKeepAfter — never before). The carriers propagate the
+     *  deletion; a peer that never read one gets its rows from the record. */
+    private fun retireSealedSegments(journalDir: DocumentFile, writerId: String, dataPath: String, dirName: String) {
+        val keepAfter = journalRollKeepAfter(dataPath)
+        if (keepAfter <= 0L) return
+        runCatching {
+            journalDir.listFiles().filter { !it.isDirectory }.forEach { f ->
+                val stamp = Journal.segmentStamp(f.name ?: return@forEach, writerId) ?: return@forEach
+                if (stamp <= keepAfter && f.delete()) diag("JOURNAL retired $dirName/${f.name}: a carried snapshot holds its rows")
+            }
+        }
+    }
+
+    /** When this pass began (its database reads start here): the stamp
+     *  bound of the snapshot it writes. A field — performBackup sits at
+     *  the JVM method-size limit. */
+    @Volatile private var passStartedAt: Long = 0L
+
+    /** [path] (data.json, or rooms/<r>/data.json) was just written by this
+     *  pass. eusync's next report that carried it confirms the snapshot
+     *  (EusyncStatusReceiver), and only then may rows up to its bound roll. */
+    private fun markSnapshotWritten(path: String) {
+        context.getSharedPreferences("eusync_status", Context.MODE_PRIVATE).edit()
+            .putLong("snapshotStartedAt.$path", passStartedAt)
+            .putLong("snapshotWrittenAt.$path", System.currentTimeMillis())
+            .apply()
+    }
+
+    /** Journals found compacted past what this device had read, this run. */
+    private val journalGaps = java.util.concurrent.CopyOnWriteArrayList<String>()
+
+    private fun noteJournalGap(journalName: String, readUpTo: Long, since: Long) {
+        val who = journalName.removeSuffix(".jsonl").take(8)
+        val note = "another device ($who…) compacted its journal past what this phone had read " +
+            "(${shortStamp(readUpTo)} → ${shortStamp(since)}) — fetching its record to fill the hole"
+        diag("JOURNAL-GAP $journalName readUpTo=$readUpTo since=$since")
+        com.eumeter.app.FreezeWatch.note("journal gap: $note")
+        journalGaps += note
+    }
+
+    private fun shortStamp(ms: Long): String = runCatching {
+        java.text.SimpleDateFormat("d MMM HH:mm", java.util.Locale.getDefault()).format(java.util.Date(ms))
+    }.getOrDefault(ms.toString())
+
     private fun archiveLocally(name: String, content: String): Boolean = runCatching {
         val dir = File(context.filesDir, "journal-archive").apply { mkdirs() }
         File(dir, name).writeText(content)
@@ -1067,6 +1168,7 @@ class BackupUseCase @Inject constructor(
 
     /** Roll budgets: a journal this long is archived after the next snapshot. */
     private val MAIN_JOURNAL_BUDGET = 384_000
+    private val JOURNAL_ROLL_CARRY_MARGIN_MS = 15 * 60_000L
     private val ROOM_JOURNAL_BUDGET = 128_000
 
     /** The record's arrays small enough to hold whole — what the writers,
@@ -1271,6 +1373,12 @@ class BackupUseCase @Inject constructor(
         settings.dayChangeTime.first().takeIf { Regex("\\d{1,2}:\\d{2}").matches(it) }
             ?.let { row("dayChangeTime", it, settings.dayChangeTimeUpdatedAt.first()) }
         row("weekStartDay", settings.weekStartDay.first(), settings.weekStartDayUpdatedAt.first())
+        // Widget defaults: only once chosen somewhere — an unset default
+        // must not overrule another device's choice with "both".
+        settings.widgetDisplayUpdatedAt.first().takeIf { it > 0 }
+            ?.let { row("widgetDisplay", settings.widgetDisplay.first(), it) }
+        settings.widgetTintIconsUpdatedAt.first().takeIf { it > 0 }
+            ?.let { row("widgetTintIcons", settings.widgetTintIcons.first(), it) }
     }
 
     /**
@@ -1367,7 +1475,7 @@ class BackupUseCase @Inject constructor(
             val journalSettingsRows = mutableListOf<JSONObject>()
             // Our own journal is written FROM our database — reading it
             // back can only re-find rows we already hold.
-            val ownJournal = Journal.fileNameFor(settings.getOrCreateInstallId())
+            val ownWriter = settings.getOrCreateInstallId()
             // ONLY THE NEW LINES. A journal only grows at its end (its one
             // writer appends; eusync lands it whole by rename), so the bytes
             // already read are skipped — re-reading the desktop's 11 MB
@@ -1375,14 +1483,21 @@ class BackupUseCase @Inject constructor(
             // whose head no longer matches was rolled: read from the start.
             val seen = if (fromStart) emptyMap() else journalReadMarks.load()
             val reached = HashMap<String, JournalReadMarks.Mark>()
+            // writer → the `since` its LIVE file now starts at (read this run).
+            val liveSince = HashMap<String, Long>()
             (journalDirDoc?.listFiles() ?: emptyArray())
-                .filter { !it.isDirectory && it.name?.endsWith(".jsonl") == true && it.name != ownJournal }
+                // Every journal file — live and sealed segments — except our own.
+                .filter { !it.isDirectory && it.name?.endsWith(".jsonl") == true && Journal.writerOf(it.name!!) != ownWriter }
                 .forEach { f ->
                     runCatching {
                         cr.openInputStream(f.uri)?.use { raw ->
                             val input = java.io.BufferedInputStream(raw, 64 * 1024)
-                            val rest = JournalReadMarks.resume(input, seen[f.name])
-                            val complete = RecordStreaming.forEachJournalRow(rest) { table, row ->
+                            val prev = seen[f.name]
+                            val rest = JournalReadMarks.resume(input, prev)
+                            var since = 0L
+                            var maxSeen = prev?.maxStamp ?: 0L
+                            val complete = RecordStreaming.forEachJournalRow(rest, { since = it }) { table, row ->
+                                maxSeen = maxOf(maxSeen, MergeCore.stampOf(row))
                                 when {
                                     table in IngestPlanner.APPLY_ORDER -> foreignRows.add(table, row)
                                     table == "layouts" -> journalLayoutRows += row
@@ -1391,10 +1506,28 @@ class BackupUseCase @Inject constructor(
                             }
                             // A read that failed part-way keeps no mark: the
                             // next run reads that journal from the start.
-                            if (complete) reached[f.name!!] = rest.mark
+                            if (complete) {
+                                reached[f.name!!] = rest.mark.copy(maxStamp = maxSeen)
+                                val writer = Journal.writerOf(f.name!!)
+                                if (since > 0L && f.name == Journal.fileNameFor(writer)) liveSince[writer] = since
+                            }
                         }
                     }
                 }
+            // A HOLE: a writer's live journal now starts past the newest row
+            // this device has read from ANY of its files (live or sealed
+            // segments, this run included) — rows left the folder before we
+            // saw them. Say so, and fetch the record: the writer's retire
+            // rule means its data.json holds them. Reported once: the live
+            // mark then remembers the `since` it acted on.
+            liveSince.forEach { (writer, since) ->
+                val known = (seen.filterKeys { Journal.writerOf(it) == writer }.values +
+                    reached.filterKeys { Journal.writerOf(it) == writer }.values)
+                    .maxOfOrNull { it.maxStamp } ?: 0L
+                if (known > 0L && since > known) noteJournalGap(Journal.fileNameFor(writer), known, since)
+                val live = Journal.fileNameFor(writer)
+                reached[live]?.let { reached[live] = it.copy(maxStamp = maxOf(it.maxStamp, since)) }
+            }
             val foreign = foreignRows.toMap()
             // Record-wide settings are not a DB table: harvested straight
             // into this device's preferences, newer-wins.
@@ -2407,6 +2540,8 @@ class BackupUseCase @Inject constructor(
         val changedPaths = mutableListOf<String>()
         val skippedSections = mutableListOf<String>()
         val reportNotes = mutableListOf<String>()
+        passStartedAt = System.currentTimeMillis()
+        journalGaps.clear()
 
         // One root listing for the whole run. If this folder has completed a
         // backup before, it MUST contain data.json — a listing without it is a
@@ -3796,6 +3931,7 @@ class BackupUseCase @Inject constructor(
             (ingestSummary?.let { " · $it" } ?: "") +
             (sharedIngestSummary?.let { " · $it" } ?: "") +
             (mergeSummary?.let { " · $it" } ?: "") +
+            (if (journalGaps.isNotEmpty()) " · " + journalGaps.distinct().joinToString(" · ") else "") +
             (if (reportNotes.isNotEmpty()) " · " + reportNotes.distinct().joinToString(" · ") else "") +
             (if (healedDuplicates > 0) " · healed $healedDuplicates duplicate(s)" else "") +
             (if (flakesCaught > 0) " · caught $flakesCaught listing flake(s) — duplicates PREVENTED" else "") +
@@ -3839,6 +3975,21 @@ class BackupUseCase @Inject constructor(
                     // list names writer ids, and without knowing its own a
                     // device cannot recognise itself in it.
                     .putExtra("writer_id", writerInstallId),
+            )
+        }
+        // A HOLE IN A PEER'S JOURNAL (noteJournalGap): the rows it skipped
+        // are in that peer's data.json, which only a full check brings
+        // down — the one automatic ask that IS allowed to be thorough.
+        // record_only without quick = the record's full check, now; the
+        // note rides along so eusync's history says why it ran.
+        if (journalGaps.isNotEmpty()) runCatching {
+            context.sendBroadcast(
+                android.content.Intent("com.eumeter.eusync.action.SYNC_NOW")
+                    .setPackage("com.eumeter.eusync")
+                    .addFlags(android.content.Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
+                    .putExtra("writer_id", writerInstallId)
+                    .putExtra("record_only", true)
+                    .putExtra("history_note", journalGaps.distinct().joinToString(" · ")),
             )
         }
 

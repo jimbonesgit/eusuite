@@ -46,6 +46,13 @@ object RecordSettings {
         return v ?: Prefs.weekStartDay()
     }
 
+    /** Widget defaults (Settings → Widgets): how widgets show, unless one chooses for itself. */
+    fun widgetDefaults(store: DesktopStore?): com.eumeter.ui.widget.WidgetDefaults =
+        com.eumeter.ui.widget.WidgetDefaults(
+            com.eumeter.ui.widget.WidgetDefaults.displayOf(value(store, com.eumeter.ui.widget.WidgetDefaults.KEY_DISPLAY)),
+            com.eumeter.ui.widget.WidgetDefaults.tintOf(value(store, com.eumeter.ui.widget.WidgetDefaults.KEY_TINT)),
+        )
+
     /** The week start as a java.util.Calendar DAY_OF_WEEK constant — what buildBuckets takes. */
     fun weekStartCalendar(store: DesktopStore?): Int = when (weekStartDay(store)) {
         "TUE" -> Calendar.TUESDAY
@@ -72,6 +79,8 @@ object RecordSettings {
         when (key) {
             DAY_CHANGE_TIME -> { if (!TIME.matches(value)) return; Prefs.setDayChangeTime(value) }
             WEEK_START_DAY -> { if (value !in WEEK_DAYS) return; Prefs.setWeekStartDay(value) }
+            com.eumeter.ui.widget.WidgetDefaults.KEY_DISPLAY -> if (value !in listOf("both", "icon", "name")) return
+            com.eumeter.ui.widget.WidgetDefaults.KEY_TINT -> if (value != "true" && value != "false") return
             else -> return
         }
         if (store.roomMode) return

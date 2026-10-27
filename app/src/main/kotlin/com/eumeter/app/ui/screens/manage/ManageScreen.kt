@@ -332,6 +332,7 @@ fun MetricDetailScreen(
     viewModel: MetricDetailViewModel = hiltViewModel(),
 ) {
     val state           by viewModel.uiState.collectAsStateWithLifecycle()
+    val saveFocus = androidx.compose.ui.platform.LocalFocusManager.current
     val availableTagNames by viewModel.availableTagNames.collectAsStateWithLifecycle()
     val availableSurveys  by viewModel.availableSurveys.collectAsStateWithLifecycle()
     val hasEntries        by viewModel.hasEntries.collectAsStateWithLifecycle()
@@ -398,6 +399,8 @@ fun MetricDetailScreen(
                                         targetValue  = to,
                                         animationSpec = tween(durationMillis = 220),
                                     ) { v, _ -> pulledDown = v }
+                                    // Commit a typed time first — see the Save button.
+                                    saveFocus.clearFocus()
                                     viewModel.save()
                                 }
                             } else {
@@ -457,6 +460,37 @@ fun MetricDetailScreen(
                 isError       = state.error != null && state.name.isBlank(),
             )
             Spacer(Modifier.height(12.dp))
+        }
+
+        // WHERE THE NOTE LIVES, changeable from here without opening it
+        // (MetricDetailViewModel: filing). Notes and to-dos only.
+        if (state.inputType.isNoteLike) {
+            val filedIn by viewModel.filedIn.collectAsStateWithLifecycle()
+            val fileDests by viewModel.fileDestinations.collectAsStateWithLifecycle()
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = "Filed in " + (filedIn ?: "\u2026"),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = { viewModel.openFileIn() }) { Text("Change\u2026") }
+            }
+            fileDests?.let { dests ->
+                com.eumeter.ui.cabinet.WindowDestinationDialog(
+                    title = "File in\u2026",
+                    destinations = dests,
+                    blurb = "Now in ${filedIn ?: "Home"}. Its panel moves with it; any windows stay where they are.",
+                    newDrawerHint = "name a cabinet to make",
+                    onPick = { d -> viewModel.fileAt(d.key) },
+                    onPickNewDrawer = { parent, name -> viewModel.fileAt(parent.key, name) },
+                    onDismiss = { viewModel.closeFileIn() },
+                )
+            }
+            Spacer(Modifier.height(4.dp))
         }
 
         // Jump straight to this metric's entries in the log — the quickest
@@ -600,7 +634,12 @@ fun MetricDetailScreen(
         Spacer(Modifier.height(16.dp))
 
         FilledTonalButton(
-            onClick  = viewModel::save,
+            // A TYPED TIME COUNTS ON SAVE. The quiet time and day fields commit
+            // when they lose focus, and a tap on a button does not take focus
+            // on a phone: "5pm" then Save stored a reminder with no time,
+            // which never fires (Jim, 2026-10-02). Clearing focus first
+            // commits whatever is typed, synchronously, before save() reads it.
+            onClick  = { saveFocus.clearFocus(); viewModel.save() },
             enabled  = !state.isSaving,
             modifier = Modifier.fillMaxWidth(),
         ) {
@@ -902,31 +941,24 @@ internal fun ReminderTypeFields(
         )
         Spacer(Modifier.height(6.dp))
         // Main time plus any extra times for the same text — the shared editor.
-        // ONCE IT HAS PASSED, THE PANEL GOES (Jim, 2026-10-01): a one-off
-        // that has fired, with nothing coming up, takes its panel with it —
-        // the firing stays in the record. Behind More; shown once asked
-        // for, or while it is on.
-        var clearRevealed by remember { mutableStateOf(false) }
-        com.eumeter.ui.reminder.ReminderTimesFields(
-            item = item, verb = "reminds",
-            extras = if (clearRevealed || state.reminderClearWhenPassed) emptyList()
-                     else listOf("Remove panel once passed" to { clearRevealed = true }),
-        ) { block ->
+        com.eumeter.ui.reminder.ReminderTimesFields(item = item, verb = "reminds") { block ->
             updateItem { block() }
         }
-        if (clearRevealed || state.reminderClearWhenPassed) {
-            Spacer(Modifier.height(4.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    "Remove the panel once it has passed",
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.weight(1f),
-                )
-                androidx.compose.material3.Switch(
-                    checked = state.reminderClearWhenPassed,
-                    onCheckedChange = { on -> onUpdate { copy(reminderClearWhenPassed = on) } },
-                )
-            }
+        // ONCE IT HAS PASSED, THE PANEL GOES — a one-off that has fired,
+        // with nothing coming up, takes its panel with it; the firing stays
+        // in the record. Always in view (Jim, 2026-10-02: "should be
+        // shown automatically, not only if you hit More").
+        Spacer(Modifier.height(4.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Text(
+                "Remove the panel once it has passed",
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
+            )
+            androidx.compose.material3.Switch(
+                checked = state.reminderClearWhenPassed,
+                onCheckedChange = { on -> onUpdate { copy(reminderClearWhenPassed = on) } },
+            )
         }
         Spacer(Modifier.height(12.dp))
     }
@@ -941,56 +973,61 @@ internal fun AlarmScheduleFields(
 
 /**
  * Type-specific fields for alarm metrics — the QUICK ALARM (Jim,
- * 2026-09-23): the plain case is one quiet time field and a Save. Name
- * (optional), message, ring sound and snooze wait behind the time's
- * "More" and stay on screen once they hold something, so an edit opens
- * with its own settings visible and nothing else.
+ * 2026-09-23, 10-02): an optional name, the time with its repeat, and
+ * snooze in view; message and ring sound behind the time's "More", each
+ * with a ✕ that clears it and puts it back there.
  */
 @Composable
 internal fun AlarmTypeFields(
     state   : CreateMetricUiState,
     onUpdate: (CreateMetricUiState.() -> CreateMetricUiState) -> Unit,
 ) {
+    // NAME AND SNOOZE ARE IN VIEW (Jim, 2026-10-02: a hidden name read
+    // as "names aren't possible", and snooze is not a rarity). The message
+    // and the sound come from More, and each carries a ✕ that clears it and
+    // puts it back there — nothing More opens is out of reach afterwards.
     var revealed by remember {
         mutableStateOf(buildSet {
-            // The automatic name is not a setting; a chosen one is.
-            if (state.name.isNotBlank() &&
-                !com.eumeter.ui.time.isAutoAlarmNameFor(state.name, com.eumeter.ui.util.firstAlarmTime(state.alarmItems))
-            ) add("name")
             if (state.alarmMessage.isNotBlank()) add("message")
             if (state.alarmSound.isNotBlank()) add("sound")
-            if (state.alarmSnooze.trim() != "10") add("snooze")
         })
     }
-    val more = listOf("name" to "Name", "message" to "Message on ring", "sound" to "Ring sound", "snooze" to "Snooze")
+    val more = listOf("message" to "Message on ring", "sound" to "Ring sound")
         .filter { it.first !in revealed }
         .map { (key, label) -> label to { revealed = revealed + key } }
+    // The automatic name is not a name the person gave: the field shows it empty.
+    val autoNamed = state.name.isBlank() ||
+        com.eumeter.ui.time.isAutoAlarmNameFor(state.name, com.eumeter.ui.util.firstAlarmTime(state.alarmItems))
     Spacer(Modifier.height(4.dp))
+    OutlinedTextField(
+        value         = if (autoNamed) "" else state.name,
+        onValueChange = { v -> onUpdate { copy(name = v) } },
+        label         = { Text("Name (optional)") },
+        placeholder   = { Text("The time names it otherwise") },
+        singleLine    = true,
+        modifier      = Modifier.fillMaxWidth(),
+    )
+    Spacer(Modifier.height(8.dp))
     com.eumeter.ui.time.AlarmTimesFields(
         items  = state.alarmItems,
         update = { items -> onUpdate { copy(alarmItems = items) } },
         extras = more,
     )
 
-    if ("name" in revealed) {
-        Spacer(Modifier.height(8.dp))
-        OutlinedTextField(
-            value         = state.name,
-            onValueChange = { v -> onUpdate { copy(name = v) } },
-            label         = { Text("Name (optional)") },
-            singleLine    = true,
-            modifier      = Modifier.fillMaxWidth(),
-        )
-    }
     if ("message" in revealed) {
         Spacer(Modifier.height(8.dp))
-        OutlinedTextField(
-            value         = state.alarmMessage,
-            onValueChange = { v -> onUpdate { copy(alarmMessage = v) } },
-            label         = { Text("Message on ring") },
-            singleLine    = true,
-            modifier      = Modifier.fillMaxWidth(),
-        )
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            OutlinedTextField(
+                value         = state.alarmMessage,
+                onValueChange = { v -> onUpdate { copy(alarmMessage = v) } },
+                label         = { Text("Message on ring") },
+                singleLine    = true,
+                modifier      = Modifier.weight(1f),
+            )
+            IconButton(onClick = { revealed = revealed - "message"; onUpdate { copy(alarmMessage = "") } }) {
+                Icon(Icons.Outlined.Close, contentDescription = "No message")
+            }
+        }
     }
 
     // ── Ring sound: system alarm-sound library + custom file ────────────────
@@ -1074,6 +1111,10 @@ internal fun AlarmTypeFields(
                 )
             }
         }
+        // Back to the default (random), and the sound back into More.
+        IconButton(onClick = { revealed = revealed - "sound"; onUpdate { copy(alarmSound = "") } }) {
+            Icon(Icons.Outlined.Close, contentDescription = "Back to the default sound")
+        }
     }
     }
 
@@ -1082,7 +1123,7 @@ internal fun AlarmTypeFields(
     // default 10 to type your own switched snooze off and hid the field
     // (Jim: "buggy"). The switch is its own state now; the field can be
     // emptied and retyped, and only what is there at save counts.
-    if ("snooze" in revealed) {
+    run {
         var snoozeOn by remember { mutableStateOf(state.alarmSnooze.isNotBlank()) }
         Spacer(Modifier.height(4.dp))
         Row(

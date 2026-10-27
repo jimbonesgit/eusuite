@@ -87,7 +87,26 @@ internal object Eu {
     val WarmError = Color(0xFFCF4A35)
 }
 
-enum class TrayKind { IDLE, SYNCING, ERROR }
+/** IDLE, SYNCING, ERROR — and OFFLINE: no connection, so nothing is tried.
+ *  Offline is not an error (nothing is wrong with the record or the
+ *  account) and it is not syncing (the plane must not move: "looks like
+ *  it's still trying to sync even when no connection", Jim, 2026-10-09).
+ *  The icon rests; the line says the tray is waiting for a connection. */
+enum class TrayKind { IDLE, SYNCING, ERROR, OFFLINE }
+
+/** The words every offline failure carries, so one test tells them apart
+ *  from a real error wherever they surface (DriveRest's fail-fast cause,
+ *  syncAll's first error, the tray). */
+const val OFFLINE_MARK = "No internet connection"
+const val OFFLINE_NOTE = "Offline — waiting for a connection"
+
+/** One cheap question, asked the same way everywhere: can this machine
+ *  reach Google's API host right now? A bare TCP connect, 3 s at most; an
+ *  unplugged cable answers in microseconds. */
+fun internetReachable(): Boolean = runCatching {
+    java.net.Socket().use { it.connect(java.net.InetSocketAddress("www.googleapis.com", 443), 3_000) }
+    true
+}.getOrDefault(false)
 
 /** A bring-into-view spec that never scrolls — see the window root. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
@@ -95,8 +114,9 @@ internal val NoAutoScroll = object : androidx.compose.foundation.gestures.BringI
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = 0f
 }
 
-/** How a run ended: the line to show, and whether the plane rests as an X. */
-class Outcome(val note: String, val failed: Boolean = false)
+/** How a run ended: the line to show, whether the plane rests as an X —
+ *  or, when the only thing wrong was the connection, as offline. */
+class Outcome(val note: String, val failed: Boolean = false, val offline: Boolean = false)
 
 /** The tray menu's unclickable first line: what sync is doing, right now.
  *  Menus truncate long lines themselves, but an error note can be a
@@ -106,6 +126,7 @@ fun trayStatusText(kind: TrayKind, status: String): String = when (kind) {
     // The live line while carrying — the same words the window shows.
     TrayKind.SYNCING -> status.ifBlank { "Syncing…" }
     TrayKind.ERROR -> ("Error — " + status.ifBlank { "sync failed" }).take(90)
+    TrayKind.OFFLINE -> status.ifBlank { OFFLINE_NOTE }.take(90)
     TrayKind.IDLE -> status.ifBlank { "Idle" }.take(90)
 }
 
@@ -141,7 +162,11 @@ class SyncManager {
         if (activeRuns.decrementAndGet() > 0) return // another run still owns the tray
         activeRuns.set(0)
         status.value = outcome.note
-        kind.value = if (outcome.failed) TrayKind.ERROR else TrayKind.IDLE
+        kind.value = when {
+            outcome.offline -> TrayKind.OFFLINE
+            outcome.failed -> TrayKind.ERROR
+            else -> TrayKind.IDLE
+        }
     }
 
     /** Run [block] as one carry: plane + label up, outcome down. The work
@@ -160,12 +185,30 @@ class SyncManager {
         // that had all finished (Jim, 2026-09-22). Now nothing between
         // begin and end can be skipped.
         withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
+            // NO CONNECTION = NO RUN. Every carry used to start the plane
+            // and then spend up to a minute and a half failing four times
+            // per request, land as an error, and be started again by the
+            // next heartbeat or follow-up — so an unplugged laptop showed
+            // a sync forever in progress. Asked first, offline costs
+            // nothing: the icon rests, the line says so, and the probe
+            // loop asks for one quick sync the moment the connection is
+            // back. A run already in flight keeps the tray.
+            if (!internetReachable()) {
+                if (activeRuns.get() == 0) {
+                    error.value = null
+                    status.value = OFFLINE_NOTE
+                    kind.value = TrayKind.OFFLINE
+                }
+                return@withContext OFFLINE_NOTE
+            }
             begin(label)
             val outcome = try {
                 block()
             } catch (t: Throwable) {
-                error.value = t.message
-                Outcome("sync failed: ${t.message}", failed = true)
+                val offline = t.message?.contains(OFFLINE_MARK) == true
+                error.value = if (offline) null else t.message
+                if (offline) Outcome(OFFLINE_NOTE, failed = true, offline = true)
+                else Outcome("sync failed: ${t.message}", failed = true)
             }
             end(outcome)
             outcome.note
@@ -187,6 +230,10 @@ class SyncManager {
         return DriveRest(
             tokenProvider = { DriveAuth.accessToken(id, secret, refresh) },
             invalidateToken = { DriveAuth.invalidate() },
+            // FAIL FAST OFFLINE, as the phone does (Net.problem): a
+            // transport failure with no connection behind it is not
+            // transient, so it is not retried four times with backoff.
+            networkProblem = { if (internetReachable()) null else OFFLINE_MARK },
         )
     }
 
@@ -616,6 +663,11 @@ class SyncManager {
         val failed = !stopped && ok != list.size
         carryDepth.decrementAndGet()
         if (stopped) return Outcome("stopped by you \u2014 the next run carries on")
+        // THE CONNECTION WENT mid-run: offline, not an error.
+        if (failed && firstError?.contains(OFFLINE_MARK) == true) {
+            error.value = null
+            return Outcome(OFFLINE_NOTE, failed = true, offline = true)
+        }
         error.value = firstError
         val parts = mutableListOf<String>()
         if (hasRecord) parts += if (recordOk) "record carried" else "record FAILED"
@@ -1489,13 +1541,12 @@ private fun runApp(args: Array<String>) = application {
             lastWall = now
             if (DeskPrefs.paused) continue
             if (slept) { askSync(quick = true); continue }
-            if (manager.kind.value != TrayKind.ERROR) { sawOffline = false; continue }
-            val reachable = withContext(Dispatchers.IO) {
-                runCatching {
-                    java.net.Socket().use { it.connect(java.net.InetSocketAddress("www.googleapis.com", 443), 3_000) }
-                    true
-                }.getOrDefault(false)
-            }
+            val kindNow = manager.kind.value
+            if (kindNow != TrayKind.ERROR && kindNow != TrayKind.OFFLINE) { sawOffline = false; continue }
+            // An OFFLINE tray already knows it was offline — the next
+            // probe that connects is the reconnect.
+            if (kindNow == TrayKind.OFFLINE) sawOffline = true
+            val reachable = withContext(Dispatchers.IO) { internetReachable() }
             if (!reachable) sawOffline = true
             else if (sawOffline) { sawOffline = false; askSync(quick = true) }
         }

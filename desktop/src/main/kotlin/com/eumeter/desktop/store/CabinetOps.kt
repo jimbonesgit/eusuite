@@ -296,7 +296,7 @@ object CabinetOps {
             store.rows(T.METRICS)
                 .filter { m ->
                     m.isLive && !m.optBoolean("isArchived") &&
-                        m.optString("inputType") != "SPACER" && m.optString("inputType") != "ROOM" &&
+                        m.optString("inputType") != "SPACER" && m.optString("inputType") != "WIDGET" && m.optString("inputType") != "ROOM" &&
                         (drawerUidOf(m)?.let { it in uids } ?: true)
                 }
                 .forEach { m -> add(metricSearchEntry(store, m, drawers)) }
@@ -540,6 +540,13 @@ object CabinetOps {
         // Unsorted is one node whether or not its row exists yet.
         fun keyOf(uid: String) = if (uid == unsortedUid) com.eumeter.ui.cabinet.FilingKeys.UNSORTED
                                  else com.eumeter.ui.cabinet.FilingKeys.drawer(uid)
+        // The notes filed in each drawer, by name — shown under an opened
+        // row for reference. The phone's, row for row.
+        val notesIn: Map<String, List<String>> = store.rows(T.METRICS)
+            .filter { it.isLive && it.optString("inputType") in setOf("NOTE", "TODO") }
+            .mapNotNull { m -> drawerUidOf(m)?.let { it to m.optString("name") } }
+            .groupBy({ it.first }, { it.second })
+            .mapValues { (_, names) -> names.sortedBy { it.lowercase() } }
         val all = mutableListOf<com.eumeter.ui.cabinet.WindowDestination>()
         all += com.eumeter.ui.cabinet.WindowDestination(
             com.eumeter.ui.cabinet.FilingKeys.HOME, if (store.roomMode) "This room's home" else "Home",
@@ -549,6 +556,7 @@ object CabinetOps {
         all += com.eumeter.ui.cabinet.WindowDestination(
             com.eumeter.ui.cabinet.FilingKeys.UNSORTED, SyncStamp.UNSORTED_CABINET_NAME, "loose notes, to sort later",
             current = current == unsortedUid,
+            contents = notesIn[unsortedUid].orEmpty(),
         )
         drawers
             .filter { it.optString("uid") != unsortedUid }
@@ -564,6 +572,7 @@ object CabinetOps {
                     "cabinet",
                     parentKey = d.strOrNull("parentUid")?.let { keyOf(it) },
                     current = d.optString("uid") == current,
+                    contents = notesIn[d.optString("uid")].orEmpty(),
                 )
             }
         // Recents first, in recency order, as a small group above the tree;

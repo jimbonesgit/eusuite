@@ -86,6 +86,23 @@ directly, in any zone.
 **Ordering is never a wall-clock question.** Which entry is newest is always
 decided by instant; only period membership uses the recorded clock.
 
+**Crossing by any means (2026-10-25).** Time passing, the clock set forward,
+or the ZONE changing — whichever carries the clock past the anchor, the
+period turns over and the day is new, separate from what came before. The
+wall-clock rule already says so for membership. The one gap was the reset
+row's *instant*: "today's 04:00" recomputed in a zone the phone had just
+jumped into can be an instant BEFORE the entry it closes (logged 02:00 at
+home, clock set four hours ahead: the new zone's 04:00 is 00:00 at home).
+Anything ordering by instant — "newest entry", a non-accumulating tap's
+base — then read yesterday's entry as today's, and one tap showed as two.
+`resetInstantFor` (ui-core PeriodUtils) puts the row just after the entry
+when the anchor instant does not already follow it; its identity is
+unchanged (the uid labels the boundary's local date). Both reset engines use
+it. A non-accumulating tap now builds only on an entry *inside the current
+period* (HomeViewModel.latestEntryInPeriod), never on the newest row
+overall. The data view's "by period" grouping judges by the entry's recorded
+clock too (MetricData), so it agrees with the engine.
+
 **Reset rows.** Automatic boundary rows (derived uid, `SyncStamp.resetUid`)
 are written when the newest user entry's *wall clock* is before the current
 anchor. The display trusts a hand-written reset (a note "submit") absolutely;

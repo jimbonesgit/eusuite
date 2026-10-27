@@ -30,7 +30,11 @@ data class SearchEntry(
     val place: String = "",
     /** The note's latest edit, for ordering text hits. */
     val modifiedAt: Long? = null,
-)
+) {
+    /** Lower-cased once per entry, not once per keystroke (see rememberCabinetSearch). */
+    val nameLower: String by lazy(LazyThreadSafetyMode.PUBLICATION) { name.lowercase() }
+    val textLower: String? by lazy(LazyThreadSafetyMode.PUBLICATION) { text?.lowercase() }
+}
 
 data class SearchHit(
     val entry: SearchEntry,
@@ -67,7 +71,7 @@ object CabinetSearch {
         val byName = ArrayList<Pair<Int, SearchEntry>>()
         val inText = ArrayList<SearchHit>()
         for (e in entries) {
-            val name = e.name.lowercase()
+            val name = e.nameLower
             if (terms.all { name.contains(it) }) {
                 val band = when {
                     name == q -> 0
@@ -78,7 +82,7 @@ object CabinetSearch {
                 continue
             }
             val text = e.text ?: continue
-            val lower = text.lowercase()
+            val lower = e.textLower ?: continue
             if (terms.all { lower.contains(it) }) {
                 inText += SearchHit(e, snippet(text, lower, terms))
             }

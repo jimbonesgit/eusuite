@@ -175,6 +175,8 @@ fun LayoutGridScreen(
     /** HOME AS A CABINET (§17.6): the strip's magnifier searches the whole record. */
     openSearch: Boolean = false,
     onSearchHandled: () -> Unit = {},
+    /** Bumped by the Home button: fold the search away, show the grid. */
+    homeResetTick: Int = 0,
     /** What was just recorded, so the grid can acknowledge it and offer
      *  the way back out. Null = nothing to show. */
     recent: com.eumeter.desktop.store.RecentActions? = null,
@@ -219,6 +221,15 @@ fun LayoutGridScreen(
     var roomDrop by remember { mutableStateOf<RoomDropAsk?>(null) }
     /** A shared room's door about to be removed: (panelId, roomName). */
     var doorRemoveAsk by remember { mutableStateOf<Pair<Long, String>?>(null) }
+    // THE ASK before a removal that would ARCHIVE something — the phone's
+    // HomeViewModel.ArchiveAsk, here: (store, panel, the metric uids that
+    // would then live nowhere on this grid). A pure window/door goes at once.
+    var removeArchiveAsk by remember { mutableStateOf<Triple<DesktopStore, Long, List<String>>?>(null) }
+    fun removePanelAsking(s: DesktopStore, pid: Long) {
+        val orphans = com.eumeter.desktop.store.PanelOps.orphansIfRemoved(s, pid)
+        if (orphans.isEmpty()) com.eumeter.desktop.store.PanelOps.removePanel(s, pid)
+        else removeArchiveAsk = Triple(s, pid, orphans)
+    }
     /** Compound quick-access overlay — the phone's tap-a-compound view.
      *  A stack, because a child compound opens one level deeper. Saveable,
      *  so it survives a workspace switch: open a folder, check another tab,
@@ -500,6 +511,7 @@ fun LayoutGridScreen(
     var newDrawer by remember { mutableStateOf(false) }
     /** "New drawer": the name prompt for an empty compound panel (DrawerPanel). */
     var newCompound by remember { mutableStateOf(false) }
+    var newWidget by remember { mutableStateOf(false) }
     // "Import a folder of notes here" — the in-cabinet import; its result
     // shows as one line under the breadcrumb until clicked away.
     var importNote by remember { mutableStateOf<String?>(null) }
@@ -629,6 +641,8 @@ fun LayoutGridScreen(
                     )
                     moveItem = item
                 })
+                // Delete = archive, asked first (the phone's rule).
+                add(RowAction("Delete", destructive = true) { deleteItem = item })
             }
             DrawerListItem.Kind.FILE -> add(RowAction("Delete", destructive = true) { deleteItem = item })
             // A metric row (§17): housed things move like notes do.
@@ -650,6 +664,10 @@ fun LayoutGridScreen(
     // The strip's + and gear act on THIS screen. Raised there, handled here.
     androidx.compose.runtime.LaunchedEffect(openSearch) {
         if (openSearch) { cabinetSearch = true; onSearchHandled() }
+    }
+    // The Home button: the grid, not the search you came through.
+    androidx.compose.runtime.LaunchedEffect(homeResetTick) {
+        if (homeResetTick > 0) { cabinetSearch = false; cabinetQuery = "" }
     }
     androidx.compose.runtime.LaunchedEffect(openNewMetric) {
         if (openNewMetric) { addPickMetric = false; addSuperRoom = false; addHouseHere = false; addChooser = true; onNewMetricHandled() }
@@ -795,7 +813,14 @@ fun LayoutGridScreen(
     // MIDDLE-CLICK ON A NOTE OR DOOR = open aside, in a new workspace tab.
     // Injected here rather than threaded through PanelCard's variants: the
     // panels are shared with the phone, which has no middle button.
+    // WIDGETS: phone-only ones ghosted here until linked (DesktopWidgets.kt).
+    val widgetHost = remember(contentStore) { DesktopWidgetHost(contentStore) }
+    DesktopWidgetDialogs(widgetHost)
+    val widgetRev by store.revision.collectAsState()
+    val widgetDefaults = remember(widgetRev) { com.eumeter.desktop.store.RecordSettings.widgetDefaults(store) }
     androidx.compose.runtime.CompositionLocalProvider(
+        com.eumeter.ui.widget.LocalWidgetHost provides widgetHost,
+        com.eumeter.ui.widget.LocalWidgetDefaults provides widgetDefaults,
         com.eumeter.ui.cabinet.LocalAltOpen provides { target ->
             when (target) {
                 is com.eumeter.ui.cabinet.AltOpenTarget.Note ->
@@ -957,20 +982,31 @@ fun LayoutGridScreen(
         }
         deleteItem?.let { item ->
             val isFile = item.kind == DrawerListItem.Kind.FILE
-            val inside = if (isFile) 0
+            val isNote = item.kind == DrawerListItem.Kind.NOTE
+            val inside = if (isFile || isNote) 0
             else com.eumeter.desktop.store.CabinetOps.drawerContents(contentStore, item.key.removePrefix("drawer:"))
             AlertDialog(
                 onDismissRequest = { deleteItem = null },
                 title = { Text("Delete \u201C${item.name}\u201D?") },
                 text = {
                     Text(
-                        if (isFile) "The file moves to the cabinet's .trash folder in the record."
-                        else "Everything inside \u2014 $inside thing${if (inside == 1) "" else "s"} (notes, metrics, cabinets) \u2014 is archived (history kept); the cabinet and its doors are removed.",
+                        when {
+                            isFile -> "The file moves to the cabinet's .trash folder in the record."
+                            isNote -> "It goes to the archive: every word and every version is kept, and Manage \u203A Archived brings it back to where it was."
+                            else -> "Everything inside \u2014 $inside thing${if (inside == 1) "" else "s"} (notes, metrics, cabinets) \u2014 is archived (history kept); the cabinet and its doors are removed."
+                        },
                     )
                 },
                 confirmButton = {
                     TextButton(onClick = {
-                        if (isFile) {
+                        if (isNote) {
+                            noteUidOf(item)?.let { uid ->
+                                contentStore.rows(com.eumeter.desktop.model.T.METRICS).firstOrNull { it.optString("uid") == uid }?.let { m ->
+                                    com.eumeter.desktop.store.Ops.removePanelsOf(contentStore, uid)
+                                    com.eumeter.desktop.store.Ops.setMetricArchived(contentStore, m, true)
+                                }
+                            }
+                        } else if (isFile) {
                             val f = fileOf(item)
                             val ok = f != null && drawerUid != null &&
                                 com.eumeter.desktop.store.CabinetFiles.trash(contentStore, drawerUid, f.file)
@@ -1278,6 +1314,10 @@ fun LayoutGridScreen(
                                 keepOpen = true,
                             ) { addHouseHere = false; addPickMetric = true }
                             addOption(
+                                "New widget",
+                                "Flashlight, a program, a website, an app drawer — or a phone app, faded here until linked",
+                            ) { newWidget = true }
+                            addOption(
                                 "New spacer",
                                 "A blank panel for visual spacing — holds no data",
                             ) { openCreate(com.eumeter.ui.model.PanelInputType.SPACER) }
@@ -1369,7 +1409,7 @@ fun LayoutGridScreen(
                             val candidates = source.rows(com.eumeter.desktop.model.T.METRICS)
                                 .filter {
                                     it.isLive && !it.optBoolean("isArchived") &&
-                                        it.optString("inputType") != "SPACER" &&
+                                        it.optString("inputType") != "SPACER" && it.optString("inputType") != "WIDGET" &&
                                         it.optString("inputType") != "ROOM"
                                 }
                             val srcDrawers = com.eumeter.desktop.store.CabinetOps.drawersLive(source)
@@ -1503,7 +1543,7 @@ fun LayoutGridScreen(
                     },
                     onRename = { com.eumeter.desktop.store.CabinetOps.renameDrawer(contentStore, doorDrawerUid, it); settingsPanelId = null },
                     onDelete = { com.eumeter.desktop.store.CabinetOps.deleteDrawer(contentStore, doorDrawerUid); settingsPanelId = null },
-                    onRemoveDoor = { com.eumeter.desktop.store.PanelOps.removePanel(contentStore, settingsId); settingsPanelId = null },
+                    onRemoveDoor = { removePanelAsking(contentStore, settingsId); settingsPanelId = null },
                     onDismiss = { settingsPanelId = null },
                 )
                 doorRoomId != null -> {
@@ -1548,11 +1588,24 @@ fun LayoutGridScreen(
                     onDisplayConfigChange = { cfg ->
                         com.eumeter.desktop.store.PanelOps.setDisplayConfig(contentStore, targetPwm.panel.id, cfg)
                     },
-                    onDelete = { com.eumeter.desktop.store.PanelOps.removePanel(contentStore, targetPwm.panel.id) },
+                    onDelete = { removePanelAsking(contentStore, targetPwm.panel.id) },
                     onDuplicate = { com.eumeter.desktop.store.PanelOps.duplicatePanel(contentStore, targetPwm.panel.id) },
                 )
             }
         }
+        if (newWidget) DesktopNewWidgetDialog(
+            onCreate = { name, spec ->
+                // A WIDGET metric (no data) and its 1×1 panel on this surface.
+                val m = com.eumeter.desktop.store.Ops.createMetric(contentStore, name.ifBlank { spec.kind.title }, "WIDGET")
+                contentStore.editRow(com.eumeter.desktop.model.T.METRICS, m.optString("uid")) { put("config", spec.toConfig()) }
+                val row = contentStore.rows(com.eumeter.desktop.model.T.METRICS).firstOrNull { it.optString("uid") == m.optString("uid") }
+                com.eumeter.desktop.store.PanelOps.addPanelForMetric(
+                    contentStore, m.optString("uid"), row?.optLong("id"), colSpan = 1, rowSpan = 1, drawerUid = drawerUid,
+                )
+                newWidget = false
+            },
+            onDismiss = { newWidget = false },
+        )
         if (newCompound) {
             var name by remember { mutableStateOf("") }
             androidx.compose.material3.AlertDialog(
@@ -1810,7 +1863,7 @@ fun LayoutGridScreen(
                                     }
                                 }
                             }
-                            com.eumeter.desktop.store.PanelOps.removePanel(contentStore, pid)
+                            removePanelAsking(contentStore, pid)
                         },
                         onDetachChild = { childId ->
                             com.eumeter.desktop.store.PanelOps.detachChild(contentStore, childId)
@@ -1953,6 +2006,7 @@ fun LayoutGridScreen(
                             content = {
                                 HomePanel(
                                     store = contentStore,
+                                    onRemovePanel = { removePanelAsking(contentStore, it) },
                                     pwm = pwm,
                                     doorInfo = doorInfo,
                                     onEnterDrawer = onEnterDrawer,
@@ -2108,6 +2162,7 @@ fun LayoutGridScreen(
                                     when (item) {
                                         is com.eumeter.ui.model.PanelMetric -> HomePanel(
                                             store = contentStore,
+                                            onRemovePanel = { removePanelAsking(contentStore, it) },
                                             pwm = accessTarget.copy(
                                                 metrics = listOf(item),
                                                 childPanels = emptyList(),
@@ -2141,6 +2196,7 @@ fun LayoutGridScreen(
                                         )
                                         is com.eumeter.ui.model.PanelWithContent -> HomePanel(
                                             store = contentStore,
+                                            onRemovePanel = { removePanelAsking(contentStore, it) },
                                             pwm = item,
                                             doorInfo = doorInfo,
                                             onEnterDrawer = { uid -> accessStack = emptyList(); onEnterDrawer(uid) },
@@ -2207,7 +2263,7 @@ fun LayoutGridScreen(
             confirmButton = {
                 androidx.compose.material3.TextButton(
                     onClick = {
-                        com.eumeter.desktop.store.PanelOps.removePanel(store, pid)
+                        removePanelAsking(store, pid)
                         doorRemoveAsk = null
                     },
                     modifier = Modifier.handCursor(),
@@ -2218,6 +2274,37 @@ fun LayoutGridScreen(
                     onClick = { doorRemoveAsk = null },
                     modifier = Modifier.handCursor(),
                 ) { Text("Cancel") }
+            },
+        )
+    }
+
+    removeArchiveAsk?.let { (s, pid, uids) ->
+        val rows = s.rows(com.eumeter.desktop.model.T.METRICS).filter { it.optString("uid") in uids }
+        val names = rows.map { it.optString("name").ifBlank { "untitled" } }
+        val what = names.joinToString("\u201D, \u201C", prefix = "\u201C", postfix = "\u201D")
+        val many = names.size > 1
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { removeArchiveAsk = null },
+            title = { Text(if (many) "Archive these?" else "Archive this?") },
+            text = {
+                Text(
+                    "$what ${if (many) "live" else "lives"} nowhere else on this grid: this panel is the only place. " +
+                        "Removing it moves ${if (many) "them" else "it"} to the archive \u2014 every word and every entry is kept, " +
+                        "and ${if (many) "they come" else "it comes"} back from Metrics \u203A Archived.",
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        com.eumeter.desktop.store.PanelOps.removePanel(s, pid)
+                        rows.forEach { com.eumeter.desktop.store.Ops.setMetricArchived(s, it, true) }
+                        removeArchiveAsk = null
+                    },
+                    modifier = Modifier.handCursor(),
+                ) { Text("Archive", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { removeArchiveAsk = null }, modifier = Modifier.handCursor()) { Text("Cancel") }
             },
         )
     }
@@ -2514,6 +2601,8 @@ internal fun HomePanel(
     onViewMetric: (metricUid: String) -> Unit = {},
     /** Hold (or right-click): the pick-up gesture for add-to-room. */
     onLongPress: () -> Unit = {},
+    /** Remove this panel — the host asks first when that would archive something. */
+    onRemovePanel: (panelId: Long) -> Unit = { PanelOps.removePanel(store, it) },
     /** Tap on a compound's front face: quick access to its subpanels. */
     onCompoundTap: () -> Unit = {},
     /** The home strip's recent list — every capture made through this
@@ -2707,7 +2796,7 @@ internal fun HomePanel(
         },
         // Removing a panel is a DISPLAY decision: the metric and every entry
         // it ever recorded stay exactly where they are.
-        onDelete = { PanelOps.removePanel(store, visible.panel.id) },
+        onDelete = { onRemovePanel(visible.panel.id) },
         // The phone's wiring verbatim (logIntValue): durations are whole
         // seconds in valueInt.
         onLogDuration = { metricId, secs ->

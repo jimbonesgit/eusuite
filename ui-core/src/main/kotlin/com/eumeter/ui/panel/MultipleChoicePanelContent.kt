@@ -252,12 +252,12 @@ fun MultipleChoicePanelContent(
                 modifier         = Modifier.fillMaxSize().padding(horizontal = 8.dp),
                 contentAlignment = Alignment.TopStart,
             ) {
-                Text(
+                PanelName(
                     text     = metric.label(),
                     style    = MaterialTheme.typography.bodySmall,
+                    displayConfig = displayConfig,
                     color    = contentColor.copy(alpha = 0.7f),
                     maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 10.dp),
                 )
             }

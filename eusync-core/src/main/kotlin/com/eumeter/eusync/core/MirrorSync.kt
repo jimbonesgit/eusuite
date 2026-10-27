@@ -719,8 +719,8 @@ class MirrorSync(
         fun pullJournalDir(prefix: String, entries: List<Endpoint.Entry>) {
             for (f in entries) {
                 if (f.isDir || !f.name.endsWith(".jsonl")) continue
-                // Our own journal is ours to write, never to receive.
-                if (selfWriterId != null && f.name == "$selfWriterId.jsonl") continue
+                // Our own journal (and our sealed segments) is ours to write, never to receive.
+                if (selfWriterId != null && com.eumeter.app.domain.sync.Journal.writerOf(f.name) == selfWriterId) continue
                 pullIfMoved(f, prefix + com.eumeter.app.domain.sync.Journal.DIR_NAME + "/" + f.name)
             }
         }
@@ -1000,7 +1000,12 @@ class MirrorSync(
             // that absence is how a device's whole journal — the desktop's
             // only copy of its own — vanished. Journal deletions are never
             // propagated in either direction; the file simply stays.
-            val journalNeverDeleted = isJournalPath(path)
+            // SEALED SEGMENTS (Journal.segmentName) are the exception: a
+            // writer retires one on purpose, once a carried snapshot holds
+            // its rows, and that deletion must travel; a live journal's
+            // absence still proves nothing.
+            val journalNeverDeleted = isJournalPath(path) &&
+                !com.eumeter.app.domain.sync.Journal.isSegmentName(path.substringAfterLast('/'))
             /**
              * A GENERATED PROJECTION IS NEVER PUSHED.
              *
@@ -1319,9 +1324,13 @@ class MirrorSync(
         /** This writer's journal in every journal directory that has one. */
         fun ownJournalPaths(local: LocalTree, writerId: String): List<String> {
             val file = com.eumeter.app.domain.sync.Journal.fileNameFor(writerId)
-            return journalDirs(local).mapNotNull { dir ->
-                val kids = local.listDir(dir) ?: return@mapNotNull null
-                if (kids.any { (n, d) -> !d && n == file }) "$dir/$file" else null
+            return journalDirs(local).flatMap { dir ->
+                val kids = local.listDir(dir) ?: return@flatMap emptyList()
+                // The live file, and every sealed segment of ours beside it
+                // (a seal made by a quick push must leave with that push).
+                kids.filter { (n, d) ->
+                    !d && (n == file || com.eumeter.app.domain.sync.Journal.segmentStamp(n, writerId) != null)
+                }.map { (n, _) -> "$dir/$n" }
             }
         }
 

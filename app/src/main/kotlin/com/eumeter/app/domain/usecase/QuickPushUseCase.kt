@@ -323,7 +323,7 @@ class QuickPushUseCase @Inject constructor(
 
         val appended = StringBuilder()
         rows.forEach { (table, row) -> appended.append(Journal.line(table, row)).append('\n') }
-        val content = (mirrorText.ifBlank { Journal.headerLine(writerId) + "\n" })
+        var content = (mirrorText.ifBlank { Journal.headerLine(writerId) + "\n" })
             .trimEnd('\n') + "\n" + appended
 
         val root = runCatching { DocumentFile.fromTreeUri(context, folderUri) }.getOrNull() ?: return@withLock false
@@ -331,6 +331,10 @@ class QuickPushUseCase @Inject constructor(
             .firstOrNull { it.isDirectory && it.name == Journal.DIR_NAME }
             ?: root.createDirectory(Journal.DIR_NAME)
             ?: return@withLock false
+        // OVER BUDGET: sealed into a segment beside the live file, so the
+        // file every tap re-uploads stays small (Journal.seal). The segment
+        // leaves with this same push (MirrorSync.ownJournalPaths).
+        content = backupUseCase.sealMainIfOverBudget(context.contentResolver, journalDir, writerId, content, mirror)
         val name = Journal.fileNameFor(writerId)
         val target = journalDir.listFiles().firstOrNull { !it.isDirectory && it.name == name }
             ?: journalDir.createFile("application/json", name)

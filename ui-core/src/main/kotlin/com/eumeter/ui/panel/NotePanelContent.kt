@@ -52,6 +52,7 @@ import org.json.JSONObject
 fun NotePanelContent(
     metric: PanelMetric,
     latestEntry: PanelEntry?,
+    displayConfig: String = "{}",
     goalSaturation: Float? = null,
     onOpenNote: () -> Unit,
     onLongPress: () -> Unit,
@@ -186,12 +187,12 @@ fun NotePanelContent(
                     .padding(horizontal = 10.dp, vertical = 8.dp),
             ) {
                 // Metric name at top
-                Text(
+                PanelName(
                     text     = metric.label(),
                     style    = MaterialTheme.typography.labelMedium,
+                    displayConfig = displayConfig,
                     color    = contentColor.copy(alpha = 0.75f),
                     maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
                 )
 
                 if (previewLines.isNotEmpty()) {

@@ -7,6 +7,7 @@ import com.eumeter.app.domain.periodAnchorMs
 import com.eumeter.app.domain.repository.MetricRepository
 import com.eumeter.app.domain.sync.SyncStamp
 import com.eumeter.ui.time.isAutomaticResetUid
+import com.eumeter.ui.time.resetInstantFor
 import com.eumeter.ui.time.wallClockMs
 import com.eumeter.ui.time.wallClockPeriodOf
 import kotlinx.coroutines.flow.first
@@ -380,7 +381,11 @@ class ResetMetricsUseCase @Inject constructor(
         // after a morning of logging decide the morning was yesterday, write
         // a boundary after it, and show every switch off.
         val lastClock = wallClockMs(lastUserEntry.timestamp, lastUserEntry.tzOffsetMin)
-        return if (lastClock < latestAnchor) latestAnchor else null
+        // The row's INSTANT must follow the entry it closes. A zone change
+        // that crossed the anchor can put "today's 04:00" (in the new zone)
+        // before the entry; the boundary then lands just after the entry
+        // instead — see resetInstantFor.
+        return if (lastClock < latestAnchor) resetInstantFor(latestAnchor, lastUserEntry.timestamp) else null
     }
 
     private fun safeCfg(config: String?): JSONObject =

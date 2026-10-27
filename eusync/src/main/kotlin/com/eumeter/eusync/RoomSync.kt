@@ -35,6 +35,14 @@ class RoomSync(
         @Volatile var currentOp: String = ""
             private set
 
+        /** WHERE THE LAST RUN STOOD when it ended — the last live line,
+         *  kept after [currentOp] is cleared, so a run that was stopped
+         *  (by a person, by the OS, by a newer request) can say in its
+         *  history note where it got to. "I want to know where it was"
+         *  (Jim, 2026-10-09). */
+        @Volatile var lastOp: String = ""
+            private set
+
         /** How often every room is walked in full regardless of the cheap
          *  check — the foolproof backstop behind the fast path. */
         const val FULL_WALK_EVERY_MS = 24 * 60 * 60_000L
@@ -131,6 +139,7 @@ class RoomSync(
             // each step says which surface it is on.
             val subject = if (room.kind == "main") "Your record" else "Room \u201C${room.name}\u201D"
             currentOp = "$subject \u2014 starting"
+            lastOp = currentOp
             // Deliberately NOT reporting "started" here: most runs now end
             // instantly on the fast path, and announcing a carry that never
             // happens makes eumeter flash "carrying…" on every trigger. The
@@ -148,6 +157,7 @@ class RoomSync(
                 // room being part of the record (Jim).
                 val (lineSubject, op) = com.eumeter.eusync.core.ChangeSummary.subjectAndWords(subject, rawOp)
                 currentOp = "$lineSubject \u2014 $op"
+                lastOp = currentOp
                 onProgress(op)
                 // Keep eumeter's line current during a long carry, without
                 // a broadcast per file.
@@ -198,7 +208,10 @@ class RoomSync(
                 digest = digest,
             )
             if (room.kind == "main") {
-                reportToEumeter(true, result.note(), pulled = result.pulled)
+                reportToEumeter(
+                    context, true, result.note(), pulled = result.pulled,
+                    pushed = result.pushedPaths, startedAt = runningSince,
+                )
             } else if (result.pulled > 0) {
                 // A ROOM pulled something new. The status line belongs to
                 // the main record, so this is an INGEST NUDGE only — same
@@ -754,12 +767,19 @@ internal fun reportToEumeter(
     /** True when NO run happened and none failed — eusync is standing by
      *  for the network. eumeter shows it as a wait, not as a failure. */
     waiting: Boolean = false,
+    /** Files this run PUSHED, and when the run began. eumeter's journal
+     *  roll waits for a data.json it wrote to appear here (its roll gate,
+     *  2026-10-27): "the journal went" never meant the snapshot had. */
+    pushed: List<String> = emptyList(),
+    startedAt: Long = 0L,
 ) {
     runCatching {
         context.sendBroadcast(
             Intent("com.eumeter.app.action.EUSYNC_STATUS")
                 .setPackage("com.eumeter.app")
                 .putExtra("pulled", pulled)
+                .putExtra("pushed", pushed.joinToString("\n"))
+                .putExtra("started_at", startedAt)
                 .putExtra("ingest_only", ingestOnly)
                 .putExtra("waiting", waiting)
                 // REACH IT EVEN WHEN IT IS CLOSED. The whole point of these

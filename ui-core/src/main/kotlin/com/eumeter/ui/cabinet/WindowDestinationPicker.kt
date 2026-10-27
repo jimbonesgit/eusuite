@@ -57,6 +57,10 @@ data class WindowDestination(
      * row stays where it belongs, so the tree never has holes.
      */
     val recent: Boolean = false,
+    /** FILE-IN: the names of the notes already filed here, shown greyed
+     *  under the row when it is opened — for reference while choosing
+     *  (Jim, 2026-10-22). Empty for the window picker. */
+    val contents: List<String> = emptyList(),
 )
 
 /** "Work › Invoices" — the labels down the chain to [key]; null if [key] is not here. */
@@ -106,7 +110,15 @@ fun WindowDestinationDialog(
      */
     newDrawerHint: String? = null,
     onPickNewDrawer: ((parent: WindowDestination, name: String) -> Unit)? = null,
+    /**
+     * FILE-IN, AN UNTITLED NOTE: a name field at the top, so filing it is
+     * also the moment to name it (Jim, 2026-10-22). [onRename] runs with
+     * the typed name just before the pick; left blank, the note keeps
+     * naming itself from its text as before. Null hides the field.
+     */
+    onRename: ((String) -> Unit)? = null,
 ) {
+    val renameState = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
     val newNameState = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
     val newName = newNameState.value
     val making = newDrawerHint != null && onPickNewDrawer != null && newName.isNotBlank()
@@ -120,6 +132,16 @@ fun WindowDestinationDialog(
                     .heightIn(max = 420.dp)
                     .verticalScroll(rememberScrollState()),
             ) {
+                if (onRename != null) {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = renameState.value,
+                        onValueChange = { v -> renameState.value = v },
+                        singleLine = true,
+                        label = { Text("Name") },
+                        placeholder = { Text("untitled — named from its text") },
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                    )
+                }
                 Text(
                     blurb,
                     style = MaterialTheme.typography.labelSmall,
@@ -160,6 +182,7 @@ fun WindowDestinationDialog(
                     )
                 }
                 fun choose(d: WindowDestination) {
+                    renameState.value.trim().takeIf { it.isNotEmpty() }?.let { onRename?.invoke(it) }
                     if (making) onPickNewDrawer!!(d, newName.trim()) else onPick(d)
                 }
 
@@ -215,11 +238,24 @@ fun WindowDestinationDialog(
                     val kids = children[d.key].orEmpty()
                     val open = d.key in expanded
                     DestinationRow(
-                        d, depth, kids.size, open,
+                        d, depth, kids.size + d.contents.size, open,
                         subtitle = if (d.current) listOf("here now", d.detail).filter { it.isNotBlank() }.joinToString(" · ")
                                    else d.detail,
                     )
-                    if (open) kids.forEach { Node(it, depth + 1) }
+                    if (open) {
+                        kids.forEach { Node(it, depth + 1) }
+                        // What is already filed here: names only, quiet,
+                        // not choosable — a glance, not a second list.
+                        d.contents.forEach { name ->
+                            Text(
+                                name,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(start = ((depth + 1) * 16 + 24).dp, top = 2.dp, bottom = 2.dp),
+                            )
+                        }
+                    }
                 }
 
                 if (recents.isNotEmpty()) {

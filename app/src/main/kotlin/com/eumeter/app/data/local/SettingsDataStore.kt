@@ -83,6 +83,19 @@ class SettingsDataStore @Inject constructor(
         context.dataStore.edit { it[isDarkThemeKey] = dark }
     }
 
+    // ── Home background image (James, 2026-10-25) ─────────────────────────
+    // The path of a picture copied into this app's files, drawn behind the
+    // home grid. DEVICE-LOCAL on purpose: the file lives on this device, and
+    // a picture is not a record fact — nothing of it goes to the record.
+    private val homeBackgroundPathKey = stringPreferencesKey("home_background_path")
+
+    val homeBackgroundPath: Flow<String?> = context.dataStore.data
+        .map { prefs -> prefs[homeBackgroundPathKey]?.takeIf { it.isNotBlank() } }
+
+    suspend fun setHomeBackgroundPath(path: String?) {
+        context.dataStore.edit { if (path == null) it.remove(homeBackgroundPathKey) else it[homeBackgroundPathKey] = path }
+    }
+
     // ── Favourite colours ─────────────────────────────────────────────────
     // Stored as a comma-separated list of hex strings ("#RRGGBB,#RRGGBB,...").
     // Order is preserved (most-recently-saved last).
@@ -233,23 +246,63 @@ class SettingsDataStore @Inject constructor(
         }
     }
 
+    // ── Phone use (opt-in; THIS DEVICE's switch, never synced) ────────────
+    private val phoneUseEnabledKey = booleanPreferencesKey("phone_use_enabled")
+    private val phoneUseLastRunKey = longPreferencesKey("phone_use_last_run")
+    private val phoneUseWatermarkKey = longPreferencesKey("phone_use_watermark")
+    val phoneUseEnabled: Flow<Boolean> = context.dataStore.data.map { it[phoneUseEnabledKey] ?: false }
+    val phoneUseLastRun: Flow<Long> = context.dataStore.data.map { it[phoneUseLastRunKey] ?: 0L }
+    /** Where the last import stopped reading Android's log. */
+    val phoneUseWatermark: Flow<Long> = context.dataStore.data.map { it[phoneUseWatermarkKey] ?: 0L }
+    suspend fun setPhoneUseEnabled(on: Boolean) {
+        context.dataStore.edit { it[phoneUseEnabledKey] = on; it[phoneUseLastRunKey] = 0L }
+    }
+    suspend fun setPhoneUseLastRun(at: Long) { context.dataStore.edit { it[phoneUseLastRunKey] = at } }
+    suspend fun setPhoneUseWatermark(at: Long) { context.dataStore.edit { it[phoneUseWatermarkKey] = at } }
+    private val phoneUseSealedKey = stringPreferencesKey("phone_use_sealed_through")
+    /** The last day written out as a sealed file ("yyyy-MM-dd"; "" = none yet). */
+    val phoneUseSealedThrough: Flow<String> = context.dataStore.data.map { it[phoneUseSealedKey] ?: "" }
+    suspend fun setPhoneUseSealedThrough(date: String) { context.dataStore.edit { it[phoneUseSealedKey] = date } }
+
+    // ── Widget defaults (record-wide, synced like the calendar) ───────────
+    private val widgetDisplayKey = stringPreferencesKey("widget_display")
+    private val widgetDisplayStampKey = longPreferencesKey("widget_display_updated_at")
+    private val widgetTintKey = stringPreferencesKey("widget_tint_icons")
+    private val widgetTintStampKey = longPreferencesKey("widget_tint_icons_updated_at")
+
+    val widgetDisplay: Flow<String> = context.dataStore.data.map { it[widgetDisplayKey] ?: "both" }
+    val widgetDisplayUpdatedAt: Flow<Long> = context.dataStore.data.map { it[widgetDisplayStampKey] ?: 0L }
+    val widgetTintIcons: Flow<String> = context.dataStore.data.map { it[widgetTintKey] ?: "false" }
+    val widgetTintIconsUpdatedAt: Flow<Long> = context.dataStore.data.map { it[widgetTintStampKey] ?: 0L }
+
+    suspend fun setWidgetDisplay(v: String) {
+        context.dataStore.edit { it[widgetDisplayKey] = v; it[widgetDisplayStampKey] = com.eumeter.app.domain.sync.SyncStamp.now() }
+    }
+    suspend fun setWidgetTintIcons(v: Boolean) {
+        context.dataStore.edit { it[widgetTintKey] = v.toString(); it[widgetTintStampKey] = com.eumeter.app.domain.sync.SyncStamp.now() }
+    }
+
     // ── Record-wide settings (SYNC_ENGINE_SPEC.md — "settings") ──────────
     // Day change time and week start are THE RECORD'S calendar, not this
     // device's: they travel in data.json's `settings` array, one row per
     // key, last writer wins by updatedAt. This device's copy is a mirror
     // with a stamp: an arriving row applies only when it is newer than the
     // choice made here, so a stale row can never undo a fresh one.
-    val RECORD_SETTING_KEYS = listOf("dayChangeTime", "weekStartDay")
+    val RECORD_SETTING_KEYS = listOf("dayChangeTime", "weekStartDay", "widgetDisplay", "widgetTintIcons")
 
     /** Apply a synced settings row. Returns true when the value changed. */
     suspend fun applySyncedSetting(key: String, value: String, at: Long): Boolean {
         val (valueKey, stampKey) = when (key) {
             "dayChangeTime" -> dayChangeTimeKey to dayChangeTimeStampKey
             "weekStartDay" -> weekStartDayKey to weekStartDayStampKey
+            "widgetDisplay" -> widgetDisplayKey to widgetDisplayStampKey
+            "widgetTintIcons" -> widgetTintKey to widgetTintStampKey
             else -> return false
         }
         val valid = when (key) {
             "dayChangeTime" -> Regex("\\d{1,2}:\\d{2}").matches(value)
+            "widgetDisplay" -> value in listOf("both", "icon", "name")
+            "widgetTintIcons" -> value == "true" || value == "false"
             else -> value in listOf("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
         }
         if (!valid) return false

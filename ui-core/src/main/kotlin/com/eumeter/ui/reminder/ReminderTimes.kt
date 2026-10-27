@@ -30,6 +30,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,8 +51,11 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.eumeter.ui.time.DatePickDialog
+import com.eumeter.ui.time.assumedDayLabel
+import com.eumeter.ui.time.scheduleHasPassed
 import com.eumeter.ui.time.IntervalFields
 import com.eumeter.ui.time.MonthDaysRow
+import com.eumeter.ui.time.RandomFields
 import com.eumeter.ui.time.SegmentedSelector
 import com.eumeter.ui.time.TimePickerDialog
 import com.eumeter.ui.time.WeekdayRow
@@ -151,10 +155,21 @@ fun ReminderTimesFields(
 }
 
 /**
- * ONE schedule, compactly: `[ time ] [ day ]            More ▾`. The repeat
- * (if any) is a quiet line beneath — "Daily", "Weekly Mo, We" — that opens
- * the full recurrence controls when tapped, and folds them away again.
- * Shared by reminders and alarms (AlarmTimesFields): one row, one More.
+ * ONE schedule, compactly: `[ time ]  No repeat ▾            More ▾`.
+ *
+ * A TIME ALONE IS THE PLAIN CASE: it fires the next time the clock reads it
+ * (Jim, 2026-10-02: "should default to only needing time — it's next that
+ * time hits — with an option for schedule ahead"). REPEAT IS ALWAYS IN VIEW,
+ * one quiet selector that reads "No repeat" until a repeat is chosen, and
+ * the way back to plain is the same selector ("once" was a bad word for it,
+ * and a repeat opened from More could not be found again). THE DAY IS
+ * ALWAYS IN VIEW for a one-off: ghosted as the day it is assumed to be
+ * ("Today" while the time is ahead, "Tomorrow" once it has passed) until a
+ * day is chosen, with a ✕ back to assumed, and a quiet note when the chosen
+ * moment is already behind the clock (Jim, 2026-10-09: "don't have pick a
+ * day in more… it's never hidden, just assumes it's next of the time unless
+ * specified a day otherwise. Give a lil message also if in the past").
+ * Whatever More opens, a ✕ closes. Shared by reminders and alarms.
  */
 @Composable
 fun QuietScheduleFields(
@@ -165,15 +180,14 @@ fun QuietScheduleFields(
     /** What the "add another" entry in More is called — "Separate
      *  reminder" for a reminder, "Another time" for an alarm. */
     addLabel     : String = "Separate reminder",
-    /** The host's own More entries (an alarm's name, message, snooze…):
-     *  label → what a tap reveals. Listed after Repeat. */
+    /** The host's own More entries (an alarm's message, sound…): label →
+     *  what a tap reveals. Listed after the schedule's own. */
     extras       : List<Pair<String, () -> Unit>> = emptyList(),
 ) {
     var more by remember { mutableStateOf(false) }
-    var repeatOpen by remember { mutableStateOf(false) }
     val recurring = item.type != "none" && item.type != "once"
     val dayUnit = item.everyUnit == "days" || item.everyUnit == "weeks"
-    val showTime = item.type != "interval" || dayUnit
+    val showTime = (item.type != "interval" || dayUnit) && item.type != "random"
     val showDate = !recurring
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         if (showTime) QuietField(
@@ -199,18 +213,8 @@ fun QuietScheduleFields(
             },
             modifier    = Modifier.width(86.dp),
         )
-        if (showTime && showDate) Spacer(Modifier.width(8.dp))
-        if (showDate) QuietField(
-            committed   = item.date,
-            placeholder = "Day",
-            parse       = { parseTypedDate(it) },
-            display     = { isoDateLabel(it) },
-            onCommit    = { d -> update { copy(date = d ?: "") } },
-            picker      = { close ->
-                DatePickDialog(value = item.date, onPick = { d -> update { copy(date = d) } }, onDismiss = close)
-            },
-            modifier    = Modifier.width(132.dp),
-        )
+        if (showTime) Spacer(Modifier.width(6.dp))
+        RepeatChooser(item, update)
         Spacer(Modifier.weight(1f))
         TextButton(onClick = { more = !more }) {
             Text("More", style = MaterialTheme.typography.labelMedium,
@@ -222,18 +226,38 @@ fun QuietScheduleFields(
             )
         }
     }
-    // THE POP-OUT: the complexities, only when asked for.
+    // THE DAY, always on its own line for a one-off: assumed (ghosted
+    // "Today"/"Tomorrow") until chosen; chosen, it carries the ✕ back to
+    // assumed and, when the moment is already gone, says so.
+    if (showDate) Row(
+        Modifier.fillMaxWidth().padding(top = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        QuietField(
+            committed   = item.date,
+            placeholder = assumedDayLabel(item.type, item.time),
+            parse       = { parseTypedDate(it) },
+            display     = { isoDateLabel(it) },
+            onCommit    = { d -> update { copy(date = d ?: "") } },
+            picker      = { close ->
+                DatePickDialog(value = item.date, onPick = { d -> update { copy(date = d) } }, onDismiss = close)
+            },
+            modifier    = Modifier.width(150.dp),
+        )
+        if (item.date.isNotBlank()) IconButton(onClick = { update { copy(date = "") } }) {
+            Icon(Icons.Outlined.Close, contentDescription = "No particular day", modifier = Modifier.size(18.dp))
+        }
+        if (scheduleHasPassed(item.type, item.time, item.date)) Text(
+            "That's already passed",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 6.dp),
+        )
+    }
+    // THE POP-OUT: the rarer things, only when asked for.
     if (more) Column(Modifier.fillMaxWidth().padding(start = 4.dp)) {
         TextButton(onClick = { more = false; onAddReminder() }) {
             Text(addLabel, style = MaterialTheme.typography.labelMedium)
-        }
-        if (!recurring) TextButton(onClick = {
-            more = false; repeatOpen = true
-            // A repeat needs a time; a blank one starts at the next full
-            // hour — a real moment to adjust, never a stale 08:00.
-            update { copy(type = "daily", time = if (type == "none") nextFullHour() else time) }
-        }) {
-            Text("Repeat", style = MaterialTheme.typography.labelMedium)
         }
         extras.forEach { (label, reveal) ->
             TextButton(onClick = { more = false; reveal() }) {
@@ -241,35 +265,57 @@ fun QuietScheduleFields(
             }
         }
     }
-    if (recurring || repeatOpen) {
-        TextButton(onClick = { repeatOpen = !repeatOpen }) {
-            Text(
-                repeatLabel(item).ifBlank { "Repeat" },
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            Icon(
-                if (repeatOpen) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
-                contentDescription = null, modifier = Modifier.size(18.dp),
-                tint = MaterialTheme.colorScheme.primary,
-            )
-        }
-    }
-    if (repeatOpen) Column(Modifier.fillMaxWidth().padding(start = 4.dp, bottom = 4.dp)) {
-        SegmentedSelector(
-            label    = null,
-            options  = listOf("once" to "Once", "daily" to "Daily", "weekly" to "Weekly", "monthly" to "Monthly", "interval" to "Interval"),
-            selected = if (item.type == "none") "once" else item.type,
-            onSelect = { t ->
-                // Back to a one-off: the time stays, the repeat controls go.
-                if (t == "once") repeatOpen = false
-                update { copy(type = t) }
-            },
-        )
+    // A repeat's own detail, for as long as it repeats.
+    if (recurring) Column(Modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp, bottom = 4.dp)) {
         when (item.type) {
             "weekly"   -> WeekdayRow(item = item, updateItem = update)
             "monthly"  -> MonthDaysRow(item = item, updateItem = update)
             "interval" -> IntervalFields(item = item, verb = verb, updateItem = update)
+            "random"   -> RandomFields(item = item, verb = verb, updateItem = update)
+        }
+    }
+}
+
+/** "No repeat ▾" / "Daily ▾" / "Weekly Mo, We ▾" — the repeat, and the way
+ *  to change or drop it, always in view. */
+@Composable
+private fun RepeatChooser(item: AlarmEditItem, update: (AlarmEditItem.() -> AlarmEditItem) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val recurring = item.type != "none" && item.type != "once"
+    Box {
+        TextButton(onClick = { open = true }) {
+            Text(
+                repeatLabel(item).ifBlank { "No repeat" },
+                style = MaterialTheme.typography.labelMedium,
+                color = if (recurring) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+            Icon(
+                Icons.Outlined.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            listOf("once" to "No repeat", "daily" to "Daily", "weekly" to "Weekly", "monthly" to "Monthly", "interval" to "Every…", "random" to "Random…")
+                .forEach { (key, label) ->
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text(label) },
+                        onClick = {
+                            open = false
+                            update {
+                                when {
+                                    // Back to plain: the time stays; a time-less one stays time-less.
+                                    key == "once" -> if (type == "none") this else copy(type = "once")
+                                    // A window, not a time: the time field steps aside.
+                                    key == "random" -> copy(type = "random", date = "")
+                                    // A repeat needs a time; a blank one starts at the next
+                                    // full hour — a real moment to adjust, never a stale 08:00.
+                                    else -> copy(type = key, time = if (type == "none") nextFullHour() else time, date = "")
+                                }
+                            }
+                        },
+                    )
+                }
         }
     }
 }
@@ -292,34 +338,34 @@ private fun QuietField(
     picker     : @Composable (close: () -> Unit) -> Unit,
     modifier   : Modifier = Modifier,
 ) {
-    var text by remember(committed) { mutableStateOf(display(committed)) }
+    // TAKES WHAT IS TYPED, AS IT IS TYPED (Jim, 2026-10-02: "why does
+    // this deviate from every other entry field in the app?"). Every reading
+    // that makes sense goes up at once; leaving the field only tidies how it
+    // reads ("5pm" → "17:00") and marks one that never made sense.
+    var text by remember { mutableStateOf(display(committed)) }
+    var focused by remember { mutableStateOf(false) }
     var bad by remember { mutableStateOf(false) }
-    var hadFocus by remember { mutableStateOf(false) }
     var pick by remember { mutableStateOf(false) }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val committedNow by rememberUpdatedState(committed)
     val commit by rememberUpdatedState(onCommit)
-    // Blur and disposal can both fire for one edit; the value goes up once.
-    // Forgotten when the committed value changes by another hand (the dial,
-    // a record that moved): typing the earlier value again is a new edit,
-    // and was being swallowed as a repeat while the field showed it as set.
-    var lastSent by remember(committed) { mutableStateOf<String?>(null) }
-    fun commitNow() {
+    // A change from elsewhere (the dial, the calendar, the record) shows,
+    // unless the person is typing in this very field.
+    LaunchedEffect(committed) { if (!focused) text = display(committed) }
+    fun live(t: String) {
+        val v = t.trim()
+        if (v.isEmpty()) { if (committedNow.isNotEmpty()) commit(null); return }
+        parse(v)?.let { if (it != committedNow) commit(it) }
+    }
+    fun tidy() {
         val t = text.trim()
-        if (t.isEmpty()) {
-            bad = false
-            if (committedNow.isNotEmpty() && lastSent != "") { lastSent = ""; commit(null) }
-            return
-        }
-        if (t == display(committedNow)) { bad = false; return }
+        if (t.isEmpty()) { bad = false; return }
         val v = parse(t)
         if (v == null) { bad = true; return }
         bad = false
         text = display(v)
-        if (v != lastSent) { lastSent = v; commit(v) }
+        if (v != committedNow) commit(v)
     }
-    // Leaving the row (Done, collapse) removes the field before its blur
-    // lands: whatever was typed still counts.
-    DisposableEffect(Unit) { onDispose { commitNow() } }
     val outline = if (bad) MaterialTheme.colorScheme.error
                   else MaterialTheme.colorScheme.outlineVariant
     Row(
@@ -338,26 +384,37 @@ private fun QuietField(
             )
             BasicTextField(
                 value           = text,
-                onValueChange   = { text = it; bad = false },
+                onValueChange   = { text = it; bad = false; live(it) },
                 singleLine      = true,
                 textStyle       = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
                 cursorBrush     = SolidColor(MaterialTheme.colorScheme.primary),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { commitNow() }),
+                keyboardActions = KeyboardActions(onDone = { tidy() }),
                 modifier        = Modifier.fillMaxWidth()
                     .onFocusChanged { f ->
-                        if (f.isFocused) hadFocus = true
-                        else if (hadFocus) commitNow()
+                        val was = focused
+                        focused = f.isFocused
+                        if (was && !f.isFocused) tidy()
                     }
                     .onPreviewKeyEvent { ev ->
                         if (ev.type == KeyEventType.KeyDown && (ev.key == Key.Enter || ev.key == Key.NumPadEnter)) {
-                            commitNow(); true
+                            tidy(); true
                         } else false
                     },
             )
         }
         Box(
-            Modifier.size(28.dp).clip(RoundedCornerShape(6.dp)).clickable { pick = true },
+            // THE DIAL LETS GO OF THE FIELD. On a phone a tap on the chevron
+            // leaves the box focused, and a focused box ignores changes from
+            // elsewhere (it is "being typed in"), so a time picked on the
+            // dial was saved but the box stayed blank until the manager was
+            // left (Jim, 2026-10-22). Releasing focus first lets the
+            // pick show at once.
+            Modifier.size(28.dp).clip(RoundedCornerShape(6.dp)).clickable {
+                focusManager.clearFocus()
+                focused = false
+                pick = true
+            },
             contentAlignment = Alignment.Center,
         ) {
             Icon(

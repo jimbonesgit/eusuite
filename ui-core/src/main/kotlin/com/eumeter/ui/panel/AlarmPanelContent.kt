@@ -96,6 +96,7 @@ import kotlinx.coroutines.delay
 fun AlarmPanelContent(
     metric        : PanelMetric,
     alarmRing     : PendingFire?,
+    displayConfig : String = "{}",
     recentlyLogged: Boolean = false,
     latestEntry   : PanelEntry? = null,
     onRespond     : () -> Unit = {},
@@ -192,12 +193,12 @@ fun AlarmPanelContent(
             val faceWidth = maxWidth
             val faceHeight = maxHeight
             Box(Modifier.fillMaxSize().padding(pad)) {
-                if (!autoNamed && !tiny) Text(
+                if (!autoNamed && !tiny) PanelName(
                     text     = metric.label(),
                     style    = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.bodySmall,
+                    displayConfig = displayConfig,
                     color    = contentColor.copy(alpha = 0.7f),
                     maxLines = if (compact) 1 else 2,
-                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.align(Alignment.TopStart).fillMaxWidth(),
                 )
 

@@ -62,6 +62,24 @@ class EusyncStatusReceiver : BroadcastReceiver() {
                 // one cure for a consent bounce (launching eusync) never
                 // fired.
                 if (ok) editor.putLong("okAt", intent.getLongExtra("at", System.currentTimeMillis()))
+                // WHICH SNAPSHOTS ARE ON THE FAR SIDE. A run that pushed a
+                // data.json and STARTED after our pass finished writing it
+                // carried that snapshot; the journal may then roll rows up
+                // to that pass's start (BackupUseCase.journalRollKeepAfter —
+                // the 2026-10-27 hole). A run that started mid-write may
+                // have read the older file: not confirmed, the next one is.
+                if (ok) {
+                    val startedAt = intent.getLongExtra("started_at", 0L)
+                    val prefs = context.getSharedPreferences("eusync_status", Context.MODE_PRIVATE)
+                    if (startedAt > 0L) intent.getStringExtra("pushed").orEmpty().split('\n')
+                        .filter { it == "data.json" || it.endsWith("/data.json") }
+                        .forEach { path ->
+                            val writtenAt = prefs.getLong("snapshotWrittenAt.$path", 0L)
+                            if (writtenAt > 0L && startedAt > writtenAt) {
+                                editor.putLong("carriedSnapshotStartedAt.$path", prefs.getLong("snapshotStartedAt.$path", 0L))
+                            }
+                        }
+                }
             }
             editor.apply()
         }

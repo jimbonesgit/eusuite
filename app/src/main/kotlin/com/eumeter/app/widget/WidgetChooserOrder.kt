@@ -94,7 +94,7 @@ internal fun chooserKind(type: Metric.InputType): String = when (type) {
 }
 
 private fun ChooserMetric.isOffered(): Boolean =
-    type != Metric.InputType.SPACER && type != Metric.InputType.ROOM
+    type != Metric.InputType.SPACER && type != Metric.InputType.WIDGET && type != Metric.InputType.ROOM
 
 private fun ChooserPanel.offered(): List<ChooserMetric> = metrics.filter { it.isOffered() }
 

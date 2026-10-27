@@ -232,25 +232,47 @@ class ReminderEngine @Inject constructor(
     }
 
     /**
-     * The manager's check: the [index]-th item was DONE. The completion is
-     * written as a row of the metric — a firing answered by hand (valueInt
-     * 0, the way an answered nudge carries its latency), which is what the
-     * manager's history shows as "done". The manager then takes the item
-     * out of the set through [replaceItems], exactly as ✕ does: done and
-     * deleted differ only in this row (James, 2026-10-01).
+     * The manager's check: the [index]-th item is DONE. It leaves the set
+     * and the completion is written as a row of the metric — a firing
+     * answered by hand (valueInt 0, the way an answered nudge carries its
+     * latency), which is what the manager's history shows as "done". Done
+     * and deleted look the same; done can be undone ([restoreDone]), and
+     * the record keeps the row (James, 2026-10-01).
      */
-    suspend fun markDone(metricId: Long, index: Int) = mutex.withLock {
+    suspend fun markDone(metricId: Long, index: Int, entryUid: String) = mutex.withLock {
         val metric = metricRepository.getMetricById(metricId) ?: return@withLock
-        val text = parseReminders(metric.config).getOrNull(index)?.text ?: return@withLock
         val at = System.currentTimeMillis()
+        // Out of the set, kept aside under the completion row's uid, so
+        // Undo and the history's Restore can bring it back as it was.
+        val (next, text) = com.eumeter.ui.time.configWithReminderDone(metric.config, index, entryUid, at)
+            ?: return@withLock
+        metricRepository.updateMetric(metric.copy(config = next))
+        rescheduleOneLocked(metricId, next)
         val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
         logMetricEntry(
             metricId  = metricId,
             valueText = text,
             valueInt  = 0L,
             note      = "✓ done ${fmt.format(java.util.Date(at))}",
+            uid       = entryUid,
             resolvedSession = ResolvedSession(null),
         )
+    }
+
+    /** Undo of [markDone]: the reminder back in the set, the completion row gone. */
+    suspend fun restoreDone(metricId: Long, entryUid: String) = mutex.withLock {
+        val metric = metricRepository.getMetricById(metricId) ?: return@withLock
+        val next = com.eumeter.ui.time.configWithReminderRestored(metric.config, entryUid) ?: return@withLock
+        metricRepository.updateMetric(metric.copy(config = next))
+        metricRepository.getEntryByUid(entryUid)?.let { row ->
+            // A FIRING answered from the notification is a real event in the
+            // record — it rang. Restoring the reminder un-answers it; only
+            // the manager's own completion row (✓) is removed.
+            if (row.note?.startsWith("🔔") == true) {
+                metricRepository.updateEntry(row.copy(valueInt = null, note = row.note.substringBefore(" · seen")))
+            } else metricRepository.deleteEntry(row)
+        }
+        rescheduleOneLocked(metricId, next)
     }
 
     /**
@@ -301,5 +323,26 @@ class ReminderEngine @Inject constructor(
                 note     = (entry.note ?: "🔔") + " · seen $seenAt",
             ),
         )
+        // DONE MEANS DONE, from the notification too. A reminder with
+        // nothing left to come (every time it has is a one-off) was marked
+        // answered in the history but stayed in the active list, so the
+        // manager showed it in both (James, 2026-10-22). It now leaves the
+        // set exactly as the manager's check takes it out, kept aside under
+        // this firing's uid so Restore brings it back. A repeating reminder
+        // stays: Done answered this occurrence, not the habit.
+        mutex.withLock {
+            val metric = metricRepository.getMetricById(entry.metricId) ?: return@withLock
+            val items = parseReminders(metric.config)
+            val index = items.indexOfFirst { item ->
+                item.text == entry.valueText?.trim() &&
+                    item.schedules.isNotEmpty() &&
+                    item.schedules.all { it.spec is AlarmSpec.Once }
+            }
+            if (index < 0) return@withLock
+            val (next, _) = com.eumeter.ui.time.configWithReminderDone(metric.config, index, fireUid, now)
+                ?: return@withLock
+            metricRepository.updateMetric(metric.copy(config = next))
+            rescheduleOneLocked(entry.metricId, next)
+        }
     }
 }

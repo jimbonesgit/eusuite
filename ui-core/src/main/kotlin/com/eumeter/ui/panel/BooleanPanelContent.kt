@@ -225,12 +225,13 @@ fun BooleanPanelContent(
             // Labels — name only; the divider line alone
             // distinguishes the two tap halves (left = false, right = true).
             Box(modifier = Modifier.fillMaxSize()) {
-                Text(
+                PanelName(
                     text     = metric.label(),
                     style    = MaterialTheme.typography.bodySmall,
+                    displayConfig = displayConfig,
                     color    = contentColor.copy(alpha = 0.9f),
                     maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                    alone    = true,
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(start = 10.dp, end = 10.dp, top = 10.dp),
@@ -258,12 +259,13 @@ fun BooleanPanelContent(
                 }
                 // No big centre glyph — the panel-wide fill colour (see backgroundColor
                 // animation above) is the only true/false indication.
-                Text(
+                PanelName(
                     text     = metric.label(),
                     style    = MaterialTheme.typography.bodySmall,
+                    displayConfig = displayConfig,
                     color    = contentColor.copy(alpha = 0.9f),
                     maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                    alone    = true,
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(start = 10.dp, end = 10.dp, top = 10.dp),

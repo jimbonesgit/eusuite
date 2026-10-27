@@ -158,7 +158,7 @@ internal fun flattenWidgetMetrics(pwm: PanelWithMetrics): List<Pair<PanelWithMet
     }
     return combined.sortedBy { it.first }
         .flatMap { it.second }
-        .filter { (_, m) -> m.inputType != Metric.InputType.SPACER }
+        .filter { (_, m) -> m.inputType != Metric.InputType.SPACER && m.inputType != Metric.InputType.WIDGET }
 }
 
 /** The panel's own name, as set in panel settings (compound panels are usually named). */
@@ -384,7 +384,7 @@ internal fun widgetValueText(
             ?: "note ▸"
     }
 
-    Metric.InputType.SPACER -> ""
+    Metric.InputType.SPACER, Metric.InputType.WIDGET -> ""
     Metric.InputType.ROOM   -> ""
 }
 

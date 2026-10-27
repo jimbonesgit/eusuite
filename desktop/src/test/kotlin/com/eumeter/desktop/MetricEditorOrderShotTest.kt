@@ -34,6 +34,10 @@ class MetricEditorOrderShotTest {
             "reminder-single"       to MetricForm(inputType = PanelInputType.REMINDER, reminderMode = "single",
                 reminderItems = listOf(com.eumeter.ui.util.ReminderEditItem(text = "call mom",
                     schedule = com.eumeter.ui.util.AlarmEditItem(type = "once", time = "17:00")))),
+            "alarm"                 to MetricForm(inputType = PanelInputType.ALARM,
+                alarmItems = listOf(com.eumeter.ui.util.AlarmEditItem(type = "once", time = "07:30"))),
+            "alarm-weekly"          to MetricForm(inputType = PanelInputType.ALARM,
+                alarmItems = listOf(com.eumeter.ui.util.AlarmEditItem(type = "weekly", time = "07:30", weekdays = listOf("MON","WED")))),
         )
         try {
             for ((name, form) in shots) {

@@ -280,7 +280,6 @@ fun CaptureBar(
             label = "note",
             confirm = "Save",
             multiline = true,
-            historyTable = T.NOTES,
             onDismiss = { noteOpen = false },
             onSave = { text, tags ->
                 val row = Ops.addQuickNote(store, text, tags)
@@ -593,15 +592,11 @@ private fun TextCaptureDialog(
     label: String,
     confirm: String,
     multiline: Boolean = false,
-    /** Which table to show recent entries from, when there is one worth
-     *  offering. Null = no history for this capture. */
-    historyTable: String? = null,
     onDismiss: () -> Unit,
     onSave: (String, String?) -> Unit,
 ) {
     var text by remember { mutableStateOf("") }
     var tags by remember { mutableStateOf("") }
-    var showHistory by remember { mutableStateOf(false) }
     // OPENING IS TYPING. The hue's hex field next door already focuses
     // itself; this one needed a second click before a word could be
     // written (Jim). Same rule as the phone's capture overlay.
@@ -632,57 +627,6 @@ private fun TextCaptureDialog(
                     known = knownTags,
                     onCreateTag = { store.addTag(it) },
                 )
-                // WHAT YOU WROTE BEFORE. Capturing a thought usually
-                // benefits from seeing the last few — and there was no way
-                // to reach them from here at all, so the only recourse was
-                // to leave the dialog and go looking.
-                if (historyTable != null) {
-                    val recent = remember(historyTable, showHistory) {
-                        store.rows(historyTable)
-                            .filter { it.isLive && !it.strOrNull("text").isNullOrBlank() }
-                            .sortedByDescending { it.timestampMs }
-                            .take(20)
-                    }
-                    if (recent.isNotEmpty()) {
-                        Spacer(Modifier.height(4.dp))
-                        TextButton(
-                            onClick = { showHistory = !showHistory },
-                            modifier = Modifier.handCursor(),
-                        ) {
-                            Text(
-                                if (showHistory) "Hide earlier notes"
-                                else "Earlier notes (${recent.size})",
-                                style = MaterialTheme.typography.labelMedium,
-                            )
-                        }
-                        if (showHistory) {
-                            Column(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(max = 220.dp)
-                                    .verticalScroll(rememberScrollState()),
-                            ) {
-                                recent.forEach { n ->
-                                    Column(Modifier.padding(vertical = 4.dp)) {
-                                        Text(
-                                            formatAt(
-                                                n.timestampMs,
-                                                n.intOrNull("tzOffsetMin"),
-                                            ),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                        Text(
-                                            n.strOrNull("text").orEmpty(),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            maxLines = 3,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
         }
     }
 }
@@ -976,14 +920,19 @@ private fun NoteMenuIcon(
     label: String,
     onClick: () -> Unit,
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        shape = CircleShape,
-        tonalElevation = 4.dp,
-        modifier = Modifier.size(40.dp).handCursor().clickable { onClick() },
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = label, tint = AmberGlow)
+    // HOVER NAMES THE ICON: three amber circles tell nobody which is the
+    // word and which the quick note (Jim, 2026-10-18). Same rule as the
+    // editor's toolbar — rest on it, and it says.
+    com.eumeter.ui.note.LabelTooltip(label) {
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            shape = CircleShape,
+            tonalElevation = 4.dp,
+            modifier = Modifier.size(40.dp).handCursor().clickable { onClick() },
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(icon, contentDescription = label, tint = AmberGlow)
+            }
         }
     }
 }

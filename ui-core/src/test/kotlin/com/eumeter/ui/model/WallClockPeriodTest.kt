@@ -2,6 +2,7 @@ package com.eumeter.ui.model
 
 import com.eumeter.ui.time.PeriodStart
 import com.eumeter.ui.time.isAutomaticResetUid
+import com.eumeter.ui.time.resetInstantFor
 import com.eumeter.ui.time.wallClockPeriodOf
 import java.util.Calendar
 import java.util.TimeZone
@@ -131,6 +132,28 @@ class WallClockPeriodTest {
         val p3 = wallClockPeriodOf("04:00", at(home, 4), 120)
         val p0 = wallClockPeriodOf("04:00", at(home, 3), 120)
         assertEquals(p1, p2); assertEquals(p1, p3); assertNotEquals(p0, p1)
+    }
+
+    @Test
+    fun `a zone jump that crosses the anchor puts the boundary after the entry`() {
+        // Logged at 02:00 at UTC-4 (before the 04:00 reset), then the clock
+        // set to UTC+2 where it reads 08:00. The new zone's "today 04:00" is
+        // an instant BEFORE the entry (04:00 at UTC+2 = 22:00 at UTC-4, the
+        // day before). The boundary row must still come after the entry it
+        // closes, or anything ordering by instant reads the entry as today's.
+        TimeZone.setDefault(home)
+        // 02:00 at UTC-4 IS 08:00 at UTC+2 (one instant); the engine runs an hour on.
+        val logged = at(away, 2)
+        val now = at(home, 9)
+        val anchorInstant = com.eumeter.ui.time.periodAnchorMs("04:00", now)
+        assertTrue(anchorInstant < logged)
+        val reset = resetInstantFor(anchorInstant, logged)
+        assertTrue(reset > logged)
+        assertTrue(reset <= now)
+        // The ordinary case is untouched: the anchor after the entry IS the boundary.
+        assertEquals(at(home, 4), resetInstantFor(at(home, 4), at(home, 3)))
+        // And the entry itself is not in the new period.
+        assertFalse(PeriodStart.fixed("04:00", now).contains(logged, -240))
     }
 
     @Test

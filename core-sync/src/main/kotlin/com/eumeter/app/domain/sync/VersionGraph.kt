@@ -92,6 +92,82 @@ object VersionGraph {
             .maxWithOrNull(NEWEST_FIRST)?.uid
     }
 
+    /** What a three-way merge may use as its base — see [mergeBase]. */
+    sealed class MergeBase {
+        /** A version both sides descend from. */
+        data class Version(val uid: String) : MergeBase()
+        /** Two genuine chain roots: the empty document is the base. */
+        object Empty : MergeBase()
+        /** History is INCOMPLETE or the texts are too big to be two fresh
+         *  starts — no automatic merge; a person reviews. */
+        object Unsafe : MergeBase()
+    }
+
+    /**
+     * Lines a note may have before "no shared ancestor" stops meaning "two
+     * fresh starts". Two devices each writing the first lines of a new
+     * note is the real case; two 2,000-line copies of one note are not.
+     */
+    const val FRESH_START_MAX_LINES = 50
+
+    /**
+     * THE BASE AN AUTOMATIC MERGE MAY USE, or that it may not merge at all.
+     *
+     * "No shared ancestor = the empty document" was right for its case —
+     * two chain roots, both devices wrote a note's first lines — and
+     * catastrophic for another: a version whose PARENT this device never
+     * received. The desktop rolled its journal between two of the phone's
+     * pulls, three versions vanished from the shared folder, and the next
+     * one arrived with a parent nobody here knew. Ancestry walks hit that
+     * hole, found no common version, called the empty document the base,
+     * and the merge kept every line of both 64 K copies: a 128 K note with
+     * everything twice, on both devices, and the line the desktop had
+     * deleted back again (Working memory, 2026-10-11 21:46).
+     *
+     * So: a parent that is MISSING ([known] = every version uid this device
+     * holds for the note, any period) means the history is incomplete,
+     * not that the sides are unrelated — [MergeBase.Unsafe]. And with no
+     * missing parents, the empty base still only stands for texts small
+     * enough to be fresh starts ([FRESH_START_MAX_LINES]); two long texts
+     * with no shared history are a review, never an automatic union.
+     */
+    fun mergeBase(
+        versions: List<V>,
+        known: Set<String>,
+        a: String,
+        b: String,
+        aText: String,
+        bText: String,
+    ): MergeBase {
+        commonAncestor(versions, a, b)?.let { return MergeBase.Version(it) }
+        if (hasMissingAncestor(versions, known, a) || hasMissingAncestor(versions, known, b)) {
+            return MergeBase.Unsafe
+        }
+        if (lineCount(aText) > FRESH_START_MAX_LINES && lineCount(bText) > FRESH_START_MAX_LINES) {
+            return MergeBase.Unsafe
+        }
+        return MergeBase.Empty
+    }
+
+    /** True when any parent reachable from [start] names a version this
+     *  device does not hold at all — a hole in the history. */
+    fun hasMissingAncestor(versions: List<V>, known: Set<String>, start: String): Boolean {
+        val byUid = versions.associateBy { it.uid }
+        val seen = mutableSetOf<String>()
+        val queue = ArrayDeque(listOf(start))
+        var hops = 0
+        while (queue.isNotEmpty() && hops++ < 100_000) {
+            val uid = queue.removeFirst()
+            if (!seen.add(uid)) continue
+            if (uid !in known && uid !in byUid) return true
+            byUid[uid]?.parents?.forEach { queue.addLast(it) }
+        }
+        return false
+    }
+
+    private fun lineCount(text: String): Int =
+        if (text.isEmpty()) 0 else text.count { it == '\n' } + 1
+
     /**
      * PERIOD SCOPING — the fix for "these were separate days, there was no
      * conflict".

@@ -6,6 +6,7 @@ import com.eumeter.desktop.model.isLive
 import com.eumeter.ui.model.PanelInputType
 import com.eumeter.ui.model.effectiveResetMode
 import com.eumeter.ui.time.periodAnchorMs
+import com.eumeter.ui.time.resetInstantFor
 import com.eumeter.ui.time.wallClockMs
 import com.eumeter.ui.time.wallClockPeriodOf
 import org.json.JSONObject
@@ -178,7 +179,10 @@ class ResetTicker(private val store: DesktopStore) {
         // what stands against it — never the bare instant, which a zone
         // change re-files.
         val lastClock = wallClockMs(lastUserTs, lastUser.tzOffsetMinOrNull())
-        return if (lastClock < latestAnchor) latestAnchor else null
+        // The phone's rule verbatim: the row's instant follows the entry it
+        // closes, even when a zone change put the new zone's anchor before
+        // it (resetInstantFor).
+        return if (lastClock < latestAnchor) resetInstantFor(latestAnchor, lastUserTs) else null
     }
 
     private fun JSONObject.tzOffsetMinOrNull(): Int? =

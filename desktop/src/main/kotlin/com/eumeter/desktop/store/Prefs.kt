@@ -16,7 +16,7 @@ object Prefs {
     // the test task): the UI harnesses drive the real editor, which remembers
     // carets and folds through here, and a test run must never write into
     // this machine's live preferences. Unset in every real launch.
-    private val dir = System.getProperty("eumeter.prefsDir")?.takeIf { it.isNotBlank() }?.let(::File)
+    val dir: File = System.getProperty("eumeter.prefsDir")?.takeIf { it.isNotBlank() }?.let(::File)
         ?: File(System.getProperty("user.home"), ".config/eumeter")
     private val file = File(dir, "desktop.properties")
 
@@ -202,6 +202,16 @@ object Prefs {
     fun setFollowedLayoutSig(surface: String, sig: String) {
         val p = load()
         p.setProperty("followedSig.$surface", sig)
+        store(p)
+    }
+
+    /** The newest stamp this machine has read from [writerId]'s journal on
+     *  [surface] (JournalGaps) — 0 when never read. */
+    fun journalSeen(surface: String, writerId: String): Long =
+        load().getProperty("journalSeen.$surface.$writerId")?.toLongOrNull() ?: 0L
+    fun setJournalSeen(surface: String, writerId: String, stamp: Long) {
+        val p = load()
+        p.setProperty("journalSeen.$surface.$writerId", stamp.toString())
         store(p)
     }
 

@@ -111,7 +111,11 @@ fun MetricDataScreen(
     // The phone's view model, inlined: entries newest first (resets and
     // summaries are machinery, not data), the reset rows kept aside for the
     // standing-note final-state walk, annotations by entry id.
-    val allRows = remember(revision, metricUid) { store.entriesOf(metricUid) }
+    // A PHONE-USE metric's entries are the phone's sealed day files, read
+    // now (PhoneUseFiles); every other metric's are its rows.
+    val allRows = remember(revision, metricUid) {
+        com.eumeter.desktop.store.PhoneUseFiles.entryRows(store.folder, metricRow) ?: store.entriesOf(metricUid)
+    }
     val entries = remember(allRows) {
         allRows.filter { !it.optBoolean("isReset") && !it.optBoolean("isSummary") }
             .sortedByDescending { it.optLong("timestamp") }
@@ -382,6 +386,7 @@ private fun typeDisplayName(type: PanelInputType): String = when (type) {
     PanelInputType.MULTIPLE_CHOICE -> "Multiple Choice"
     PanelInputType.SURVEY -> "Survey"
     PanelInputType.SPACER -> "Spacer"
+    PanelInputType.WIDGET -> "Widget"
     PanelInputType.NOTE -> "Standing Note"
     PanelInputType.TODO -> "To-do list"
     PanelInputType.ROOM -> "Room"

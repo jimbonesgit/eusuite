@@ -79,6 +79,7 @@ import com.eumeter.ui.util.parseCaptureOptions
 fun TimerPanelContent(
     metric        : PanelMetric,
     timerState    : TimerState?,
+    displayConfig : String = "{}",
     recentlyLogged: Boolean = false,
     latestEntry   : PanelEntry? = null,
     periodTotal   : Double? = null,
@@ -141,12 +142,12 @@ fun TimerPanelContent(
                 .verticalScroll(scroll)
                 .padding(if (compact) 6.dp else 8.dp),
         ) {
-            Text(
+            PanelName(
                 text     = metric.label(),
                 style    = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.bodySmall,
+                displayConfig = displayConfig,
                 color    = contentColor.copy(alpha = 0.7f),
                 maxLines = if (compact) 1 else 2,
-                overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(if (compact) 3.dp else 6.dp))
 

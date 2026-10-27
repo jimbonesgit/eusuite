@@ -1,6 +1,13 @@
 package com.eumeter.app.ui.components.panel
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -125,6 +132,11 @@ fun PanelEditSheet(
     }
 
     val isSpacerPanel = panelWithMetrics.metrics.isEmpty() && cfg.optBoolean("spacer", false)
+    // A WIDGET has no goal and no data; its settings are what it opens and
+    // how it shows, plus the panel's colour.
+    val widgetMetric = panelWithMetrics.metrics.singleOrNull()
+        ?.takeIf { it.inputType == com.eumeter.app.domain.model.Metric.InputType.WIDGET }
+    val isWidgetPanel = widgetMetric != null
 
     var colSpan by remember { mutableStateOf(panel.gridColSpan) }
     var rowSpan by remember { mutableStateOf(panel.gridRowSpan) }
@@ -208,6 +220,8 @@ fun PanelEditSheet(
     }
     var frontNumericMode by remember { mutableStateOf(cfg.optString("frontNumericMode", "none")) }
     var partialIllumination by remember { mutableStateOf(cfg.optBoolean("partialIllumination", true)) }
+    // THE PANEL'S ICON (PanelIcon): a glyph beside or instead of the name.
+    var icon by remember { mutableStateOf(com.eumeter.ui.panel.PanelIcon.of(cfg)) }
 
     val hasNumericOrInteger = panelWithMetrics.metrics.any {
         it.inputType == Metric.InputType.NUMERIC || it.inputType == Metric.InputType.INTEGER
@@ -323,6 +337,10 @@ fun PanelEditSheet(
             if (frontNumericMode != "none") out.put("frontNumericMode", frontNumericMode)
             if (!partialIllumination) out.put("partialIllumination", false)
         }
+        // Keys set elsewhere ride through untouched: the desktop's text
+        // styling (this sheet does not model it), and the panel's icon.
+        cfg.optJSONObject("textStyle")?.let { out.put("textStyle", it) }
+        if (!icon.isDefault) out.put("icon", icon.toJson())
         onDisplayConfigChange(out.toString())
     }
     fun pushSize() {
@@ -536,9 +554,52 @@ fun PanelEditSheet(
                 HorizontalDivider()
             }
 
+            // ── Icon ──────────────────────────────────────────────────────────
+            // Any panel can wear a glyph — one of eumeter's, or a tiny picture
+            // — beside its name or instead of it. A widget keeps its own
+            // "Show" choice (below), so only the glyph is offered there.
+            if (!isSpacerPanel) {
+                val ctx = LocalContext.current
+                val iconScope = rememberCoroutineScope()
+                val pickIconImage = rememberLauncherForActivityResult(
+                    ActivityResultContracts.PickVisualMedia(),
+                ) { uri ->
+                    if (uri != null) iconScope.launch {
+                        val b64 = withContext(Dispatchers.IO) { encodeTinyIcon(ctx, uri) }
+                        if (b64 != null) {
+                            icon = icon.copy(
+                                image = b64, name = null,
+                                show = if (icon.show == com.eumeter.ui.panel.PanelIcon.Show.NAME && !isWidgetPanel)
+                                    com.eumeter.ui.panel.PanelIcon.Show.BOTH else icon.show,
+                            )
+                            pushDisplayConfig()
+                        }
+                    }
+                }
+                SheetSection(title = "Icon") {
+                    com.eumeter.ui.panel.PanelIconSection(
+                        icon = icon,
+                        showChoice = !isWidgetPanel,
+                        onChange = { icon = it; pushDisplayConfig() },
+                        onPickImage = {
+                            pickIconImage.launch(
+                                androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                            )
+                        },
+                    )
+                }
+                HorizontalDivider()
+            }
+
             // ── Goal state (single-metric panels only) ────────────────────────
             // Compound panels have their own Goal state section above.
-            if (!isSpacerPanel && !isCompound) SheetSection(title = "Goal state") {
+            if (widgetMetric != null) {
+                SheetSection(title = "Widget") {
+                    com.eumeter.app.ui.widgets.PhoneWidgetSettings(widgetMetric.id, widgetMetric.config)
+                }
+                HorizontalDivider()
+            }
+            if (!isSpacerPanel && !isCompound && !isWidgetPanel) SheetSection(title = "Goal state") {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(
                         "all"          to "Natural",
@@ -559,7 +620,7 @@ fun PanelEditSheet(
                     }
                 }
             }
-            if (!isSpacerPanel && !isCompound) HorizontalDivider()
+            if (!isSpacerPanel && !isCompound && !isWidgetPanel) HorizontalDivider()
 
             // ── Display / Colour options ──────────────────────────────────────
             // For spacers: always show the colour picker (spacerColor key).
@@ -567,13 +628,13 @@ fun PanelEditSheet(
             // Spacers have very little content above the colour swatch, so add
             // extra space to push it down enough for the hue arc to open fully.
             if (isSpacerPanel) Spacer(Modifier.height(120.dp))
-            if (isSpacerPanel || showFrontPage) {
-            SheetSection(title = if (isSpacerPanel) "Colour" else "Display") {
+            if (isSpacerPanel || showFrontPage || isWidgetPanel) {
+            SheetSection(title = if (isSpacerPanel || isWidgetPanel) "Colour" else "Display") {
                 if (!isSpacerPanel) {
                 Text("Panel colour", style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 8.dp))
-                Text("Tints the shared front summary page",
+                if (!isWidgetPanel) Text("Tints the shared front summary page",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

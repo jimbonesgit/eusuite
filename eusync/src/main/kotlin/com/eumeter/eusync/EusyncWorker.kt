@@ -116,6 +116,28 @@ class EusyncWorker(
             if (isUnattended()) return Result.success()
             while (RoomSync.runningSince != 0L) kotlinx.coroutines.delay(500)
         }
+        // THE SCREEN IS UP = nothing automatic starts (see Looking). A
+        // periodic tick that fires while someone is reading the status
+        // goes away and comes round again; one of eumeter's own asks
+        // HOLDS here — before touching the record, the network or the
+        // live line — until the screen is left, then goes ahead as asked.
+        // Hand-asked runs are the person asking and go straight through.
+        if (Looking.shown && isPeriodic()) return Result.success()
+        if (Looking.shown && (isFromEumeter() || isCatchUp())) {
+            val until = System.currentTimeMillis() + LOOK_HOLD_MAX_MS
+            while (Looking.shown && System.currentTimeMillis() < until) kotlinx.coroutines.delay(1_000)
+            // Still looking after that long: come back later rather than
+            // sit on a WorkManager slot for good (the journal keeps the rows).
+            // AS A CATCH-UP ON ITS OWN LANE, never Result.retry(): a retry
+            // parks THIS lane on the exponential backoff (1, 2, 4… minutes,
+            // hours after a few), and while it sits there ENQUEUED every
+            // new ask for the lane — eumeter's on-close push, the opened
+            // note's pull, the Quick sync button — is dropped as "one
+            // already waiting" (quickSyncNow). A desktop edit sat
+            // uncarried through "multiple sync rounds" that way
+            // (Jim, 2026-10-12).
+            if (Looking.shown) { queueCatchUp(); return Result.success() }
+        }
         com.eumeter.eusync.core.SyncInterrupt.reset()
         // PAUSED = the timers return at once. Only the unattended runs:
         // a hand-pressed button is the person asking, and they can see
@@ -392,7 +414,12 @@ class EusyncWorker(
                     // re-enqueued by WorkManager itself and resumes from
                     // the checkpoints; a person's stop stays stopped.
                     val who = e.message ?: com.eumeter.eusync.core.SyncInterrupt.STOPPED_BY_YOU
-                    store.putRoom(room.copy(lastSyncNote = "$who — the next run carries on"))
+                    // WHERE IT STOOD, so the screen can answer "where was
+                    // it?" after the live line is gone.
+                    val at = RoomSync.lastOp.substringAfter(" \u2014 ", "").ifBlank { null }
+                    store.putRoom(room.copy(
+                        lastSyncNote = who + (at?.let { " at $it" } ?: "") + " — the next run carries on",
+                    ))
                     stopped = true
                 } else if (e !is SyncBusyException) {
                     val why = Net.describeFailure(applicationContext, e, true)
@@ -469,11 +496,23 @@ class EusyncWorker(
         }
         // Timers keep their period: a retry would replace it with a backoff.
         if (isPeriodic()) return Result.success()
-        return if (anyFailed) Result.retry() else Result.success()
+        // NO ONE-TIME RUN RETRIES ON ITS OWN LANE EITHER. Result.retry()
+        // left the run ENQUEUED on the backoff ladder, and a lane with a
+        // run waiting swallows every later ask for it (quickSyncNow,
+        // requestNow: "one waiting at most") — so one transient failure
+        // silently dropped every quick ask for the next 1, 2, 4… minutes,
+        // and the hand-pressed button with them. The catch-up lane does the
+        // retrying (1, 2, 4, 8, then 15 minutes, network-gated), and the
+        // asking lanes stay free to take the next ask at once.
+        if (anyFailed) queueCatchUp()
+        return Result.success()
     }
 
     /** This run is a catch-up queued by an earlier network failure. */
     private fun isCatchUp(): Boolean = inputData.getInt(KEY_CATCHUP, 0) > 0
+
+    /** One of eumeter's automatic asks (on-close, on-open, a backup finished). */
+    private fun isFromEumeter(): Boolean = inputData.getBoolean(KEY_FROM_EUMETER, false)
 
     /** Nobody pressed anything: a timer or a catch-up. */
     private fun isUnattended(): Boolean = isPeriodic() || isCatchUp()
@@ -700,6 +739,14 @@ class EusyncWorker(
          * new rows, so it has to be told apart by name.
          */
         const val KEY_PERIODIC = "periodic"
+        /** Set on runs enqueued for eumeter's AUTOMATIC asks — see Looking. */
+        const val KEY_FROM_EUMETER = "fromEumeter"
+        /** The grace before one of those runs may start: long enough for
+         *  the switch eumeter → launcher → eusync, so the screen is up
+         *  before the worker looks (Looking). */
+        const val EUMETER_ASK_GRACE_MS = 12_000L
+        /** How long a run holds for an open screen before giving its slot back. */
+        const val LOOK_HOLD_MAX_MS = 8 * 60_000L
 
         private const val CHANNEL = "eusync-sync"
         private const val NOTE_ID = 4711
@@ -818,7 +865,7 @@ class EusyncWorker(
          *  eumeter finished two passes in a row and then redo it. Queue
          *  behind the run in flight instead: it costs one extra cheap
          *  pass, and nothing is ever abandoned or dropped. */
-        fun requestNow(context: Context, changedPath: String? = null) {
+        fun requestNow(context: Context, changedPath: String? = null, fromEumeter: Boolean = false) {
             // ONE WAITING RUN AT MOST. A run that has not started yet will
             // carry everything written before it starts, so a second
             // queued behind it can only repeat it. Appending without this
@@ -844,8 +891,10 @@ class EusyncWorker(
                             // hand-pressed Full check stays immediate.
                             .putBoolean(KEY_THOROUGH, false)
                             .putString(KEY_CHANGED_PATH, changedPath ?: "")
+                            .putBoolean(KEY_FROM_EUMETER, fromEumeter)
                             .build(),
                     )
+                    .apply { if (fromEumeter) setInitialDelay(EUMETER_ASK_GRACE_MS, TimeUnit.MILLISECONDS) }
                     .build(),
             )
         }
@@ -902,14 +951,39 @@ class EusyncWorker(
          * reconciliation queued behind it would defeat that. Cheap enough
          * to be worth offering as its own button.
          */
-        fun quickSyncNow(context: Context, changedPath: String? = null, append: Boolean = false) {
-            if (append && hasWaiting(context, QUICK_WORK)) return
+        fun quickSyncNow(
+            context: Context, changedPath: String? = null, append: Boolean = false,
+            /** eumeter's automatic ask: a short grace, and it holds while the screen is up (Looking). */
+            fromEumeter: Boolean = false,
+        ) {
+            // NEVER REPLACE A RUN IN FLIGHT — and one waiting at most.
+            // This used REPLACE for every quick ask that was not a late
+            // flush, and eumeter sends a quick ask the moment it leaves the
+            // screen ("on-close"), which is exactly the moment someone
+            // switches to eusync to look. The run they came to look at was
+            // cancelled and a fresh one started: "every time I open eusync
+            // it starts a new sync… I want to know where it was" (Jim,
+            // 2026-10-09, "dozens of times"). A quick ask now queues
+            // behind whatever is running (APPEND_OR_REPLACE), and a second
+            // ask while one already waits is dropped — the waiting one will
+            // carry everything written before it starts.
+            // THE BUTTON GOES NOW. A press is the person asking, and the
+            // run it must not cancel is one that is CARRYING. One of
+            // eumeter's automatic asks that is still in its grace, or
+            // holding because this very screen is up (Looking), is not
+            // carrying anything — and queueing the press behind it meant
+            // the press waited for the person to leave the screen they
+            // pressed it on: "sync, nothing happens" (2026-10-12). So:
+            // nothing carrying = the press REPLACES whatever waits or
+            // holds (its rows are still in the journal; the press carries
+            // them); a run carrying = the press queues behind it, and a
+            // second press while one already waits is dropped as before.
+            val carrying = RoomSync.runningSince != 0L
+            if ((fromEumeter || carrying) && hasWaiting(context, QUICK_WORK)) return
             WorkManager.getInstance(context).enqueueUniqueWork(
                 QUICK_WORK,
-                // A late flush (eumeter wrote after the carrier had read)
-                // QUEUES behind whatever quick run is going, rather than
-                // cancelling a press the user is waiting on.
-                if (append) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE,
+                if (!fromEumeter && !carrying) ExistingWorkPolicy.REPLACE
+                else ExistingWorkPolicy.APPEND_OR_REPLACE,
                 OneTimeWorkRequestBuilder<EusyncWorker>()
                     .addTag(ONESHOT_TAG)
                     .setConstraints(NET)
@@ -918,9 +992,15 @@ class EusyncWorker(
                         androidx.work.Data.Builder()
                             .putBoolean(KEY_QUICK, true)
                             .putString(KEY_CHANGED_PATH, changedPath ?: "")
+                            .putBoolean(KEY_FROM_EUMETER, fromEumeter)
                             .build(),
                     )
-                    .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                    // Expedited work cannot carry a delay: eumeter's asks
+                    // take the grace instead; a press stays expedited.
+                    .apply {
+                        if (fromEumeter) setInitialDelay(EUMETER_ASK_GRACE_MS, TimeUnit.MILLISECONDS)
+                        else setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                    }
                     .build(),
             )
         }

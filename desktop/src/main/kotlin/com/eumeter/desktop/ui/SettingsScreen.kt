@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -420,6 +421,16 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
             }
         }
         Spacer(Modifier.height(16.dp))
+        // The phone's "Widgets", the same record rows.
+        Text("Widgets", style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary)
+        val widgetDefaults = remember(settingsRev) { com.eumeter.desktop.store.RecordSettings.widgetDefaults(store) }
+        com.eumeter.ui.widget.WidgetDefaultsSettings(
+            defaults = widgetDefaults,
+            onDisplay = { com.eumeter.desktop.store.RecordSettings.set(store, com.eumeter.ui.widget.WidgetDefaults.KEY_DISPLAY, it.key) },
+            onTint = { com.eumeter.desktop.store.RecordSettings.set(store, com.eumeter.ui.widget.WidgetDefaults.KEY_TINT, it.toString()) },
+        )
+        Spacer(Modifier.height(16.dp))
         Text("Startup", style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.primary)
         var openAtLogin by remember { mutableStateOf(com.eumeter.desktop.EumeterAutostart.isEnabled()) }
@@ -620,6 +631,106 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
             Text(note, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+
+        // ── Import from Habits — the phone's, here too ──────────────────
+        // History from the Habits app (Loop Habit Tracker) as data: one
+        // archived metric per habit, one entry per checked day, kept off
+        // home. A plan first; the same export twice adds nothing, and the
+        // phone importing it as well converges on the same rows.
+        var habitsFile by remember { mutableStateOf<java.io.File?>(null) }
+        var habitsPlan by remember { mutableStateOf<com.eumeter.app.domain.sync.HabitsExport.Plan?>(null) }
+        var habitsFailed by remember { mutableStateOf(false) }
+        var habitsDone by remember { mutableStateOf<com.eumeter.ui.importing.HabitsImportProgress?>(null) }
+        Spacer(Modifier.height(12.dp))
+        androidx.compose.material3.OutlinedButton(
+            onClick = {
+                scope.launch {
+                    val path = withContext(Dispatchers.IO) {
+                        pickFilesNative("Choose a Loop Habit Tracker export", listOf("*.zip"), multiple = false)
+                    }.firstOrNull() ?: return@launch
+                    val f = java.io.File(path)
+                    habitsPlan = null; habitsFailed = false; habitsFile = f
+                    val plan = withContext(Dispatchers.IO) { com.eumeter.desktop.store.ImportOps.habitsPlan(store, f) }
+                    if (plan == null) habitsFailed = true else habitsPlan = plan
+                }
+            },
+            modifier = Modifier.handCursor(),
+        ) { Text("Import from Habits…") }
+        Text(
+            "A Loop Habit Tracker export (.zip): each habit becomes an archived metric, " +
+                "each checked day an entry. Kept off home; the file is never touched.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (habitsFile != null) com.eumeter.ui.importing.HabitsImportDialog(
+            plan = habitsPlan,
+            failed = habitsFailed,
+            onImport = { plan ->
+                habitsFile = null
+                habitsDone = com.eumeter.ui.importing.HabitsImportProgress(0, plan.fresh)
+                scope.launch {
+                    habitsDone = withContext(Dispatchers.IO) {
+                        runCatching { com.eumeter.desktop.store.ImportOps.importHabits(store, plan) }
+                            .getOrElse { e -> com.eumeter.ui.importing.HabitsImportProgress(0, 0, finished = true, error = e.message ?: e.toString()) }
+                    }
+                }
+            },
+            onDismiss = { habitsFile = null },
+        )
+        habitsDone?.let { prog ->
+            com.eumeter.ui.importing.HabitsImportProgressDialog(prog = prog, onClear = { if (prog.finished) habitsDone = null })
+        }
+
+        // ── Import voice notes — the phone's, here too ──────────────────
+        var voicePicked by remember { mutableStateOf<List<com.eumeter.desktop.store.ImportOps.Picked>?>(null) }
+        var voiceNote by remember { mutableStateOf<String?>(null) }
+        Spacer(Modifier.height(12.dp))
+        androidx.compose.material3.OutlinedButton(
+            onClick = {
+                scope.launch {
+                    val paths = withContext(Dispatchers.IO) {
+                        pickFilesNative("Choose recordings", listOf("*.m4a", "*.mp4", "*.aac", "*.wav", "*.mp3", "*.ogg", "*.opus", "*.flac"), multiple = true)
+                    }
+                    if (paths.isEmpty()) return@launch
+                    voicePicked = withContext(Dispatchers.IO) {
+                        com.eumeter.desktop.store.ImportOps.inspect(paths.map { java.io.File(it) })
+                    }
+                }
+            },
+            modifier = Modifier.handCursor(),
+        ) { Text("Import voice notes…") }
+        Text(
+            "Recordings from another app. Each one is shown with its time and length to " +
+                "confirm or correct, with a note and tags if you like, before it joins the record.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        voiceNote?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        voicePicked?.let { picked ->
+            VoiceImportDialog(
+                picked = picked,
+                knownTags = remember(store) { store.tags() },
+                onCreateTag = { store.addTag(it) },
+                onStart = { items ->
+                    voicePicked = null
+                    voiceNote = "Importing…"
+                    scope.launch {
+                        val r = withContext(Dispatchers.IO) {
+                            runCatching { com.eumeter.desktop.store.ImportOps.importVoice(store, items) }
+                        }
+                        voiceNote = r.fold(
+                            { res ->
+                                "Imported ${res.imported}" +
+                                    (if (res.alreadyHere > 0) " · ${res.alreadyHere} already here" else "") +
+                                    (if (res.notCopied.isNotEmpty()) " · could not copy: ${res.notCopied.joinToString()}" else "")
+                            },
+                            { "Import failed: ${it.message}" },
+                        )
+                    }
+                },
+                onDismiss = { voicePicked = null },
+            )
+        }
         if (store.uidlessRows > 0) {
             Spacer(Modifier.height(8.dp))
             Text(
@@ -669,4 +780,96 @@ private fun ShortcutRow(keys: String, does: String) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
+}
+
+/**
+ * The confirm step for voice notes — the phone's, on the desktop: every
+ * picked file, each with its time (typed, "yyyy-MM-dd HH:mm"), a note and
+ * tags, and a box to leave it out. The list scrolls; Import and Cancel
+ * stay in reach.
+ */
+@Composable
+private fun VoiceImportDialog(
+    picked: List<com.eumeter.desktop.store.ImportOps.Picked>,
+    knownTags: List<String>,
+    onCreateTag: (String) -> Unit,
+    onStart: (List<com.eumeter.desktop.store.ImportOps.Item>) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val fmt = remember { java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.ROOT).apply { isLenient = false } }
+    class VoiceRow(val p: com.eumeter.desktop.store.ImportOps.Picked) {
+        var include by mutableStateOf(true)
+        var whenText by mutableStateOf(fmt.format(java.util.Date(p.timestamp)))
+        var note by mutableStateOf("")
+        var tags by mutableStateOf("")
+        fun at(): Long? = runCatching { fmt.parse(whenText.trim())?.time }.getOrNull()
+    }
+    val rows = remember(picked) { picked.map { VoiceRow(it) } }
+    val chosen = rows.filter { it.include }
+    val allTimed = chosen.all { it.at() != null }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Import voice notes") },
+        text = {
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
+            ) {
+                rows.forEach { r ->
+                    Column {
+                        androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            androidx.compose.material3.Checkbox(checked = r.include, onCheckedChange = { r.include = it })
+                            Column(Modifier.weight(1f)) {
+                                Text(r.p.file.name, style = MaterialTheme.typography.bodyMedium, maxLines = 2)
+                                val s = r.p.durationMs / 1000
+                                Text(
+                                    (if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s % 3600 / 60, s % 60) else "%d:%02d".format(s / 60, s % 60)),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        if (r.include) {
+                            androidx.compose.material3.OutlinedTextField(
+                                value = r.whenText, onValueChange = { r.whenText = it },
+                                label = { Text("Recorded") },
+                                supportingText = {
+                                    Text(
+                                        if (r.at() == null) "Use yyyy-MM-dd HH:mm" else when (r.p.source) {
+                                            com.eumeter.desktop.store.ImportOps.TimeSource.FILE_NAME -> "from the file name"
+                                            com.eumeter.desktop.store.ImportOps.TimeSource.FILE_NAME_DATE -> "day from the file name — check the time"
+                                            com.eumeter.desktop.store.ImportOps.TimeSource.FILE_DATE -> "file date — check it"
+                                        },
+                                    )
+                                },
+                                isError = r.at() == null,
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            androidx.compose.material3.OutlinedTextField(
+                                value = r.note, onValueChange = { r.note = it },
+                                label = { Text("Note (optional)") },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            TagField(value = r.tags, onValueChange = { r.tags = it }, known = knownTags, onCreateTag = onCreateTag)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(
+                enabled = chosen.isNotEmpty() && allTimed,
+                onClick = {
+                    onStart(chosen.map { r ->
+                        com.eumeter.desktop.store.ImportOps.Item(
+                            r.p.file, r.p.durationMs, r.at()!!,
+                            r.note.trim().ifBlank { null }, r.tags.trim().ifBlank { null },
+                        )
+                    })
+                },
+            ) { Text("Import ${chosen.size}") }
+        },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }

@@ -118,11 +118,33 @@ class GeneratePeriodReportsUseCase @Inject constructor(
         var hasAnyEntry = false
 
         for (metric in metrics.sortedBy { it.name }) {
-            val rawEntries = metricRepository.getRawEntriesInRange(metric.id, startMs, endMs)
-            if (rawEntries.isEmpty()) continue
+            // WHAT WAS ENTERED, not what the clock did. The period's own
+            // reset row sat in this list, so a metric nobody touched read
+            // as "weight 0" or "1 entry" — a value that was never given,
+            // an entry that was never made (Jim, 2026-10-18). Reset rows
+            // are machinery; a metric with none of its own
+            // entries in the period is simply not in the report.
+            val allRows = metricRepository.getRawEntriesInRange(metric.id, startMs, endMs)
+            // Reset rows are the clock's, not the person's. A BACKFILLED entry
+            // is the person's own — added later for a past time — and counts.
+            val rawEntries = allRows.filter { !it.isReset }
+            val unitSuffix = metric.unit?.let { " ($it)" } ?: ""
+            if (rawEntries.isEmpty()) {
+                // SAID, NOT IMPLIED. A metric that had a period here but
+                // nothing entered is named with "no entries" — the reader
+                // must not be left to guess whether it was skipped or
+                // whether its absence means a value (Jim: "there was
+                // not a weight of 0"). A metric with no period here at
+                // all has nothing to say and is not listed.
+                if (allRows.any { it.isReset }) {
+                    sb.appendLine("## ${metric.name}$unitSuffix")
+                    sb.appendLine("_No entries this period._")
+                    sb.appendLine()
+                }
+                continue
+            }
             hasAnyEntry = true
 
-            val unitSuffix = metric.unit?.let { " ($it)" } ?: ""
             sb.appendLine("## ${metric.name}$unitSuffix")
 
             for (entry in rawEntries) {

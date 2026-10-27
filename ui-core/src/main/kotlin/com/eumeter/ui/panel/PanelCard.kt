@@ -196,6 +196,7 @@ fun PanelCard(
 
     if (metrics.size == 1 && !isDrawer) {
         SingleMetricPanel(
+            singleCell     = panelWithMetrics.panel.gridColSpan == 1 && panelWithMetrics.panel.gridRowSpan == 1,
             metric         = metrics[0],
             latestEntry    = panelWithMetrics.latestEntries[metrics[0].id],
             displayConfig  = panelWithMetrics.panel.displayConfig,
@@ -756,15 +757,15 @@ internal fun CompoundFrontFace(
                     // PanelTextStyle. Absent by default, so an untouched
                     // panel draws exactly as it always did.
                     val ts = PanelTextStyle.of(panelWithMetrics.panel.displayConfig)
-                    Text(
+                    PanelName(
                         text = panelName,
                         style = ts.applyTo(
                             MaterialTheme.typography.labelMedium
                                 .copy(fontWeight = FontWeight.SemiBold),
                             contentColor,
                         ),
+                        displayConfig = panelWithMetrics.panel.displayConfig,
                         maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(bottom = 2.dp)
                     )
                 }
@@ -1057,6 +1058,8 @@ internal fun SingleMetricPanel(
     onToggleTodo: (metricId: Long, lineIndex: Int) -> Unit = { _, _ -> },
     onToggleReminder: (metricId: Long, index: Int) -> Unit = { _, _ -> },
     onTakeSurvey: (surveyId: Long) -> Unit = {},
+    /** The panel is one cell of the grid (a widget's one-cell face is all icon). */
+    singleCell: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(modifier = modifier) {
@@ -1107,6 +1110,7 @@ internal fun SingleMetricPanel(
             TimerPanelContent(
                 metric         = metric,
                 timerState     = timerState,
+                displayConfig  = displayConfig,
                 recentlyLogged = recentlyLogged,
                 latestEntry    = latestEntry,
                 periodTotal    = periodTotal,
@@ -1125,6 +1129,7 @@ internal fun SingleMetricPanel(
             AlarmPanelContent(
                 metric          = metric,
                 alarmRing       = alarmRing,
+                displayConfig   = displayConfig,
                 recentlyLogged  = recentlyLogged,
                 latestEntry     = latestEntry,
                 onRespond       = onAlarmRespond,
@@ -1140,6 +1145,7 @@ internal fun SingleMetricPanel(
         PanelInputType.REMINDER ->
             ReminderPanelContent(
                 metric         = metric,
+                displayConfig  = displayConfig,
                 recentlyLogged = recentlyLogged,
                 onToggleItem   = { index -> onToggleReminder(metric.id, index) },
                 onOpenManager  = { onOpenReminders(metric.id) },
@@ -1206,6 +1212,7 @@ internal fun SingleMetricPanel(
         PanelInputType.SURVEY ->
             SurveyPanelContent(
                 metric           = metric,
+                displayConfig    = displayConfig,
                 recentlyLogged   = recentlyLogged,
                 goalSaturation   = goalSaturation,
                 activeThisPeriod = activeThisPeriod,
@@ -1216,6 +1223,11 @@ internal fun SingleMetricPanel(
             )
 
         PanelInputType.SPACER -> {}
+        PanelInputType.WIDGET ->
+            WidgetPanelContent(
+                metric = metric, displayConfig = displayConfig, onLongPress = onLongPress, modifier = modifier,
+                single = singleCell,
+            )
         // ROOM metrics never exist — door panels are metric-less (see top of PanelCard).
         PanelInputType.ROOM   -> {}
 
@@ -1223,6 +1235,7 @@ internal fun SingleMetricPanel(
             NotePanelContent(
                 metric      = metric,
                 latestEntry = latestEntry,
+                displayConfig = displayConfig,
                 goalSaturation = goalSaturation,
                 onOpenNote  = { onOpenNote(metric.id) },
                 onLongPress = onLongPress,

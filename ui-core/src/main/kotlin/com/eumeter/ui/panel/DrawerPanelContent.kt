@@ -38,8 +38,16 @@ fun DrawerPanelContent(
     onLongPress : () -> Unit,
     modifier    : Modifier = Modifier,
 ) {
-    val ground = MaterialTheme.colorScheme.surfaceVariant
-    val ink = MaterialTheme.colorScheme.onSurfaceVariant
+    // A FULL CABINET IS LIT, a little (Jim, 2026-10-26: "grey full
+    // cabinets beside a glowing loose note with one letter is off"). More
+    // muted than a note or a metric — a wash of the theme colour over the
+    // furniture ground, not the full accent — and plain grey only when
+    // there is nothing inside. Unknown count reads as full.
+    val full = count == null || count > 0
+    val ground = if (full) androidx.compose.ui.graphics.lerp(
+        MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.primary, 0.28f,
+    ) else MaterialTheme.colorScheme.surfaceVariant
+    val ink = if (full) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
     val panelOrigin = androidx.compose.runtime.remember { com.eumeter.ui.PanelOrigin() }
     val altOpen = com.eumeter.ui.cabinet.LocalAltOpen.current
     androidx.compose.material3.Surface(
@@ -74,7 +82,9 @@ fun DrawerPanelContent(
                     text     = name,
                     style    = MaterialTheme.typography.bodyMedium,
                     color    = ink,
-                    maxLines = 2,
+                    // Long names show (Jim, 2026-10-25: "cabinets with long
+                    // names literally never show the full name anywhere").
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(

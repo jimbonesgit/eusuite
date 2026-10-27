@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.eumeter.ui.note.NotePage
 import com.eumeter.ui.note.buildDoc
 import com.eumeter.ui.note.parsePages
@@ -37,6 +38,7 @@ class NoteEditorViewModel @Inject constructor(
     private val nameScope: com.eumeter.app.domain.usecase.MetricNameScopeUseCase,
     private val fileNote: com.eumeter.app.domain.usecase.FileNoteUseCase,
     private val looseNotes: com.eumeter.app.domain.usecase.NewLooseNoteUseCase,
+    private val archiveNoteUseCase: com.eumeter.app.domain.usecase.ArchiveNoteUseCase,
     ingestBusy: com.eumeter.app.domain.usecase.IngestBusy,
 ) : ViewModel() {
 
@@ -71,9 +73,30 @@ class NoteEditorViewModel @Inject constructor(
         saveScope.launch { runCatching { looseNotes.finish(metricId) } }
     }
 
+    /** Named while filing (File in…): the name is the person's now, so
+     *  auto-naming on the way out stops. */
+    fun renameUntitled(name: String) {
+        val t = name.trim()
+        if (t.isBlank()) return
+        saveScope.launch {
+            val m = metricRepository.getMetricById(metricId) ?: return@launch
+            val cfg = com.eumeter.app.domain.model.Filing.withUntitled(m.config, untitled = false)
+            metricRepository.updateMetric(m.copy(name = t, config = cfg))
+            _metric.value = metricRepository.getMetricById(metricId)
+        }
+    }
+
     /** True once the person chose Discard: no save, no naming, on the way out. */
     @Volatile private var discarded = false
     val isUntitled: Boolean get() = com.eumeter.app.domain.model.Filing.isUntitled(_metric.value?.config)
+
+    /** DELETE this note (the editor's bin, after the ask): what was typed is
+     *  saved first, then the note is archived — ArchiveNoteUseCase. */
+    fun archiveNote() {
+        saveIfDirty()
+        discarded = true
+        saveScope.launch { runCatching { archiveNoteUseCase(metricId) } }
+    }
 
     /** Discard this untitled note on purpose (the explicit button), text or not. */
     fun discardUntitled() {
@@ -175,68 +198,89 @@ class NoteEditorViewModel @Inject constructor(
      * offered as a fork or fed to a merge. Reset rows carry no uid and no
      * parents, so the DAG cannot see them; they are applied here instead.
      */
-    private suspend fun periodVersions(): List<com.eumeter.app.domain.model.MetricEntry> {
-        val all = metricRepository.getRawEntriesInRange(metricId, 0, Long.MAX_VALUE)
-        val boundaries = all.filter { it.isReset }.map { it.timestamp }
-        val versions = all.filter { !it.isReset && !it.isSummary && it.uid != null }
-        if (boundaries.isEmpty()) return versions
-        val sorted = boundaries.sorted()
-        fun periodOf(stamp: Long): Int = sorted.count { it <= stamp }
-        val newest = versions.maxByOrNull { it.timestamp } ?: return versions
-        val currentPeriod = periodOf(newest.timestamp)
-        return versions.filter { periodOf(it.timestamp) == currentPeriod }
+    private suspend fun periodVersions(): List<com.eumeter.app.domain.model.VersionMeta> =
+        withContext(Dispatchers.IO) {
+            // ONLY THE CURRENT PERIOD, AND NO TEXT. This used to read EVERY
+            // version of the note ever written, full text, to find the
+            // boundaries — a daily note's whole year, twice on open and
+            // twice on every sync tick, on the main thread: "multiple
+            // seconds for a letter to appear" (Jim, 2026-10-09). Two
+            // one-number queries find the period; its rows are read as
+            // graph metadata only; a version's words are loaded by uid when
+            // a merge or review actually needs them. The period rule is
+            // unchanged: a version stamped exactly on a boundary belongs to
+            // the period that boundary opens.
+            val newestTs = metricRepository.getLatestVersionTimestamp(metricId)
+                ?: return@withContext emptyList()
+            val start = metricRepository.getResetTimestamps(metricId)
+                .filter { it <= newestTs }.maxOrNull() ?: 0L
+            metricRepository.getVersionMetasFrom(metricId, start)
+        }
+
+    /** One version's words, fetched when needed. */
+    private suspend fun textOf(uid: String?): String =
+        uid?.let { metricRepository.getEntryByUid(it)?.valueText } ?: ""
+
+    private fun graphOf(metas: List<com.eumeter.app.domain.model.VersionMeta>) = metas.map {
+        com.eumeter.app.domain.sync.VersionGraph.V(
+            uid = it.uid,
+            parents = com.eumeter.app.domain.sync.VersionGraph.parentsOf(it.basedOnUids),
+            stamp = it.timestamp,
+            writerId = it.writerId,
+            syncStamp = it.updatedAt,
+        )
     }
 
-    private suspend fun refreshForks() {
-        val versions = periodVersions()
-        val analysis = com.eumeter.app.domain.sync.VersionGraph.analyze(
-            versions.map {
-                com.eumeter.app.domain.sync.VersionGraph.V(
-                    uid = it.uid!!,
-                    parents = com.eumeter.app.domain.sync.VersionGraph.parentsOf(it.basedOnUids),
-                    stamp = it.timestamp,
-                    writerId = it.writerId ?: "",
-                    syncStamp = it.updatedAt,
-                )
-            },
-        )
-        if (analysis.buriedTipUids.isEmpty()) {
-            _forks.value = emptyList()
-            return
-        }
+    /** One load of the period's version shapes, shared by the merge attempt
+     *  and the fork banner. */
+    private suspend fun settleForks() {
+        val metas = periodVersions()
+        if (!tryAutoMerge(metas)) refreshForks(metas)
+    }
+
+    private suspend fun refreshForks(metas: List<com.eumeter.app.domain.model.VersionMeta>) {
+        // READ THE EDITOR'S STATE HERE, on the caller's thread; the graph
+        // work below runs off the main thread so typing never waits on it.
+        val head = headUid
+        val mineText = buildDoc(_pages.value)
         val selfId = settings.getOrCreateInstallId()
         val known = runCatching {
             org.json.JSONObject(settings.knownWriters.first())
         }.getOrDefault(org.json.JSONObject())
-        val byUid = versions.associateBy { it.uid }
+        _forks.value = withContext(Dispatchers.Default) {
+            computeForks(metas, head, mineText, selfId, known)
+        }
+    }
+
+    private suspend fun computeForks(
+        metas: List<com.eumeter.app.domain.model.VersionMeta>,
+        head: String?,
+        mineText: String,
+        selfId: String,
+        known: org.json.JSONObject,
+    ): List<ForkVersion> {
+        val graph = graphOf(metas)
+        val analysis = com.eumeter.app.domain.sync.VersionGraph.analyze(graph)
+        if (analysis.buriedTipUids.isEmpty()) return emptyList()
+        val byUid = metas.associateBy { it.uid }
         fun nameOf(w: String?): String = writerName(w, selfId, known)
         // The text on screen descends from headUid (the graph's current
         // version, unless a save is still in flight). Its writer and time
         // name the "mine" side; the base is the nearest version it shares
         // with the fork, so the picker can say added/removed, not just
         // "only here".
-        val graph = versions.map {
-            com.eumeter.app.domain.sync.VersionGraph.V(
-                uid = it.uid!!,
-                parents = com.eumeter.app.domain.sync.VersionGraph.parentsOf(it.basedOnUids),
-                stamp = it.timestamp,
-                writerId = it.writerId ?: "",
-                syncStamp = it.updatedAt,
-            )
-        }
-        val mineUid = headUid?.takeIf { it in byUid } ?: analysis.currentUid
+        val mineUid = head?.takeIf { it in byUid } ?: analysis.currentUid
         val mineRow = mineUid?.let { byUid[it] }
         val mineName = nameOf(mineRow?.writerId)
-        val mineText = buildDoc(_pages.value)
-        _forks.value = analysis.buriedTipUids.mapNotNull { uid ->
+        return analysis.buriedTipUids.mapNotNull { uid ->
             val v = byUid[uid] ?: return@mapNotNull null
             val theirsName = nameOf(v.writerId)
             // Same device on both sides — tell them apart by time.
             val clash = theirsName == mineName
             val baseText = mineUid?.let {
                 com.eumeter.app.domain.sync.VersionGraph.commonAncestor(graph, it, uid)
-            }?.let { byUid[it]?.valueText ?: "" }
-            val theirs = v.valueText ?: ""
+            }?.let { textOf(it) }
+            val theirs = textOf(uid)
             val pieces = com.eumeter.app.domain.sync.TextPieces.best(baseText, mineText, theirs)
             ForkVersion(
                 uid = uid,
@@ -277,11 +321,9 @@ class NoteEditorViewModel @Inject constructor(
         val parentUids = com.eumeter.app.domain.sync.VersionGraph.parentsOf(entry.basedOnUids)
         if (parentUids.size < 2) return
         viewModelScope.launch {
-            val all = metricRepository.getRawEntriesInRange(metricId, 0, Long.MAX_VALUE)
-                .filter { !it.isReset && !it.isSummary && it.uid != null }
-            val byUid = all.associateBy { it.uid }
-            val a = byUid[parentUids[0]] ?: return@launch
-            val b = byUid[parentUids[1]] ?: return@launch
+            // The two parents' words, and the graph's SHAPE for the base.
+            val a = metricRepository.getEntryByUid(parentUids[0]) ?: return@launch
+            val b = metricRepository.getEntryByUid(parentUids[1]) ?: return@launch
             val selfId = settings.getOrCreateInstallId()
             val known = runCatching {
                 org.json.JSONObject(settings.knownWriters.first())
@@ -290,18 +332,10 @@ class NoteEditorViewModel @Inject constructor(
             // is what arrived. With neither (or both) written here, the
             // first parent is mine — the order the merge itself used.
             val (mine, theirs) = if (a.writerId != selfId && b.writerId == selfId) b to a else a to b
-            val graph = all.map {
-                com.eumeter.app.domain.sync.VersionGraph.V(
-                    uid = it.uid!!,
-                    parents = com.eumeter.app.domain.sync.VersionGraph.parentsOf(it.basedOnUids),
-                    stamp = it.timestamp,
-                    writerId = it.writerId ?: "",
-                    syncStamp = it.updatedAt,
-                )
-            }
+            val graph = graphOf(metricRepository.getVersionMetasFrom(metricId, 0L))
             val baseText = com.eumeter.app.domain.sync.VersionGraph
                 .commonAncestor(graph, mine.uid!!, theirs.uid!!)
-                ?.let { byUid[it]?.valueText ?: "" }
+                ?.let { textOf(it) }
             val mineName = writerName(mine.writerId, selfId, known)
             val theirsName = writerName(theirs.writerId, selfId, known)
             val clash = mineName == theirsName
@@ -496,6 +530,20 @@ class NoteEditorViewModel @Inject constructor(
 
     val metricId: Long = checkNotNull(savedStateHandle["metricId"])
 
+    // ── ONE PAST VERSION, in the real editor ─────────────────────────────
+    // "Editing a submitted standing note should let you see the editor
+    // again… sometimes wanna go back on daily submits and add more I
+    // didn't have time to finish that's still for that day" (Jim,
+    // 2026-10-09). Opened from the Log on a version row, the editor holds
+    // THAT version's text and every save writes it back into that row —
+    // the day's final text, amended, still on its day. No forks, no
+    // merges, no sync ticks: a past version is one row, not a live head.
+    private val versionEntryId: Long = savedStateHandle["entryId"] ?: -1L
+    val versionMode: Boolean get() = versionEntryId > 0L
+    private val _versionTitle = MutableStateFlow<String?>(null)
+    /** "Fri 9 Oct, 14:30" for the version being edited; null for the live note. */
+    val versionTitle: StateFlow<String?> = _versionTitle.asStateFlow()
+
     private val _metric = MutableStateFlow<Metric?>(null)
     val metric: StateFlow<Metric?> = _metric.asStateFlow()
 
@@ -587,7 +635,22 @@ class NoteEditorViewModel @Inject constructor(
     }
 
     init {
-        viewModelScope.launch {
+        if (versionMode) viewModelScope.launch {
+            _metric.value = metricRepository.getMetricById(metricId)
+            _filing.value = fileNote.label(metricId)
+            val row = metricRepository.getEntryById(versionEntryId)
+            val text = row?.valueText ?: ""
+            _periodTags.value = row?.tags
+            _entryName.value = row?.note
+            headUid = null
+            headSavedAt = row?.timestamp ?: 0L
+            savedContent = text
+            _pages.value = parsePages(text)
+            _versionTitle.value = row?.let {
+                java.text.SimpleDateFormat("EEE d MMM, HH:mm", java.util.Locale.getDefault()).format(java.util.Date(it.timestamp))
+            }
+            _contentLoaded.value = true
+        } else viewModelScope.launch {
             _metric.value = metricRepository.getMetricById(metricId)
             _filing.value = fileNote.label(metricId)
             val latest = metricRepository.getLatestEntry(metricId)
@@ -605,17 +668,19 @@ class NoteEditorViewModel @Inject constructor(
             // fork ran without it, or the fork formed on this device) the
             // editor is clean right now, which is exactly when the
             // three-way merge is safe. Only what it cannot settle is shown.
-            if (!tryAutoMerge()) refreshForks()
+            settleForks()
         }
         // Opening a standing note is THE freshness moment (Jim: pulling a
         // standing note as soon as it is opened comes above all else): you
         // opened it to read the latest, so this check jumps the routine
         // debounce and waits its turn if a sweep is already running, rather
         // than being dropped. The fast path keeps an unchanged one near-free.
-        viewModelScope.launch { syncCheck.request("note-open", priority = true) }
-        viewModelScope.launch {
-            com.eumeter.app.domain.SyncEvents.ingestTick.drop(1).collect {
-                onExternalChange()
+        if (!versionMode) {
+            viewModelScope.launch { syncCheck.request("note-open", priority = true) }
+            viewModelScope.launch {
+                com.eumeter.app.domain.SyncEvents.ingestTick.drop(1).collect {
+                    onExternalChange()
+                }
             }
         }
     }
@@ -640,64 +705,72 @@ class NoteEditorViewModel @Inject constructor(
      * parents, so it resolves the fork structurally — the same shape a
      * manual merge produced, just without the manual part.
      */
-    private suspend fun tryAutoMerge(): Boolean {
+    private suspend fun tryAutoMerge(metas: List<com.eumeter.app.domain.model.VersionMeta>): Boolean {
         if (isDirty) return false
-        val versions = periodVersions()
-        val graphVersions = versions.map {
-            com.eumeter.app.domain.sync.VersionGraph.V(
-                uid = it.uid!!,
-                parents = com.eumeter.app.domain.sync.VersionGraph.parentsOf(it.basedOnUids),
-                stamp = it.timestamp,
-                writerId = it.writerId ?: "",
-                syncStamp = it.updatedAt,
-            )
-        }
-        val analysis = com.eumeter.app.domain.sync.VersionGraph.analyze(graphVersions)
-        val currentUid = analysis.currentUid ?: return false
-        val forkUid = analysis.buriedTipUids.firstOrNull() ?: return false
-        val byUid = versions.associateBy { it.uid }
-        val current = byUid[currentUid] ?: return false
-        val fork = byUid[forkUid] ?: return false
-        // NO SHARED ANCESTOR = the empty document is the ancestor. Two
-        // people starting a fresh note simultaneously produce two chain
-        // roots; refusing to merge them presented "you both wrote your
-        // first lines" as a conflict, when it is the cleanest merge there
-        // is — every line on both sides is a pure insertion, and the merge
-        // keeps them all (Jim: no deletion of any kind; just add both).
-        val baseUid = com.eumeter.app.domain.sync.VersionGraph
-            .commonAncestor(graphVersions, currentUid, forkUid)
-        val base = baseUid?.let { byUid[it] }
-
-        val result = com.eumeter.app.domain.sync.TextMerge.merge(
-            base = base?.valueText ?: "",
-            mine = current.valueText ?: "",
-            theirs = fork.valueText ?: "",
-        )
-        if (!result.clean) return false
-        // Nothing actually differed — the fork added no content.
-        if (result.merged == (current.valueText ?: "")) return false
-
+        val found = withContext(Dispatchers.Default) { findCleanMerge(metas) } ?: return false
+        val (mergedText, currentUid, forkUid) = found
         val parents = com.eumeter.app.domain.sync.VersionGraph.parentsCsv(
             listOf(currentUid, forkUid),
         )
         val newUid = com.eumeter.app.domain.sync.SyncStamp.newUid()
         headUid = newUid
         headSavedAt = System.currentTimeMillis()
-        savedContent = result.merged
-        _pages.value = parsePages(result.merged)
+        savedContent = mergedText
+        _pages.value = parsePages(mergedText)
         _selectedPageIndex.value = _selectedPageIndex.value.coerceIn(0, _pages.value.lastIndex)
         _forks.value = emptyList()
         _autoMergedAt.value = System.currentTimeMillis()
         saveScope.launch {
             logMetricEntry(
                 metricId = metricId,
-                valueText = result.merged,
+                valueText = mergedText,
                 uid = newUid,
                 basedOnUids = parents,
                 resolvedSession = sessionAtOpen.await(),
             )
         }
         return true
+    }
+
+    /** The graph half of [tryAutoMerge], off the main thread: (merged text,
+     *  current uid, fork uid) when the one fork merges cleanly and changes
+     *  something; null otherwise. Three texts are read — current, fork,
+     *  base — and no others. */
+    private suspend fun findCleanMerge(
+        metas: List<com.eumeter.app.domain.model.VersionMeta>,
+    ): Triple<String, String, String>? {
+        val graph = graphOf(metas)
+        val analysis = com.eumeter.app.domain.sync.VersionGraph.analyze(graph)
+        val currentUid = analysis.currentUid ?: return null
+        val forkUid = analysis.buriedTipUids.firstOrNull() ?: return null
+        // THE BASE, OR NO MERGE AT ALL — VersionGraph.mergeBase. Two chain
+        // roots (both wrote a fresh note's first lines) merge against the
+        // empty document; a version whose parent this device never
+        // received does NOT: that hole is how a 64 K note became 128 K
+        // with everything twice (2026-10-11). [known] is every uid of the
+        // note, any period, so a parent on the far side of a reset is not
+        // mistaken for a missing one.
+        val currentText = textOf(currentUid)
+        val theirsText = textOf(forkUid)
+        val known = metricRepository.getVersionMetasFrom(metricId, 0L).map { it.uid }.toSet()
+        val baseText = when (
+            val b = com.eumeter.app.domain.sync.VersionGraph.mergeBase(
+                graph, known, currentUid, forkUid, currentText, theirsText,
+            )
+        ) {
+            is com.eumeter.app.domain.sync.VersionGraph.MergeBase.Version -> textOf(b.uid)
+            com.eumeter.app.domain.sync.VersionGraph.MergeBase.Empty -> ""
+            com.eumeter.app.domain.sync.VersionGraph.MergeBase.Unsafe -> return null
+        }
+        val result = com.eumeter.app.domain.sync.TextMerge.merge(
+            base = baseText,
+            mine = currentText,
+            theirs = theirsText,
+        )
+        if (!result.clean) return null
+        // Nothing actually differed — the fork added no content.
+        if (result.merged == currentText) return null
+        return Triple(result.merged, currentUid, forkUid)
     }
 
     /** Set when a merge just happened, so the UI can say so quietly rather
@@ -715,8 +788,9 @@ class NoteEditorViewModel @Inject constructor(
         // Most concurrent edits are additions and deletions in different
         // places; those combine themselves. Only genuinely contradictory
         // edits — the same line rewritten two ways — still need a person.
-        if (tryAutoMerge()) return
-        refreshForks()
+        val metas = periodVersions()
+        if (tryAutoMerge(metas)) return
+        refreshForks(metas)
         if (isDirty) return
         val latest = metricRepository.getLatestEntry(metricId)?.takeIf { !it.isReset }
         val text = latest?.valueText ?: ""
@@ -752,7 +826,26 @@ class NoteEditorViewModel @Inject constructor(
         val doc = buildDoc(_pages.value)
         if (doc == savedContent && !tagsDirty) return
         savedContent = doc
+        // Every tag on the note is a tag in the list — a save from the
+        // note must not leave one stranded on the entry alone (Jim,
+        // 2026-10-18). insert() ignores names already there.
+        if (tagsDirty) _periodTags.value?.split(' ')?.filter { it.isNotBlank() }?.let { names ->
+            viewModelScope.launch { names.forEach { tagRepository.insert(it) } }
+        }
         tagsDirty = false
+        if (versionMode) {
+            // INTO THAT ROW. The version keeps its stamp and its place in
+            // its day; only its text (and title/tags) move. A fresh read
+            // at write time, so a sync that touched the row meanwhile is
+            // not undone wholesale.
+            val name = _entryName.value?.trim()?.takeIf { it.isNotBlank() }
+            val tags = _periodTags.value
+            saveScope.launch {
+                val row = metricRepository.getEntryById(versionEntryId) ?: return@launch
+                metricRepository.updateEntry(row.copy(valueText = doc, note = name, tags = tags))
+            }
+            return
+        }
         // Ancestry: this save descends from the loaded head AND any fork
         // versions currently shown — listing them as parents is what marks
         // the fork reviewed (a merge node, VersionGraph).

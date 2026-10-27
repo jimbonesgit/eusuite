@@ -180,11 +180,18 @@ interface MetricEntryDao {
     )
     suspend fun getUnlockedBefore(graceCutoff: Long): List<MetricEntryEntity>
 
-    @Query("UPDATE metric_entries SET editLockedAt = :lockedAt, updatedAt = :stamp, writerId = :writer WHERE id IN (:ids)")
-    suspend fun lockEntriesRaw(ids: List<Long>, lockedAt: Long, stamp: Long, writer: String)
-
-    suspend fun lockEntries(ids: List<Long>, lockedAt: Long) =
-        lockEntriesRaw(ids, lockedAt, SyncStamp.now(), SyncStamp.writerId)
+    // A LOCK IS NOT AN EDIT. This used to restamp `updatedAt` and `writerId`
+    // on every row it locked — and it locks EVERY unlocked row older than
+    // the grace window, including note versions that arrived from another
+    // device. Five minutes after a desktop version landed, the phone had
+    // signed it as its own: the merge review then called the desktop's
+    // text "this device" ("make sure devices actually reflect what they
+    // claim to", James, 2026-10-09), and the bumped stamp could carry the
+    // phone's stale copy over a concurrent edit elsewhere. The lock is a
+    // local reading of the row's own age; every device computes it for
+    // itself, so it travels nowhere and touches nothing but its own column.
+    @Query("UPDATE metric_entries SET editLockedAt = :lockedAt WHERE id IN (:ids)")
+    suspend fun lockEntries(ids: List<Long>, lockedAt: Long)
 
     @Query(
         """
@@ -198,6 +205,48 @@ interface MetricEntryDao {
         """
     )
     suspend fun getRawEntriesInRange(metricId: Long, startMs: Long, endMs: Long): List<MetricEntryEntity>
+
+    /** The period boundaries alone — the stamps of this metric's reset
+     *  rows, no text. What the standing-note editor needs to find the
+     *  current period without loading every version ever written. */
+    @Query(
+        """
+        SELECT timestamp FROM metric_entries
+        WHERE metricId = :metricId
+          AND deletedAt IS NULL
+          AND isReset = 1
+        """
+    )
+    suspend fun getResetTimestamps(metricId: Long): List<Long>
+
+    /** The stamp of the newest version row (not a reset, not a summary) —
+     *  one number, so the editor can scope its history load. */
+    @Query(
+        """
+        SELECT MAX(timestamp) FROM metric_entries
+        WHERE metricId = :metricId
+          AND deletedAt IS NULL
+          AND isReset = 0
+          AND isSummary = 0
+        """
+    )
+    suspend fun getLatestVersionTimestamp(metricId: Long): Long?
+
+    /** Version rows from [startMs] on, WITHOUT their text — the graph's
+     *  columns only. A note's history is read whole for its shape, never
+     *  for its words. */
+    @Query(
+        """
+        SELECT uid, basedOnUids, timestamp, writerId, updatedAt FROM metric_entries
+        WHERE metricId = :metricId
+          AND deletedAt IS NULL
+          AND isReset = 0
+          AND isSummary = 0
+          AND timestamp >= :startMs
+        ORDER BY timestamp ASC
+        """
+    )
+    suspend fun getVersionMetasFrom(metricId: Long, startMs: Long): List<VersionMetaRow>
 
     @Query(
         """
@@ -226,3 +275,12 @@ interface MetricEntryDao {
     @Query("SELECT COUNT(*) FROM metric_entries WHERE metricId = :metricId AND deletedAt IS NULL")
     suspend fun countAllForMetric(metricId: Long): Int
 }
+
+/** Room projection for [MetricEntryDao.getVersionMetasFrom]. */
+data class VersionMetaRow(
+    val uid: String,
+    val basedOnUids: String?,
+    val timestamp: Long,
+    val writerId: String,
+    val updatedAt: Long,
+)

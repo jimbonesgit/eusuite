@@ -227,6 +227,31 @@ object PanelOps {
      * be the worst possible reading of that gesture. Child panels go with
      * their parent, since a child with no parent has nowhere to be drawn.
      */
+    /**
+     * The metrics that would live NOWHERE on this device's grid once
+     * [panelId] (and its nested compounds) is removed — their uids. The
+     * phone asks before such a removal and archives them with it
+     * (HomeViewModel.ArchiveAsk); the desktop does the same, so a note's
+     * last panel never goes with the casual X (Jim, 2026-10-26).
+     */
+    fun orphansIfRemoved(store: DesktopStore, panelId: Long): List<String> {
+        val layout = store.ownLayoutOrRoom() ?: return emptyList()
+        val all = panelsOf(layout)
+        val doomed = mutableSetOf(panelId)
+        var changed = true
+        while (changed) {
+            changed = false
+            all.forEach { p ->
+                val parent = p.opt("parentPanelId")
+                if (parent is Number && parent.toLong() in doomed && doomed.add(p.optLong("id"))) changed = true
+            }
+        }
+        val links = layout.optJSONArray("panelMetrics")?.objects().orEmpty()
+        return links.groupBy { it.optString("metricUid") }
+            .filter { (uid, held) -> uid.isNotBlank() && held.all { it.optLong("panelId") in doomed } }
+            .keys.toList()
+    }
+
     fun removePanel(store: DesktopStore, panelId: Long): Boolean = store.editOwnLayout {
         val all = panelsOf(this)
         val doomed = mutableSetOf(panelId)

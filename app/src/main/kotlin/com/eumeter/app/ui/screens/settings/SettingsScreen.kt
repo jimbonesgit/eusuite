@@ -245,6 +245,88 @@ fun SettingsScreen(
         HorizontalDivider()
         Spacer(Modifier.height(16.dp))
 
+        // ── Phone use (opt-in, this phone only) ───────────────────────────
+        Text(
+            text  = "Phone use",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            text  = "What Android already records, brought into your record as data: every screen-on stretch, " +
+                "every unlock, every stretch each app was open — each its own entry. The metrics arrive archived; " +
+                "bring any of them to home from Metrics. Off unless you switch it on.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        val phoneUseOn by viewModel.phoneUseEnabled.collectAsStateWithLifecycle()
+        val phoneUseCtx = androidx.compose.ui.platform.LocalContext.current
+        // Re-checked whenever the screen comes back (from Android's settings).
+        var phoneUseAccess by remember { mutableStateOf(viewModel.phoneUseAccess()) }
+        val phoneUseLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
+        androidx.compose.runtime.DisposableEffect(phoneUseLifecycle) {
+            val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+                if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                    val had = phoneUseAccess
+                    phoneUseAccess = viewModel.phoneUseAccess()
+                    if (!had && phoneUseAccess) viewModel.importPhoneUseNow()
+                }
+            }
+            phoneUseLifecycle.lifecycle.addObserver(obs)
+            onDispose { phoneUseLifecycle.lifecycle.removeObserver(obs) }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Text("Record phone use", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            androidx.compose.material3.Switch(
+                checked = phoneUseOn,
+                onCheckedChange = { on ->
+                    viewModel.setPhoneUseEnabled(on)
+                    if (on && !phoneUseAccess) runCatching {
+                        phoneUseCtx.startActivity(
+                            android.content.Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS)
+                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                    }
+                },
+            )
+        }
+        if (phoneUseOn && !phoneUseAccess) {
+            Text(
+                text  = "Waiting for usage access — allow eumeter in Android's \"Usage access\" list.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.tertiary,
+            )
+            androidx.compose.material3.TextButton(onClick = {
+                runCatching {
+                    phoneUseCtx.startActivity(
+                        android.content.Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS)
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }
+            }) { Text("Open usage access") }
+        }
+
+        Spacer(Modifier.height(24.dp))
+        HorizontalDivider()
+        Spacer(Modifier.height(16.dp))
+
+        // ── Widgets: the record's defaults (synced) ───────────────────────
+        Text(
+            text  = "Widgets",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(Modifier.height(6.dp))
+        val widgetDefaults by viewModel.widgetDefaults.collectAsStateWithLifecycle()
+        com.eumeter.ui.widget.WidgetDefaultsSettings(
+            defaults  = widgetDefaults,
+            onDisplay = { viewModel.setWidgetDisplay(it) },
+            onTint    = { viewModel.setWidgetTint(it) },
+        )
+
+        Spacer(Modifier.height(24.dp))
+        HorizontalDivider()
+        Spacer(Modifier.height(16.dp))
+
         // ── Pulse grace window ────────────────────────────────────────────
         Text(
             text  = "Pulse grace window",
@@ -348,6 +430,82 @@ fun SettingsScreen(
             selectedHex = themeColorHex,
             onSelectHex = { hex -> viewModel.setThemeColorHex(hex) },
         )
+        // ── Home background image (Jim, 2026-10-25): a picture of your
+        // own behind the home grid, on this device. Rooms keep their colour.
+        Spacer(Modifier.height(8.dp))
+        val homeBackgroundPath by viewModel.homeBackgroundPath.collectAsStateWithLifecycle()
+        val pickBackground = rememberLauncherForActivityResult(
+            ActivityResultContracts.PickVisualMedia(),
+        ) { uri -> if (uri != null) viewModel.setHomeBackground(uri) }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier          = Modifier.fillMaxWidth(),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Home background image", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    if (homeBackgroundPath == null) "None — the theme's plain background."
+                    else "A picture of yours, on this device only.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (homeBackgroundPath != null) {
+                TextButton(onClick = { viewModel.setHomeBackground(null) }) { Text("Remove") }
+            }
+            TextButton(onClick = {
+                pickBackground.launch(
+                    androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                )
+            }) { Text(if (homeBackgroundPath == null) "Choose\u2026" else "Change\u2026") }
+        }
+        // ── eumeter as a home screen (Jim, 2026-10-26): off until asked.
+        // Switching it on lists eumeter among Android's home apps and opens
+        // the chooser; the other launcher stays installed and untouched.
+        Spacer(Modifier.height(8.dp))
+        val homeCtx = LocalContext.current
+        val homeAlias = remember { android.content.ComponentName(homeCtx, "com.eumeter.app.HomeLauncher") }
+        var homeOffered by remember {
+            mutableStateOf(
+                homeCtx.packageManager.getComponentEnabledSetting(homeAlias) ==
+                    android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+            )
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier          = Modifier.fillMaxWidth(),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Use eumeter as a home screen", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    if (homeOffered) "Android lists eumeter among your home apps. Pick it in the system's Home app settings; an App drawer widget opens everything else. Double-tap empty space on home to lock the screen."
+                    else "When on, Android can make eumeter your home screen. Your other launcher stays as it is.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (homeOffered && !com.eumeter.app.data.launcher.LockScreenService.enabled(homeCtx)) TextButton(
+                    onClick = { com.eumeter.app.data.launcher.LockScreenService.openSettings(homeCtx) },
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+                ) { Text("Turn on eumeter screen lock (Accessibility)\u2026", style = MaterialTheme.typography.labelSmall) }
+            }
+            Switch(
+                checked = homeOffered,
+                onCheckedChange = { on ->
+                    runCatching {
+                        homeCtx.packageManager.setComponentEnabledSetting(
+                            homeAlias,
+                            if (on) android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                            else android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                            android.content.pm.PackageManager.DONT_KILL_APP,
+                        )
+                    }
+                    homeOffered = on
+                    if (on) runCatching {
+                        homeCtx.startActivity(Intent(android.provider.Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                },
+            )
+        }
         Spacer(Modifier.height(8.dp))
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -1199,6 +1357,20 @@ fun SettingsScreen(
             freezeCtx.startActivity(Intent.createChooser(send, "Share freeze log"))
         }) {
             Text("Share freeze log\u2026", style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        // THE ALARM LOG, sendable: every ring's steps (AlarmLog) — the
+        // answer to "it never made a sound" is in this file.
+        TextButton(onClick = {
+            val text = com.eumeter.app.data.time.AlarmLog.tail(freezeCtx)
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, "eumeter alarm log")
+                putExtra(Intent.EXTRA_TEXT, text.ifBlank { "(no rings recorded yet)" })
+            }
+            freezeCtx.startActivity(Intent.createChooser(send, "Share alarm log"))
+        }) {
+            Text("Share alarm log\u2026", style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 

@@ -237,7 +237,7 @@ fun AlarmScheduleFields(
 ) {
     SegmentedSelector(
         label    = null,
-        options  = listOf("once" to "Once", "daily" to "Daily", "weekly" to "Weekly", "monthly" to "Monthly", "interval" to "Interval"),
+        options  = listOf("once" to "No repeat", "daily" to "Daily", "weekly" to "Weekly", "monthly" to "Monthly", "interval" to "Interval"),
         selected = item.type,
         onSelect = { t -> updateItem { copy(type = t) } },
     )
@@ -321,6 +321,67 @@ fun IntervalFields(
     )
 }
 
+/**
+ * THE RANDOM WINDOW's own fields: its two ends, the seed, how often the
+ * draw moves — and the next draw, so the setting is never a mystery. The
+ * seed is the shareable part: the same seed, window and cadence on any
+ * other device draws the same moments.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun RandomFields(
+    item      : AlarmEditItem,
+    verb      : String,
+    updateItem: (AlarmEditItem.() -> AlarmEditItem) -> Unit,
+) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.weight(1f)) {
+            TimePickerField(label = "Between", value = item.randomFrom, onChange = { v -> updateItem { copy(randomFrom = v) } })
+        }
+        Column(Modifier.weight(1f)) {
+            TimePickerField(label = "and", value = item.randomTo, onChange = { v -> updateItem { copy(randomTo = v) } })
+        }
+    }
+    Spacer(Modifier.height(6.dp))
+    OutlinedTextField(
+        value         = item.randomSeed,
+        onValueChange = { v -> updateItem { copy(randomSeed = v) } },
+        label         = { Text("Seed (optional)") },
+        singleLine    = true,
+        modifier      = Modifier.fillMaxWidth(),
+    )
+    Spacer(Modifier.height(6.dp))
+    Text("New time each", style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Spacer(Modifier.height(4.dp))
+    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+        listOf("day" to "Day", "week" to "Week", "month" to "Month")
+            .forEachIndexed { i, (v, lbl) ->
+                SegmentedButton(
+                    selected = item.randomEach == v,
+                    onClick  = { updateItem { copy(randomEach = v) } },
+                    shape    = SegmentedButtonDefaults.itemShape(index = i, count = 3),
+                    label    = { Text(lbl) },
+                )
+            }
+    }
+    Spacer(Modifier.height(2.dp))
+    val next = remember(item.randomFrom, item.randomTo, item.randomSeed, item.randomEach) {
+        item.toSpec()?.nextAt(System.currentTimeMillis())?.let {
+            java.text.SimpleDateFormat("EEE HH:mm", java.util.Locale.getDefault()).format(java.util.Date(it))
+        }
+    }
+    Text(
+        text  = buildString {
+            append("A random moment in the window, drawn from the seed — the same seed, window and cadence on another device ")
+            append("draw the same moment, so two people can compare notes. ")
+            if (next != null) append("Next $verb $next.")
+        },
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
 /** Mo … Su, multi-choice; never lets the last day go. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -392,11 +453,13 @@ fun scheduleSummary(item: AlarmEditItem): String {
     )
     return when (item.type) {
         "none"    -> if (item.date.isBlank()) "" else isoDateLabel(item.date)
-        "once"    -> if (item.date.isBlank()) "Once at ${item.time}"
+        "once"    -> if (item.date.isBlank()) "At ${item.time}"
                      else "${isoDateLabel(item.date)} at ${item.time}"
         "daily"   -> "Daily at ${item.time}"
         "weekly"  -> "Weekly " + item.weekdays.mapNotNull { short[it] }.joinToString(", ") + " at ${item.time}"
         "monthly" -> "Monthly " + item.daysOfMonth.sorted().joinToString(", ") + " at ${item.time}"
+        "random"  -> "Random ${item.randomFrom}–${item.randomTo}" +
+            when (item.randomEach) { "week" -> ", new each week"; "month" -> ", new each month"; else -> "" }
         else      -> {
             val n = item.everyValue.trim()
             val unit = if (n == "1") item.everyUnit.removeSuffix("s") else item.everyUnit
@@ -417,6 +480,7 @@ fun repeatLabel(item: AlarmEditItem): String {
         "daily"   -> "Daily"
         "weekly"  -> "Weekly " + item.weekdays.mapNotNull { short[it] }.joinToString(", ")
         "monthly" -> "Monthly " + item.daysOfMonth.sorted().joinToString(", ")
+        "random"  -> "Random"
         "interval" -> {
             val n = item.everyValue.trim()
             val unit = if (n == "1") item.everyUnit.removeSuffix("s") else item.everyUnit

@@ -82,6 +82,10 @@ internal fun PanelSettingsDialog(
         try { JSONObject(panel.displayConfig) } catch (_: Exception) { JSONObject() }
     }
     val isSpacerPanel = panelWithMetrics.metrics.isEmpty() && cfg.optBoolean("spacer", false)
+    // A WIDGET: no goal, no data — what it opens, how it shows, its colour.
+    val widgetMetric = panelWithMetrics.metrics.singleOrNull()
+        ?.takeIf { it.inputType == com.eumeter.ui.model.PanelInputType.WIDGET }
+    val isWidgetPanel = widgetMetric != null
     val selectedMetricIds = remember { panelWithMetrics.metrics.map { it.id } }
     var colorHex by remember { mutableStateOf<String?>(
         if (isSpacerPanel) cfg.optString("spacerColor").ifBlank { null }
@@ -112,6 +116,8 @@ internal fun PanelSettingsDialog(
         mutableStateOf(com.eumeter.ui.panel.PanelTextStyle.of(panelWithMetrics.panel.displayConfig))
     }
     var textStyleOpen by remember { mutableStateOf(false) }
+    // THE PANEL'S ICON (PanelIcon): a glyph beside or instead of the name.
+    var icon by remember { mutableStateOf(com.eumeter.ui.panel.PanelIcon.of(cfg)) }
     val hasNumericOrInteger = panelWithMetrics.metrics.any {
         it.inputType == PanelInputType.NUMERIC || it.inputType == PanelInputType.INTEGER
     }
@@ -131,10 +137,11 @@ internal fun PanelSettingsDialog(
         val ours = listOf(
             "colorHex", "satisfactionMode", "panelName", "satisfactionRule",
             "showFrontPage", "frontNumericMode", "partialIllumination",
-            "textStyle",
+            "textStyle", "icon",
         )
         ours.forEach { out.remove(it) }
         if (!textStyle.isDefault) out.put("textStyle", textStyle.toJson())
+        if (!icon.isDefault) out.put("icon", icon.toJson())
         colorHex?.let { out.put("colorHex", it) }
         if (satisfactionMode != "all") out.put("satisfactionMode", satisfactionMode)
         if (isCompound) {
@@ -240,7 +247,35 @@ internal fun PanelSettingsDialog(
                     HorizontalDivider()
                 }
 
-                if (!isSpacerPanel && !isCompound) SheetSection(title = "Goal state") {
+                // ── Icon ──────────────────────────────────────────────────
+                // Any panel can wear a glyph — one of eumeter's, or a tiny
+                // picture — beside its name or instead of it. A widget keeps
+                // its own "Show" choice (below), so only the glyph is offered.
+                if (!isSpacerPanel) {
+                    SheetSection(title = "Icon") {
+                        com.eumeter.ui.panel.PanelIconSection(
+                            icon = icon,
+                            showChoice = !isWidgetPanel,
+                            onChange = { icon = it; pushDisplayConfig() },
+                            onPickImage = {
+                                val f = pickTinyIconFile() ?: return@PanelIconSection
+                                val b64 = encodeTinyIcon(f) ?: return@PanelIconSection
+                                icon = icon.copy(
+                                    image = b64, name = null,
+                                    show = if (icon.show == com.eumeter.ui.panel.PanelIcon.Show.NAME && !isWidgetPanel)
+                                        com.eumeter.ui.panel.PanelIcon.Show.BOTH else icon.show,
+                                )
+                                pushDisplayConfig()
+                            },
+                        )
+                    }
+                    HorizontalDivider()
+                }
+                if (widgetMetric != null) {
+                    SheetSection(title = "Widget") { DesktopWidgetSettings(widgetMetric.id, widgetMetric.config) }
+                    HorizontalDivider()
+                }
+                if (!isSpacerPanel && !isCompound && !isWidgetPanel) SheetSection(title = "Goal state") {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(
                             "all"          to "Natural",
@@ -261,15 +296,15 @@ internal fun PanelSettingsDialog(
                         }
                     }
                 }
-                if (!isSpacerPanel && !isCompound) HorizontalDivider()
+                if (!isSpacerPanel && !isCompound && !isWidgetPanel) HorizontalDivider()
 
-                if (isSpacerPanel || showFrontPage) {
-                SheetSection(title = if (isSpacerPanel) "Colour" else "Display") {
+                if (isSpacerPanel || showFrontPage || isWidgetPanel) {
+                SheetSection(title = if (isSpacerPanel || isWidgetPanel) "Colour" else "Display") {
                     if (!isSpacerPanel) {
                     Text("Panel colour", style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 8.dp))
-                    Text("Tints the shared front summary page",
+                    if (!isWidgetPanel) Text("Tints the shared front summary page",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }

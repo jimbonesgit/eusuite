@@ -63,6 +63,86 @@ fun CabinetSearchField(
     )
 }
 
+/**
+ * THE SEARCH, RUN THE WAY A PHONE CAN AFFORD (Jim, 2026-10-25: "search is
+ * slow on mobile, laggy from letter tap to appearing and updating"). Every
+ * keystroke used to run [CabinetSearch.run] synchronously on the main
+ * thread, lower-casing the full text of every note in the record each time
+ * — a note of a hundred thousand characters is a hundred thousand
+ * characters per letter typed. Now: the query is read HERE (not in the
+ * screen's body, so a letter recomposes this and not the whole home
+ * screen), the run waits for a short pause in typing, and it happens on a
+ * worker thread with the lower-cased texts cached on the entries. The last
+ * result stays up while the next computes, so nothing flickers.
+ */
+@Composable
+fun rememberCabinetSearch(query: String, entries: List<SearchEntry>): CabinetSearchResult {
+    var result by remember { mutableStateOf(CabinetSearchResult.NONE) }
+    LaunchedEffect(query, entries) {
+        if (query.isBlank()) { result = CabinetSearchResult.NONE; return@LaunchedEffect }
+        kotlinx.coroutines.delay(SEARCH_DEBOUNCE_MS)
+        result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            CabinetSearch.run(query, entries)
+        }
+    }
+    return result
+}
+
+/** The pause after a keystroke before the search runs. */
+const val SEARCH_DEBOUNCE_MS = 120L
+
+/**
+ * [CabinetSearchField] bound to a hoisted [MutableState]: the field reads
+ * and writes the state itself, so the composable that OWNS the state never
+ * reads it and is not recomposed per letter.
+ */
+@Composable
+fun CabinetSearchField(
+    query: androidx.compose.runtime.MutableState<String>,
+    onClose: () -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+) {
+    CabinetSearchField(
+        query = query.value,
+        onQueryChange = { query.value = it },
+        onClose = onClose,
+        placeholder = placeholder,
+        modifier = modifier,
+    )
+}
+
+/**
+ * [CabinetSearchResults] that runs the search itself from a hoisted query
+ * state and the entries — see [rememberCabinetSearch].
+ */
+@Composable
+fun CabinetSearchResults(
+    query: androidx.compose.runtime.State<String>,
+    entries: List<SearchEntry>,
+    recent: List<RecentNote>,
+    onOpen: (DrawerListItem) -> Unit,
+    modifier: Modifier = Modifier,
+    actionsFor: ((DrawerListItem) -> List<RowAction>)? = null,
+    onAltOpen: ((DrawerListItem) -> Unit)? = null,
+    /** Places to go when nothing is typed yet — the record's cabinets, say. */
+    places: List<DrawerListItem> = emptyList(),
+) {
+    val result = rememberCabinetSearch(query.value, entries)
+    // A query typed but not yet run shows the recents until the first result
+    // lands; CabinetSearchResults keys the empty state on the RESULT's query.
+    CabinetSearchResults(
+        result = if (query.value.isBlank()) CabinetSearchResult.NONE else result,
+        recent = recent,
+        onOpen = onOpen,
+        modifier = modifier,
+        actionsFor = actionsFor,
+        onAltOpen = onAltOpen,
+        places = places,
+        pending = query.value.isNotBlank() && result.query != query.value.trim(),
+    )
+}
+
 /** A note this device opened lately — the "now where was that note" list. */
 data class RecentNote(
     val key: String,
@@ -88,10 +168,27 @@ fun CabinetSearchResults(
     modifier: Modifier = Modifier,
     actionsFor: ((DrawerListItem) -> List<RowAction>)? = null,
     onAltOpen: ((DrawerListItem) -> Unit)? = null,
+    /** WHERE THINGS LIVE, before anything is typed: the record's cabinets
+     *  (Unsorted among them), each a tap away. A cabinet with no door on the
+     *  grid was otherwise reachable from nowhere on the phone (Jim,
+     *  2026-10-25: "where the f*** the unfiled folder at on mobile"). */
+    places: List<DrawerListItem> = emptyList(),
+    /** True while a typed query's result is still being computed. */
+    pending: Boolean = false,
 ) {
     var menuFor by remember { mutableStateOf<String?>(null) }
     Column(modifier.fillMaxWidth()) {
         if (result.query.isBlank()) {
+            if (pending) {
+                SectionHead("Searching…")
+                return@Column
+            }
+            if (places.isNotEmpty()) {
+                SectionHead("Cabinets")
+                places.forEach { p ->
+                    ResultRow(p, p.detail, null, menuFor == p.key, { menuFor = it }, onOpen, actionsFor, onAltOpen)
+                }
+            }
             SectionHead(if (recent.isEmpty()) "Nothing opened here yet" else "Recently opened")
             recent.forEach { r ->
                 ResultRow(r.asItem(), r.place, null, menuFor == r.key, { menuFor = it }, onOpen, actionsFor, onAltOpen)
@@ -99,7 +196,7 @@ fun CabinetSearchResults(
             return@Column
         }
         if (result.isEmpty) {
-            SectionHead("Nothing matches “${result.query}”")
+            SectionHead(if (pending) "Searching…" else "Nothing matches “${result.query}”")
             return@Column
         }
         if (result.byName.isNotEmpty()) {
@@ -172,7 +269,7 @@ private fun ResultRow(
             // without one the words select in place and a tap still opens.
             Copyable(enabled = actionsFor == null, modifier = Modifier.weight(1f)) {
             Column(Modifier.fillMaxWidth()) {
-                Text(item.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(item.name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 val second = snippet ?: place.takeIf { it.isNotBlank() }
                 if (second != null) {
                     Text(

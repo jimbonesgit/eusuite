@@ -100,6 +100,18 @@ class AlarmRingActivity : ComponentActivity() {
                     // give a restore of pending rings a moment, then go.
                     else { delay(if (seen) 0L else 4_000L); if (alarmEngine.pendingFires.value.isEmpty()) finish() }
                 }
+                // THE SCREEN IS UP, SO THE APP IS IN FRONT: if the ring it
+                // shows is not sounding — the service refused from the
+                // background, killed, never started — start it from here,
+                // where Android lets it (Jim, 2026-10-27: the screen with
+                // no sound). Once per shown ring; the engine declines when
+                // something is already playing or the ring has timed out.
+                LaunchedEffect(fire?.metricId, snoozedTill == null) {
+                    val id = fire?.metricId ?: return@LaunchedEffect
+                    if (snoozedTill != null) return@LaunchedEffect
+                    delay(1_500L)
+                    kotlinx.coroutines.withContext(Dispatchers.IO) { alarmEngine.ringIfSilent(id) }
+                }
                 var name by remember(fire?.metricId) { mutableStateOf("Alarm") }
                 var message by remember(fire?.metricId) { mutableStateOf<String?>(null) }
                 var snoozes by remember(fire?.metricId) { mutableStateOf<List<Int>>(emptyList()) }

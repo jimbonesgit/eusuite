@@ -15,8 +15,10 @@ import com.eumeter.app.domain.repository.PanelRepository
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import com.eumeter.app.data.local.entity.asEntry
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import org.json.JSONObject
 import javax.inject.Inject
 
@@ -24,10 +26,12 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
     private val panelRepository: PanelRepository,
     private val metricRepository: MetricRepository,
     private val goalExprEvaluator: GoalExprEvaluator,
+    private val phoneUseDao: com.eumeter.app.data.local.dao.PhoneUseDao,
 ) {
     private companion object {
         /** Boolean multi-period: shown when frequency goal met but current reset not yet completed. */
         const val DIM_FACTOR = 0.85f
+        const val PHONE_USE_WINDOW_MS = 8 * 24 * 3_600_000L
     }
     operator fun invoke(): Flow<List<PanelWithMetrics>> =
         combine(
@@ -35,7 +39,24 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
             // The LIGHT feed: every live row's numbers, flags and times, but
             // no note/to-do text. The old full feed rebuilt every saved
             // version of every note — megabytes of strings — on each write.
-            metricRepository.observeAllEntriesLite(),
+            // PHONE USE: its events live in their own table; a panel showing
+            // one of its metrics reads the recent ones (a week and a day —
+            // enough for daily and weekly periods) as that metric's entries.
+            combine(
+                metricRepository.observeAllEntriesLite(),
+                phoneUseDao.observeSince(System.currentTimeMillis() - PHONE_USE_WINDOW_MS),
+                panelRepository.observePanelsWithMetrics(),
+            ) { lite, phone, ps ->
+                if (phone.isEmpty()) return@combine lite
+                val byKey = HashMap<Pair<String, String>, Long>()
+                ps.forEach { pwm ->
+                    (pwm.metrics + pwm.childPanels.flatMap { it.metrics }).forEach { m ->
+                        com.eumeter.app.domain.sync.PhoneUseFormat.keyOf(m.config)?.let { byKey[it.kind to it.pkg] = m.id }
+                    }
+                }
+                if (byKey.isEmpty()) lite
+                else lite + phone.mapNotNull { r -> byKey[r.kind to r.pkg]?.let { id -> r.asEntry(id) } }
+            },
             flow { while (true) { emit(Unit); delay(60_000L) } },
         ) { panels, liteEntries, _ ->
             val now = System.currentTimeMillis()
@@ -534,6 +555,23 @@ class ObservePanelsWithLatestEntriesUseCase @Inject constructor(
 
             panels.map { pwm -> enrichPanel(pwm) }
         }
+            // REUSE WHAT DID NOT CHANGE. Every emission is compared to the
+            // last one twice — by the StateFlow it lands in and by Compose
+            // when the grid recomposes — and a data-class compare of 600
+            // panels with their latest entries (a standing note's whole
+            // text each) ran on the MAIN thread for up to a second after
+            // every sync (freeze.log, 2026-10-12). A panel equal to its
+            // previous self is replaced by that previous INSTANCE, so the
+            // downstream compares are identity hits; the one deep compare
+            // happens here, off main.
+            .let { flow ->
+                var previous: Map<Long, PanelWithMetrics> = emptyMap()
+                flow.map { fresh ->
+                    val out = fresh.map { p -> previous[p.panel.id]?.takeIf { it == p } ?: p }
+                    previous = out.associateBy { it.panel.id }
+                    out
+                }
+            }
             // This transform is the heaviest computation in the app (full
             // entries table grouped + per-metric config parses + goal math),
             // and a combine body runs in its COLLECTOR's context — which was

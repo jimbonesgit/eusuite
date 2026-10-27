@@ -13,8 +13,12 @@ import javax.inject.Singleton
  * dialog on the home screen (the surface every one of those returns to);
  * this is the single flag every requester raises so the editor's save
  * asks as immediately as a panel tap does (James, 2026-09-23: "permission
- * for alarm wasn't asked immediately"). Declining is a fine answer —
- * everything still rings, within a minute.
+ * for alarm wasn't asked immediately"). On Android 13+ the manifest's
+ * USE_EXACT_ALARM makes the grant automatic and this ask moot; on 12 it
+ * still matters — an INEXACT ring cannot start the ring service from the
+ * background (James, 2026-10-27: a silent alarm), so declining is not the
+ * harmless choice it was described as. The guard and the alarm screen's
+ * own restart now cover that case, but exact is what an alarm should be.
  */
 @Singleton
 class ExactAlarmAsk @Inject constructor(

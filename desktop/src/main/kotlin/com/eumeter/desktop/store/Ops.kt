@@ -390,8 +390,17 @@ object Ops {
         durationMs: Long,
         text: String?,
         tags: String?,
+        /** When it was recorded; null = now. An imported recording keeps its
+         *  own moment, with the offset the zone had then. */
+        timestamp: Long? = null,
     ): JSONObject = store.newRow(T.AUDIO) {
         stampCapture()
+        if (timestamp != null) {
+            val zone = java.util.TimeZone.getDefault()
+            put("timestamp", timestamp)
+            put("tzOffsetMin", zone.getOffset(timestamp) / 60_000)
+            put("tzId", zone.id)
+        }
         put("audioFile", "audio/$fileName")
         put("durationMs", durationMs)
         if (!text.isNullOrBlank()) put("text", text.trim())
@@ -488,9 +497,9 @@ object Ops {
         // period (<=), so a version written in the same millisecond as the
         // submit-reset that just closed a period would file INTO the closed
         // period — the fast-machine race StandingPeriodTest caught.
-        val newestExistingTs = store.rows(T.ENTRIES)
-            .asSequence()
-            .filter { it.optString("metricUid") == metric.optString("uid") }
+        // Indexed too — this ran a scan of the WHOLE entries table on the
+        // UI thread at every autosave.
+        val newestExistingTs = store.entriesOf(metric.optString("uid"))
             .maxOfOrNull { it.timestampMs } ?: 0L
         return store.newRow(T.ENTRIES) {
         stampCapture()

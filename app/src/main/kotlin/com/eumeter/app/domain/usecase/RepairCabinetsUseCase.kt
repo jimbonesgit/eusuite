@@ -66,8 +66,42 @@ class RepairCabinetsUseCase @Inject constructor(
         val panels = panelDao.getAllPanelsSuspend().toMutableList()
         val joins = panelDao.getAllPanelMetricsSuspend()
 
-        // 1. Filing panels.
         val placement = SurfacePlacement(panels)
+        var created = 0
+
+        // DOORS BEFORE FILING PANELS (Jim, 2026-10-25: "loose notes
+        // shouldn't appear in front of folders but the other way by default
+        // on the grid"). Both claim the first free slot on their surface, so
+        // whichever is placed first sits first: a cabinet arriving with
+        // drawers and notes at once shows its drawers at the top.
+        // 1. Doors, scoped.
+        val wanted = newDrawerIds.toSet()
+        if (wanted.isNotEmpty()) {
+            val doored = panels.mapNotNull { doorTargetOf(it) }.toSet()
+            for (dr in drawers) {
+                if (dr.id !in wanted || dr.uid in doored) continue
+                // UNSORTED GETS NO DOOR UNASKED (and neither does a legacy
+                // default cabinet): a panel for it on the home screen is
+                // the user's choice — "New window" in the add chooser,
+                // picking the cabinet, puts one there (Jim: cabinets are
+                // not forced onto the home screen).
+                if (isSystemCabinet(dr)) continue
+                val cabinet = RoomSyncSupport.cabinetOf(dr.uid, drawers) ?: continue
+                val roomId = cabinet.roomUid?.let { roomIdByUid[it] }
+                val surface = Surface(roomId, dr.parentUid)
+                val (col, row) = placement.claim2x2(surface)
+                val p = PanelEntity(
+                    gridCol = col, gridRow = row, gridColSpan = 2, gridRowSpan = 2,
+                    gridPage = 0, roomId = surface.roomId, drawerUid = surface.drawerUid,
+                    displayConfig = doorConfig(dr.uid, dr.name),
+                )
+                val id = panelDao.insertPanel(p)
+                panels += p.copy(id = id)
+                created++
+            }
+        }
+
+        // 2. Filing panels.
         val panelById = panels.associateBy { it.id }
         fun topOf(panelId: Long): PanelEntity? {
             var cur = panelById[panelId] ?: return null
@@ -78,7 +112,6 @@ class RepairCabinetsUseCase @Inject constructor(
         val surfacesOfMetric: Map<Long, Set<String?>> = joins
             .groupBy({ it.metricId }, { topOf(it.panelId)?.drawerUid })
             .mapValues { it.value.toSet() }
-        var created = 0
         val filedNow = metricDao.getAllForBackup().filter { it.deletedAt == null && !it.isArchived }
         for (m in filedNow) {
             val d = Filing.drawerUidOf(m.config) ?: continue
@@ -114,32 +147,6 @@ class RepairCabinetsUseCase @Inject constructor(
             settings.setCabinetGapsClosed()
         }
 
-        // 2. Doors, scoped.
-        val wanted = newDrawerIds.toSet()
-        if (wanted.isNotEmpty()) {
-            val doored = panels.mapNotNull { doorTargetOf(it) }.toSet()
-            for (dr in drawers) {
-                if (dr.id !in wanted || dr.uid in doored) continue
-                // UNSORTED GETS NO DOOR UNASKED (and neither does a legacy
-                // default cabinet): a panel for it on the home screen is
-                // the user's choice — "New window" in the add chooser,
-                // picking the cabinet, puts one there (Jim: cabinets are
-                // not forced onto the home screen).
-                if (isSystemCabinet(dr)) continue
-                val cabinet = RoomSyncSupport.cabinetOf(dr.uid, drawers) ?: continue
-                val roomId = cabinet.roomUid?.let { roomIdByUid[it] }
-                val surface = Surface(roomId, dr.parentUid)
-                val (col, row) = placement.claim2x2(surface)
-                val p = PanelEntity(
-                    gridCol = col, gridRow = row, gridColSpan = 2, gridRowSpan = 2,
-                    gridPage = 0, roomId = surface.roomId, drawerUid = surface.drawerUid,
-                    displayConfig = doorConfig(dr.uid, dr.name),
-                )
-                val id = panelDao.insertPanel(p)
-                panels += p.copy(id = id)
-                created++
-            }
-        }
         return created
     }
 

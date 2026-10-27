@@ -46,6 +46,26 @@ class JournalReadMarksTest {
         assertEquals(42, lines.size)
     }
 
+    @Test fun maxStampSurvivesSaveAndLoad() {
+        val f = java.io.File.createTempFile("marks", ".json").apply { deleteOnExit() }
+        val marks = JournalReadMarks(f)
+        marks.save(mapOf("a.jsonl" to JournalReadMarks.Mark(10L, 7, maxStamp = 1793122347462L)))
+        assertEquals(1793122347462L, marks.load().getValue("a.jsonl").maxStamp)
+        // Older marks carry no stamp: zero, never a gap.
+        f.writeText("""{"b.jsonl":{"offset":3,"head":9}}""")
+        assertEquals(0L, marks.load().getValue("b.jsonl").maxStamp)
+    }
+
+    @Test fun headerSinceIsHandedToTheReader() {
+        val text = "{\"kind\":\"eumeter-journal\",\"writerId\":\"w\",\"since\":1793122347462}\n" + row(1) + "\n"
+        var since = 0L
+        val rows = mutableListOf<String>()
+        val ok = RecordStreaming.forEachJournalRow(ByteArrayInputStream(text.toByteArray()), { since = it }) { t, _ -> rows += t }
+        assertEquals(true, ok)
+        assertEquals(1793122347462L, since)
+        assertEquals(listOf("pulses"), rows)
+    }
+
     @Test fun shorterFileIsReadFromTheStart() {
         val first = journal(*(1..20).map(::row).toTypedArray())
         val (_, mark) = readFrom(first.toByteArray(), null)

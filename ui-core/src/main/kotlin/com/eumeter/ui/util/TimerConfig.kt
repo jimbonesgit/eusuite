@@ -124,7 +124,7 @@ fun parseTimerEditItems(config: String?): List<TimerEditItem> {
  * interval ("rolling" analogue — every N minutes/hours).
  */
 data class AlarmEditItem(
-    val type       : String = "once",            // "none" | "once" | "daily" | "weekly" | "monthly" | "interval"
+    val type       : String = "once",            // "none" | "once" | "daily" | "weekly" | "monthly" | "interval" | "random"
     val time       : String = "08:00",           // HH:mm for anchored types
     /** A one-off's DAY, "YYYY-MM-DD" — blank means "the next time the clock
      *  reads [time]" (the original one-off, the plain alarm). */
@@ -133,6 +133,11 @@ data class AlarmEditItem(
     val daysOfMonth: List<Int> = listOf(1),
     val everyValue : String = "2",
     val everyUnit  : String = "hours",           // "minutes" | "hours"
+    // RANDOM: a seeded draw inside a window (AlarmSpec.Random).
+    val randomFrom : String = "08:00",
+    val randomTo   : String = "20:00",
+    val randomSeed : String = "",
+    val randomEach : String = "day",             // "day" | "week" | "month"
 )
 
 val ALARM_DAY_KEYS = listOf("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
@@ -143,6 +148,13 @@ fun parseAlarmEditItems(config: String?): List<AlarmEditItem> {
     val arr = cfg.optJSONArray("alarms") ?: return emptyList()
     return (0 until arr.length()).mapNotNull { i ->
         val o = arr.optJSONObject(i) ?: return@mapNotNull null
+        o.optJSONObject("random")?.let { r ->
+            return@mapNotNull AlarmEditItem(
+                type = "random",
+                randomFrom = r.optString("from", "08:00"), randomTo = r.optString("to", "20:00"),
+                randomSeed = r.optString("seed", ""), randomEach = r.optString("each", "day").ifBlank { "day" },
+            )
+        }
         val every = o.optInt("every", -1)
         if (every > 0) {
             val unit = o.optString("unit", "")
@@ -298,6 +310,12 @@ fun alarmsToJson(items: List<AlarmEditItem>): JSONArray {
     items.forEach { item ->
         val obj = JSONObject()
         when (item.type) {
+            "random" -> obj.put(
+                "random",
+                JSONObject()
+                    .put("from", item.randomFrom.trim()).put("to", item.randomTo.trim())
+                    .put("seed", item.randomSeed.trim()).put("each", item.randomEach),
+            )
             "interval" -> {
                 val v = item.everyValue.toIntOrNull() ?: return@forEach
                 if (v <= 0) return@forEach
@@ -342,6 +360,9 @@ fun alarmItemsProblem(items: List<AlarmEditItem>): String? {
         if (s.type == "interval" && (s.everyValue.toIntOrNull() ?: 0) <= 0) {
             return "$which needs a number in “Every”."
         }
+        if (s.type == "random" &&
+            (com.eumeter.ui.time.hhmmToMinutes(s.randomFrom) == null || com.eumeter.ui.time.hhmmToMinutes(s.randomTo) == null)
+        ) return "$which needs both ends of its window."
     }
     return null
 }
@@ -350,5 +371,5 @@ fun alarmItemsProblem(items: List<AlarmEditItem>): String? {
  *  twin of alarmFirstTime (config-side); the two must agree, since the
  *  automatic name is derived from one at save and checked with the other. */
 fun firstAlarmTime(items: List<AlarmEditItem>): String? = items.firstOrNull { s ->
-    s.type != "none" && (s.type != "interval" || s.everyUnit == "days" || s.everyUnit == "weeks")
+    s.type != "none" && s.type != "random" && (s.type != "interval" || s.everyUnit == "days" || s.everyUnit == "weeks")
 }?.time?.trim()?.ifBlank { null }

@@ -137,6 +137,8 @@ fun NoteEditorScreen(
     val contentLoaded by viewModel.contentLoaded.collectAsStateWithLifecycle()
     val selectedIndex by viewModel.selectedPageIndex.collectAsStateWithLifecycle()
     val ingestBusy    by viewModel.ingestBusy.collectAsStateWithLifecycle()
+    val versionTitle  by viewModel.versionTitle.collectAsStateWithLifecycle()
+    val versionMode   = viewModel.versionMode
 
     // Remembered so the editor leaf keeps skipping: a fresh lambda every
     // recomposition would defeat it, which is the trap the desktop editor
@@ -215,7 +217,8 @@ fun NoteEditorScreen(
                     onClick = { viewModel.saveIfDirty(); onBack() },
                 )
                 Text(
-                    text       = metric?.label() ?: "",
+                    // A past version names its moment beside the note.
+                    text       = (metric?.label() ?: "") + (versionTitle?.let { " · $it" } ?: ""),
                     style      = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     modifier   = Modifier.weight(1f).padding(horizontal = 4.dp),
@@ -240,7 +243,7 @@ fun NoteEditorScreen(
                         onDismiss = { viewModel.closeAddWindow() },
                     )
                 }
-                CompactIconButton(
+                if (!versionMode) CompactIconButton(
                     icon = Icons.Outlined.OpenInNew, label = "Add a window",
                     onClick = { viewModel.openAddWindow() },
                 )
@@ -264,10 +267,11 @@ fun NoteEditorScreen(
                         newDrawerHint = "name a cabinet to make",
                         onPick = { d -> viewModel.fileAt(d.key) { toast(it) } },
                         onPickNewDrawer = { parent, name -> viewModel.fileAt(parent.key, name) { toast(it) } },
+                        onRename = if (viewModel.isUntitled) { name -> viewModel.renameUntitled(name) } else null,
                         onDismiss = { viewModel.closeFileIn() },
                     )
                 }
-                CompactIconButton(
+                if (!versionMode) CompactIconButton(
                     icon = Icons.Outlined.FolderOpen, label = "File in\u2026",
                     tint = if (filing?.loose == true) MaterialTheme.colorScheme.tertiary
                            else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -279,21 +283,13 @@ fun NoteEditorScreen(
                     icon = Icons.Outlined.History, label = "History",
                     onClick = { viewModel.loadHistory(); showHistory = true },
                 )
-                CompactIconButton(
-                    icon = Icons.Outlined.DataObject,
-                    label = if (showSource) "Rendered view" else "View source",
-                    tint = if (showSource) MaterialTheme.colorScheme.primary
-                           else MaterialTheme.colorScheme.onSurfaceVariant,
-                    onClick = { showSource = !showSource },
-                )
-                CompactIconButton(
-                    icon = Icons.Outlined.Add, label = "Add page",
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    onClick = { showAddPageDialog = true },
-                )
+                // "View source" and "Add page" live on the formatting bar
+                // below (Jim, 2026-10-26: the top row "has so many buttons
+                // it covers the whole name even of a short name").
                 // Submit: a quiet icon IN THIS ROW, next to Save (Jim) —
                 // an occasional act that must not shout over the writing.
-                if (metric?.inputType == com.eumeter.app.domain.model.Metric.InputType.NOTE) {
+                // A past version was submitted already: no Submit there.
+                if (metric?.inputType == com.eumeter.app.domain.model.Metric.InputType.NOTE && !versionMode) {
                     CompactIconButton(
                         icon = Icons.AutoMirrored.Outlined.Send, label = "Submit",
                         onClick = { showSubmitDialog = true },
@@ -305,11 +301,35 @@ fun NoteEditorScreen(
                 // A red bin, not a word: the "Discard" label was the child
                 // that squashed Save on a phone-width row (Jim); the icon
                 // says the same thing in 36dp and names itself on long press.
-                if (com.eumeter.app.domain.model.Filing.isUntitled(metric?.config)) {
+                if (com.eumeter.app.domain.model.Filing.isUntitled(metric?.config) && !versionMode) {
                     CompactIconButton(
                         icon = Icons.Outlined.Delete, label = "Discard",
                         tint = MaterialTheme.colorScheme.error,
                         onClick = { viewModel.discardUntitled(); onBack() },
+                    )
+                }
+                // DELETE, for every other note (Jim, 2026-10-26: "nowhere
+                // can I just press delete"): the ask, then the archive —
+                // every word and version kept, back from Manage › Archived.
+                var askDelete by remember { mutableStateOf(false) }
+                if (metric != null && !com.eumeter.app.domain.model.Filing.isUntitled(metric?.config) && !versionMode) {
+                    CompactIconButton(
+                        icon = Icons.Outlined.Delete, label = "Delete\u2026",
+                        tint = MaterialTheme.colorScheme.error,
+                        onClick = { askDelete = true },
+                    )
+                }
+                if (askDelete) {
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { askDelete = false },
+                        title = { Text("Delete \u201C${metric?.name ?: "this note"}\u201D?") },
+                        text = { Text("It goes to the archive: every word and every version is kept, and Manage \u203A Archived brings it back to where it was.") },
+                        confirmButton = {
+                            androidx.compose.material3.TextButton(onClick = { askDelete = false; viewModel.archiveNote(); onBack() }) {
+                                Text("Delete", color = MaterialTheme.colorScheme.error)
+                            }
+                        },
+                        dismissButton = { androidx.compose.material3.TextButton(onClick = { askDelete = false }) { Text("Cancel") } },
                     )
                 }
                 // SAVE MUST NEVER BE SQUASHED. Seven 48dp icon buttons plus
@@ -510,6 +530,13 @@ fun NoteEditorScreen(
                             modifier = Modifier.padding(top = 4.dp)
                                 .horizontalScroll(rememberScrollState()),
                         ) {
+                            // PICK WHAT TO KEEP FIRST — the default answer
+                            // (Jim, 2026-10-09: "always default to pick
+                            // what to keep. Always.").
+                            androidx.compose.material3.FilledTonalButton(onClick = { viewModel.openForkPicker(fork) }) {
+                                Text("Pick what to keep",
+                                    style = MaterialTheme.typography.labelMedium)
+                            }
                             TextButton(onClick = { viewModel.resolveForkTakeTheirs(fork) }) {
                                 Text(
                                     "Keep ${fork.theirsWho}'s",
@@ -518,10 +545,6 @@ fun NoteEditorScreen(
                             }
                             TextButton(onClick = { viewModel.resolveForkKeepMine(fork) }) {
                                 Text("Keep ${fork.mineWho}'s", style = MaterialTheme.typography.labelMedium)
-                            }
-                            TextButton(onClick = { viewModel.openForkPicker(fork) }) {
-                                Text("Pick what to keep",
-                                    style = MaterialTheme.typography.labelMedium)
                             }
                         }
                     }
@@ -585,6 +608,8 @@ fun NoteEditorScreen(
                 // scroll-to-end entirely (empty text at effect time).
                 contentLoaded   = contentLoaded,
                 onToggleTags    = { showTagPicker = !showTagPicker },
+                onToggleSource  = { showSource = !showSource },
+                onAddPage       = { showAddPageDialog = true },
                 modifier        = Modifier.weight(1f),
             )
         }
@@ -864,6 +889,9 @@ private fun NoteLiveEditor(
     onToggleTags: () -> Unit = {},
     /** Follow a [[wiki link]] by its target text. */
     onFollowWikiLink: (String) -> Unit = {},
+    /** Rendered ⇄ source, and a new page — on the bar, off the title row. */
+    onToggleSource: () -> Unit = {},
+    onAddPage: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var fieldValue by remember(pageKey) { mutableStateOf(TextFieldValue(content)) }
@@ -1357,6 +1385,13 @@ private fun NoteLiveEditor(
                 focusRequester.requestFocus()
                 applyEdit(op(fieldValue))
             }
+            // The formatting group SCROLLS sideways when the row is narrow
+            // (scroll everywhere); the page and undo/redo stay put at the end.
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+                    .horizontalScroll(rememberScrollState()),
+            ) {
             ToolbarButton(Icons.Outlined.CheckBox, "To-do") { edit(::toggleTaskPrefix) }
             ToolbarButton(Icons.AutoMirrored.Outlined.FormatListBulleted, "Bullet list") { edit(::toggleBulletPrefix) }
             ToolbarButton(Icons.Outlined.Title, "Heading") { edit(::cycleHeadingPrefix) }
@@ -1371,7 +1406,19 @@ private fun NoteLiveEditor(
             }
             // Period tags: ride this period's note, gone after the next reset.
             ToolbarButton(Icons.Outlined.Sell, "Tags") { onToggleTags() }
-            Spacer(Modifier.weight(1f))
+            // Rendered ⇄ source (moved down from the title row, 2026-10-26).
+            LabelTooltip(if (showSource) "Rendered view" else "View source") {
+                IconButton(onClick = onToggleSource) {
+                    Icon(
+                        imageVector        = Icons.Outlined.DataObject,
+                        contentDescription = if (showSource) "Rendered view" else "View source",
+                        tint               = if (showSource) MaterialTheme.colorScheme.primary
+                                             else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            }
+            ToolbarButton(Icons.Outlined.Add, "Add page") { onAddPage() }
             // Standard undo/redo over the edit history (typing coalesces into
             // pause-sized steps; toolbar ops and checkbox taps are steps too).
             LabelTooltip("Undo") {

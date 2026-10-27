@@ -230,15 +230,18 @@ fun MatchResult.isTaskChecked() = groupValues[2].equals("x", ignoreCase = true)
  * still counts as being in the text, not in the marker.
  */
 fun markerEndOf(line: String): Int? {
-    TASK_LINE.matchEntire(line)?.let { m ->
-        val bracketEnd = line.indexOf(']') + 1
-        return bracketEnd + if (line.getOrNull(bracketEnd) == ' ') 1 else 0
+    val first = firstMark(line)
+    if (mayBeList(first)) {
+        if (line.indexOf('[') >= 0) TASK_LINE.matchEntire(line)?.let { m ->
+            val bracketEnd = line.indexOf(']') + 1
+            return bracketEnd + if (line.getOrNull(bracketEnd) == ' ') 1 else 0
+        }
+        BULLET_LINE.matchEntire(line)?.let {
+            val indent = line.indexOfFirst { c -> c != ' ' }.coerceAtLeast(0)
+            return indent + 2
+        }
     }
-    BULLET_LINE.matchEntire(line)?.let {
-        val indent = line.indexOfFirst { c -> c != ' ' }.coerceAtLeast(0)
-        return indent + 2
-    }
-    NUMBERED_LINE.matchEntire(line)?.let { m ->
+    if (first.isDigit()) NUMBERED_LINE.matchEntire(line)?.let { m ->
         return m.groupValues[1].length + m.groupValues[2].length + 2
     }
     when {
@@ -246,7 +249,7 @@ fun markerEndOf(line: String): Int? {
         line.startsWith("## ")  -> return 3
         line.startsWith("### ") -> return 4
     }
-    QUOTE_LINE.matchEntire(line)?.let { m ->
+    if (first == '>') QUOTE_LINE.matchEntire(line)?.let { m ->
         return line.length - m.groupValues[1].length
     }
     return null
@@ -301,15 +304,32 @@ class LiveMarkdownTransformation(
     private val prefixWidthSp: ((AnnotatedString) -> Float)? = null,
     private val onRendered: (RenderedMarkdown) -> Unit,
 ) : VisualTransformation {
+    // ONE RENDER PER TEXT. The text field asks its transformation more than
+    // once per keystroke — its scroll modifier filters again on every
+    // recomposition, and the phone's freeze log showed the whole render
+    // twice per key (2026-10-12, a 2,300-line note: seconds per letter).
+    private var lastText: String? = null
+    private var lastOut: TransformedText? = null
+
     override fun filter(text: AnnotatedString): TransformedText {
+        lastOut?.let { if (text.text == lastText) return it }
         val rendered = renderLiveMarkdown(
             text.text, accent, onSurface, codeBackground, revealRange, caretRange, foldedKeys,
             hoveredFoldKey = hoveredFoldKey, prefixWidthSp = prefixWidthSp,
         )
         onRendered(rendered)
-        return TransformedText(rendered.text, rendered.mapping)
+        return TransformedText(rendered.text, rendered.mapping).also {
+            lastText = text.text
+            lastOut = it
+        }
     }
 }
+
+/** The first character that is not blank — what decides which line regexes
+ *  can possibly match. On Android every Regex call crosses into ICU, and
+ *  seven of them per line on a 2,300-line note were most of a keystroke. */
+internal fun firstMark(line: String): Char = line.firstOrNull { !it.isWhitespace() } ?: '\u0000'
+internal fun mayBeList(c: Char): Boolean = c == '-' || c == '*'
 
 class MarkdownTransformation(
     private val accent: Color,
@@ -363,6 +383,13 @@ private class LiveRenderBuilder(val source: String) {
      * inside a URL), which is how a link ends up half-italic.
      */
     fun emitLinked(from: Int, to: Int, codeBackground: Color, accent: Color) {
+        // No '[' and no "http" in the run = no link; skip the regex.
+        var could = false
+        for (i in from until to) {
+            val c = source[i]
+            if (c == '[' || (c == 'h' && source.startsWith("http", i))) { could = true; break }
+        }
+        if (!could) { emitInline(from, to, codeBackground); return }
         var pos = from
         for (m in LINK_FMT.findAll(source.subSequence(from, to))) {
             val s = from + m.range.first
@@ -401,6 +428,10 @@ private class LiveRenderBuilder(val source: String) {
 
     /** Emits [from]..[to] of the source, hiding inline delimiters and styling their content. */
     fun emitInline(from: Int, to: Int, codeBackground: Color) {
+        // No '*' and no '`' = nothing inline to style; skip the regex.
+        var could = false
+        for (i in from until to) { val c = source[i]; if (c == '*' || c == '`') { could = true; break } }
+        if (!could) { emit(from, to); return }
         var pos = from
         for (m in INLINE_FMT.findAll(source.subSequence(from, to))) {
             val s = from + m.range.first
@@ -512,8 +543,11 @@ fun renderLiveMarkdown(
         for ((i, line) in lines.withIndex()) {
             if (i in hidden || line.isBlank()) continue
             hangs[i] = i in foldableAt || line.startsWith(" ") ||
-                TASK_LINE.matches(line) || BULLET_LINE.matches(line) ||
-                NUMBERED_LINE.matches(line) || QUOTE_LINE.matches(line)
+                firstMark(line).let { c ->
+                    (mayBeList(c) && (TASK_LINE.matches(line) || BULLET_LINE.matches(line))) ||
+                        (c.isDigit() && NUMBERED_LINE.matches(line)) ||
+                        (c == '>' && QUOTE_LINE.matches(line))
+                }
         }
     }
     // The next line that is actually rendered after each one — a fold can
@@ -623,10 +657,33 @@ fun renderLiveMarkdown(
     }
     val withParas = if (prefixWidthSp == null || b.paras.isEmpty()) annotated else buildAnnotatedString {
         append(annotated)
+        // THE PREFIX OF EACH PARAGRAPH, built from the styles that start in
+        // it. annotated.subSequence() walked EVERY style of the document
+        // for EVERY paragraph — paragraphs × styles, which on a 2,300-line
+        // outline was tens of millions of comparisons per keystroke.
+        val sorted = b.styles.sortedBy { it.start }
+        val starts = IntArray(sorted.size) { sorted[it].start }
+        fun firstAtOrAfter(x: Int): Int {
+            var lo = 0; var hi = starts.size
+            while (lo < hi) { val mid = (lo + hi) ushr 1; if (starts[mid] < x) lo = mid + 1 else hi = mid }
+            return lo
+        }
         for (p in b.paras) {
             if (p.end <= p.start) continue
             val proseT = mapping.originalToTransformed(p.origProseStart).coerceIn(p.start, p.end)
-            val rest = if (proseT > p.start) prefixWidthSp(annotated.subSequence(p.start, proseT)) else 0f
+            val rest = if (proseT > p.start) {
+                val prefix = buildAnnotatedString {
+                    append(b.sb, p.start, proseT)
+                    var i = firstAtOrAfter(p.start)
+                    while (i < sorted.size && starts[i] < proseT) {
+                        val st = sorted[i++]
+                        val from = st.start - p.start
+                        val to = minOf(st.end, proseT) - p.start
+                        if (to > from) addStyle(st.style, from, to)
+                    }
+                }
+                prefixWidthSp(prefix)
+            } else 0f
             addStyle(ParagraphStyle(textIndent = TextIndent(0.sp, rest.sp)), p.start, p.end)
         }
     }
@@ -671,7 +728,10 @@ private fun renderPrettyLine(
         line.startsWith("### ") -> 4
         else                    -> 0
     }
-    val task = if (headingPrefix == 0) TASK_LINE.matchEntire(line) else null
+    val first = firstMark(line)
+    val task = if (headingPrefix == 0 && mayBeList(first) && line.indexOf('[') >= 0) {
+        TASK_LINE.matchEntire(line)
+    } else null
 
     when {
         headingPrefix > 0 -> {
@@ -704,7 +764,7 @@ private fun renderPrettyLine(
             )
         }
 
-        BULLET_LINE.matches(line) -> {
+        mayBeList(first) && BULLET_LINE.matches(line) -> {
             val indentLen = line.indexOfFirst { it != ' ' }.coerceAtLeast(0)
             b.emit(lineStart, lineStart + indentLen)
             val bulletStart = b.sb.length
@@ -719,7 +779,7 @@ private fun renderPrettyLine(
             inline(lineStart + indentLen + 2, lineEnd)
         }
 
-        NUMBERED_LINE.matches(line) -> {
+        first.isDigit() && NUMBERED_LINE.matches(line) -> {
             val m = NUMBERED_LINE.matchEntire(line)!!
             val numEnd = lineStart + m.groupValues[1].length + m.groupValues[2].length + 1
             val base = b.sb.length
@@ -728,7 +788,7 @@ private fun renderPrettyLine(
             inline(numEnd, lineEnd)
         }
 
-        QUOTE_LINE.matches(line) -> {
+        first == '>' && QUOTE_LINE.matches(line) -> {
             val m = QUOTE_LINE.matchEntire(line)!!
             val contentStart = lineStart + (line.length - m.groupValues[1].length)
             val barStart = b.sb.length
@@ -739,7 +799,7 @@ private fun renderPrettyLine(
             b.style(SpanStyle(color = onSurface.copy(alpha = 0.65f), fontStyle = FontStyle.Italic), base, b.sb.length)
         }
 
-        HR_LINE.matches(line) -> {
+        (first == '-' || first == '_' || first == '*') && HR_LINE.matches(line) -> {
             val base = b.sb.length
             b.emit(lineStart, lineEnd)
             b.style(SpanStyle(color = subtle), base, b.sb.length)
@@ -760,32 +820,49 @@ private class OpsOffsetMapping(
     private val transLen: Int,
 ) : OffsetMapping {
 
+    // BINARY SEARCH, NOT A WALK. The render asks this once per paragraph
+    // (the hanging indent's prose start) and once per caret move, and the
+    // walk made each ask O(ops) — a note of bullets paid O(lines²) on every
+    // keystroke. The ops are in order on both axes; the running delta up
+    // to each op is summed once here.
+    private val origStarts = IntArray(ops.size) { ops[it].origStart }
+    private val transStarts = IntArray(ops.size) { ops[it].transStart }
+    /** Sum of (newLen − origLen) over ops[0..i], i.e. the shift AFTER op i. */
+    private val deltaAfter = IntArray(ops.size).also { d ->
+        var acc = 0
+        for (i in ops.indices) { acc += ops[i].newLen - ops[i].origLen; d[i] = acc }
+    }
+
+    /** Index of the last op whose [starts] value is ≤ [x], or −1. */
+    private fun lastAtOrBefore(starts: IntArray, x: Int): Int {
+        var lo = 0; var hi = starts.size - 1; var ans = -1
+        while (lo <= hi) {
+            val mid = (lo + hi) ushr 1
+            if (starts[mid] <= x) { ans = mid; lo = mid + 1 } else hi = mid - 1
+        }
+        return ans
+    }
+
     override fun originalToTransformed(offset: Int): Int {
         val o = offset.coerceIn(0, origLen)
-        var delta = 0
-        for (op in ops) {
-            if (o < op.origStart) break
-            if (o >= op.origStart + op.origLen) {
-                delta += op.newLen - op.origLen
-                continue
-            }
+        val i = lastAtOrBefore(origStarts, o)
+        if (i < 0) return o.coerceIn(0, transLen)
+        val op = ops[i]
+        if (o < op.origStart + op.origLen) {
             return (op.transStart + (o - op.origStart).coerceAtMost(op.newLen)).coerceIn(0, transLen)
         }
-        return (o + delta).coerceIn(0, transLen)
+        return (o + deltaAfter[i]).coerceIn(0, transLen)
     }
 
     override fun transformedToOriginal(offset: Int): Int {
         val t = offset.coerceIn(0, transLen)
-        var delta = 0
-        for (op in ops) {
-            if (t < op.transStart) break
-            if (t >= op.transStart + op.newLen) {
-                delta += op.origLen - op.newLen
-                continue
-            }
+        val i = lastAtOrBefore(transStarts, t)
+        if (i < 0) return t.coerceIn(0, origLen)
+        val op = ops[i]
+        if (t < op.transStart + op.newLen) {
             return (op.origStart + (t - op.transStart).coerceAtMost(op.origLen)).coerceIn(0, origLen)
         }
-        return (t + delta).coerceIn(0, origLen)
+        return (t - deltaAfter[i]).coerceIn(0, origLen)
     }
 }
 

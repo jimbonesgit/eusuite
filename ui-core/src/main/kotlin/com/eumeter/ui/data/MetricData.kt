@@ -154,10 +154,15 @@ fun buildBuckets(
         .groupBy { entry ->
             // Calendar groupings honour the day the USER experienced: shift by
             // the recorded offset so travelling never re-files history under
-            // the wrong day. Period grouping stays absolute, because it must
-            // match the reset engine's actual boundaries.
-            val ts = when (grouping) {
-                DataGrouping.DAY, DataGrouping.WEEK, DataGrouping.MONTH ->
+            // the wrong day. A FIXED period ("resets at 04:00") is a time on
+            // that same clock (PeriodStart), so "by period" shifts too — the
+            // reset engine judges membership by the entry's recorded clock,
+            // and this must agree with it. Only a rolling window is elapsed
+            // time and stays absolute.
+            val ts = when {
+                grouping == DataGrouping.DAY || grouping == DataGrouping.WEEK || grouping == DataGrouping.MONTH ->
+                    recordedLocalShift(entry.timestamp, entry.tzOffsetMin)
+                grouping == DataGrouping.PERIOD && period.anchor != null ->
                     recordedLocalShift(entry.timestamp, entry.tzOffsetMin)
                 else -> entry.timestamp
             }

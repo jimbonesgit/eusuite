@@ -21,6 +21,7 @@ import javax.inject.Singleton
 @Singleton
 class BackupRunner @Inject constructor(
     private val backupUseCase: BackupUseCase,
+    @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
 ) {
     sealed class State {
         object Idle : State()
@@ -56,6 +57,27 @@ class BackupRunner @Inject constructor(
      *  handful, a vault import moves thousands. */
     fun setHeavyIngest(active: Boolean) { _heavyIngest.value = active }
 
+    /**
+     * A RUN MUST NOT BE FROZEN HALFWAY. Most runs start from a broadcast
+     * (eusync just pulled) or from leaving the app — and from that moment
+     * eumeter is a cached background process, which Android starves and
+     * freezes at will. backup-diagnostics on the phone showed the same
+     * ingest at 0.2 s when the app was in front and 13 MINUTES when it was
+     * not (2026-10-11 12:59: "TIMING ingest 782842ms" for one row), with
+     * fingerprint phases of 20 minutes: not work, waiting. A WorkManager job
+     * held open for the run's duration keeps the process schedulable —
+     * the same reason eusync's carries run as jobs.
+     */
+    private fun keepProcessAlive() = runCatching {
+        androidx.work.WorkManager.getInstance(context).enqueueUniqueWork(
+            RunKeepAliveWorker.WORK_NAME,
+            androidx.work.ExistingWorkPolicy.KEEP,
+            androidx.work.OneTimeWorkRequestBuilder<RunKeepAliveWorker>()
+                .setExpedited(androidx.work.OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                .build(),
+        )
+    }
+
     /** One pending follow-up run, at most. A check the user is waiting on
      *  must not be swallowed because a scheduled sweep happened to be in
      *  flight — it waits its turn instead of vanishing. More than one
@@ -74,6 +96,7 @@ class BackupRunner @Inject constructor(
         }
         _state.value = State.Running(System.currentTimeMillis())
         com.eumeter.app.FreezeWatch.note("backup start [$trigger]")
+        keepProcessAlive()
         scope.launch {
             // NEVER STUCK RUNNING. A run that threw (rather than returning
             // an Error) left the state at Running for the life of the

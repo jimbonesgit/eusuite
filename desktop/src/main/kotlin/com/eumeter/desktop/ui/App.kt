@@ -129,6 +129,41 @@ fun pickFolderNative(): String? {
     } else null
 }
 
+/**
+ * Files to open, through the desktop's own picker (zenity, then kdialog,
+ * then Swing) — the folder picker's twin. [patterns] like "*.zip"; empty
+ * list = cancelled.
+ */
+fun pickFilesNative(title: String, patterns: List<String>, multiple: Boolean): List<String> {
+    val filter = patterns.joinToString(" ")
+    val candidates = listOf(
+        listOf("zenity", "--file-selection", "--title=$title", "--separator=\n") +
+            (if (multiple) listOf("--multiple") else emptyList()) +
+            (if (patterns.isNotEmpty()) listOf("--file-filter=$filter") else emptyList()),
+        listOf("kdialog", "--getopenfilename", System.getProperty("user.home") ?: "/", filter) +
+            (if (multiple) listOf("--multiple", "--separate-output") else emptyList()),
+    )
+    for (cmd in candidates) {
+        try {
+            val p = ProcessBuilder(cmd).start()
+            val out = p.inputStream.bufferedReader().readText().trim()
+            val code = p.waitFor()
+            if (code == 0 && out.isNotBlank()) return out.lines().map { it.trim() }.filter { it.isNotBlank() }
+            if (code == 1) return emptyList()
+        } catch (_: Exception) {
+            // binary not present — try the next candidate
+        }
+    }
+    val chooser = JFileChooser().apply {
+        dialogTitle = title
+        isMultiSelectionEnabled = multiple
+        preferredSize = java.awt.Dimension(820, 540)
+    }
+    return if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
+        (if (multiple) chooser.selectedFiles.toList() else listOf(chooser.selectedFile)).map { it.absolutePath }
+    } else emptyList()
+}
+
 /** Every workspace tab is this wide — see the strip in MainScaffold. */
 // 120, not 160: at 160 three tabs already filled a phone-width window and
 // the strip read as a row of slabs (Jim: "too wide to start"). Labels
@@ -534,6 +569,11 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
     var openNewMetric by remember { mutableStateOf(false) }
     // HOME AS A CABINET (§17.6): the strip's magnifier raises a whole-record search.
     var openSearch by remember { mutableStateOf(false) }
+    // HOME MEANS HOME. Back from a note opened out of the search returns
+    // to the search — that is what back is for. The Home button is the
+    // other promise: the home grid itself, search folded away. It bumps
+    // this and HomeScreen closes its search on the bump (Jim, 2026-10-18).
+    var homeResetTick by remember { mutableStateOf(0) }
     var openLayoutMenu by remember { mutableStateOf(false) }
     // One list for the whole window: the capture strip writes into it, the
     // home grid shows it. Two instances would mean captures acknowledged
@@ -1000,7 +1040,15 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                         // takes you out to the main home screen (Jim).
                         if (tab != Tab.HOME || activeInnerBack != null || openRoom != null || openDrawer != null) {
                             IconButton(
-                                onClick = { goTo(Tab.HOME, room = null, drawer = null) },
+                                onClick = {
+                                    // Out of any inner view first, and the
+                                    // search with it — already on Home with
+                                    // the search up, goTo() has nowhere to go.
+                                    activeInnerBack?.invoke()
+                                    clearDeepOpens()
+                                    homeResetTick++
+                                    goTo(Tab.HOME, room = null, drawer = null)
+                                },
                                 modifier = Modifier.size(36.dp).handCursor(),
                             ) {
                                 Icon(
@@ -1666,6 +1714,7 @@ Text(
                             onNewMetricHandled = { openNewMetric = false },
                             openSearch = openSearch,
                             onSearchHandled = { openSearch = false },
+                            homeResetTick = homeResetTick,
                             openLayoutMenu = openLayoutMenu,
                             onLayoutMenuHandled = { openLayoutMenu = false },
                             recent = recent,
@@ -1715,6 +1764,10 @@ Text(
                             // to where I was", as it always does on the
                             // phone. Off by default here.
                             onSavedByHand = { if (Prefs.saveReturnsBack()) goBack() },
+                            onInnerBackChange = { cb ->
+                                if (cb != null) innerBack = Tab.STANDING to cb
+                                else if (innerBack?.first == Tab.STANDING) innerBack = null
+                            },
                         )
                         Tab.METRICS -> MetricsScreen(
                             contentStore,

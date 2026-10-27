@@ -26,7 +26,7 @@ data class Metric(
     val lifecycleLog: String? = null,
 ) {
     enum class InputType {
-        BOOLEAN, NUMERIC, INTEGER, STRING, MULTIPLE_CHOICE, SURVEY, SPACER, NOTE, ROOM, DURATION, ALARM, TODO, REMINDER;
+        BOOLEAN, NUMERIC, INTEGER, STRING, MULTIPLE_CHOICE, SURVEY, SPACER, NOTE, ROOM, DURATION, ALARM, TODO, REMINDER, WIDGET;
 
         val displayName: String get() = when (this) {
             BOOLEAN         -> "Yes / No"
@@ -36,6 +36,7 @@ data class Metric(
             MULTIPLE_CHOICE -> "Multiple Choice"
             SURVEY          -> "Survey"
             SPACER          -> "Spacer"
+            WIDGET          -> "Widget"
             NOTE            -> "Standing Note"
             TODO            -> "To-do list"
             ROOM            -> "Room"
@@ -59,6 +60,7 @@ data class Metric(
             MULTIPLE_CHOICE -> "Pick one of your own predefined options each time you log."
             SURVEY          -> "A multi-question form — each completion is one dated response."
             SPACER          -> "A blank panel for visual spacing on the home grid — holds no data."
+            WIDGET          -> "A panel that does something on this device — flashlight, camera, another app, a website. Holds no data."
             NOTE            -> "A living document you keep editing — pages, markdown, full history kept. An optional reset period logs and clears it each cycle (e.g. a daily diary)."
             TODO            -> "A task list with markdown checkboxes. Panel colour follows completion; an optional reset period clears finished tasks each cycle — unchecked ones carry over, completed ones stay in history."
             ROOM            -> "A separate homescreen you enter through this panel, with its own panels and its own record. Sessions are optional per room \u2014 off unless you switch them on \u2014 and when on, starting one times the visit and makes it one data point (study or experiment data). Otherwise a room is simply somewhere to keep and record things."

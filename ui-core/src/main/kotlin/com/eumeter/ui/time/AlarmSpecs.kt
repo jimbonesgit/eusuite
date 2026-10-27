@@ -37,8 +37,23 @@ sealed class AlarmSpec {
     /** Multi-day repetition: every N days at a time of day ("every 2 days at 08:00");
      *  weeks are expressed as N*7. Phase is epoch-day based, so it's stable. */
     data class IntervalDays(val days: Int, val hour: Int, val minute: Int) : AlarmSpec()
+    /**
+     * A RANDOM moment inside a window, once a day — drawn from a SEED, not
+     * from chance, so the draw is the same on every device that holds the
+     * same seed and window: two phones that never speak, set to "cold
+     * plunge, 08:00–20:00, seed 'bears'", ring at the same minute, and
+     * their owners can compare how the day's random moment treated them
+     * (Jim, 2026-10-09). [each] is how often the draw moves: "day" (a
+     * fresh moment every day, the default), "week" (one moment, the same
+     * every day that week), "month".
+     */
+    data class Random(
+        val fromMinute: Int, val toMinute: Int,
+        val seed: String = "", val each: String = "day",
+    ) : AlarmSpec()
 
     fun nextAt(now: Long): Long? = when (this) {
+        is Random -> nextRandomAt(this, now, DayStart.minuteOfDay)
         is Anchored -> nextAnchorMs(anchor, now)
         is Once     -> if (date == null) nextAnchorMs("%02d:%02d".format(hour, minute), now) else {
             val day = date
@@ -81,6 +96,99 @@ sealed class AlarmSpec {
     }
 }
 
+// ── The seeded draw ────────────────────────────────────────────────────────
+
+/** Minutes since midnight of the window's draw for [periodKey] — pure, so
+ *  two devices agree. FNV-1a over "seed|key|from|to", finished with a
+ *  SplitMix64 mix so neighbouring keys land far apart, then reduced onto
+ *  the window. The window is inclusive at both ends. */
+fun randomDrawMinute(seed: String, periodKey: String, fromMinute: Int, toMinute: Int): Int {
+    val lo = minOf(fromMinute, toMinute).coerceIn(0, 24 * 60 - 1)
+    val hi = maxOf(fromMinute, toMinute).coerceIn(0, 24 * 60 - 1)
+    val span = (hi - lo + 1).toLong()
+    var h = -0x340d631b7bdddcdbL // FNV-1a 64 offset basis
+    for (b in "${seed.trim()}|$periodKey|$lo|$hi".toByteArray(Charsets.UTF_8)) {
+        h = (h xor (b.toLong() and 0xff)) * 0x100000001b3L
+    }
+    // SplitMix64 finaliser.
+    h = (h xor (h ushr 30)) * -0x40a7b892e31b1a47L
+    h = (h xor (h ushr 27)) * -0x6b2fb644ecceee15L
+    h = h xor (h ushr 31)
+    return lo + ((h ushr 1) % span).toInt()
+}
+
+/**
+ * THE DAY A CLOCK MOMENT BELONGS TO, as the person counts days: their day
+ * turns at [dayStartMinute] (the "day change" setting), so 02:00 with a
+ * 04:00 day change is still YESTERDAY's day. Returned as midnight of the
+ * calendar date the day is named after. "Oct 1" is one day for everyone —
+ * the same name, the same draw — even though one person's Oct 1 runs
+ * midnight to midnight and another's 04:00 to 04:00 (Jim, 2026-10-09).
+ */
+fun dayLabelOf(at: Calendar, dayStartMinute: Int): Calendar {
+    val c = (at.clone() as Calendar)
+    val minute = c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE)
+    c.set(Calendar.HOUR_OF_DAY, 0); c.set(Calendar.MINUTE, 0); c.set(Calendar.SECOND, 0); c.set(Calendar.MILLISECOND, 0)
+    if (minute < dayStartMinute) c.add(Calendar.DAY_OF_MONTH, -1)
+    return c
+}
+
+/** The key the draw is made for: the day's name (see [dayLabelOf]), the
+ *  Monday that opens its week, or its month — so [each] decides when the
+ *  moment moves. [day] is a day LABEL (midnight of the named date). */
+fun randomPeriodKey(day: Calendar, each: String): String {
+    val c = day.clone() as Calendar
+    return when (each) {
+        "week" -> {
+            // Back to Monday (ISO week), whatever the locale's first day.
+            val back = (c.get(Calendar.DAY_OF_WEEK) + 5) % 7 // MON=0 … SUN=6
+            c.add(Calendar.DAY_OF_MONTH, -back)
+            "W%04d-%02d-%02d".format(c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))
+        }
+        "month" -> "%04d-%02d".format(c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1)
+        else -> "%04d-%02d-%02d".format(c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1, c.get(Calendar.DAY_OF_MONTH))
+    }
+}
+
+/**
+ * The first drawn moment strictly after [now]: this day's draw if it is
+ * still ahead, otherwise the next day's (and so on — the loop is for leap
+ * edges). THE DRAW LANDS INSIDE THE PERSON'S OWN DAY: a day named D runs
+ * from D at [dayStartMinute] to D+1 at the same minute, so a drawn clock
+ * time before the day change falls on the calendar date AFTER D — still
+ * D's day. Two people with the same seed and window draw the same clock
+ * minute for "Oct 1"; each rings inside their own Oct 1.
+ */
+internal fun nextRandomAt(spec: AlarmSpec.Random, now: Long, dayStartMinute: Int): Long? {
+    val day = dayLabelOf(Calendar.getInstance().apply { timeInMillis = now }, dayStartMinute)
+    repeat(400) {
+        val minute = randomDrawMinute(spec.seed, randomPeriodKey(day, spec.each), spec.fromMinute, spec.toMinute)
+        val at = (day.clone() as Calendar).apply {
+            if (minute < dayStartMinute) add(Calendar.DAY_OF_MONTH, 1)
+            set(Calendar.HOUR_OF_DAY, minute / 60); set(Calendar.MINUTE, minute % 60)
+        }.timeInMillis
+        if (at > now) return at
+        day.add(Calendar.DAY_OF_MONTH, 1)
+    }
+    return null
+}
+
+/** "HH:mm" → minutes since midnight, or null. */
+internal fun hhmmToMinutes(s: String): Int? {
+    val m = Regex("^(\\d{1,2}):(\\d{2})$").find(s.trim()) ?: return null
+    val h = m.groupValues[1].toInt(); val mi = m.groupValues[2].toInt()
+    if (h !in 0..23 || mi !in 0..59) return null
+    return h * 60 + mi
+}
+
+/** The stored {"random":{…}} object as a spec, or null when it is not one. */
+fun randomSpecOf(o: JSONObject): AlarmSpec.Random? {
+    val r = o.optJSONObject("random") ?: return null
+    val from = hhmmToMinutes(r.optString("from", "")) ?: return null
+    val to = hhmmToMinutes(r.optString("to", "")) ?: return null
+    return AlarmSpec.Random(from, to, r.optString("seed", ""), r.optString("each", "day").ifBlank { "day" })
+}
+
 /**
  * Parses the `alarms` array from a metric's config JSON.
  * Current format: [{"anchor":"MON,WED 07:30"}, {"anchor":"09:00"}, {"every":90}]
@@ -91,6 +199,7 @@ fun parseAlarmSpecs(config: String?): List<AlarmSpec> {
     val arr = cfg.optJSONArray("alarms") ?: return emptyList()
     return (0 until arr.length()).mapNotNull { i ->
         val o = arr.optJSONObject(i) ?: return@mapNotNull null
+        randomSpecOf(o)?.let { return@mapNotNull it }
         val every = o.optInt("every", -1)
         if (every > 0) {
             val unit = o.optString("unit", "")
@@ -168,6 +277,7 @@ fun alarmFirstTime(config: String?): String? {
 /** The time-of-day part of one stored alarm object, or null (no time). */
 private fun alarmTimeOf(o: JSONObject): String? {
     if (o.optBoolean("none", false)) return null
+    if (o.has("random")) return null   // a window, not a time of day
     if (o.optInt("every", -1) > 0) {
         val unit = o.optString("unit", "")
         return if (unit == "days" || unit == "weeks") o.optString("time", "").ifBlank { null } else null
@@ -211,12 +321,20 @@ fun configWithAlarmTime(config: String?, time: String, arm: Boolean = true): Str
             val dayPart = anchor.substringBeforeLast(' ', "")
             o.put("anchor", if (dayPart.isBlank()) t else "$dayPart $t")
             o.remove("time"); o.remove("days")   // legacy shape, now in anchor grammar
+            // THE DIAL SETS A ONE-TIME ALARM. A plain time with no day part
+            // that predates the "once" flag was read as DAILY, so it never
+            // disarmed after ringing and was back on the panel the next
+            // morning ("one-off alarms should be one-off" — Jim,
+            // 2026-10-18). Weekly and monthly anchors keep their repeat.
+            if (dayPart.isBlank()) o.put("once", true)
         }
         done = true
         break
     }
     if (!done) {
         if ((0 until arr.length()).any { arr.optJSONObject(it)?.optInt("every", -1)?.let { e -> e > 0 } == true }) return null
+        // A random window has no time to move either: the dial does not apply.
+        if ((0 until arr.length()).any { arr.optJSONObject(it)?.has("random") == true }) return null
         // Nothing timed yet (a form saved with "none", or an empty list):
         // the plain one-off, which is what a quick alarm is.
         val fresh = JSONObject().put("anchor", t).put("once", true)
@@ -234,6 +352,26 @@ fun alarmAutoName(time: String?): String = if (time.isNullOrBlank()) "Alarm" els
  *  time (a " (2)" style dedupe suffix allowed)? Such a name follows the
  *  time when the panel hold changes it, and the panel does not print it
  *  above the big time it merely repeats. */
+/**
+ * A quick alarm saved before the "once" flag existed: auto-named
+ * ("Alarm HH:mm"), one plain time, no repeat asked for. It was stored as a
+ * bare anchor, which the parser reads as daily — so it rang every day and
+ * never disarmed. Returns the config with that one entry marked one-time,
+ * or null when nothing needs changing.
+ */
+fun configMarkingLegacyQuickAlarmOnce(name: String, config: String?): String? {
+    if (!isAutoAlarmName(name, config)) return null
+    val cfg = runCatching { JSONObject(config ?: "{}") }.getOrElse { return null }
+    val arr = cfg.optJSONArray("alarms") ?: return null
+    if (arr.length() != 1) return null
+    val o = arr.optJSONObject(0) ?: return null
+    if (o.optBoolean("once", false) || o.optBoolean("none", false) || o.has("random") || o.optInt("every", -1) > 0) return null
+    val anchor = o.optString("anchor", "").trim()
+    if (!Regex("^\\d{2}:\\d{2}$").matches(anchor)) return null
+    o.put("once", true)
+    return cfg.toString()
+}
+
 fun isAutoAlarmName(name: String, config: String?): Boolean =
     isAutoAlarmNameFor(name, alarmFirstTime(config))
 

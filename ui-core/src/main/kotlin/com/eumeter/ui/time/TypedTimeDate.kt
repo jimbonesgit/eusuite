@@ -149,3 +149,35 @@ fun minutesBefore(time: String, minutes: Int): String {
     val total = (h * 60 + m - minutes).coerceAtLeast(0)
     return "%02d:%02d".format(total / 60, total % 60)
 }
+
+
+/**
+ * Which day a one-off with NO chosen day will go off on, as its field's ghost
+ * text: "Today" while the time is still ahead of the clock, "Tomorrow" once it
+ * has passed. The day is assumed, never hidden (Jim, 2026-10-09: "it's never
+ * hidden, just assumes it's next of the time unless specified a day"). With no
+ * time there is nothing to be next of, so the field just says "Day".
+ */
+fun assumedDayLabel(type: String, time: String, now: Calendar = Calendar.getInstance()): String {
+    if (type == "none" || time.isBlank()) return "Day"
+    val m = Regex("^(\\d{1,2}):(\\d{2})$").find(time.trim()) ?: return "Day"
+    val at = m.groupValues[1].toInt() * 60 + m.groupValues[2].toInt()
+    val nowMin = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
+    return if (at > nowMin) "Today" else "Tomorrow"
+}
+
+/**
+ * True when a one-off's CHOSEN day (and time, if it has one) is already behind
+ * the clock — the moment the little "already passed" note is for. An assumed
+ * day is always ahead by construction, so a blank date is never "passed".
+ */
+fun scheduleHasPassed(type: String, time: String, date: String, now: Calendar = Calendar.getInstance()): Boolean {
+    if (type != "once" && type != "none") return false
+    if (date.isBlank()) return false
+    val today = "%04d-%02d-%02d".format(now.get(Calendar.YEAR), now.get(Calendar.MONTH) + 1, now.get(Calendar.DAY_OF_MONTH))
+    if (date < today) return true
+    if (date > today || type == "none") return false
+    val m = Regex("^(\\d{1,2}):(\\d{2})$").find(time.trim()) ?: return false
+    val at = m.groupValues[1].toInt() * 60 + m.groupValues[2].toInt()
+    return at <= now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
+}

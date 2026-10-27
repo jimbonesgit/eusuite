@@ -148,6 +148,9 @@ fun StandingNotesScreen(
     /** The Save BUTTON was pressed (not an autosave): the scaffold decides
      *  whether that also means "go back" (Settings → Notes). */
     onSavedByHand: () -> Unit = {},
+    /** Which way is "out" for the app's back button while a trail of followed
+     *  links stands: back to the note the link was followed FROM. */
+    onInnerBackChange: ((() -> Unit)?) -> Unit = {},
 ) {
     // MEMOISED, and without the per-row waste. This scanned the whole
     // METRICS table on every recomposition; the setOf(...) was allocated
@@ -205,6 +208,30 @@ fun StandingNotesScreen(
     var selectedUid by androidx.compose.runtime.saveable.rememberSaveable {
         mutableStateOf<String?>(null)
     }
+    // THE TRAIL OF FOLLOWED LINKS (Jim, 2026-10-25: following a crosslink
+    // and pressing back "takes you all the way back to home or search, not
+    // where you accessed it from"). A followed [[wiki link]] only re-selected
+    // the note; the app's trail knew nothing of it, so back left the screen.
+    // Each follow pushes the note it was followed from; while the trail
+    // stands, back pops one step of it — the reader's trail, not the tab's.
+    var noteTrail by androidx.compose.runtime.saveable.rememberSaveable {
+        mutableStateOf<List<String>>(emptyList())
+    }
+    androidx.compose.runtime.DisposableEffect(noteTrail.isNotEmpty()) {
+        onInnerBackChange(
+            if (noteTrail.isEmpty()) null
+            else ({
+                val back = noteTrail.last()
+                noteTrail = noteTrail.dropLast(1)
+                selectedUid = back
+                // And the list shows where THAT note lives again.
+                standing.firstOrNull { it.rowUid == back }?.let { m ->
+                    browseDrawer = com.eumeter.desktop.store.CabinetOps.drawerUidOf(m)
+                }
+            }),
+        )
+        onDispose { onInnerBackChange(null) }
+    }
 
     // The list can be COLLAPSED for a focused view of one note, and its
     // width DRAGGED — this window is often narrow, and a fixed 260dp strip
@@ -252,10 +279,11 @@ fun StandingNotesScreen(
     // whatever sorted first — a random vault note nobody had opened — and
     // the editor's restored state then wrote OVER it (2026-09-15, a note
     // wiped). No note selected shows no note.
-    // With nothing chosen, the FIRST NOTE OF THE SECTION ON SCREEN — the
-    // drawer being browsed — never one from elsewhere in the cabinet.
+    // And NOT the first note of the drawer either (Jim, 2026-10-26: press
+    // new note, change tabs, change back — the empty untitled note had been
+    // discarded on the way out and "a random recent unsorted note" stood in
+    // its place). Nothing chosen is nothing open; the list is right there.
     val selected = standing.firstOrNull { it.rowUid == selectedUid }
-        ?: if (selectedUid == null) notesHere.firstOrNull() else null
     androidx.compose.runtime.LaunchedEffect(selectedUid, standing) {
         if (selectedUid != null && standing.none { it.rowUid == selectedUid }) selectedUid = null
     }
@@ -482,6 +510,7 @@ IconButton(
                     // in the list where it lives — the same landing an
                     // ordinary click on it would give.
                     onFollowNote = { uid ->
+                        if (uid != selectedUid) selectedUid?.let { from -> noteTrail = (noteTrail + from).takeLast(32) }
                         selectedUid = uid
                         standing.firstOrNull { it.rowUid == uid }?.let { m ->
                             browseDrawer = com.eumeter.desktop.store.CabinetOps.drawerUidOf(m)
@@ -874,15 +903,26 @@ private fun StandingEditor(
         val fork = buried.firstOrNull()
         val forkUid = fork?.strOrNull("uid")
         if (currentUid == null || fork == null || forkUid == null) return@remember null
-        // No shared ancestor = the empty document (two chain roots — both
-        // wrote the note's first lines). See the phone's tryAutoMerge.
-        val baseUid = com.eumeter.app.domain.sync.VersionGraph
-            .commonAncestor(graph, currentUid, forkUid)
-        val base = baseUid?.let { u -> versions.firstOrNull { it.strOrNull("uid") == u } }
+        // The base, or no offer at all: VersionGraph.mergeBase. A parent
+        // this machine never received is a hole in the history, not two
+        // fresh starts — the empty-base union across one doubled a 64 K
+        // note on both devices (2026-10-11 22:03). Left for the review.
+        val theirsText = fork.strOrNull("valueText") ?: ""
+        val known = graph.map { it.uid }.toSet()
+        val baseText = when (
+            val b = com.eumeter.app.domain.sync.VersionGraph.mergeBase(
+                graph, known, currentUid, forkUid, current, theirsText,
+            )
+        ) {
+            is com.eumeter.app.domain.sync.VersionGraph.MergeBase.Version ->
+                versions.firstOrNull { it.strOrNull("uid") == b.uid }?.strOrNull("valueText") ?: ""
+            com.eumeter.app.domain.sync.VersionGraph.MergeBase.Empty -> ""
+            com.eumeter.app.domain.sync.VersionGraph.MergeBase.Unsafe -> return@remember null
+        }
         val res = com.eumeter.app.domain.sync.TextMerge.merge(
-            base = base?.strOrNull("valueText") ?: "",
+            base = baseText,
             mine = current,
-            theirs = fork.strOrNull("valueText") ?: "",
+            theirs = theirsText,
         )
         if (res.clean && res.merged != current) res.merged to fork else null
     }
@@ -1113,6 +1153,23 @@ private fun StandingEditor(
                         horizontalArrangement = androidx.compose.foundation.layout.Arrangement
                             .spacedBy(6.dp),
                     ) {
+                        // PICK WHAT TO KEEP, ALWAYS AND FIRST. The same
+                        // pick-apart flow as a settled fork — one idiom for
+                        // "two versions", whether noticed before or after a
+                        // save. It used to be offered only when the lines
+                        // clashed (and called "Combine…"); when they fitted,
+                        // the only choices were "Add their lines" or
+                        // "Later" — "that button got hidden from me this
+                        // time with diff options" (Jim, 2026-10-09).
+                        Button(onClick = {
+                            mergedInUids += offer.uid
+                            picking = Picking(
+                                theirs = offer.theirs, theirWho = offer.who,
+                                base = baseText, mineWho = "this device",
+                                mineIsSelf = true, theirsIsSelf = offer.who == "this device",
+                            )
+                            mergeOffer = null
+                        }) { Text("Pick what to keep") }
                         if (offer.fitsAlongside) {
                             // ONE CLICK, AND SAVED. The merged text goes
                             // into the editor and is written at once with
@@ -1121,26 +1178,13 @@ private fun StandingEditor(
                             // can no longer be lost to a crash or a kill
                             // before the next save. Saves chain and dedupe,
                             // so the extra row costs nothing (Jim).
-                            Button(onClick = {
+                            TextButton(onClick = {
                                 history.recordEdit(field)
                                 setDoc(offer.merged)
                                 mergedInUids += offer.uid
                                 mergeOffer = null
                                 resolveWith(offer.merged)
                             }) { Text("Add their lines") }
-                        } else {
-                            // The same pick-apart flow as a settled fork —
-                            // one idiom for "the same lines changed twice",
-                            // whether it is noticed before or after a save.
-                            Button(onClick = {
-                                mergedInUids += offer.uid
-                                picking = Picking(
-                                    theirs = offer.theirs, theirWho = offer.who,
-                                    base = baseText, mineWho = "this device",
-                                    mineIsSelf = true, theirsIsSelf = offer.who == "this device",
-                                )
-                                mergeOffer = null
-                            }) { Text("Combine…") }
                         }
                         TextButton(onClick = { mergeOffer = null }) { Text("Later") }
                     }
@@ -1275,19 +1319,13 @@ private fun StandingEditor(
                         // "Keep mine" was also simply missing: the commonest
                         // answer — my text is right, settle it — had no
                         // button at all.
-                        Button(onClick = {
-                            resolveWith(docNow())
-                        }) { Text("Keep $mineWho's") }
-                        Button(onClick = {
-                            history.recordEdit(field)
-                            setDoc(forkText)
-                            resolveWith(forkText)
-                        }) { Text("Keep $forkWho's") }
-                        // PICK, don't paste. Writing both versions into
-                        // the note leaves merge bookkeeping sitting in the
-                        // user's prose for them to delete by hand. The
-                        // picker offers each side's lines as a tick and
-                        // writes only what was kept.
+                        // PICK, don't paste — and FIRST, the default
+                        // answer (Jim, 2026-10-09: "always default to
+                        // pick what to keep. Always."). Writing both
+                        // versions into the note leaves merge bookkeeping
+                        // sitting in the user's prose for them to delete by
+                        // hand. The picker offers each side's lines as a
+                        // tick and writes only what was kept.
                         Button(onClick = {
                             picking = Picking(
                                 theirs = forkText, theirWho = forkWho,
@@ -1296,6 +1334,14 @@ private fun StandingEditor(
                                 theirsIsSelf = fork.strOrNull("writerId") == store.writerId,
                             )
                         }) { Text("Pick what to keep") }
+                        TextButton(onClick = {
+                            resolveWith(docNow())
+                        }) { Text("Keep $mineWho's") }
+                        TextButton(onClick = {
+                            history.recordEdit(field)
+                            setDoc(forkText)
+                            resolveWith(forkText)
+                        }) { Text("Keep $forkWho's") }
                     }
                 }
             }
@@ -1405,6 +1451,10 @@ private fun StandingEditor(
                     onPickNewDrawer = { parent, name ->
                         onFiled(com.eumeter.desktop.store.CabinetOps.fileAt(store, metric.rowUid, parent.key, name))
                     },
+                    onRename = if (runCatching {
+                            org.json.JSONObject(metric.strOrNull("config") ?: "{}").optBoolean("untitled", false)
+                        }.getOrDefault(false)
+                    ) { name -> com.eumeter.desktop.store.CabinetOps.renameNote(store, metric.rowUid, name) } else null,
                     onDismiss = { showFileIn = false },
                 )
             }
@@ -1569,6 +1619,43 @@ private fun StandingEditor(
             // A red bin, not a word — the phone's Discard, ported: the label
             // was the child that squashed Save in a narrow window; the icon
             // says the same thing and names itself on hover.
+            // DELETE, for every other note (Jim, 2026-10-26: "nowhere can I
+            // just press delete"): asks, then archives — every word and
+            // version kept, back from Manage › Archived (Ops.removePanelsOf +
+            // setMetricArchived, the phone's ArchiveNoteUseCase).
+            var askDelete by remember(metric.rowUid) { mutableStateOf(false) }
+            if (!untitled) {
+                LabelTooltip("Delete\u2026") {
+                    IconButton(onClick = { askDelete = true }, modifier = Modifier.size(HEADER_BUTTON).handCursor()) {
+                        Icon(
+                            Icons.Outlined.Delete,
+                            contentDescription = "Delete\u2026",
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(HEADER_ICON),
+                        )
+                    }
+                }
+            }
+            if (askDelete) {
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { askDelete = false },
+                    title = { Text("Delete \u201C${metric.metricLabel()}\u201D?") },
+                    text = { Text("It goes to the archive: every word and every version is kept, and Manage \u203A Archived brings it back to where it was.") },
+                    confirmButton = {
+                        androidx.compose.material3.TextButton(onClick = {
+                            askDelete = false
+                            // Typed text is already durable (the editor saves at once).
+                            discarded = true
+                            Ops.removePanelsOf(store, metric.rowUid)
+                            Ops.setMetricArchived(store, metric, true)
+                            onDiscarded()
+                        }, modifier = Modifier.handCursor()) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                    },
+                    dismissButton = {
+                        androidx.compose.material3.TextButton(onClick = { askDelete = false }, modifier = Modifier.handCursor()) { Text("Cancel") }
+                    },
+                )
+            }
             if (untitled) {
                 LabelTooltip("Discard") {
                     IconButton(

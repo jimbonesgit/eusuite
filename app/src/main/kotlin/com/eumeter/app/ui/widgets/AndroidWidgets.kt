@@ -1,0 +1,917 @@
+package com.eumeter.app.ui.widgets
+
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
+import android.widget.Toast
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.foundation.border
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.core.graphics.drawable.toBitmap
+import com.eumeter.ui.panel.LocalImageDecoder
+import com.eumeter.ui.panel.widgetKindIcon
+import com.eumeter.ui.widget.LocalWidgetHost
+import com.eumeter.ui.widget.WidgetDisplay
+import com.eumeter.ui.widget.WidgetHost
+import com.eumeter.ui.widget.WidgetKind
+import com.eumeter.ui.widget.WidgetSpec
+import com.eumeter.ui.widget.normalisedUrl
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** One launchable app on this phone. */
+data class LaunchableApp(val packageName: String, val label: String)
+
+/** Every app with a launcher entry, by name. Needs the LAUNCHER <queries> in the manifest. */
+fun launchableApps(context: Context): List<LaunchableApp> = runCatching {
+    val pm = context.packageManager
+    pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+        .map { LaunchableApp(it.activityInfo.packageName, it.loadLabel(pm).toString()) }
+        .filter { it.packageName != context.packageName }
+        .distinctBy { it.packageName }
+        .sortedBy { it.label.lowercase() }
+}.getOrDefault(emptyList())
+
+/**
+ * The phone's widget actions. Torch state is snapshot state, kept true to
+ * the hardware by the camera service's own torch callback — so another
+ * app (or the quick settings tile) turning the torch off shows here too.
+ *
+ * THE BASICS open the phone's default app for their kind (the gallery, the
+ * dialler, the browser…) — or a chosen app, when one was picked in the
+ * widget's settings. A basic that nothing on this phone answers says so
+ * and opens its settings, so one can be chosen.
+ */
+class AndroidWidgetHost(private val context: Context) : WidgetHost {
+    private val cameras = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
+    private val torchCamera: String? = runCatching {
+        cameras?.cameraIdList?.firstOrNull { id ->
+            cameras.getCameraCharacteristics(id).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+        }
+    }.getOrNull()
+    private var torch by mutableStateOf(false)
+    /** The app drawer open, with the drawer widget's spec (how it shows). */
+    var drawer by mutableStateOf<WidgetSpec?>(null)
+    /** The widget whose settings are open: (metric id, name, spec). */
+    var settings by mutableStateOf<Triple<Long, String, WidgetSpec>?>(null)
+    /** Set by the home screen while it shows: the drawer's "Put on home". */
+    var putOnHome by mutableStateOf<((name: String, spec: WidgetSpec) -> Unit)?>(null)
+    private val icons = java.util.concurrent.ConcurrentHashMap<String, ImageBitmap>()
+    /** Panel-sized icons (a one-cell tile is all logo), kept apart from the
+     *  drawer's small ones so a hundred apps don't cost a hundred big bitmaps. */
+    private val panelIcons = java.util.concurrent.ConcurrentHashMap<String, ImageBitmap>()
+    private val missingIcons = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    /** The launchable apps: from the disk cache at once, the live query
+     *  soon after, refreshed on each drawer open (Jim, 2026-10-27: "app
+     *  drawer takes ages to open on launch"). */
+    var apps by mutableStateOf<List<LaunchableApp>?>(null)
+    private val appsFile get() = java.io.File(context.cacheDir, "apps.json")
+    private val preload = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+
+    private val torchCallback = object : CameraManager.TorchCallback() {
+        override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
+            if (cameraId == torchCamera) torch = enabled
+        }
+    }
+
+    fun start() {
+        runCatching { cameras?.registerTorchCallback(torchCallback, Handler(Looper.getMainLooper())) }
+        // THE DRAWER IS READY BEFORE IT IS ASKED FOR: last time's list from
+        // disk in a few ms, then the real query behind it, then the first
+        // screenful of icons warmed.
+        preload.launch {
+            if (apps == null) readCachedApps()?.let { if (apps == null) apps = it }
+            val live = loadApps()
+            live.take(40).forEach { iconOf(it.packageName) }
+        }
+    }
+    fun stop() { runCatching { cameras?.unregisterTorchCallback(torchCallback) } }
+
+    private fun readCachedApps(): List<LaunchableApp>? = runCatching {
+        val arr = org.json.JSONArray(appsFile.readText())
+        (0 until arr.length()).map { i -> val o = arr.getJSONObject(i); LaunchableApp(o.getString("p"), o.getString("l")) }
+            .takeIf { it.isNotEmpty() }
+    }.getOrNull()
+
+    private fun writeCachedApps(list: List<LaunchableApp>) = runCatching {
+        val arr = org.json.JSONArray()
+        list.forEach { arr.put(org.json.JSONObject().put("p", it.packageName).put("l", it.label)) }
+        appsFile.writeText(arr.toString())
+    }
+
+    /** What this phone does with [kind] by itself, without a link. */
+    private fun native(kind: WidgetKind): Boolean = when {
+        kind.basic -> true
+        kind == WidgetKind.FLASHLIGHT -> torchCamera != null
+        kind == WidgetKind.APPS -> true
+        kind == WidgetKind.SCREEN_OFF -> true
+        else -> false
+    }
+
+    fun installed(pkg: String): Boolean =
+        pkg.isNotBlank() && context.packageManager.getLaunchIntentForPackage(pkg) != null
+
+    override fun available(spec: WidgetSpec): Boolean =
+        native(spec.kind) || installed(spec.packageName) || spec.url.isNotBlank()
+
+    override fun torchOn(): Boolean = torch
+
+    /** An app's icon, from the cache; loads it (on the calling thread) the first time. */
+    fun iconOf(pkg: String, px: Int = 96): ImageBitmap? {
+        if (pkg.isBlank() || pkg in missingIcons) return null
+        val cache = if (px > 96) panelIcons else icons
+        cache[pkg]?.let { return it }
+        val bmp = runCatching {
+            context.packageManager.getApplicationIcon(pkg).toBitmap(px, px).asImageBitmap()
+        }.getOrNull()
+        if (bmp == null) missingIcons.add(pkg) else cache[pkg] = bmp
+        return bmp
+    }
+    fun cachedIcon(pkg: String): ImageBitmap? = icons[pkg]
+    suspend fun loadIcon(pkg: String): ImageBitmap? = icons[pkg] ?: withContext(Dispatchers.IO) { iconOf(pkg) }
+    suspend fun loadApps(): List<LaunchableApp> = withContext(Dispatchers.IO) { launchableApps(context) }
+        .also { if (it.isNotEmpty()) { apps = it; writeCachedApps(it) } }
+
+    override fun iconFor(spec: WidgetSpec): ImageBitmap? {
+        if (!installed(spec.packageName)) return null
+        return iconOf(spec.packageName, px = 216)
+    }
+
+    override fun configure(metricId: Long, name: String, spec: WidgetSpec) { settings = Triple(metricId, name, spec) }
+
+    /** The intents a basic tries, in order, on a phone without a chosen app. */
+    private fun basicIntents(kind: WidgetKind): List<Intent> {
+        fun main(category: String) = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, category)
+        fun view(uri: String) = Intent(Intent.ACTION_VIEW, Uri.parse(uri))
+        return when (kind) {
+            WidgetKind.CAMERA -> listOf(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))
+            WidgetKind.GALLERY -> listOf(
+                main(Intent.CATEGORY_APP_GALLERY),
+                Intent(Intent.ACTION_VIEW).setType("image/*"),
+            )
+            WidgetKind.PHONE -> listOf(Intent(Intent.ACTION_DIAL))
+            WidgetKind.MESSAGES -> listOf(main(Intent.CATEGORY_APP_MESSAGING), view("sms:"))
+            WidgetKind.BROWSER -> listOf(main(Intent.CATEGORY_APP_BROWSER), view("https://duckduckgo.com"))
+            WidgetKind.CALENDAR -> listOf(main(Intent.CATEGORY_APP_CALENDAR), view("content://com.android.calendar/time"))
+            WidgetKind.CONTACTS -> listOf(
+                main(Intent.CATEGORY_APP_CONTACTS),
+                Intent(Intent.ACTION_VIEW, android.provider.ContactsContract.Contacts.CONTENT_URI),
+            )
+            WidgetKind.EMAIL -> listOf(main(Intent.CATEGORY_APP_EMAIL), Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")))
+            WidgetKind.MAPS -> listOf(main(Intent.CATEGORY_APP_MAPS), view("geo:0,0"))
+            WidgetKind.MUSIC -> listOf(main(Intent.CATEGORY_APP_MUSIC))
+            WidgetKind.CALCULATOR -> listOf(main(Intent.CATEGORY_APP_CALCULATOR))
+            WidgetKind.FILES -> listOf(
+                main("android.intent.category.APP_FILES"),
+                Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS),
+            )
+            WidgetKind.SETTINGS -> listOf(Intent(android.provider.Settings.ACTION_SETTINGS))
+            // No system category for weather: the makers' own apps, then the
+            // common ones; none installed → "choose an app", like any basic.
+            WidgetKind.WEATHER -> listOf(
+                "com.google.android.apps.weather", "com.sec.android.daemonapp", "com.miui.weather2",
+                "com.huawei.android.totemweather", "com.oneplus.weather", "com.motorola.weather",
+                "com.accuweather.android", "com.weather.Weather", "com.yahoo.mobile.client.android.weather",
+            ).mapNotNull { context.packageManager.getLaunchIntentForPackage(it) }
+            else -> emptyList()
+        }
+    }
+
+    /** True when the intent started something. */
+    private fun start(intent: Intent?): Boolean {
+        if (intent == null) return false
+        return try {
+            context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true
+        } catch (_: ActivityNotFoundException) { false } catch (_: SecurityException) { false } catch (_: Exception) { false }
+    }
+
+    override fun run(metricId: Long, name: String, spec: WidgetSpec) {
+        when {
+            spec.kind == WidgetKind.FLASHLIGHT && torchCamera != null ->
+                runCatching { cameras?.setTorchMode(torchCamera!!, !torch) }
+                    .onFailure { Toast.makeText(context, "The camera is busy", Toast.LENGTH_SHORT).show() }
+            spec.kind == WidgetKind.APPS -> drawer = spec
+            // A clock is its own face; a tap does nothing — eumeter is the
+            // alarm app (Jim, 2026-10-26: "don't take to another one").
+            spec.kind == WidgetKind.CLOCK -> Unit
+            spec.kind == WidgetKind.SCREEN_OFF -> com.eumeter.app.data.launcher.LockScreenService.lock(context)
+            // A chosen app wins for every kind — a basic pointed at an app included.
+            installed(spec.packageName) -> {
+                if (!start(context.packageManager.getLaunchIntentForPackage(spec.packageName)))
+                    Toast.makeText(context, "Couldn't open $name", Toast.LENGTH_SHORT).show()
+            }
+            spec.kind.basic -> {
+                if (!basicIntents(spec.kind).any { start(it) }) {
+                    Toast.makeText(context, "Nothing on this phone opens as $name — choose an app for it", Toast.LENGTH_LONG).show()
+                    configure(metricId, name, spec)
+                }
+            }
+            spec.url.isNotBlank() -> {
+                if (!start(Intent(Intent.ACTION_VIEW, Uri.parse(normalisedUrl(spec.url)))))
+                    Toast.makeText(context, "Couldn't open $name", Toast.LENGTH_SHORT).show()
+            }
+            else -> configure(metricId, name, spec)
+        }
+    }
+}
+
+@dagger.hilt.EntryPoint
+@dagger.hilt.InstallIn(dagger.hilt.components.SingletonComponent::class)
+interface WidgetsEntryPoint {
+    fun metricRepository(): com.eumeter.app.domain.repository.MetricRepository
+    fun settings(): com.eumeter.app.data.local.SettingsDataStore
+}
+
+/** Puts the phone's widget host under [content], with the app drawer and a widget's settings over it when asked. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ProvideAndroidWidgets(content: @Composable () -> Unit) {
+    val context = LocalContext.current.applicationContext
+    val host = remember { AndroidWidgetHost(context) }
+    val repo = remember {
+        dagger.hilt.android.EntryPointAccessors.fromApplication(context, WidgetsEntryPoint::class.java).metricRepository()
+    }
+    val scope = rememberCoroutineScope()
+    DisposableEffect(host) { host.start(); onDispose { host.stop() } }
+    val settingsStore = remember {
+        dagger.hilt.android.EntryPointAccessors.fromApplication(context, WidgetsEntryPoint::class.java).settings()
+    }
+    val defaultsFlow = remember {
+        kotlinx.coroutines.flow.combine(settingsStore.widgetDisplay, settingsStore.widgetTintIcons) { d, t ->
+            com.eumeter.ui.widget.WidgetDefaults(
+                com.eumeter.ui.widget.WidgetDefaults.displayOf(d), com.eumeter.ui.widget.WidgetDefaults.tintOf(t),
+            )
+        }
+    }
+    val defaults by defaultsFlow.collectAsState(initial = com.eumeter.ui.widget.WidgetDefaults())
+    // Panel icons that are pictures (PanelIcon.image) decode here — the shared
+    // panels never touch BitmapFactory.
+    val decoder = remember<(ByteArray) -> ImageBitmap?> {
+        { bytes -> runCatching { android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }.getOrNull() }
+    }
+    CompositionLocalProvider(
+        LocalWidgetHost provides host,
+        com.eumeter.ui.widget.LocalWidgetDefaults provides defaults,
+        LocalImageDecoder provides decoder,
+    ) { content() }
+    host.drawer?.let { drawerSpec ->
+        AppDrawerSheet(
+            host = host,
+            display = drawerSpec.display ?: defaults.display,
+            tint = drawerSpec.tintIcon ?: defaults.tintIcon,
+            onDismiss = { host.drawer = null },
+            onOpen = { app ->
+                host.drawer = null
+                host.run(0L, app.label, WidgetSpec(WidgetKind.APP, packageName = app.packageName))
+            },
+        )
+    }
+    host.settings?.let { (metricId, name, spec) ->
+        com.eumeter.ui.widget.WidgetSettingsDialog(
+            name = name, spec = spec, linkedHere = host.available(spec),
+            onSave = { next ->
+                host.settings = null
+                scope.launch {
+                    val m = repo.getMetricById(metricId) ?: return@launch
+                    repo.updateMetric(m.copy(config = next.toConfig(m.config)))
+                }
+            },
+            onDismiss = { host.settings = null },
+            linkSection = { draft, onChange -> PhoneLinkSection(host, draft, onChange) },
+        )
+    }
+}
+
+/**
+ * THE WIDGET'S PART OF ITS PANEL SETTINGS (long-press → settings, like
+ * every panel): what it opens on this phone and how it shows. Every change
+ * is saved at once, as the rest of the sheet is.
+ */
+@Composable
+fun PhoneWidgetSettings(metricId: Long, config: String?) {
+    val host = LocalWidgetHost.current as? AndroidWidgetHost ?: return
+    val context = LocalContext.current.applicationContext
+    val repo = remember {
+        dagger.hilt.android.EntryPointAccessors.fromApplication(context, WidgetsEntryPoint::class.java).metricRepository()
+    }
+    val scope = rememberCoroutineScope()
+    var spec by remember(config) { mutableStateOf(WidgetSpec.parse(config)) }
+    val current = spec ?: return
+    com.eumeter.ui.widget.WidgetSettingsSection(
+        spec = current,
+        linkedHere = host.available(current),
+        onChange = { next ->
+            spec = next
+            scope.launch {
+                val m = repo.getMetricById(metricId) ?: return@launch
+                repo.updateMetric(m.copy(config = next.toConfig(m.config)))
+            }
+        },
+        linkSection = { draft, onChange -> PhoneLinkSection(host, draft, onChange) },
+    )
+}
+
+/** "On this phone": what the widget opens here — an app, or a web address. */
+@Composable
+private fun PhoneLinkSection(host: AndroidWidgetHost, spec: WidgetSpec, onChange: (WidgetSpec) -> Unit) {
+    Text("On this phone", style = MaterialTheme.typography.labelMedium)
+    val context = LocalContext.current
+    when {
+        spec.kind == WidgetKind.FLASHLIGHT || spec.kind == WidgetKind.APPS -> Text(
+            "Works here by itself.", style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        spec.kind == WidgetKind.CLOCK -> Text(
+            "The time, live. A tap does nothing — eumeter's own alarms and timers are here.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        spec.kind == WidgetKind.SCREEN_OFF -> {
+            val on = com.eumeter.app.data.launcher.LockScreenService.enabled(context)
+            Text(
+                if (on) "Locks the screen, like the power button." else "Locks the screen like the power button — once “eumeter screen lock” is on in Accessibility settings.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (!on) androidx.compose.material3.TextButton(onClick = { com.eumeter.app.data.launcher.LockScreenService.openSettings(context) }) {
+                Text("Accessibility settings\u2026")
+            }
+        }
+        // A BASIC: the phone's default app for its kind, or one chosen here
+        // (Jim, 2026-10-26: "let users choose gallery app").
+        spec.kind.basic -> {
+            var picking by remember { mutableStateOf(false) }
+            val chosen = remember(spec.packageName) {
+                spec.packageName.takeIf { host.installed(it) }?.let { pkg ->
+                    runCatching {
+                        context.packageManager.getApplicationLabel(context.packageManager.getApplicationInfo(pkg, 0)).toString()
+                    }.getOrNull() ?: pkg
+                }
+            }
+            Text(
+                if (chosen != null) "Opens $chosen." else "Opens the phone's own ${spec.kind.title.lowercase()} app.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row {
+                androidx.compose.material3.TextButton(onClick = { picking = !picking }) {
+                    Text(if (picking) "Hide apps" else if (chosen != null) "Change app" else "Choose an app")
+                }
+                if (chosen != null) androidx.compose.material3.TextButton(onClick = { onChange(spec.copy(packageName = "")) }) {
+                    Text("Use the phone's default")
+                }
+            }
+            if (picking) AppGrid(host = host, compact = true, onPick = { app -> onChange(spec.copy(packageName = app.packageName)); picking = false })
+        }
+        else -> {
+            var picking by remember { mutableStateOf(false) }
+            val appName = remember(spec.packageName, host.apps) {
+                host.apps?.firstOrNull { it.packageName == spec.packageName }?.label
+                    ?: spec.packageName.takeIf { host.installed(it) }?.let { pkg ->
+                        runCatching {
+                            context.packageManager.getApplicationLabel(context.packageManager.getApplicationInfo(pkg, 0)).toString()
+                        }.getOrNull()
+                    }
+            }
+            if (spec.kind != WidgetKind.WEB) {
+                androidx.compose.material3.TextButton(onClick = { picking = !picking }) {
+                    Text(if (appName != null) "Opens $appName — change" else "Pick an app")
+                }
+                if (picking) AppGrid(host = host, compact = true, onPick = { app -> onChange(spec.copy(packageName = app.packageName)); picking = false })
+            }
+            OutlinedTextField(
+                value = spec.url, onValueChange = { onChange(spec.copy(url = it)) }, singleLine = true,
+                label = { Text(if (spec.kind == WidgetKind.WEB) "Web address" else "or a web address") },
+                placeholder = { Text("web.whatsapp.com") },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+/** The themed search pill the drawer and the pickers share. */
+@Composable
+private fun SearchPill(query: String, onChange: (String) -> Unit, focus: FocusRequester?, placeholder: String) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().height(46.dp).clip(CircleShape)
+            .background(cs.surfaceVariant.copy(alpha = 0.7f)).padding(horizontal = 14.dp),
+    ) {
+        Icon(Icons.Outlined.Search, contentDescription = null, tint = cs.onSurfaceVariant, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(10.dp))
+        Box(Modifier.weight(1f)) {
+            if (query.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = cs.onSurfaceVariant)
+            BasicTextField(
+                value = query, onValueChange = onChange, singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = cs.onSurface),
+                cursorBrush = SolidColor(cs.primary),
+                modifier = Modifier.fillMaxWidth().then(if (focus != null) Modifier.focusRequester(focus) else Modifier),
+            )
+        }
+        if (query.isNotEmpty()) Icon(
+            Icons.Outlined.Close, contentDescription = "Clear", tint = cs.onSurfaceVariant,
+            modifier = Modifier.size(20.dp).clickable { onChange("") },
+        )
+    }
+}
+
+/** One app's tile: its icon in a soft well, its name beneath. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun AppTile(
+    host: AndroidWidgetHost,
+    app: LaunchableApp,
+    display: WidgetDisplay,
+    tint: Boolean,
+    compact: Boolean,
+    selected: Boolean = false,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)?,
+) {
+    val cs = MaterialTheme.colorScheme
+    val icon by produceState(initialValue = host.cachedIcon(app.packageName), app.packageName) {
+        if (value == null) value = host.loadIcon(app.packageName)
+    }
+    val well = if (compact) 44.dp else 56.dp
+    val glyph = if (compact) 28.dp else 36.dp
+    if (display == WidgetDisplay.NAME) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small)
+                .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                .padding(horizontal = 8.dp, vertical = 10.dp),
+        ) {
+            Text(
+                app.label, style = MaterialTheme.typography.bodyLarge,
+                color = if (selected) cs.primary else cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (selected) Icon(Icons.Outlined.Check, contentDescription = "Picked", tint = cs.primary, modifier = Modifier.size(18.dp))
+        }
+        return
+    }
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.clip(MaterialTheme.shapes.medium)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(vertical = if (compact) 4.dp else 8.dp, horizontal = 2.dp),
+    ) {
+        Box(
+            Modifier.size(well).clip(CircleShape)
+                .background(if (selected) cs.primary.copy(alpha = 0.28f) else cs.surfaceVariant.copy(alpha = 0.55f))
+                .then(if (selected) Modifier.border(2.dp, cs.primary, CircleShape) else Modifier),
+            contentAlignment = Alignment.Center,
+        ) {
+            val bmp = icon
+            if (bmp != null) Image(
+                bmp, contentDescription = app.label, modifier = Modifier.size(glyph),
+                colorFilter = if (tint) com.eumeter.ui.panel.iconWashFilter(cs.primary) else null,
+            )
+            if (selected) Box(
+                Modifier.align(Alignment.BottomEnd).size(18.dp).clip(CircleShape).background(cs.primary),
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Outlined.Check, contentDescription = "Picked", tint = cs.onPrimary, modifier = Modifier.size(13.dp)) }
+        }
+        if (display != WidgetDisplay.ICON) {
+            Spacer(Modifier.height(if (compact) 3.dp else 6.dp))
+            Text(
+                app.label, style = MaterialTheme.typography.labelSmall, color = cs.onSurface,
+                maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+private fun letterOf(app: LaunchableApp): Char {
+    val c = app.label.trim().firstOrNull()?.uppercaseChar() ?: '#'
+    return if (c.isLetter()) c else '#'
+}
+
+/**
+ * THE APP DRAWER (Jim, 2026-10-26: "this is how users might be able to
+ * make eumeter their launcher"): a tall sheet in eumeter's own clothes — a
+ * search pill, the apps in soft round wells under letter headings, an A–Z
+ * rail to jump by, and a long-press that puts an app on the home grid as
+ * a panel or opens its info. Searching flattens the list to the matches.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AppDrawerSheet(
+    host: AndroidWidgetHost,
+    display: WidgetDisplay,
+    tint: Boolean,
+    onDismiss: () -> Unit,
+    onOpen: (LaunchableApp) -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheet,
+        containerColor = cs.surface,
+        contentColor = cs.onSurface,
+        shape = MaterialTheme.shapes.extraLarge,
+        dragHandle = {
+            Box(
+                Modifier.padding(top = 12.dp, bottom = 4.dp).width(36.dp).height(4.dp)
+                    .clip(CircleShape).background(cs.onSurfaceVariant.copy(alpha = 0.5f)),
+            )
+        },
+    ) {
+        Box(Modifier.fillMaxWidth().fillMaxHeight(0.94f)) {
+            AppGrid(host = host, display = display, tint = tint, onPick = onOpen, drawer = true)
+        }
+    }
+}
+
+/**
+ * A searchable grid of this phone's apps — the drawer's body, and (compact)
+ * the app chooser inside a widget's settings. The drawer gets letter
+ * headings, the A–Z rail and the long-press menu; a chooser just picks.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun AppGrid(
+    host: AndroidWidgetHost? = LocalWidgetHost.current as? AndroidWidgetHost,
+    display: WidgetDisplay = WidgetDisplay.BOTH,
+    tint: Boolean = false,
+    compact: Boolean = false,
+    drawer: Boolean = false,
+    /** A chooser that can pick several: the picked packages, and the long-press that toggles one. */
+    selected: Set<String> = emptySet(),
+    onLongPick: ((LaunchableApp) -> Unit)? = null,
+    onPick: (LaunchableApp) -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val h = host ?: return
+    // What the host already has shows at once; the live query refreshes behind it.
+    val apps by produceState(initialValue = h.apps ?: emptyList(), h) { value = h.loadApps().ifEmpty { value } }
+    var query by remember { mutableStateOf("") }
+    val focus = remember { FocusRequester() }
+    // No keyboard on open (Jim, 2026-10-26): the drawer is for looking and
+    // tapping first; the search pill takes the focus when touched.
+    var menuFor by remember { mutableStateOf<LaunchableApp?>(null) }
+    val scope = rememberCoroutineScope()
+    val gridState = rememberLazyGridState()
+    // THE DRAWER DOES NOT FALL AT A TOUCH (Jim, 2026-10-26: "swipes down
+    // too easily"). With the grid at its top, a downward drag used to go
+    // straight to the sheet, and a flick dismissed it. This sits between the
+    // grid and the sheet: the first stretch of a pull is swallowed, and a
+    // fling that never got past it too — only a deliberate pull closes it.
+    // The handle still works as a handle.
+    val pullGatePx = with(LocalDensity.current) { 120.dp.toPx() }
+    val pullGate = remember(pullGatePx) {
+        object : NestedScrollConnection {
+            var pulled = 0f
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source != NestedScrollSource.UserInput || available.y <= 0f) return Offset.Zero
+                if (pulled >= pullGatePx) return Offset.Zero
+                pulled += available.y
+                return Offset(0f, available.y)
+            }
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                val eaten = if (pulled < pullGatePx && available.y > 0f) available else Velocity.Zero
+                pulled = 0f
+                return eaten
+            }
+        }
+    }
+
+    val shown = remember(apps, query) {
+        val q = query.trim()
+        if (q.isBlank()) apps else apps.filter { it.label.contains(q, ignoreCase = true) }
+    }
+    val grouped = query.isBlank() && drawer && display != WidgetDisplay.NAME
+    // Letter → index of its heading in the grid, for the rail.
+    val headingIndex = remember(shown, grouped) {
+        if (!grouped) emptyMap() else buildMap {
+            var i = 0
+            var last: Char? = null
+            shown.forEach { app ->
+                val l = letterOf(app)
+                if (l != last) { put(l, i); i++; last = l }
+                i++
+            }
+        }
+    }
+
+    // The drawer fills its sheet; a chooser inside a scrolling dialog or
+    // sheet takes only the height it needs (a lazy grid must never meet
+    // infinite height, so the chooser's is capped).
+    Column((if (drawer) Modifier.fillMaxSize() else Modifier.fillMaxWidth()).padding(horizontal = if (drawer) 16.dp else 0.dp)) {
+        SearchPill(query, { query = it }, null, if (drawer) "Search apps" else "Find an app")
+        Spacer(Modifier.height(if (compact) 6.dp else 10.dp))
+        if (apps.isEmpty() && h.apps == null) Text(
+            "Looking…", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+            modifier = Modifier.padding(8.dp),
+        )
+        Box(if (drawer) Modifier.weight(1f) else Modifier.heightIn(max = if (compact) 300.dp else 440.dp)) {
+            val tile = if (compact) 64.dp else 80.dp
+            LazyVerticalGrid(
+                state = gridState,
+                columns = if (display == WidgetDisplay.NAME) GridCells.Fixed(1) else GridCells.Adaptive(tile),
+                modifier = Modifier.fillMaxSize().padding(end = if (grouped) 18.dp else 0.dp)
+                    .then(if (drawer) Modifier.nestedScroll(pullGate) else Modifier),
+                verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 4.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp),
+            ) {
+                var last: Char? = null
+                shown.forEach { app ->
+                    val l = letterOf(app)
+                    if (grouped && l != last) {
+                        last = l
+                        item(key = "h$l", span = { GridItemSpan(maxLineSpan) }) {
+                            Text(
+                                l.toString(), style = MaterialTheme.typography.labelLarge, color = cs.primary,
+                                modifier = Modifier.padding(start = 10.dp, top = 10.dp, bottom = 2.dp),
+                            )
+                        }
+                    }
+                    item(key = app.packageName) {
+                        Box {
+                            AppTile(
+                                host = h, app = app, display = display, tint = tint, compact = compact,
+                                selected = app.packageName in selected,
+                                onClick = { onPick(app) },
+                                onLongClick = if (drawer) ({ menuFor = app }) else onLongPick?.let { f -> { f(app) } },
+                            )
+                            DropdownMenu(expanded = menuFor == app, onDismissRequest = { menuFor = null }) {
+                                if (h.putOnHome != null) DropdownMenuItem(
+                                    text = { Text("Put on home") },
+                                    onClick = {
+                                        menuFor = null
+                                        h.putOnHome?.invoke(app.label, WidgetSpec(WidgetKind.APP, packageName = app.packageName))
+                                        h.drawer = null
+                                        Toast.makeText(context, "${app.label} is on your home", Toast.LENGTH_SHORT).show()
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("App info") },
+                                    onClick = {
+                                        menuFor = null
+                                        runCatching {
+                                            context.startActivity(
+                                                Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.packageName}"))
+                                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                            )
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            if (grouped && headingIndex.size > 4) {
+                val letters = headingIndex.keys.toList()
+                Column(
+                    modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(18.dp)
+                        .pointerInput(letters) {
+                            fun pick(y: Float) {
+                                val step = size.height / letters.size.toFloat()
+                                val i = (y / step).toInt().coerceIn(0, letters.lastIndex)
+                                val target = headingIndex[letters[i]] ?: return
+                                scope.launch { gridState.scrollToItem(target) }
+                            }
+                            awaitEachGesture {
+                                val down = awaitFirstDown()
+                                pick(down.position.y)
+                                drag(down.id) { change -> pick(change.position.y); change.consume() }
+                            }
+                        },
+                    verticalArrangement = Arrangement.SpaceEvenly,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    letters.forEach { l ->
+                        Text(l.toString(), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * NEW WIDGET: the basics as a row of themed tiles, then the rest; for an
+ * app or a website the one thing it needs. [onCreate] gets the name the
+ * panel shows and the spec.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun NewWidgetDialog(
+    onCreate: (name: String, spec: WidgetSpec) -> Unit,
+    onDismiss: () -> Unit,
+    /** Several at once — the app picker's batch (long-press, then tap more). */
+    onCreateMany: (List<Pair<String, WidgetSpec>>) -> Unit = { items -> items.forEach { onCreate(it.first, it.second) } },
+) {
+    var kind by remember { mutableStateOf<WidgetKind?>(null) }
+    var url by remember { mutableStateOf("") }
+    var label by remember { mutableStateOf("") }
+    var worldClock by remember { mutableStateOf(false) }
+    // THE APP PICKER'S BATCH (Jim, 2026-10-26): a long-press starts picking,
+    // taps add or drop more, "Add N" makes them all; a plain tap with nothing
+    // picked still adds that one app at once.
+    val picked = remember { mutableStateOf<Map<String, LaunchableApp>>(emptyMap()) }
+    fun togglePick(app: LaunchableApp) {
+        picked.value = if (app.packageName in picked.value) picked.value - app.packageName
+                       else picked.value + (app.packageName to app)
+    }
+    val cs = MaterialTheme.colorScheme
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (worldClock) "World clock" else kind?.title ?: "New widget") },
+        text = {
+            Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
+                when {
+                    worldClock -> com.eumeter.ui.widget.WorldClockPicker(onPick = { z -> onCreate(z.city, WidgetSpec(WidgetKind.CLOCK, zone = z.id)) })
+                    kind == null -> {
+                        Text("Basics", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp),
+                        ) {
+                            WidgetKind.basics.forEach { k ->
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier.width(66.dp).clip(MaterialTheme.shapes.medium)
+                                        .clickable { onCreate(k.title, WidgetSpec(k)) }.padding(vertical = 6.dp),
+                                ) {
+                                    Box(
+                                        Modifier.size(46.dp).clip(CircleShape).background(cs.surfaceVariant.copy(alpha = 0.7f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(widgetKindIcon(k), contentDescription = k.title, tint = cs.primary, modifier = Modifier.size(24.dp))
+                                    }
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(k.title, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                        androidx.compose.material3.HorizontalDivider()
+                        WidgetKind.others.forEach { k ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    when (k) {
+                                        WidgetKind.APP, WidgetKind.WEB -> kind = k
+                                        else -> onCreate(k.title, WidgetSpec(k))
+                                    }
+                                }.padding(vertical = 10.dp),
+                            ) {
+                                Icon(widgetKindIcon(k), contentDescription = null, tint = cs.primary, modifier = Modifier.size(22.dp))
+                                Spacer(Modifier.width(12.dp))
+                                Column {
+                                    Text(k.title, style = MaterialTheme.typography.bodyLarge, color = cs.primary)
+                                    Text(k.blurb, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                                }
+                            }
+                        }
+                        // A WORLD CLOCK is a clock with a place (Jim, 2026-10-27).
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth().clickable { worldClock = true }.padding(vertical = 10.dp),
+                        ) {
+                            Icon(androidx.compose.material.icons.Icons.Outlined.Public, contentDescription = null, tint = cs.primary, modifier = Modifier.size(22.dp))
+                            Spacer(Modifier.width(12.dp))
+                            Column {
+                                Text("World clock", style = MaterialTheme.typography.bodyLarge, color = cs.primary)
+                                Text("The time in a city you choose", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                            }
+                        }
+                    }
+                    kind == WidgetKind.APP -> Column {
+                        Text(
+                            if (picked.value.isEmpty()) "Tap an app to add it. Long-press to pick several."
+                            else "${picked.value.size} picked — tap to add or drop more.",
+                            style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 6.dp),
+                        )
+                        AppGrid(
+                            selected = picked.value.keys,
+                            onLongPick = { app -> togglePick(app) },
+                            onPick = { app ->
+                                if (picked.value.isEmpty()) onCreate(app.label, WidgetSpec(WidgetKind.APP, packageName = app.packageName))
+                                else togglePick(app)
+                            },
+                        )
+                    }
+                    kind == WidgetKind.WEB -> Column {
+                        OutlinedTextField(
+                            value = url, onValueChange = { url = it }, singleLine = true,
+                            label = { Text("Address") }, placeholder = { Text("web.whatsapp.com") },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = label, onValueChange = { label = it }, singleLine = true,
+                            label = { Text("Name") },
+                            placeholder = { Text(url.trim().removePrefix("https://").removePrefix("http://").substringBefore('/').ifBlank { "Website" }) },
+                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                        )
+                    }
+                    else -> Unit
+                }
+            }
+        },
+        confirmButton = {
+            if (kind == WidgetKind.APP && picked.value.isNotEmpty()) androidx.compose.material3.TextButton(
+                onClick = {
+                    onCreateMany(picked.value.values.map { it.label to WidgetSpec(WidgetKind.APP, packageName = it.packageName) })
+                },
+            ) { Text("Add ${picked.value.size}") }
+            if (kind == WidgetKind.WEB) androidx.compose.material3.TextButton(
+                enabled = url.isNotBlank(),
+                onClick = {
+                    val name = label.trim().ifBlank {
+                        url.trim().removePrefix("https://").removePrefix("http://").substringBefore('/')
+                    }
+                    onCreate(name, WidgetSpec(WidgetKind.WEB, url = normalisedUrl(url)))
+                },
+            ) { Text("Add") }
+        },
+        dismissButton = {
+            androidx.compose.material3.TextButton(onClick = { if (worldClock) worldClock = false else if (kind != null) kind = null else onDismiss() }) {
+                Text(if (kind != null || worldClock) "Back" else "Cancel")
+            }
+        },
+    )
+}

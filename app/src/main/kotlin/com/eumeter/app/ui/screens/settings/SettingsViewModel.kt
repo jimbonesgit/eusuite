@@ -18,6 +18,7 @@ import javax.inject.Inject
 class SettingsViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val settings: SettingsDataStore,
+    private val phoneUseImport: com.eumeter.app.domain.usecase.PhoneUseImportUseCase,
     /** The one-time vault import (FILING_CABINET_SPEC.md §5) — a record-level
      *  move, offered here rather than on the home add menu. */
     val importer: com.eumeter.app.domain.usecase.VaultImporter,
@@ -73,6 +74,34 @@ class SettingsViewModel @Inject constructor(
 
     val isDarkTheme: StateFlow<Boolean> = settings.isDarkTheme
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+
+    /** The home background picture's file on this device, or null for none. */
+    val homeBackgroundPath: StateFlow<String?> = settings.homeBackgroundPath
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /**
+     * Set (or clear, with null) the home background. The picked image is
+     * COPIED into the app's own files: a picker's content URI is a loan
+     * that the provider can revoke, and the home screen must never find
+     * its picture gone on the next launch. The old copy is removed.
+     */
+    fun setHomeBackground(uri: android.net.Uri?) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val dir = java.io.File(context.filesDir, "appearance").apply { mkdirs() }
+            val old = settings.homeBackgroundPath.first()
+            val path = uri?.let { u ->
+                runCatching {
+                    val out = java.io.File(dir, "home-background-${System.currentTimeMillis()}.img")
+                    context.contentResolver.openInputStream(u)?.use { input ->
+                        out.outputStream().use { input.copyTo(it) }
+                    } ?: return@runCatching null
+                    out.absolutePath
+                }.getOrNull()
+            }
+            settings.setHomeBackgroundPath(path)
+            old?.let { runCatching { java.io.File(it).delete() } }
+        }
+    }
 
     val storageFolderUri: StateFlow<String?> = settings.storageFolderUri
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -152,4 +181,25 @@ class SettingsViewModel @Inject constructor(
     fun setWeekStartDay(day: String) {
         viewModelScope.launch { settings.setWeekStartDay(day) }
     }
+
+    val widgetDefaults: StateFlow<com.eumeter.ui.widget.WidgetDefaults> =
+        kotlinx.coroutines.flow.combine(settings.widgetDisplay, settings.widgetTintIcons) { d, t ->
+            com.eumeter.ui.widget.WidgetDefaults(
+                com.eumeter.ui.widget.WidgetDefaults.displayOf(d), com.eumeter.ui.widget.WidgetDefaults.tintOf(t),
+            )
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), com.eumeter.ui.widget.WidgetDefaults())
+
+    val phoneUseEnabled: StateFlow<Boolean> = settings.phoneUseEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+    fun phoneUseAccess(): Boolean = phoneUseImport.hasAccess()
+    fun setPhoneUseEnabled(on: Boolean) {
+        viewModelScope.launch {
+            settings.setPhoneUseEnabled(on)
+            if (on) runCatching { phoneUseImport.run(force = true) }
+        }
+    }
+    fun importPhoneUseNow() { viewModelScope.launch { runCatching { phoneUseImport.run(force = true) } } }
+
+    fun setWidgetDisplay(d: com.eumeter.ui.widget.WidgetDisplay) { viewModelScope.launch { settings.setWidgetDisplay(d.key) } }
+    fun setWidgetTint(t: Boolean) { viewModelScope.launch { settings.setWidgetTintIcons(t) } }
 }

@@ -67,11 +67,10 @@ interface PulseDao {
     @Query("SELECT * FROM pulses WHERE id = :id")
     suspend fun getById(id: Long): PulseEntity?
 
-    @Query("UPDATE pulses SET editLockedAt = :lockedAt, updatedAt = :stamp, writerId = :writer WHERE id IN (:ids)")
-    suspend fun lockEntriesRaw(ids: List<Long>, lockedAt: Long, stamp: Long, writer: String)
-
-    suspend fun lockEntries(ids: List<Long>, lockedAt: Long) =
-        lockEntriesRaw(ids, lockedAt, SyncStamp.now(), SyncStamp.writerId)
+    // A LOCK IS NOT AN EDIT — see MetricEntryDao.lockEntries: it never
+    // restamps the row's writer or sync stamp.
+    @Query("UPDATE pulses SET editLockedAt = :lockedAt WHERE id IN (:ids)")
+    suspend fun lockEntries(ids: List<Long>, lockedAt: Long)
 
     @Query(
         """

@@ -511,7 +511,9 @@ private fun EumeterRoot(
         // that doesn't set explicit text/icon colors renders invisibly in
         // dark mode — the recurring "new screen is unreadable" bug.
         Surface(color = MaterialTheme.colorScheme.background) {
-            EumeterNavHost(navController = navController)
+            com.eumeter.app.ui.widgets.ProvideAndroidWidgets {
+                EumeterNavHost(navController = navController)
+            }
         }
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = scrimAlpha)))
         if (!onTutorial) PulseOverlay(

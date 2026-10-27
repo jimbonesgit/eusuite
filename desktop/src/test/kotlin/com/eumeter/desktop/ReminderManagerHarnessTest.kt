@@ -27,6 +27,8 @@ import java.nio.file.Files
  * the REAL RemindersScreen over a real store, typing through key events.
  */
 class ReminderManagerHarnessTest {
+    private val RESTORE_Y = 267f
+
 
     private class Rig(val s: DesktopStore, val uid: String, home: Boolean = false, scaffold: Boolean = false, height: Int = 600) {
         val openNew = androidx.compose.runtime.mutableStateOf(false)
@@ -92,17 +94,19 @@ class ReminderManagerHarnessTest {
         return Rig(s, m.optString("uid"))
     }
 
-    /** THE PLAIN CASE, every way of finishing the time field. */
+    /** THE PLAIN CASE, every way of finishing the time field. (Done sits at
+     *  y=304: the one-off's always-present day line, 2026-10-09, is 40px
+     *  under the time row.) */
     @Test
     fun `a time added to a fresh reminder is kept`() {
         val steps = mapOf<String, Rig.() -> Unit>(
             "enter" to { settle(700); click(50f, 215f); frames(50); type("5pm"); enter() },
             "inside the debounce" to { click(50f, 215f); frames(16); type("5pm"); enter() },
-            "done, no enter" to { settle(700); click(50f, 215f); frames(50); type("5pm"); click(845f, 264f) },
+            "done, no enter" to { settle(700); click(50f, 215f); frames(50); type("5pm"); click(845f, 304f) },
             "tab" to { settle(700); type("\t"); frames(50); type("5pm"); enter() },
             "closed and reopened" to {
-                settle(700); click(845f, 264f); frames(100); click(200f, 85f); frames(100)
-                click(50f, 215f); frames(50); type("5pm"); enter(); frames(100); click(845f, 264f)
+                settle(700); click(845f, 304f); frames(100); click(200f, 85f); frames(100)
+                click(50f, 215f); frames(50); type("5pm"); enter(); frames(100); click(845f, 304f)
             },
         )
         for ((name, step) in steps) {
@@ -119,6 +123,78 @@ class ReminderManagerHarnessTest {
                 assertEquals(name, "17:00", item?.schedule?.time)
             } finally { r.scene.close() }
         }
+    }
+
+    /**
+     * THE PHONE'S ECHO (Jim, 2026-10-22: "time enter for reminder manager
+     * doesn't show until save and exit"). On the phone every keystroke's
+     * write comes back from the database a beat later, OLDEST FIRST. Typing
+     * "5pm" writes 05:00 and then 17:00; the 05:00 echo landing after the
+     * 17:00 write was read as somebody else changing the time back, and the
+     * time on screen went with it. The desktop store answers at once, which
+     * is why only the phone showed it. Replayed here with a lagging host.
+     */
+    @Test
+    fun `a lagging record does not take back a time being typed`() {
+        val start = listOf(com.eumeter.ui.util.ReminderEditItem(text = "call mom"))
+        val items = androidx.compose.runtime.mutableStateOf(start)
+        val writes = mutableListOf<List<com.eumeter.ui.util.ReminderEditItem>>()
+        val scene = ImageComposeScene(width = 900, height = 600, density = Density(1f)) {
+            MaterialTheme {
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                    com.eumeter.ui.reminder.ReminderManagerContent(
+                        title = "chores", items = items.value,
+                        onItemsChange = { _, next -> writes += next },
+                        onToggleArmed = { _, _ -> }, onBack = {}, onOpenSettings = {},
+                        showBack = false,
+                    )
+                }
+            }
+        }
+        val r = object {
+            var now = 0L
+            fun frames(ms: Long) { var t = 0L; while (t < ms) { t += 16; scene.render((now + t) * 1_000_000L) }; now += ms }
+            fun click(x: Float, y: Float) {
+                scene.sendPointerEvent(PointerEventType.Move, Offset(x, y), timeMillis = now); frames(16)
+                scene.sendPointerEvent(PointerEventType.Press, Offset(x, y), timeMillis = now); frames(16)
+                scene.sendPointerEvent(PointerEventType.Release, Offset(x, y), timeMillis = now); frames(32)
+            }
+            val toCompose = Class.forName("androidx.compose.ui.input.key.KeyEvent_desktopKt")
+                .getMethod("toComposeEvent", java.awt.event.KeyEvent::class.java)
+            val comp = java.awt.Canvas()
+            fun awt(id: Int, code: Int, ch: Char) = androidx.compose.ui.input.key.KeyEvent(
+                toCompose.invoke(null, java.awt.event.KeyEvent(comp, id, now, 0, code, ch))!!,
+            )
+            fun type(text: String) {
+                for (ch in text) {
+                    val code = java.awt.event.KeyEvent.getExtendedKeyCodeForChar(ch.code)
+                    scene.sendKeyEvent(awt(java.awt.event.KeyEvent.KEY_PRESSED, code, ch))
+                    scene.sendKeyEvent(awt(java.awt.event.KeyEvent.KEY_TYPED, java.awt.event.KeyEvent.VK_UNDEFINED, ch))
+                    scene.sendKeyEvent(awt(java.awt.event.KeyEvent.KEY_RELEASED, code, ch))
+                    frames(16)
+                }
+            }
+            fun shot(n: String) = System.getenv("SHOT_DIR")?.let { d ->
+                java.io.File(d, "$n.png").writeBytes(scene.render((now + 1) * 1_000_000L).encodeToData(EncodedImageFormat.PNG)!!.bytes)
+            }
+        }
+        try {
+            r.frames(300)
+            r.click(200f, 85f); r.frames(200)          // open the row
+            r.shot("lag-0-open")
+            r.click(50f, 215f); r.frames(50)           // the time field
+            r.type("5pm"); r.frames(100)
+            r.type("\n"); r.frames(100)
+            val sent = writes.toList()
+            // The echoes now arrive, oldest first.
+            for (w in sent) { items.value = w; r.frames(120) }
+            r.shot("lag-1-echoed")
+            r.click(845f, 304f); r.frames(300)         // Done
+            r.shot("lag-2-done")
+            val finalWrite = writes.last().single()
+            assertEquals("writes: " + writes.map { it.single().schedule.time }, "17:00", finalWrite.schedule.time)
+            assertEquals("once", finalWrite.schedule.type)
+        } finally { scene.close() }
     }
 
     /**
@@ -225,11 +301,10 @@ class ReminderManagerHarnessTest {
         } finally { r.scene.close() }
     }
 
-    /** THE CHECK clears a reminder like ✕ does; the difference is the record
-     *  (Jim, 2026-10-01: "clearing it by saying done is different from
-     *  saying delete"). */
+    /** THE CHECK clears a reminder like ✕ does, records it, and can be undone —
+     *  right away, or from the history (Jim, 2026-10-01). */
     @Test
-    fun `done clears a reminder and records it, delete only clears`() {
+    fun `done clears and records, undo brings it back, delete only clears`() {
         val r = rig("""[{"text":"bins","anchor":"07:00","once":true,"armed":true},{"text":"water plants","none":true,"armed":true}]""")
         try {
             r.frames(300)
@@ -239,9 +314,21 @@ class ReminderManagerHarnessTest {
             assertEquals(1, rows.size)
             assertEquals("bins", rows[0].optString("valueText"))
             assertEquals(0L, rows[0].optLong("valueInt", -1L))
-            r.click(860f, 85f); r.frames(200); r.shot("done-2")           // ✕ on "water plants"
+            r.click(849f, 145f); r.frames(200); r.shot("done-2-undone")    // Undo on the line below
+            assertEquals(listOf("water plants", "bins"), r.stored().map { it.text })
+            assertEquals(0, r.s.entriesOf(r.uid).size)
+            assertEquals("07:00", r.stored()[1].schedule.time)
+            r.click(812f, 152f); r.frames(200)                              // check "bins" again (now second)
+            assertEquals(listOf("water plants"), r.stored().map { it.text })
+            r.frames(9_000)                                                 // the quick Undo has gone
+            r.shot("done-3-history")
+            r.click(860f, 85f); r.frames(200)                               // ✕ on "water plants"
             assertEquals(emptyList<String>(), r.stored().map { it.text })
             assertEquals(1, r.s.entriesOf(r.uid).size)
+            r.shot("done-3b-empty")
+            r.click(853f, RESTORE_Y); r.frames(200); r.shot("done-4-restored")  // Restore in the history
+            assertEquals(listOf("bins"), r.stored().map { it.text })
+            assertEquals(0, r.s.entriesOf(r.uid).size)
         } finally { r.scene.close() }
     }
 }

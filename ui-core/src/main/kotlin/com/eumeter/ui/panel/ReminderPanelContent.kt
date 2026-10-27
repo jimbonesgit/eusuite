@@ -61,6 +61,7 @@ import kotlinx.coroutines.delay
 @Composable
 fun ReminderPanelContent(
     metric        : PanelMetric,
+    displayConfig : String = "{}",
     recentlyLogged: Boolean = false,
     onToggleItem  : (index: Int) -> Unit = {},
     onOpenManager : () -> Unit = {},
@@ -132,12 +133,12 @@ fun ReminderPanelContent(
                     modifier           = Modifier.size(14.dp),
                 )
                 Spacer(Modifier.width(5.dp))
-                Text(
+                PanelName(
                     text     = metric.label(),
                     style    = MaterialTheme.typography.bodySmall,
+                    displayConfig = displayConfig,
                     color    = contentColor.copy(alpha = 0.7f),
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Spacer(Modifier.padding(top = 4.dp))

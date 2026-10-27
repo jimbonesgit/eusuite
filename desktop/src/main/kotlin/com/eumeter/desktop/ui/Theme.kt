@@ -3,6 +3,7 @@
 package com.eumeter.desktop.ui
 
 import androidx.compose.foundation.ContextMenuItem
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.foundation.ContextMenuRepresentation
 import androidx.compose.foundation.ContextMenuState
 import androidx.compose.foundation.LocalContextMenuRepresentation
@@ -247,6 +248,13 @@ object ThemeAccent {
         set(v) { state.value = v }
 }
 
+/** Encoded image bytes → a Compose bitmap, via Skia. Null when the bytes are not a picture. */
+val DesktopImageDecoder: (ByteArray) -> androidx.compose.ui.graphics.ImageBitmap? = { bytes: ByteArray ->
+    runCatching {
+        org.jetbrains.skia.Image.makeFromEncoded(bytes).toComposeImageBitmap()
+    }.getOrNull()
+}
+
 /** A bring-into-view spec that never scrolls — see [EumeterTheme]. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 internal val NoAutoScroll = object : androidx.compose.foundation.gestures.BringIntoViewSpec {
@@ -269,6 +277,9 @@ fun EumeterTheme(content: @Composable () -> Unit) {
                 unhoverColor = OutlineSubtle.copy(alpha = 0.9f),
                 hoverColor = AmberGlowDim,
             ),
+            // Panel icons that are pictures (PanelIcon.image) decode through
+            // Skia here; the shared panels never know which platform draws them.
+            com.eumeter.ui.panel.LocalImageDecoder provides DesktopImageDecoder,
             // NO SNAP ON CLICK, anywhere. A clickable or focusable thing
             // takes the focus when clicked, and every scrollable above it
             // then "brings it into view" — so starting a text selection in

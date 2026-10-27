@@ -5,11 +5,17 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.MediaPlayer
+import android.media.RingtoneManager
+import android.media.ToneGenerator
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 
 /**
  * THE RINGING SOUND LIVES HERE, in a foreground service — the way every
@@ -25,19 +31,46 @@ import android.os.Looper
  * Now the service owns the player and keeps the process alive while it
  * rings, its notification IS the alarm notification, and stopping it —
  * which every Off, Snooze and "no response" does FIRST and without
- * conditions — always ends the sound. A ring nobody answers stops by
- * itself after [MAX_RING_MS]; the pending ring stays on the panel.
+ * conditions — always ends the sound.
+ *
+ * AN ARMED ALARM RINGS (James, 2026-10-27: one put its screen up and never
+ * made a sound). So this service never gives up quietly:
+ *  - the sound is tried down a chain — the chosen sound, the phone's
+ *    default alarm, its default ringtone, its default notification sound,
+ *    and finally a generated tone that needs no file at all;
+ *  - the alarm volume is lifted for the ring when it is turned down to
+ *    nothing, and put back after;
+ *  - it vibrates as well, on its own, not only through the channel;
+ *  - a ring nobody answers goes on for [MAX_RING_MS] (an hour), not ten
+ *    minutes; the pending ring stays on the panel after;
+ *  - it reports itself ([playing]) so the engine's guard signal and the
+ *    alarm screen can see whether anything is actually sounding, and start
+ *    it again if not — every step written to AlarmLog.
  */
 class AlarmRingService : Service() {
 
     private var player: MediaPlayer? = null
+    private var tone: ToneGenerator? = null
     private val handler = Handler(Looper.getMainLooper())
-    private val timeout = Runnable { stopSound(); stopForegroundCompat(detach = true); stopSelf() }
+    private val timeout = Runnable {
+        AlarmLog.append(this, "service: ring reached ${MAX_RING_MS / 60_000} min unanswered — falling silent, ring stays pending")
+        stopSound(); stopForegroundCompat(detach = true); stopSelf()
+    }
+    private val toneLoop = object : Runnable {
+        override fun run() {
+            runCatching { tone?.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 700) }
+            handler.postDelayed(this, 1_200L)
+        }
+    }
+    /** The alarm volume before this ring lifted it; null = untouched. */
+    private var volumeBefore: Int? = null
+    private var vibrator: Vibrator? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP || intent == null) {
+            AlarmLog.append(this, "service: stop")
             stopSound()
             stopForegroundCompat(detach = false)
             stopSelf()
@@ -52,44 +85,125 @@ class AlarmRingService : Service() {
             intent.getIntArrayExtra(EXTRA_SNOOZES)?.toList() ?: emptyList(),
         )
         val id = notificationId(metricId, true)
-        if (Build.VERSION.SDK_INT >= 29) {
-            startForeground(id, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
-        } else startForeground(id, notification)
+        // The foreground promotion can be refused (Android 14+ types and
+        // states). A refusal is logged and the ring goes on regardless —
+        // the process may not live as long, but it is not silent.
+        val fg = runCatching {
+            if (Build.VERSION.SDK_INT >= 29) {
+                startForeground(id, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+            } else startForeground(id, notification)
+        }
+        fg.onFailure { e ->
+            AlarmLog.append(this, "service: startForeground REFUSED: $e — posting the notification plainly and ringing anyway")
+            runCatching { androidx.core.app.NotificationManagerCompat.from(this).notify(id, notification) }
+        }
+        AlarmLog.append(this, "service: ringing metric=$metricId (${AlarmLog.audioState(this)})")
+        liftVolume()
         play(intent.getStringExtra(EXTRA_SOUND_URI))
+        vibrate()
+        playingMetricId = metricId
+        playingSince = System.currentTimeMillis()
         handler.removeCallbacks(timeout)
         handler.postDelayed(timeout, MAX_RING_MS)
         return START_NOT_STICKY
     }
 
+    /** The sounds to try, in order; the first that plays wins. */
+    private fun candidates(soundUri: String?): List<Pair<String, android.net.Uri?>> = buildList {
+        soundUri?.takeIf { it.isNotBlank() }?.let { s ->
+            runCatching { android.net.Uri.parse(s) }.getOrNull()?.let { add("chosen $s" to it) }
+        }
+        add("default alarm" to RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM))
+        add("default ringtone" to RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE))
+        add("default notification" to RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION))
+    }
+
     private fun play(soundUri: String?) {
         stopSound()
-        val uri = soundUri?.takeIf { it.isNotBlank() }?.let { runCatching { android.net.Uri.parse(it) }.getOrNull() }
-            ?: android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM)
-            ?: return
-        player = runCatching {
-            MediaPlayer().apply {
-                setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ALARM)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build(),
-                )
-                setDataSource(this@AlarmRingService, uri)
-                isLooping = true
-                prepare()
-                start()
+        val attrs = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ALARM)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+        for ((name, uri) in candidates(soundUri)) {
+            if (uri == null) { AlarmLog.append(this, "service: $name — no uri"); continue }
+            val p = runCatching {
+                MediaPlayer().apply {
+                    setAudioAttributes(attrs)
+                    setOnErrorListener { _, what, extra ->
+                        AlarmLog.append(this@AlarmRingService, "service: player error $what/$extra"); false
+                    }
+                    setDataSource(this@AlarmRingService, uri)
+                    isLooping = true
+                    prepare()
+                    start()
+                }
             }
-        }.getOrNull()
-        // A sound that will not load must not leave a silent "alarm":
-        // fall back to the phone's own alarm tone.
-        if (player == null && soundUri != null) play(null)
+            p.onFailure { e -> AlarmLog.append(this, "service: $name failed: $e") }
+            val ok = p.getOrNull()
+            if (ok != null) {
+                player = ok
+                AlarmLog.append(this, "service: playing $name")
+                return
+            }
+        }
+        // NOTHING ON THIS PHONE WOULD PLAY. A generated tone needs no file,
+        // no permission and no media service: it is the sound of last resort.
+        AlarmLog.append(this, "service: every sound failed — generated tone")
+        tone = runCatching { ToneGenerator(AudioManager.STREAM_ALARM, 100) }.getOrNull()
+        handler.removeCallbacks(toneLoop)
+        handler.post(toneLoop)
+    }
+
+    /** An alarm turned down to nothing is still an alarm: lift it for the ring. */
+    private fun liftVolume() {
+        runCatching {
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val max = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+            val cur = am.getStreamVolume(AudioManager.STREAM_ALARM)
+            val floor = (max * 0.3f).toInt().coerceAtLeast(1)
+            if (cur < floor) {
+                val target = (max / 2).coerceAtLeast(floor)
+                am.setStreamVolume(AudioManager.STREAM_ALARM, target, 0)
+                volumeBefore = cur
+                AlarmLog.append(this, "service: alarm volume $cur/$max lifted to $target for the ring")
+            }
+        }.onFailure { AlarmLog.append(this, "service: could not read/lift alarm volume: $it") }
+    }
+
+    private fun restoreVolume() {
+        val before = volumeBefore ?: return
+        volumeBefore = null
+        runCatching {
+            (getSystemService(Context.AUDIO_SERVICE) as AudioManager)
+                .setStreamVolume(AudioManager.STREAM_ALARM, before, 0)
+        }
+    }
+
+    private fun vibrate() {
+        runCatching {
+            val v = if (Build.VERSION.SDK_INT >= 31)
+                (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
+            else @Suppress("DEPRECATION") (getSystemService(Context.VIBRATOR_SERVICE) as Vibrator)
+            if (!v.hasVibrator()) return
+            vibrator = v
+            val effect = VibrationEffect.createWaveform(longArrayOf(0, 700, 500, 700, 1_200), 0)
+            val attrs = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build()
+            @Suppress("DEPRECATION") v.vibrate(effect, attrs)
+        }
     }
 
     private fun stopSound() {
         handler.removeCallbacks(timeout)
+        handler.removeCallbacks(toneLoop)
         runCatching { player?.stop() }
         runCatching { player?.release() }
         player = null
+        runCatching { tone?.release() }
+        tone = null
+        runCatching { vibrator?.cancel() }
+        vibrator = null
+        restoreVolume()
+        playingMetricId = null
     }
 
     private fun stopForegroundCompat(detach: Boolean) {
@@ -111,15 +225,24 @@ class AlarmRingService : Service() {
         private const val EXTRA_MESSAGE = "message"
         private const val EXTRA_SNOOZES = "snoozes"
         private const val EXTRA_SOUND_URI = "soundUri"
-        /** An unanswered ring falls silent after this. */
-        const val MAX_RING_MS = 10 * 60_000L
+        /** An unanswered ring falls silent after this — an hour, not ten
+         *  minutes (James, 2026-10-27). */
+        const val MAX_RING_MS = 60 * 60_000L
+
+        /** What is sounding right now, in this process — for the guard and
+         *  the alarm screen. Null = nothing (or the service is not alive). */
+        @Volatile var playingMetricId: Long? = null
+            private set
+        @Volatile var playingSince: Long = 0L
+            private set
+        fun playing(metricId: Long): Boolean = playingMetricId == metricId
 
         /** Start ringing. False when Android refused the foreground start
          *  (the caller then rings the old way, so a ring is never lost). */
         fun start(
             context: Context, metricId: Long, name: String, label: String,
             message: String?, snoozes: List<Int>, soundUri: String?,
-        ): Boolean = runCatching {
+        ): Boolean {
             val i = Intent(context, AlarmRingService::class.java)
                 .putExtra(EXTRA_METRIC_ID, metricId)
                 .putExtra(EXTRA_NAME, name)
@@ -127,13 +250,17 @@ class AlarmRingService : Service() {
                 .putExtra(EXTRA_MESSAGE, message)
                 .putExtra(EXTRA_SNOOZES, snoozes.toIntArray())
                 .putExtra(EXTRA_SOUND_URI, soundUri)
-            if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(i) else context.startService(i)
-            true
-        }.getOrDefault(false)
+            val r = runCatching {
+                if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(i) else context.startService(i)
+            }
+            r.onFailure { AlarmLog.append(context, "ring: Android refused the ring service: $it") }
+            return r.isSuccess
+        }
 
         /** Stop ringing — ALWAYS, whatever state anything else is in. */
         fun stop(context: Context) {
             runCatching { context.stopService(Intent(context, AlarmRingService::class.java)) }
+            playingMetricId = null
         }
     }
 }

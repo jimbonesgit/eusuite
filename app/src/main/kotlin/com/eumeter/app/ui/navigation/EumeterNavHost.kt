@@ -91,6 +91,9 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
                 onOpenQuickNotes     = { navController.navigate(Screen.QuickNotes.route) },
                 onOpenPeriodReports  = { navController.navigate(Screen.PeriodReports.route) },
                 onOpenRoomDetail     = { id -> navController.navigate(Screen.RoomDetail.route(id)) },
+                onOpenNoteVersion    = { metricId, entryId ->
+                    navController.navigate(Screen.NoteEditor.routeVersion(metricId, entryId))
+                },
                 initialMetricId      = backStack.arguments?.getLong("metricId")?.takeIf { it > 0L },
             )
         }
@@ -204,7 +207,10 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
 
         composable(
             route     = Screen.NoteEditor.route,
-            arguments = listOf(navArgument("metricId") { type = NavType.LongType }),
+            arguments = listOf(
+                navArgument("metricId") { type = NavType.LongType },
+                navArgument("entryId") { type = NavType.LongType; defaultValue = -1L },
+            ),
             // A standing note LIVES in its panel: the editor pops OUT of the
             // tapped panel (grow from its on-screen spot) and settles back
             // into it on close — never an external sheet from the bottom.
