@@ -434,25 +434,39 @@ object PanelOps {
         )
     }
 
-    /** Move with the phone's displacement rule: the bumped panel lands on
-     *  the nearest free cell (GridEdit — shared, so both devices agree). */
+    /** Where EVERY panel a drop covers lands (GridEdit.displacementsFor) —
+     *  asked by the live bump preview and obeyed by [moveWithDisplacement]. */
+    fun displacementLandings(
+        store: DesktopStore,
+        movingId: Long, newCol: Int, newRow: Int,
+    ): List<Triple<Long, Int, Int>> {
+        val boxes = boxesOf(store, movingId)
+        val moving = boxes.firstOrNull { it.id == movingId } ?: return emptyList()
+        return com.eumeter.ui.grid.GridEdit.displacementsFor(
+            movingId, newCol, newRow, moving.colSpan, moving.rowSpan, boxes,
+        )
+    }
+
+    /** Move with the phone's displacement rule: every bumped panel lands on
+     *  the free cell nearest it (GridEdit — shared, so both devices agree). */
     fun moveWithDisplacement(
         store: DesktopStore,
         movingId: Long, newCol: Int, newRow: Int,
-        displacedId: Long,
     ): Boolean {
-        val landing = displacementLanding(store, movingId, newCol, newRow, displacedId)
-            ?: return false
+        val landing = displacementLandings(store, movingId, newCol, newRow)
+            .associate { (id, c, r) -> id to (c to r) }
         return store.editOwnLayout {
             val all = panelsOf(this)
             put(
                 "panels",
                 all.map { p ->
-                    when (p.optLong("id")) {
-                        movingId -> JSONObject(p.toString())
+                    val id = p.optLong("id")
+                    when {
+                        id == movingId -> JSONObject(p.toString())
                             .put("gridCol", newCol).put("gridRow", newRow)
-                        displacedId -> JSONObject(p.toString())
-                            .put("gridCol", landing.first).put("gridRow", landing.second)
+                        id in landing -> JSONObject(p.toString())
+                            .put("gridCol", landing.getValue(id).first)
+                            .put("gridRow", landing.getValue(id).second)
                         else -> p
                     }
                 }.toArray(),

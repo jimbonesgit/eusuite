@@ -124,11 +124,11 @@ internal fun EditGridPane(
     var resizeRs by remember { mutableStateOf(1) }
     /** The bump a DISPLACE drop just made, held on screen until the store's
      *  next revision brings the tile's new cell — see [BUMP_SETTLE_MS]. */
-    var settlingBump by remember { mutableStateOf<GridBump?>(null) }
+    var settlingBump by remember { mutableStateOf<List<GridBump>>(emptyList()) }
     LaunchedEffect(settlingBump) {
-        if (settlingBump != null) {
+        if (settlingBump.isNotEmpty()) {
             kotlinx.coroutines.delay(BUMP_SETTLE_MS)
-            settlingBump = null
+            settlingBump = emptyList()
         }
     }
 
@@ -307,7 +307,7 @@ internal fun EditGridPane(
                                         ) {
                                             moved = true
                                             dragId = p.id
-                                            settlingBump = null
+                                            settlingBump = emptyList()
                                         }
                                         val dir = when {
                                             pointerX < pageEdgePx -> -1
@@ -334,24 +334,25 @@ internal fun EditGridPane(
                                                     boxes, pointerX, pointerY,
                                                     colStride, rowStride, cellWidthPx, cellHeightPx, gapPx,
                                                 )
-                                                val tgt = GridEdit.displaceTargetFor(
+                                                // The panel a merge / door drop means: the
+                                                // one under the POINTER (any size, whatever
+                                                // else the footprint covers).
+                                                val tgt = GridEdit.dropTargetFor(
                                                     p.id, landCol, landRow, dragColSpan, dragRowSpan, boxes,
+                                                    pointerX, pointerY, colStride, rowStride, cellWidthPx, cellHeightPx, gapPx,
                                                 )
                                                 when (gs) {
                                                     GridEdit.GhostState.VALID ->
                                                         PanelOps.move(store, p.id, landCol, landRow)
-                                                    GridEdit.GhostState.DISPLACE ->
-                                                        tgt?.let {
-                                                            // The bumped tile stays where
-                                                            // the preview slid it while the
-                                                            // write comes round.
-                                                            settlingBump = PanelOps.displacementLanding(
-                                                                store, p.id, landCol, landRow, it,
-                                                            )?.let { (c, r) -> GridBump(it, c, r) }
-                                                            PanelOps.moveWithDisplacement(
-                                                                store, p.id, landCol, landRow, it,
-                                                            )
-                                                        }
+                                                    GridEdit.GhostState.DISPLACE -> {
+                                                        // The bumped tiles stay where the
+                                                        // preview slid them while the write
+                                                        // comes round.
+                                                        settlingBump = PanelOps.displacementLandings(
+                                                            store, p.id, landCol, landRow,
+                                                        ).map { (id, c, r) -> GridBump(id, c, r) }
+                                                        PanelOps.moveWithDisplacement(store, p.id, landCol, landRow)
+                                                    }
                                                     GridEdit.GhostState.COMPOUND ->
                                                         tgt?.let { PanelOps.mergePanelInto(store, p.id, it) }
                                                     GridEdit.GhostState.ROOM_DROP -> {
@@ -411,15 +412,17 @@ internal fun EditGridPane(
                 // the preview and the drop cannot disagree. Keyed on the
                 // landing: asked again when the cell or its state changes,
                 // not per pixel.
-                val liveBump = remember(dragNow, landing, panels) {
+                // After a beat (DISPLACE_DWELL_MS), as on the phone: the
+                // covered panels stay put while the drag may still be a join.
+                var liveBump by remember { mutableStateOf<List<GridBump>>(emptyList()) }
+                LaunchedEffect(dragNow, landing, panels) {
                     if (dragNow == null || landing == null ||
                         landing.third != GridEdit.GhostState.DISPLACE
-                    ) null else GridEdit.displaceTargetFor(
-                        dragNow, landing.first, landing.second, dragColSpan, dragRowSpan, boxesNow(),
-                    )?.let { tgt ->
-                        PanelOps.displacementLanding(store, dragNow, landing.first, landing.second, tgt)
-                            ?.let { (c, r) -> GridBump(tgt, c, r) }
-                    }
+                    ) { liveBump = emptyList(); return@LaunchedEffect }
+                    if (liveBump.isEmpty()) kotlinx.coroutines.delay(com.eumeter.ui.gesture.GestureSpec.DISPLACE_DWELL_MS)
+                    liveBump = PanelOps.displacementLandings(
+                        store, dragNow, landing.first, landing.second,
+                    ).map { (id, c, r) -> GridBump(id, c, r) }
                 }
 
                 // ── Tiles ───────────────────────────────────────────────
@@ -431,7 +434,7 @@ internal fun EditGridPane(
                     val th = rs * cellHeightPx + (rs - 1) * gapPx
                     val isDragging = dragId == p.id
                     val bumpSlide = rememberBumpSlide(
-                        p.id, liveBump?.takeIf { it.id == p.id } ?: settlingBump,
+                        p.id, liveBump.firstOrNull { it.id == p.id } ?: settlingBump.firstOrNull { it.id == p.id },
                         p.gridCol, p.gridRow, colStride, rowStride,
                     )
                     // Bare doors get the door face; a compound that merely

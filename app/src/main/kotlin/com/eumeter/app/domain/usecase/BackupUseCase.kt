@@ -1377,8 +1377,8 @@ class BackupUseCase @Inject constructor(
         // must not overrule another device's choice with "both".
         settings.widgetDisplayUpdatedAt.first().takeIf { it > 0 }
             ?.let { row("widgetDisplay", settings.widgetDisplay.first(), it) }
-        settings.widgetTintIconsUpdatedAt.first().takeIf { it > 0 }
-            ?.let { row("widgetTintIcons", settings.widgetTintIcons.first(), it) }
+        settings.widgetLookUpdatedAt.first().takeIf { it > 0 }
+            ?.let { row("widgetLook", settings.widgetLook.first(), it) }
     }
 
     /**

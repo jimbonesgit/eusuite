@@ -223,8 +223,14 @@ fun widgetKindIcon(kind: WidgetKind?, on: Boolean = false): ImageVector = when (
     WidgetKind.APPS -> Icons.Outlined.Apps
     WidgetKind.WEB -> Icons.Outlined.Language
     WidgetKind.PROGRAM -> Icons.Outlined.Computer
-    WidgetKind.WEATHER -> Icons.Outlined.WbSunny
-    WidgetKind.SCREEN_OFF -> Icons.Outlined.PowerSettingsNew
+    // A CLOUD, not a sun (Jim, 2026-10-28: "I literally said weather as cloud").
+    WidgetKind.WEATHER -> Icons.Outlined.Cloud
+    WidgetKind.SCREEN_OFF -> Icons.Outlined.ScreenLockPortrait
+    WidgetKind.POWER -> Icons.Outlined.PowerSettingsNew
+    WidgetKind.SLEEP -> Icons.Outlined.Bedtime
+    WidgetKind.RESTART -> Icons.Outlined.RestartAlt
+    WidgetKind.SHUTDOWN -> Icons.Outlined.PowerOff
+    WidgetKind.NOTIFICATIONS -> Icons.Outlined.Notifications
     WidgetKind.APP, null -> Icons.Outlined.OpenInNew
 }
 
@@ -494,11 +500,168 @@ fun PanelIconSection(
     }
 }
 
+/** Pixels (ARGB, row-major) → an image; each platform provides its own
+ *  (android.graphics.Bitmap / Skia). Styled app icons are made this way. */
+val LocalArgbImage = staticCompositionLocalOf<(IntArray, Int, Int) -> ImageBitmap?> { { _, _, _ -> null } }
+
 /**
- * AN ICON WASHED IN A COLOUR, not painted over (Jim, 2026-10-27: "should
- * be an overlay hue, not like nothing but solid colour"). The logo stays
- * legible under a translucent coat of [color]; a plain tint made every
- * app the same flat silhouette.
+ * HOW AN APP'S ICON IS COLOURED on a panel whose face is [surface] and
+ * whose glyphs are drawn in [content] — made once per icon and mode,
+ * pixel by pixel, through the platform's [make].
+ *
+ * OWN is the icon untouched — "its own colours" means no processing at
+ * all, white ground and all (Jim, 2026-10-29).
+ *
+ * For the other modes a white ground goes first: an icon drawn on a
+ * solid white square (Drive, Play) has that square lifted off from its
+ * edges inward, so the glyph sits on the panel like any other (Jim,
+ * 2026-10-29: "get rid of that white background and treat it as
+ * transparent"). Only white joined to the edge goes; white inside a
+ * logo stays.
+ *
+ * Then, by mode, each opaque pixel's brightness picks its colour, so the
+ * logo's shapes survive and nothing is painted over it (a flat tint of
+ * the opaque part turned every disc logo into a solid disc — 2026-10-29).
+ * Brightness is stretched first so a logo of mid-tones still comes out
+ * toned, and the dark end sits a quarter of the way up, so a black-on-
+ * transparent logo is still a shape on the panel.
+ *
+ * OWN: the icon as it is.
+ * MONO: ONE fixed grey-to-off-white, the same on every face — the icon
+ * becomes one of eumeter's own (Jim, 2026-10-29: "the logo part in
+ * black and white does not need to change according to background").
+ * TONE: eumeter's SPECTRUM, fixed — a warm dark, then the logo's orange
+ * up to its amber (Jim, 2026-10-29: "the spectrum of eumeter, orangy
+ * to yellowy, not just a single hue"). An eu-family icon is already in
+ * those tones and, inside eumeter, wears no ground (each platform's host
+ * gives the logo alone): it is left as it is.
+ * PANEL: the only mode that depends on the face, because the icon is
+ * meant to wear the panel's colour — ONE rule for every face: the
+ * panel's colour shaded a third toward black at the dark end, most of
+ * the way toward white at the light end (no light-face special case).
  */
-fun iconWashFilter(color: Color): androidx.compose.ui.graphics.ColorFilter =
-    androidx.compose.ui.graphics.ColorFilter.tint(color.copy(alpha = 0.55f), androidx.compose.ui.graphics.BlendMode.SrcAtop)
+fun styledIcon(
+    src: ImageBitmap,
+    mode: com.eumeter.ui.widget.WidgetIconMode,
+    surface: Color,
+    content: Color,
+    euFamily: Boolean,
+    make: (IntArray, Int, Int) -> ImageBitmap?,
+): ImageBitmap? {
+    if (mode == com.eumeter.ui.widget.WidgetIconMode.OWN) return src
+    val w = src.width; val h = src.height
+    if (w <= 0 || h <= 0) return null
+    val px = IntArray(w * h)
+    runCatching { src.readPixels(px, 0, 0, w, h) }.getOrElse { return null }
+    val lifted = liftWhiteGround(px, w, h)
+    val stops: List<Color>? = when (mode) {
+        com.eumeter.ui.widget.WidgetIconMode.OWN -> null
+        com.eumeter.ui.widget.WidgetIconMode.MONO -> listOf(MonoDark, com.eumeter.ui.theme.OnSurfaceWarm)
+        com.eumeter.ui.widget.WidgetIconMode.TONE ->
+            if (euFamily) null else listOf(com.eumeter.ui.theme.BoolFalseDefault, com.eumeter.ui.theme.LogoOrange, com.eumeter.ui.theme.LogoAmber)
+        com.eumeter.ui.widget.WidgetIconMode.PANEL -> listOf(lerp(surface, Color.Black, 0.35f), lerp(surface, Color.White, 0.8f))
+    }
+    if (stops == null) return if (lifted) make(px, w, h) else src
+    for (i in px.indices) {
+        val c = px[i]
+        val a = (c ushr 24) and 0xFF
+        if (a == 0) continue
+        val r = ((c ushr 16) and 0xFF) / 255f; val gr = ((c ushr 8) and 0xFF) / 255f; val b = (c and 0xFF) / 255f
+        val lum = (((0.2126f * r + 0.7152f * gr + 0.0722f * b) - 0.5f) * TONE_CONTRAST + 0.5f).coerceIn(0f, 1f)
+        val pos = lum * (stops.size - 1); val k = pos.toInt().coerceAtMost(stops.size - 2)
+        val o = lerp(stops[k], stops[k + 1], pos - k)
+        px[i] = (a shl 24) or ((o.red * 255f + 0.5f).toInt() shl 16) or ((o.green * 255f + 0.5f).toInt() shl 8) or (o.blue * 255f + 0.5f).toInt()
+    }
+    return make(px, w, h)
+}
+
+private const val TONE_CONTRAST = 1.6f
+
+/** The dark end of the black-and-white icon: a quarter of the way from a
+ *  dark grey toward eumeter's glyph ink, as it looked on the plain face. */
+private val MonoDark = lerp(Color(0.21f, 0.21f, 0.21f), com.eumeter.ui.theme.OnSurfaceWarm, 0.25f)
+
+/** Makes a white GROUND transparent: the white joined to the icon's edge,
+ *  when the whole edge is white or already clear AND that white is most
+ *  of the icon (WHITE_GROUND_MIN of the box) — a plain white square or
+ *  masked disc under a glyph (Play, Drive, Wallet). A thin white ring or
+ *  a white shape with its own outline (WhatsApp's ring, Studio's blob)
+ *  is a meaningful shape and stays (Jim, 2026-10-29: "there should be
+ *  a meaningful difference between them"). The flood runs through clear
+ *  and white alike, so a ground inside a launcher's soft-edged mask goes
+ *  too, fringe included; a coloured fringe stays. True when it changed. */
+private fun liftWhiteGround(px: IntArray, w: Int, h: Int): Boolean {
+    fun white(c: Int) = ((c ushr 16) and 0xFF) >= 228 && ((c ushr 8) and 0xFF) >= 228 && (c and 0xFF) >= 228
+    fun clear(c: Int) = ((c ushr 24) and 0xFF) < 10
+    fun ground(c: Int) = clear(c) || white(c)
+    for (x in 0 until w) for (y in intArrayOf(0, h - 1)) if (!ground(px[y * w + x])) return false
+    for (y in 0 until h) for (x in intArrayOf(0, w - 1)) if (!ground(px[y * w + x])) return false
+    val seen = BooleanArray(w * h)
+    val queue = IntArray(w * h); var head = 0; var tail = 0
+    var whites = 0
+    fun push(i: Int) {
+        if (seen[i]) return
+        val c = px[i]
+        if (!ground(c)) return
+        seen[i] = true
+        if (!clear(c)) whites++
+        queue[tail++] = i
+    }
+    for (x in 0 until w) { push(x); push((h - 1) * w + x) }
+    for (y in 0 until h) { push(y * w); push(y * w + w - 1) }
+    while (head < tail) {
+        val i = queue[head++]; val x = i % w; val y = i / w
+        if (x > 0) push(i - 1); if (x < w - 1) push(i + 1); if (y > 0) push(i - w); if (y < h - 1) push(i + w)
+    }
+    if (whites < WHITE_GROUND_MIN * w * h) return false
+    for (i in px.indices) if (seen[i] && !clear(px[i])) px[i] = 0
+    // THE RIM: the pixels the ground touched are blends of glyph and
+    // white (anti-aliasing), and left as they are they make a pale halo
+    // on the panel (Jim, 2026-10-29: "rough edges where white met other
+    // colours"). Each has its white unmixed into transparency instead:
+    // the share of white in it becomes the share it fades by.
+    for (i in px.indices) {
+        if (seen[i]) continue
+        val x = i % w; val y = i / w
+        val rim = (x > 0 && seen[i - 1]) || (x < w - 1 && seen[i + 1]) || (y > 0 && seen[i - w]) || (y < h - 1 && seen[i + w])
+        if (!rim) continue
+        val c = px[i]
+        val a = ((c ushr 24) and 0xFF) / 255f
+        val r = ((c ushr 16) and 0xFF) / 255f; val g = ((c ushr 8) and 0xFF) / 255f; val b = (c and 0xFF) / 255f
+        val keep = 1f - minOf(r, g, b)           // how much of it is not white
+        if (keep <= 0.02f) { px[i] = 0; continue }
+        fun un(v: Float) = ((v - (1f - keep)) / keep).coerceIn(0f, 1f)
+        val na = (a * keep * 255f + 0.5f).toInt()
+        px[i] = (na shl 24) or ((un(r) * 255f + 0.5f).toInt() shl 16) or ((un(g) * 255f + 0.5f).toInt() shl 8) or (un(b) * 255f + 0.5f).toInt()
+    }
+    return true
+}
+
+/** The share of the icon's box the edge-joined white must cover to count
+ *  as a ground rather than a shape. */
+private const val WHITE_GROUND_MIN = 0.45f
+
+private fun lerp(a: Color, b: Color, t: Float): Color =
+    Color(a.red + (b.red - a.red) * t, a.green + (b.green - a.green) * t, a.blue + (b.blue - a.blue) * t, 1f)
+
+/** [bitmap] as [mode] shows it on a face of [surface] with glyphs in [content],
+ *  made once per icon and mode (the icon itself when nothing is to be done). */
+@Composable
+fun rememberStyledIcon(
+    bitmap: ImageBitmap,
+    mode: com.eumeter.ui.widget.WidgetIconMode,
+    surface: Color,
+    content: Color,
+    euFamily: Boolean = false,
+): ImageBitmap {
+    val make = LocalArgbImage.current
+    return remember(bitmap, mode, surface, content, euFamily, make) {
+        styledIcon(bitmap, mode, surface, content, euFamily, make) ?: bitmap
+    }
+}
+
+/** The ink a THEMED glyph wears: eumeter's core amber in eumeter tone,
+ *  the panel's glyph colour otherwise (Jim, 2026-10-29: "when eumeter
+ *  tone selected icons can also use the eumeter colour scheme"). */
+fun glyphModeInk(mode: com.eumeter.ui.widget.WidgetIconMode, content: Color): Color =
+    if (mode == com.eumeter.ui.widget.WidgetIconMode.TONE) com.eumeter.ui.theme.AmberGlow else content

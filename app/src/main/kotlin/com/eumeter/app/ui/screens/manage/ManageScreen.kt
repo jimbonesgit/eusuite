@@ -2545,6 +2545,20 @@ internal fun MetricTypeFields(
         )
         return
     }
+    // A WIDGET holds no data and has ONE colour (Jim, 2026-10-28: "apps
+    // etc dont need complete/incomplete colour, just one colour") — what
+    // it opens and how it shows live in its panel's settings.
+    if (state.inputType == Metric.InputType.WIDGET) {
+        Spacer(Modifier.height(12.dp))
+        Text("Panel colour", style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        ColourPickerRow(
+            selectedHex = state.completeColorHex.ifBlank { null },
+            onSelectHex = { hex -> onUpdate { copy(completeColorHex = hex ?: "") } },
+            roomHex     = roomHex,
+        )
+        return
+    }
 
     // ── Goal period expander ─────────────────────────────────────────────────
     // Shown when a goal is configured for any metric type. Lets users dissociate

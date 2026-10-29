@@ -28,6 +28,13 @@ enum class WidgetKind(val key: String, val title: String, val blurb: String, val
     // THE POWER BUTTON (Jim, 2026-10-27): locks the phone (through
     // eumeter's accessibility service) or the computer's session.
     SCREEN_OFF("screenoff", "Screen off", "Locks the screen, like the power button"),
+    // MORE POWER (Jim, 2026-10-28). On a phone the lock and the menu go
+    // through eulock, the separate app that holds that access; a restart
+    // or a shutdown is a computer's thing only.
+    POWER("power", "Power menu", "The power menu — sleep, restart, shut down"),
+    SLEEP("sleep", "Sleep", "Suspends a computer; locks a phone"),
+    RESTART("restart", "Restart", "Restarts a computer"),
+    SHUTDOWN("shutdown", "Shut down", "Shuts a computer down"),
     // THE BASICS (Jim, 2026-10-26): the apps everyone has, each with a
     // themed glyph of its own so a home made of them sits in eumeter's
     // clothes rather than a row of brand logos. The phone opens its default
@@ -62,13 +69,17 @@ enum class WidgetKind(val key: String, val title: String, val blurb: String, val
     APP("app", "App", "An app here, a program on a computer — each device links its own"),
     PROGRAM("program", "Program", "Opens a program on a computer"),
     WEB("web", "Website", "Opens a web address — works on every device"),
-    APPS("apps", "App drawer", "Every app (or program) on this device, one tap away");
+    APPS("apps", "App drawer", "Every app (or program) on this device, one tap away"),
+    // THE SHADE as a button (Jim, 2026-10-28) — through eulock on a phone.
+    NOTIFICATIONS("notifications", "Notifications", "Pulls down the notification shade");
 
     companion object {
         fun of(key: String?): WidgetKind? = entries.firstOrNull { it.key == key }
         val basics: List<WidgetKind> get() = entries.filter { it.basic }
         /** The kinds that are not basics, in chooser order. */
-        val others: List<WidgetKind> get() = listOf(FLASHLIGHT, SCREEN_OFF, APP, WEB, APPS)
+        val others: List<WidgetKind> get() = listOf(FLASHLIGHT, APP, WEB, APPS, NOTIFICATIONS)
+        /** The power kinds, behind one "Power" row in the chooser. */
+        val power: List<WidgetKind> get() = listOf(SCREEN_OFF, SLEEP, POWER, RESTART, SHUTDOWN)
     }
 }
 
@@ -76,6 +87,39 @@ enum class WidgetKind(val key: String, val title: String, val blurb: String, val
 enum class WidgetDisplay(val key: String, val title: String) {
     BOTH("both", "Icon and name"), ICON("icon", "Icon only"), NAME("name", "Name only");
     companion object { fun of(key: String?) = entries.firstOrNull { it.key == key } ?: BOTH }
+}
+
+/**
+ * HOW AN APP'S OWN ICON IS COLOURED on a panel (Jim, 2026-10-28: "colour
+ * washing is bad … two options, one black and white mode … or coloured …
+ * a colour filter … if a user changes the colour on the panel itself it
+ * should shade according to that colour"). [OWN] leaves the logo alone;
+ * [MONO] makes it a grey-and-white glyph like eumeter's own icons; [PANEL]
+ * shades it in the panel's colour — the one chosen on the panel when
+ * there is one, its plain face otherwise. See [iconModeFilter].
+ * Keys travel in configs and the record's settings; "true"/"false" are
+ * the old wash switch, still read.
+ */
+/** An app id, package or program name of the eu family. */
+fun isEuFamily(id: String): Boolean {
+    val l = id.lowercase()
+    return l.startsWith("com.eumeter.") || l.contains("eumeter") || l.contains("eusync") || l.contains("eulock")
+}
+
+enum class WidgetIconMode(val key: String, val title: String) {
+    OWN("own", "Its own colours"), MONO("mono", "Black and white"), PANEL("panel", "Panel's colour"),
+    /** Shaded into eumeter's core amber from a fixed warm dark — the same
+     *  on every face (Jim, 2026-10-29). See iconModeFilter. */
+    TONE("tone", "eumeter tone");
+    companion object {
+        fun of(key: String?): WidgetIconMode? = when (key) {
+            null, "" -> null
+            "true" -> PANEL
+            "false" -> OWN
+            else -> entries.firstOrNull { it.key == key }
+        }
+        val keys: List<String> get() = entries.map { it.key } + listOf("true", "false")
+    }
 }
 
 data class WidgetSpec(
@@ -90,23 +134,30 @@ data class WidgetSpec(
     val desktopTarget: String = "",
     /** Null = follow the record's default (Settings → Widgets). */
     val display: WidgetDisplay? = null,
-    /** An app's own icon in the panel's colours rather than its brand
-     *  colours. Null = follow the record's default. */
-    val tintIcon: Boolean? = null,
-    /** GLOWING: the panel wears the metric's lit colour (the one a met goal
-     *  glows in) instead of the plain face (Jim, 2026-10-26). */
+    /** How an app's own icon is coloured here (WidgetIconMode). Null =
+     *  follow the record's default. */
+    val iconMode: WidgetIconMode? = null,
+    /** Older widgets asked to GLOW in the metric's lit colour instead of the
+     *  plain face. A widget has ONE colour now (Jim, 2026-10-28) — this
+     *  only keeps such a widget looking as it did until it is recoloured. */
     val glow: Boolean = false,
     /** A CLOCK's time zone (IANA id, "Asia/Tokyo"); blank = wherever the
      *  device is. World clocks are clocks with a zone (Jim, 2026-10-27). */
     val zone: String = "",
 ) {
+    /** One of the eu family (eumeter, eusync, eulock) — already drawn in
+     *  eumeter's tones, so the eumeter-tone mode leaves its icon alone
+     *  (Jim, 2026-10-29). */
+    val euFamily: Boolean get() = isEuFamily(packageName) || isEuFamily(desktopTarget)
+
     fun toConfig(base: String? = null): String {
         val o = runCatching { JSONObject(base ?: "{}") }.getOrDefault(JSONObject())
         o.put("widget", kind.key)
         fun opt(k: String, v: String) { if (v.isNotBlank()) o.put(k, v.trim()) else o.remove(k) }
         opt("package", packageName); opt("url", url); opt("desktopTarget", desktopTarget)
         if (display != null) o.put("display", display.key) else o.remove("display")
-        if (tintIcon != null) o.put("tintIcon", tintIcon) else o.remove("tintIcon")
+        o.remove("tintIcon")
+        if (iconMode != null) o.put("iconMode", iconMode.key) else o.remove("iconMode")
         if (glow) o.put("glow", true) else o.remove("glow")
         opt("zone", zone)
         return o.toString()
@@ -122,7 +173,7 @@ data class WidgetSpec(
                 url = o.optString("url", ""),
                 desktopTarget = o.optString("desktopTarget", ""),
                 display = o.optString("display").takeIf { it.isNotBlank() }?.let { WidgetDisplay.of(it) },
-                tintIcon = if (o.has("tintIcon")) o.optBoolean("tintIcon") else null,
+                iconMode = WidgetIconMode.of(o.optString("iconMode").ifBlank { if (o.has("tintIcon")) o.optBoolean("tintIcon").toString() else "" }),
                 glow = o.optBoolean("glow", false),
                 zone = o.optString("zone", ""),
             )
@@ -156,25 +207,47 @@ interface WidgetHost {
     fun torchOn(): Boolean = false
     /** The launched app's own icon, when the device has one for it. */
     fun iconFor(spec: WidgetSpec): ImageBitmap? = null
+    /** Does the app this widget opens have a notification right now?
+     *  Presence only (snapshot state behind it); a quiet dot follows. */
+    fun hasNotification(spec: WidgetSpec): Boolean = false
 }
 
 val LocalWidgetHost = staticCompositionLocalOf<WidgetHost?> { null }
 
 /**
+ * HOW WIDGETS LOOK by default (Jim, 2026-10-28: "a mode that sets the
+ * default colour of any new panel/app and any that haven't been manually
+ * changed … for quick ability to make all consistent"): the face every
+ * widget wears until it is given a colour of its own, and how an app's
+ * icon is coloured until the panel chooses. A panel's own colour and its
+ * own icon choice always win.
+ */
+enum class WidgetLook(val key: String, val title: String, val lit: Boolean, val iconMode: WidgetIconMode, val hint: String) {
+    PLAIN("plain", "Plain", false, WidgetIconMode.OWN, "The quiet face, apps as they are."),
+    ICONS("icons", "Icon style", false, WidgetIconMode.MONO, "The quiet face, apps as grey-and-white glyphs like eumeter's own."),
+    LIT("lit", "Lit panels", true, WidgetIconMode.PANEL, "The lit amber a met goal wears, apps in the panel's colour."),
+    TONE("tone", "eumeter tone", false, WidgetIconMode.TONE, "The quiet face, apps in eumeter's amber.");
+    companion object {
+        fun of(key: String?): WidgetLook? = entries.firstOrNull { it.key == key }
+        val keys: List<String> get() = entries.map { it.key }
+    }
+}
+
+/**
  * THE RECORD'S DEFAULTS for widgets (Settings → Widgets), synced like the
  * calendar: a widget that has not chosen for itself follows these.
- * Record-wide setting keys: [KEY_DISPLAY], [KEY_TINT].
+ * Record-wide setting keys: [KEY_DISPLAY], [KEY_LOOK].
  */
-data class WidgetDefaults(val display: WidgetDisplay = WidgetDisplay.BOTH, val tintIcon: Boolean = false) {
+data class WidgetDefaults(val display: WidgetDisplay = WidgetDisplay.BOTH, val look: WidgetLook = WidgetLook.PLAIN) {
     companion object {
         const val KEY_DISPLAY = "widgetDisplay"
-        const val KEY_TINT = "widgetTintIcons"
+        const val KEY_LOOK = "widgetLook"
         fun displayOf(v: String?) = WidgetDisplay.of(v)
-        fun tintOf(v: String?) = v == "true"
+        fun lookOf(v: String?) = WidgetLook.of(v) ?: WidgetLook.PLAIN
     }
 }
 
 val LocalWidgetDefaults = androidx.compose.runtime.compositionLocalOf { WidgetDefaults() }
 
 fun WidgetSpec.displayOr(d: WidgetDefaults) = display ?: d.display
-fun WidgetSpec.tintOr(d: WidgetDefaults) = tintIcon ?: d.tintIcon
+fun WidgetSpec.iconModeOr(d: WidgetDefaults) = iconMode ?: d.look.iconMode

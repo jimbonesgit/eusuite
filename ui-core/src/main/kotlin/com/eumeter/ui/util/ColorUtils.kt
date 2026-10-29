@@ -90,6 +90,15 @@ fun PanelMetric.completeColor(): Color = parseColorOrDefault(completeColorHex, A
 fun PanelMetric.incompleteColor(): Color = parseColorOrDefault(incompleteColorHex, BoolFalseDefault)
 
 /**
+ * A WIDGET'S ONE COLOUR (Jim, 2026-10-28: "apps etc dont need
+ * complete/incomplete colour, just one colour"): the colour set on it, or
+ * the quiet warm grey. [glow] is an older widget that asked for the lit
+ * default; it keeps that look until it is given a colour of its own.
+ */
+fun PanelMetric.widgetColor(glow: Boolean = false): Color =
+    parseColorOrNull(completeColorHex) ?: (if (glow) AmberGlow else parseColorOrDefault(incompleteColorHex, BoolFalseDefault))
+
+/**
  * Active colour for the metric given a `goalMet` flag.
  *
  * Callers that have no goal concept (or no goal configured) should pass

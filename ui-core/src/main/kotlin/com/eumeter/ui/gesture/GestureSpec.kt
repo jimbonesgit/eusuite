@@ -37,7 +37,19 @@ object GestureSpec {
     val DRAG_COMMIT_DP: Dp = 24.dp
 
     /** Dwell at a screen edge, panel in hand, before the home page flips under it. */
-    val PAGE_FLIP_DWELL_MS: Long = 550L
+    val PAGE_FLIP_DWELL_MS: Long = 750L
+
+    /** How long a drag rests over a DISPLACE landing before the bump
+     *  preview slides the covered panels aside — a beat to see whether
+     *  the drop is a join instead, so a drawer never "runs away" from the
+     *  tile brought to it (Jim, 2026-10-29). */
+    val DISPLACE_DWELL_MS: Long = 320L
+
+    /** How close to the screen's side a held panel must be for the dwell
+     *  to count — narrow, and the finger must be STILL there (Jim,
+     *  2026-10-29: "snap jumping to next page over triggers far too
+     *  easily"). */
+    val PAGE_FLIP_EDGE_DP: Dp = 18.dp
 
     /** Cooldown before a continued edge-hold flips a further page. */
     val PAGE_FLIP_REPEAT_MS: Long = 700L

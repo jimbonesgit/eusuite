@@ -69,10 +69,67 @@ class GridEditTest {
     }
 
     @Test
-    fun `two overlaps is invalid`() {
+    fun `a one-cell tile set on a one-cell tile joins it even when the finger is off it`() {
+        // Target b at (1,0); mover a (1x1) lands on its cell; the finger sits
+        // just outside b's box (grabbed by a corner): the footprint's centre
+        // decides, and that is b's centre.
+        val boxes = listOf(
+            GridEdit.Box(1L, 0, 0, 1, 1),
+            GridEdit.Box(2L, 1, 0, 1, 1),
+        )
+        val cw = 100f; val ch = 100f; val gap = 10f; val cs = cw + gap; val rs = ch + gap
+        val gs = GridEdit.ghostStateFor(1L, 1, 0, 1, 1, boxes, pointerX = cs * 1 - 5f, pointerY = 50f, colStride = cs, rowStride = rs, cellWidthPx = cw, cellHeightPx = ch, gapPx = gap)
+        assertEquals(GridEdit.GhostState.COMPOUND, gs)
+        assertEquals(2L, GridEdit.dropTargetFor(1L, 1, 0, 1, 1, boxes, cs * 1 - 5f, 50f, cs, rs, cw, ch, gap))
+    }
+
+    @Test
+    fun `two overlaps displace both — each to its own free cell`() {
+        // Jim, 2026-10-29: "if it's over other they won't each displace".
         val c = Box(3, 2, 0, 2, 2)
-        assertEquals(GhostState.INVALID, GridEdit.ghostStateFor(9, 1, 0, 4, 2, boxes + c))
-        assertNull(GridEdit.displaceTargetFor(9, 1, 0, 4, 2, boxes + c))
+        val mover = Box(9, 0, 4, 4, 2)
+        val all = boxes + c + mover
+        assertEquals(GhostState.DISPLACE, GridEdit.ghostStateFor(9, 1, 0, 4, 2, all))
+        assertNull(GridEdit.displaceTargetFor(9, 1, 0, 4, 2, all))
+        val pushes = GridEdit.displacementsFor(9, 1, 0, 4, 2, all)
+        // Cols 1-4 at rows 0-1 touch a, c AND b's left column: all three go.
+        assertEquals(listOf(1L, 2L, 3L), pushes.map { it.first })
+        // Nobody lands under the mover or on each other.
+        val taken = mutableSetOf<Pair<Int, Int>>()
+        for (r in 0 until 2) for (cc in 1 until 5) taken += cc to r
+        pushes.forEach { (_, col, row) ->
+            for (r in 0 until 2) for (cc in 0 until 2) {
+                assertEquals(false, (col + cc) to (row + r) in taken)
+                taken += (col + cc) to (row + r)
+            }
+        }
+    }
+
+    @Test
+    fun `a big panel dropped with its pointer on a small drawer joins it`() {
+        // The footprint covers b AND a 1x1 beside it; what the pointer is
+        // on decides (Jim, 2026-10-29: "can't drop to drawer if not same
+        // size already").
+        val small = Box(4, col = 3, row = 0, colSpan = 1, rowSpan = 1)
+        val mover = Box(9, col = 0, row = 4, colSpan = 4, rowSpan = 2)
+        val all = boxes + small + mover
+        val cx = 3 * 108f + 50f
+        val cy = 50f
+        assertEquals(
+            GhostState.COMPOUND,
+            GridEdit.ghostStateFor(
+                9, 2, 0, 4, 2, all,
+                pointerX = cx, pointerY = cy,
+                colStride = 108f, rowStride = 108f,
+                cellWidthPx = 100f, cellHeightPx = 100f, gapPx = 8f,
+            ),
+        )
+        assertEquals(
+            4L,
+            GridEdit.dropTargetFor(
+                9, 2, 0, 4, 2, all, cx, cy, 108f, 108f, 100f, 100f, 8f,
+            ),
+        )
     }
 
     @Test

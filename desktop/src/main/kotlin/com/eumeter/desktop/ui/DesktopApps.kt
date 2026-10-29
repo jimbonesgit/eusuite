@@ -3,7 +3,7 @@ package com.eumeter.desktop.ui
 import java.io.File
 
 /** One program this computer lists in its menus (a freedesktop .desktop entry). */
-data class DesktopApp(val id: String, val name: String, val exec: String)
+data class DesktopApp(val id: String, val name: String, val exec: String, val icon: String? = null)
 
 /**
  * The programs in this computer's application menu — the .desktop files in
@@ -35,6 +35,7 @@ object DesktopApps {
         var inEntry = false
         var name: String? = null
         var exec: String? = null
+        var icon: String? = null
         var hidden = false
         var type: String? = null
         f.forEachLine { raw ->
@@ -46,12 +47,29 @@ object DesktopApps {
             when (k) {
                 "Name" -> if (name == null) name = v
                 "Exec" -> if (exec == null) exec = v
+                "Icon" -> if (icon == null) icon = v
                 "Type" -> type = v
                 "NoDisplay", "Hidden" -> if (v.equals("true", true)) hidden = true
             }
         }
         if (hidden || type != "Application") return null
         val cmd = exec?.replace(Regex("%[a-zA-Z%]"), "")?.trim()?.takeIf { it.isNotBlank() } ?: return null
-        return DesktopApp(f.name.removeSuffix(".desktop"), name ?: return null, cmd)
+        return DesktopApp(f.name.removeSuffix(".desktop"), name ?: return null, cmd, icon?.takeIf { it.isNotBlank() })
+    }
+
+    @Volatile private var cached: Pair<Long, List<DesktopApp>>? = null
+
+    /** [list], kept for a minute — the icon lookups ask per panel. */
+    fun cachedList(): List<DesktopApp> {
+        val now = System.currentTimeMillis()
+        cached?.takeIf { now - it.first < 60_000L }?.let { return it.second }
+        return list().also { cached = now to it }
+    }
+
+    /** The menu entry whose command is exactly [exec] (what a widget links). */
+    fun byExec(exec: String): DesktopApp? {
+        val t = exec.trim()
+        if (t.isBlank()) return null
+        return cachedList().firstOrNull { it.exec == t }
     }
 }

@@ -79,6 +79,10 @@ class SettingsViewModel @Inject constructor(
     val homeBackgroundPath: StateFlow<String?> = settings.homeBackgroundPath
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    val homeSwipeDownNotifications: StateFlow<Boolean> = settings.homeSwipeDownNotifications
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+    fun setHomeSwipeDownNotifications(on: Boolean) { viewModelScope.launch { settings.setHomeSwipeDownNotifications(on) } }
+
     /**
      * Set (or clear, with null) the home background. The picked image is
      * COPIED into the app's own files: a picker's content URI is a loan
@@ -183,9 +187,9 @@ class SettingsViewModel @Inject constructor(
     }
 
     val widgetDefaults: StateFlow<com.eumeter.ui.widget.WidgetDefaults> =
-        kotlinx.coroutines.flow.combine(settings.widgetDisplay, settings.widgetTintIcons) { d, t ->
+        kotlinx.coroutines.flow.combine(settings.widgetDisplay, settings.widgetLook) { d, t ->
             com.eumeter.ui.widget.WidgetDefaults(
-                com.eumeter.ui.widget.WidgetDefaults.displayOf(d), com.eumeter.ui.widget.WidgetDefaults.tintOf(t),
+                com.eumeter.ui.widget.WidgetDefaults.displayOf(d), com.eumeter.ui.widget.WidgetDefaults.lookOf(t),
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), com.eumeter.ui.widget.WidgetDefaults())
 
@@ -201,5 +205,5 @@ class SettingsViewModel @Inject constructor(
     fun importPhoneUseNow() { viewModelScope.launch { runCatching { phoneUseImport.run(force = true) } } }
 
     fun setWidgetDisplay(d: com.eumeter.ui.widget.WidgetDisplay) { viewModelScope.launch { settings.setWidgetDisplay(d.key) } }
-    fun setWidgetTint(t: Boolean) { viewModelScope.launch { settings.setWidgetTintIcons(t) } }
+    fun setWidgetLook(l: com.eumeter.ui.widget.WidgetLook) { viewModelScope.launch { settings.setWidgetLook(l.key) } }
 }

@@ -50,14 +50,48 @@ object GridEdit {
         cp && rp
     }
 
+    /** The part of a panel's face, per side, that reads as "join me" for a
+     *  centre drop: the inner third. A 1×1 target keeps the ~12 dp centre
+     *  it always had; a bigger target offers a bigger centre, so a merge
+     *  no longer needs the pixel hunt (Jim, 2026-10-29: "finicky"). */
+    const val COMPOUND_FACE_MARGIN = 0.33f
+
+    /** The box whose face the pointer is over, among [boxes] (never [except]). */
+    fun boxAt(
+        pointerX: Float, pointerY: Float,
+        boxes: List<Box>,
+        colStride: Float, rowStride: Float,
+        cellWidthPx: Float, cellHeightPx: Float, gapPx: Float,
+        except: Long = -1L,
+    ): Box? {
+        if (pointerX < 0f || colStride <= 0f) return null
+        return boxes.firstOrNull { b ->
+            if (b.id == except) return@firstOrNull false
+            val w = b.colSpan * cellWidthPx + (b.colSpan - 1) * gapPx
+            val h = b.rowSpan * cellHeightPx + (b.rowSpan - 1) * gapPx
+            val left = b.col * colStride
+            val top = b.row * rowStride
+            pointerX >= left && pointerX <= left + w && pointerY >= top && pointerY <= top + h
+        }
+    }
+
     /**
      * The drop state for a panel dragged to (col, row) at the given span —
      * the phone's rules verbatim:
-     *  VALID    — unoccupied and in-bounds;
-     *  COMPOUND — overlaps exactly one panel AND the pointer sits near the
-     *             target's pixel centre (the deliberate "merge us" drop);
-     *  DISPLACE — overlaps exactly one panel at an edge; bump it aside;
-     *  INVALID  — out of bounds, or overlaps two or more.
+     *  VALID     — unoccupied and in-bounds;
+     *  COMPOUND  — the POINTER sits on a panel's face centre (the deliberate
+     *              "merge us" drop) — whatever else the footprint covers,
+     *              and whatever the two sizes are;
+     *  ROOM_DROP — the pointer sits on a door's face;
+     *  DISPLACE  — otherwise, every panel the footprint covers is bumped
+     *              aside ([displacementsFor]);
+     *  INVALID   — out of bounds.
+     *
+     * Until 2026-10-29 a footprint over two panels was INVALID and the
+     * target was the one overlapped panel, so a big panel could never be
+     * dropped onto a small drawer and only one neighbour ever moved
+     * (Jim: "can't drop to drawer if not same size already … only one
+     * thing will move displace").
      */
     fun ghostStateFor(
         movingId: Long,
@@ -74,40 +108,38 @@ object GridEdit {
     ): GhostState {
         if (col < 0 || col + colSpan > GRID_COLUMNS || row < 0) return GhostState.INVALID
         val over = overlapping(movingId, col, row, colSpan, rowSpan, boxes)
-        if (over.size > 1) return GhostState.INVALID
         if (over.isEmpty()) return GhostState.VALID
         val moving = boxes.firstOrNull { it.id == movingId }
         val movingIsSpacer = moving?.isSpacer ?: false
-        if (movingIsSpacer || over[0].isSpacer) return GhostState.DISPLACE
-        // Meaning lives at the CENTRE; an edge overlap always just bumps
-        // the neighbour aside. Without pointer info the safe reading is
-        // DISPLACE.
-        if (pointerX < 0f || colStride <= 0f) return GhostState.DISPLACE
-        val tgt = over[0]
+        // Meaning lives under the POINTER; the footprint only bumps. When
+        // the finger is on no covered panel (a tile grabbed by its corner,
+        // a small tile), the footprint's CENTRE stands in for it — so a
+        // one-cell tile set on a one-cell tile joins it (Jim,
+        // 2026-10-29). Without any point the safe reading is DISPLACE.
+        val probe = probePoint(pointerX, pointerY, col, row, colSpan, rowSpan, over, colStride, rowStride, cellWidthPx, cellHeightPx, gapPx)
+            ?: return GhostState.DISPLACE
+        val (probeX, probeY) = probe
+        val tgt = boxAt(probeX, probeY, over, colStride, rowStride, cellWidthPx, cellHeightPx, gapPx)
+            ?: return GhostState.DISPLACE
+        if (movingIsSpacer || tgt.isSpacer) return GhostState.DISPLACE
         val tgtW = tgt.colSpan * cellWidthPx + (tgt.colSpan - 1) * gapPx
         val tgtH = tgt.rowSpan * cellHeightPx + (tgt.rowSpan - 1) * gapPx
         val left = tgt.col * colStride
         val top = tgt.row * rowStride
+        fun onFace(margin: Float): Boolean {
+            val mx = tgtW * margin
+            val my = tgtH * margin
+            return probeX >= left + mx && probeX <= left + tgtW - mx &&
+                probeY >= top + my && probeY <= top + tgtH - my
+        }
         // A DOOR has one meaning for anything that is not itself a door:
         // "put this in". Pointing anywhere inside the door's face — its
         // footprint less a margin, so an edge brush still bumps it aside —
-        // is that drop. The centre-radius rule below (0.3 of a cell, ~11dp
-        // on a 36dp row) was made for compounds, where a merge must be
-        // deliberate; on a door it turned the one gesture cabinets are
-        // built on into a pixel hunt that mostly displaced the door instead.
+        // is that drop.
         if (moving?.isDoor != true && tgt.isDoor) {
-            val mx = tgtW * DOOR_FACE_MARGIN
-            val my = tgtH * DOOR_FACE_MARGIN
-            val onFace = pointerX >= left + mx && pointerX <= left + tgtW - mx &&
-                pointerY >= top + my && pointerY <= top + tgtH - my
-            return if (onFace) GhostState.ROOM_DROP else GhostState.DISPLACE
+            return if (onFace(DOOR_FACE_MARGIN)) GhostState.ROOM_DROP else GhostState.DISPLACE
         }
-        val cx = left + tgtW / 2f
-        val cy = top + tgtH / 2f
-        val dx = pointerX - cx
-        val dy = pointerY - cy
-        val threshold = minOf(cellWidthPx, cellHeightPx) * 0.3f
-        if (dx * dx + dy * dy > threshold * threshold) return GhostState.DISPLACE
+        if (!onFace(COMPOUND_FACE_MARGIN)) return GhostState.DISPLACE
         // A centre drop. Doors give it three meanings instead of one:
         //  · a panel dropped on a door — or on a compound HOLDING a door —
         //    is ambiguous (join it, or into the room?): ROOM_DROP, and the
@@ -122,6 +154,67 @@ object GridEdit {
             tgt.isDoor || tgt.doorInside -> GhostState.ROOM_DROP
             else -> GhostState.COMPOUND
         }
+    }
+
+    /** The panel a COMPOUND / ROOM_DROP drop means: the one under the
+     *  pointer; with no pointer, the single overlapped panel. */
+    fun dropTargetFor(
+        movingId: Long,
+        col: Int, row: Int,
+        colSpan: Int, rowSpan: Int,
+        boxes: List<Box>,
+        pointerX: Float = -1f, pointerY: Float = -1f,
+        colStride: Float = 0f, rowStride: Float = 0f,
+        cellWidthPx: Float = 0f, cellHeightPx: Float = 0f, gapPx: Float = 0f,
+    ): Long? {
+        val over = overlapping(movingId, col, row, colSpan, rowSpan, boxes)
+        val probe = probePoint(pointerX, pointerY, col, row, colSpan, rowSpan, over, colStride, rowStride, cellWidthPx, cellHeightPx, gapPx)
+        return probe?.let { (x, y) -> boxAt(x, y, over, colStride, rowStride, cellWidthPx, cellHeightPx, gapPx)?.id }
+            ?: over.singleOrNull()?.id
+    }
+
+    /** The point a drop's meaning is read at: the pointer when it is on a
+     *  covered panel, else the moving footprint's centre; null without
+     *  geometry. */
+    private fun probePoint(
+        pointerX: Float, pointerY: Float,
+        col: Int, row: Int, colSpan: Int, rowSpan: Int,
+        over: List<Box>,
+        colStride: Float, rowStride: Float, cellWidthPx: Float, cellHeightPx: Float, gapPx: Float,
+    ): Pair<Float, Float>? {
+        if (colStride <= 0f || rowStride <= 0f) return null
+        if (boxAt(pointerX, pointerY, over, colStride, rowStride, cellWidthPx, cellHeightPx, gapPx) != null) return pointerX to pointerY
+        val cx = col * colStride + (colSpan * cellWidthPx + (colSpan - 1) * gapPx) / 2f
+        val cy = row * rowStride + (rowSpan * cellHeightPx + (rowSpan - 1) * gapPx) / 2f
+        return cx to cy
+    }
+
+    /**
+     * Where EVERY panel a drop covers lands: each to the free cell nearest
+     * its own spot once the mover's new footprint is reserved, in order, so
+     * no two land on each other — the preview's question and the drop's.
+     */
+    fun displacementsFor(
+        movingId: Long, newCol: Int, newRow: Int, newColSpan: Int, newRowSpan: Int,
+        boxes: List<Box>,
+    ): List<Triple<Long, Int, Int>> = pushesFor(movingId, newCol, newRow, newColSpan, newRowSpan, boxes)
+
+    private fun pushesFor(
+        exceptId: Long,
+        col: Int, row: Int, colSpan: Int, rowSpan: Int,
+        boxes: List<Box>,
+    ): List<Triple<Long, Int, Int>> {
+        val over = overlapping(exceptId, col, row, colSpan, rowSpan, boxes)
+        if (over.isEmpty()) return emptyList()
+        val occupied = occupiedCells(boxes, except = setOf(exceptId) + over.map { it.id })
+        for (r in 0 until rowSpan) for (c in 0 until colSpan) occupied.add((col + c) to (row + r))
+        val result = mutableListOf<Triple<Long, Int, Int>>()
+        over.forEach { p ->
+            val (fc, fr) = nearestFreeCell(p.colSpan, p.rowSpan, p.col, p.row, occupied)
+            result += Triple(p.id, fc, fr)
+            for (r in 0 until p.rowSpan) for (c in 0 until p.colSpan) occupied.add((fc + c) to (fr + r))
+        }
+        return result
     }
 
     /** The single panel a drop overlaps, or null when it isn't exactly one. */
@@ -196,29 +289,14 @@ object GridEdit {
     /**
      * For a panel resized to (finCs, finRs) at (pcol, prow): every panel
      * that must move to make room, each with its landing cell — the phone's
-     * resize-push rules verbatim.
+     * resize-push rules verbatim (and a move's, since 2026-10-29).
      */
     fun resizePushesFor(
         resizeId: Long,
         pcol: Int, prow: Int,
         finCs: Int, finRs: Int,
         boxes: List<Box>,
-    ): List<Triple<Long, Int, Int>> {
-        val over = overlapping(resizeId, pcol, prow, finCs, finRs, boxes)
-        if (over.isEmpty()) return emptyList()
-        val occupied = occupiedCells(
-            boxes,
-            except = setOf(resizeId) + over.map { it.id },
-        )
-        for (r in 0 until finRs) for (c in 0 until finCs) occupied.add((pcol + c) to (prow + r))
-        val result = mutableListOf<Triple<Long, Int, Int>>()
-        over.forEach { p ->
-            val (fc, fr) = nearestFreeCell(p.colSpan, p.rowSpan, p.col, p.row, occupied)
-            result += Triple(p.id, fc, fr)
-            for (r in 0 until p.rowSpan) for (c in 0 until p.colSpan) occupied.add((fc + c) to (fr + r))
-        }
-        return result
-    }
+    ): List<Triple<Long, Int, Int>> = pushesFor(resizeId, pcol, prow, finCs, finRs, boxes)
 
     /**
      * The first free colSpan×rowSpan slot in reading order — left to right,

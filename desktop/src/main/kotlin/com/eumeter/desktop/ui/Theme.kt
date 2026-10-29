@@ -255,6 +255,22 @@ val DesktopImageDecoder: (ByteArray) -> androidx.compose.ui.graphics.ImageBitmap
     }.getOrNull()
 }
 
+/** ARGB pixels → an image, through Skia (premultiplied BGRA raster). */
+val DesktopArgbImage: (IntArray, Int, Int) -> androidx.compose.ui.graphics.ImageBitmap? = { px: IntArray, w: Int, h: Int ->
+    runCatching {
+        val bytes = ByteArray(w * h * 4)
+        for (i in px.indices) {
+            val c = px[i]; val a = (c ushr 24) and 0xFF
+            val o = i * 4
+            bytes[o] = ((c and 0xFF) * a / 255).toByte()
+            bytes[o + 1] = (((c ushr 8) and 0xFF) * a / 255).toByte()
+            bytes[o + 2] = (((c ushr 16) and 0xFF) * a / 255).toByte()
+            bytes[o + 3] = a.toByte()
+        }
+        org.jetbrains.skia.Image.makeRaster(org.jetbrains.skia.ImageInfo.makeN32Premul(w, h), bytes, w * 4).toComposeImageBitmap()
+    }.getOrNull()
+}
+
 /** A bring-into-view spec that never scrolls — see [EumeterTheme]. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 internal val NoAutoScroll = object : androidx.compose.foundation.gestures.BringIntoViewSpec {
@@ -280,6 +296,7 @@ fun EumeterTheme(content: @Composable () -> Unit) {
             // Panel icons that are pictures (PanelIcon.image) decode through
             // Skia here; the shared panels never know which platform draws them.
             com.eumeter.ui.panel.LocalImageDecoder provides DesktopImageDecoder,
+            com.eumeter.ui.panel.LocalArgbImage provides DesktopArgbImage,
             // NO SNAP ON CLICK, anywhere. A clickable or focusable thing
             // takes the focus when clicked, and every scrollable above it
             // then "brings it into view" — so starting a text selection in

@@ -212,7 +212,16 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         readSurveyExtra(intent)
+        // THE HOME KEY while eumeter is the home screen: Android re-delivers
+        // the HOME intent to the showing launcher. Back to the main page.
+        if (intent.hasCategory(Intent.CATEGORY_HOME)) {
+            com.eumeter.app.ui.screens.home.HomeNudge.goHome.value = System.currentTimeMillis()
+            pendingHome.value = System.currentTimeMillis()
+        }
     }
+
+    /** The Home key: EumeterRoot pops back to the home screen on it. */
+    private val pendingHome = MutableStateFlow(0L)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -332,6 +341,7 @@ class MainActivity : ComponentActivity() {
                     onSurveyConsumed = { pendingSurveyId.value = null },
                     pendingRoute     = pendingRoute,
                     onRouteConsumed  = { pendingRoute.value = null },
+                    pendingHome      = pendingHome,
                     pendingOpenMove  = pendingOpenMove,
                     onMoveConsumed   = { pendingOpenMove.value = false },
                     showTutorial     = !tutorialSeen,
@@ -447,6 +457,7 @@ private fun EumeterRoot(
     onSurveyConsumed: () -> Unit,
     pendingRoute: StateFlow<String?> = MutableStateFlow(null),
     onRouteConsumed: () -> Unit = {},
+    pendingHome: StateFlow<Long> = MutableStateFlow(0L),
     pendingOpenMove: StateFlow<Boolean>,
     onMoveConsumed: () -> Unit,
     showTutorial: Boolean = false,
@@ -489,6 +500,11 @@ private fun EumeterRoot(
             navController.navigate(route)
             onRouteConsumed()
         }
+    }
+    // The Home key: whatever screen is open closes, back to home.
+    val homeAt by pendingHome.collectAsStateWithLifecycle()
+    LaunchedEffect(homeAt) {
+        if (homeAt > 0L) navController.popBackStack(Screen.Home.route, inclusive = false)
     }
 
     val currentRoute by navController.currentBackStackEntryAsState()

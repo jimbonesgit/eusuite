@@ -75,23 +75,17 @@ fun WidgetSettingsSection(
                     label = { Text(d.title) })
             }
         }
-        // THE BACKGROUND (Jim, 2026-10-26: "enable background glow colour
-        // like other metrics"): plain, or glowing in the lit colour a met
-        // goal wears. The panel's own colour (its Colour section) still wins.
-        Text("Background", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 8.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            FilterChip(selected = !spec.glow, onClick = { onChange(spec.copy(glow = false)) }, label = { Text("Plain") })
-            FilterChip(selected = spec.glow, onClick = { onChange(spec.copy(glow = true)) }, label = { Text("Glowing") })
-        }
+        // The panel has ONE colour (its Colour section); the old plain-or-
+        // glowing choice is gone (Jim, 2026-10-28).
         if (spec.displayOr(defaults) != WidgetDisplay.NAME) {
-            Text("Icon colour", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 8.dp))
+            Text("App icon", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 8.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(selected = spec.tintIcon == null, onClick = { onChange(spec.copy(tintIcon = null)) },
-                    label = { Text("Default (${if (defaults.tintIcon) "eumeter's wash" else "its own"})") })
-                FilterChip(selected = spec.tintIcon == false, onClick = { onChange(spec.copy(tintIcon = false)) },
-                    label = { Text("Its own") })
-                FilterChip(selected = spec.tintIcon == true, onClick = { onChange(spec.copy(tintIcon = true)) },
-                    label = { Text("eumeter's wash") })
+                FilterChip(selected = spec.iconMode == null, onClick = { onChange(spec.copy(iconMode = null)) },
+                    label = { Text("Default (${defaults.look.iconMode.title.lowercase()})") })
+                WidgetIconMode.entries.forEach { m ->
+                    FilterChip(selected = spec.iconMode == m, onClick = { onChange(spec.copy(iconMode = m)) },
+                        label = { Text(m.title) })
+                }
             }
         }
     }
@@ -127,7 +121,7 @@ fun WidgetSettingsDialog(
 fun WidgetDefaultsSettings(
     defaults: WidgetDefaults,
     onDisplay: (WidgetDisplay) -> Unit,
-    onTint: (Boolean) -> Unit,
+    onLook: (WidgetLook) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth()) {
         Text("Widgets show", style = MaterialTheme.typography.labelMedium)
@@ -136,13 +130,16 @@ fun WidgetDefaultsSettings(
                 FilterChip(selected = defaults.display == d, onClick = { onDisplay(d) }, label = { Text(d.title) })
             }
         }
-        Text("App icons", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 8.dp))
+        // THE LOOK (Jim, 2026-10-28): one choice that dresses every widget
+        // not coloured by hand — its face and how an app's icon is coloured.
+        Text("Widgets look", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 8.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            FilterChip(selected = !defaults.tintIcon, onClick = { onTint(false) }, label = { Text("Their own colours") })
-            FilterChip(selected = defaults.tintIcon, onClick = { onTint(true) }, label = { Text("Washed in eumeter's colour") })
+            WidgetLook.entries.forEach { l ->
+                FilterChip(selected = defaults.look == l, onClick = { onLook(l) }, label = { Text(l.title) })
+            }
         }
         Text(
-            "Each widget can choose for itself in its panel settings (long-press).",
+            defaults.look.hint + " Any widget you have coloured or set an icon for keeps that; the rest can choose in their panel settings (long-press).",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 6.dp),

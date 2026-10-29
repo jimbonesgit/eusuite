@@ -428,7 +428,7 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
         com.eumeter.ui.widget.WidgetDefaultsSettings(
             defaults = widgetDefaults,
             onDisplay = { com.eumeter.desktop.store.RecordSettings.set(store, com.eumeter.ui.widget.WidgetDefaults.KEY_DISPLAY, it.key) },
-            onTint = { com.eumeter.desktop.store.RecordSettings.set(store, com.eumeter.ui.widget.WidgetDefaults.KEY_TINT, it.toString()) },
+            onLook = { com.eumeter.desktop.store.RecordSettings.set(store, com.eumeter.ui.widget.WidgetDefaults.KEY_LOOK, it.key) },
         )
         Spacer(Modifier.height(16.dp))
         Text("Startup", style = MaterialTheme.typography.titleMedium,

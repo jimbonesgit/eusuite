@@ -320,7 +320,7 @@ fun SettingsScreen(
         com.eumeter.ui.widget.WidgetDefaultsSettings(
             defaults  = widgetDefaults,
             onDisplay = { viewModel.setWidgetDisplay(it) },
-            onTint    = { viewModel.setWidgetTint(it) },
+            onLook = { viewModel.setWidgetLook(it) },
         )
 
         Spacer(Modifier.height(24.dp))
@@ -478,15 +478,11 @@ fun SettingsScreen(
             Column(Modifier.weight(1f)) {
                 Text("Use eumeter as a home screen", style = MaterialTheme.typography.bodyMedium)
                 Text(
-                    if (homeOffered) "Android lists eumeter among your home apps. Pick it in the system's Home app settings; an App drawer widget opens everything else. Double-tap empty space on home to lock the screen."
+                    if (homeOffered) "Android lists eumeter among your home apps. Pick it in the system's Home app settings; an App drawer widget opens everything else. With eulock installed, double-tap empty space on home to lock the screen."
                     else "When on, Android can make eumeter your home screen. Your other launcher stays as it is.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (homeOffered && !com.eumeter.app.data.launcher.LockScreenService.enabled(homeCtx)) TextButton(
-                    onClick = { com.eumeter.app.data.launcher.LockScreenService.openSettings(homeCtx) },
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
-                ) { Text("Turn on eumeter screen lock (Accessibility)\u2026", style = MaterialTheme.typography.labelSmall) }
             }
             Switch(
                 checked = homeOffered,
@@ -505,6 +501,46 @@ fun SettingsScreen(
                     }
                 },
             )
+        }
+        // SWIPE DOWN FOR NOTIFICATIONS — a launcher's gesture, through eulock
+        // (Jim, 2026-10-28). Off until asked for; needs eulock on.
+        val swipeDown by viewModel.homeSwipeDownNotifications.collectAsStateWithLifecycle()
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text("Swipe down on home opens notifications", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    if (com.eumeter.app.data.launcher.Eulock.installed(homeCtx)) "At the top of the home screen, pulling down opens the shade — through eulock."
+                    else "Needs eulock, the small separate app that can do this; it isn't installed.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = swipeDown,
+                onCheckedChange = { on ->
+                    viewModel.setHomeSwipeDownNotifications(on)
+                    if (on && com.eumeter.app.data.launcher.Eulock.installed(homeCtx) && !com.eumeter.app.data.launcher.Eulock.serviceOn(homeCtx)) {
+                        com.eumeter.app.data.launcher.Eulock.open(homeCtx)
+                    }
+                },
+            )
+        }
+        // NOTIFICATION DOTS — presence only, through eulock (Jim,
+        // 2026-10-29). Nothing to switch here: eulock's access IS the switch.
+        if (com.eumeter.app.data.launcher.Eulock.installed(homeCtx)) {
+            val notifsOn = com.eumeter.app.data.launcher.Eulock.notifAccessOn(homeCtx)
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text("Notification dots on app panels", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        if (notifsOn) "On — a quiet dot while an app has a notification. eulock keeps only which apps do, never what they say."
+                        else "Off — allow eulock notification access to show a quiet dot while an app has a notification. Only which apps do is kept, never what they say.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                TextButton(onClick = { com.eumeter.app.data.launcher.Eulock.open(homeCtx) }) { Text(if (notifsOn) "eulock" else "Allow") }
+            }
         }
         Spacer(Modifier.height(8.dp))
         Row(

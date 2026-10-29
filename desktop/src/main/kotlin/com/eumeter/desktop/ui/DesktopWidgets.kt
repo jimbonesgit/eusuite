@@ -77,6 +77,8 @@ class DesktopWidgetHost(private val store: DesktopStore) : WidgetHost {
     /** A basic with a guessed counterpart, clicked for the first time: use it, or change it. */
     var counterpartAsk by mutableStateOf<Triple<String, String, WidgetSpec>?>(null)
     var drawer by mutableStateOf<WidgetSpec?>(null)
+    /** A restart or shutdown about to run: asked first, every time. */
+    var powerConfirm by mutableStateOf<Triple<Long, String, WidgetSpec>?>(null)
     var flashlight by mutableStateOf(false)
     var problem by mutableStateOf<String?>(null)
 
@@ -96,6 +98,10 @@ class DesktopWidgetHost(private val store: DesktopStore) : WidgetHost {
 
     override fun torchOn(): Boolean = flashlight
 
+    /** The linked program's own icon, once one is picked (DesktopIcons). */
+    override fun iconFor(spec: WidgetSpec): androidx.compose.ui.graphics.ImageBitmap? =
+        spec.desktopTarget.takeIf { it.isNotBlank() }?.let { DesktopApps.byExec(it)?.icon }?.let { DesktopIcons.load(it) }
+
     // The panels render under the uid-derived id (Rows.renderId), not the
     // row's numeric id — matching the latter found nothing, so a click on a
     // faded widget asked nothing (Jim, 2026-10-27: "absolutely nothing").
@@ -109,6 +115,16 @@ class DesktopWidgetHost(private val store: DesktopStore) : WidgetHost {
     }
 
     override fun run(metricId: Long, name: String, spec: WidgetSpec) {
+        // A RESTART OR SHUTDOWN IS NEVER ONE CLICK: the dialog asks, then
+        // [runNow] does what this would have.
+        if ((spec.kind == WidgetKind.RESTART || spec.kind == WidgetKind.SHUTDOWN) && powerConfirm == null) {
+            powerConfirm = Triple(metricId, name, spec)
+            return
+        }
+        runNow(metricId, name, spec)
+    }
+
+    internal fun runNow(metricId: Long, name: String, spec: WidgetSpec) {
         when {
             spec.desktopTarget.isNotBlank() -> launch(spec.desktopTarget) { problem = it }
             spec.kind == WidgetKind.FLASHLIGHT -> flashlight = true
@@ -322,6 +338,18 @@ private fun ComputerLinkSection(spec: WidgetSpec, onChange: (WidgetSpec) -> Unit
                 ?: "No way to lock this computer was found. Set a command below.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        WidgetKind.NOTIFICATIONS -> Text(
+            "A phone's notification shade. Set a command below to open something here instead.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        WidgetKind.SLEEP, WidgetKind.POWER, WidgetKind.RESTART, WidgetKind.SHUTDOWN -> Text(
+            DesktopCounterparts.of(spec.kind)?.let {
+                "Opens ${it.label} on this computer" +
+                    (if (spec.kind == WidgetKind.RESTART || spec.kind == WidgetKind.SHUTDOWN) " — asked first, every time." else ".") +
+                    " Set a command below to do something else."
+            } ?: "No way to do this on this computer was found. Set a command below.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         // A phone basic: this computer's own counterpart when it plainly has
         // one (the browser, Settings, the camera); a guess it asks about on
         // first use; otherwise faded here until linked — a web address does
@@ -477,6 +505,18 @@ fun DesktopWidgetDialogs(host: DesktopWidgetHost) {
             },
         )
     }
+    host.powerConfirm?.let { (metricId, name, spec) ->
+        val verb = if (spec.kind == WidgetKind.RESTART) "Restart" else "Shut down"
+        AlertDialog(
+            onDismissRequest = { host.powerConfirm = null },
+            title = { Text("$verb this computer?") },
+            text = { Text("“$name” will ${verb.lowercase()} this computer now.", style = MaterialTheme.typography.bodyMedium) },
+            confirmButton = {
+                TextButton(onClick = { val c = host.powerConfirm; host.powerConfirm = null; c?.let { host.runNow(it.first, it.second, it.third) } }, modifier = Modifier.handCursor()) { Text(verb) }
+            },
+            dismissButton = { TextButton(onClick = { host.powerConfirm = null }, modifier = Modifier.handCursor()) { Text("Cancel") } },
+        )
+    }
     host.drawer?.let {
         AlertDialog(
             onDismissRequest = { host.drawer = null },
@@ -575,6 +615,33 @@ fun DesktopNewWidgetDialog(onCreate: (name: String, spec: WidgetSpec) -> Unit, o
                             Spacer(Modifier.width(12.dp))
                             Column {
                                 Text(k.title, style = MaterialTheme.typography.bodyLarge, color = cs.primary)
+                                Text(k.blurb, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                            }
+                        }
+                    }
+                    // POWER, behind one row (Jim: more power options; sleek until asked).
+                    var powerOpen by remember { mutableStateOf(false) }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().clickable { powerOpen = !powerOpen }.handCursor().padding(vertical = 10.dp),
+                    ) {
+                        Icon(widgetKindIcon(WidgetKind.POWER), contentDescription = null, tint = cs.primary, modifier = Modifier.size(22.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text("Power", style = MaterialTheme.typography.bodyLarge, color = cs.primary)
+                            Text("Screen off, sleep, the power menu…", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                        }
+                    }
+                    if (powerOpen) WidgetKind.power.forEach { k ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth().clickable { onCreate(k.title, WidgetSpec(k)) }.handCursor()
+                                .padding(start = 34.dp, top = 8.dp, bottom = 8.dp),
+                        ) {
+                            Icon(widgetKindIcon(k), contentDescription = null, tint = cs.primary, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(12.dp))
+                            Column {
+                                Text(k.title, style = MaterialTheme.typography.bodyMedium, color = cs.primary)
                                 Text(k.blurb, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
                             }
                         }

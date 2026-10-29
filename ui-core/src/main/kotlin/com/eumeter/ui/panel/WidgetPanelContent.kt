@@ -26,7 +26,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -40,7 +39,7 @@ import com.eumeter.ui.gesture.panelGestures
 import com.eumeter.ui.model.PanelMetric
 import com.eumeter.ui.util.completeColor
 import com.eumeter.ui.util.contrastingContentColor
-import com.eumeter.ui.util.incompleteColor
+import com.eumeter.ui.util.widgetColor
 import com.eumeter.ui.util.label
 import com.eumeter.ui.widget.LocalWidgetDefaults
 import com.eumeter.ui.widget.LocalWidgetHost
@@ -74,13 +73,13 @@ fun WidgetPanelContent(
     single: Boolean = false,
 ) {
     val host = LocalWidgetHost.current
+    val defaults = LocalWidgetDefaults.current
     val spec = WidgetSpec.parse(metric.config)
     val available = spec != null && host?.available(spec) == true
     val on = spec?.kind == WidgetKind.FLASHLIGHT && host?.torchOn() == true
     // THE PANEL'S COLOUR, from its settings (eumeter's swatches or the
-    // wheel), when one is chosen; otherwise the metric's lit colour when
-    // the widget asked to GLOW, its plain colour if not. A lit flashlight
-    // always shows lit.
+    // wheel), when one is chosen; otherwise the widget's ONE colour. A lit
+    // flashlight always shows lit.
     val chosen = remember(displayConfig) {
         runCatching { org.json.JSONObject(displayConfig).optString("colorHex", "") }.getOrDefault("")
             .let { com.eumeter.ui.util.parseColorOrNull(it) }
@@ -88,8 +87,7 @@ fun WidgetPanelContent(
     val surface = when {
         on -> metric.completeColor()
         chosen != null -> chosen
-        spec?.glow == true -> metric.completeColor()
-        else -> metric.incompleteColor()
+        else -> metric.widgetColor(glow = spec?.glow == true || defaults.look.lit)
     }
     val content = contrastingContentColor(surface)
     // THE PRESS CUE a mouse gets on every other panel (Jim, 2026-10-27:
@@ -115,25 +113,28 @@ fun WidgetPanelContent(
                 }
             },
     ) {
-        val defaults = LocalWidgetDefaults.current
+        Box(Modifier.fillMaxSize()) {
         val display = spec?.display ?: defaults.display
-        val tint = spec?.tintIcon ?: defaults.tintIcon
+        val iconMode = spec?.iconMode ?: defaults.look.iconMode
+        // A themed glyph in eumeter tone wears the core amber too.
+        val glyphInk = glyphModeInk(iconMode, content)
         val ghost = if (available) 1f else 0.38f
-        // THE GLYPH: a chosen icon or picture (PanelIcon) first; then, for
-        // an APP, the app's own icon; then the kind's themed glyph — the
-        // basics always wear eumeter's own, in the panel's colour, unless
-        // the person chose otherwise. A clock wears the time.
+        // THE GLYPH: a chosen icon or picture (PanelIcon) first; then the
+        // linked app's or program's own icon when one has been picked —
+        // a basic pointed at a specific app included (Jim, 2026-10-28:
+        // "update to the local program once picked, vice versa mobile");
+        // then the kind's themed glyph, in the panel's colour. A clock
+        // wears the time.
         val custom = remember(displayConfig) { PanelIcon.of(displayConfig) }
         val isClock = spec?.kind == WidgetKind.CLOCK && !custom.hasGlyph
-        val bitmap = if (custom.hasGlyph || spec?.kind?.basic == true) null else spec?.let { host?.iconFor(it) }
-        val wash = MaterialTheme.colorScheme.primary
+        val raw = if (custom.hasGlyph) null else spec?.let { host?.iconFor(it) }
+        val bitmap = raw?.let { rememberStyledIcon(it, iconMode, surface, content, euFamily = spec?.euFamily == true) }
         // ONE CELL, all icon: no name, no well, no border.
         val fill = single && display != WidgetDisplay.NAME
         if (fill && bitmap != null) Image(
             bitmap, contentDescription = metric.label(),
             modifier = Modifier.fillMaxSize().alpha(ghost),
             contentScale = ContentScale.Crop,
-            colorFilter = if (tint) iconWashFilter(wash) else null,
         )
         else Column(
             modifier = Modifier.fillMaxSize().padding(if (fill) 4.dp else 8.dp).alpha(ghost),
@@ -145,8 +146,8 @@ fun WidgetPanelContent(
                     isClock -> ClockFace(content, zone = spec?.zone ?: "", modifier = if (fill || display == WidgetDisplay.ICON) Modifier.fillMaxSize() else Modifier)
                     fill -> BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         val big = (minOf(maxWidth, maxHeight) * 0.58f)
-                        if (custom.hasGlyph) PanelGlyph(custom, size = big, tint = content, contentDescription = metric.label())
-                        else Icon(widgetKindIcon(spec?.kind, on), contentDescription = metric.label(), tint = content, modifier = Modifier.size(big))
+                        if (custom.hasGlyph) PanelGlyph(custom, size = big, tint = glyphInk, contentDescription = metric.label())
+                        else Icon(widgetKindIcon(spec?.kind, on), contentDescription = metric.label(), tint = glyphInk, modifier = Modifier.size(big))
                     }
                     else -> {
                         val big = if (display == WidgetDisplay.ICON) 44.dp else 30.dp
@@ -158,15 +159,14 @@ fun WidgetPanelContent(
                             contentAlignment = Alignment.Center,
                         ) {
                             when {
-                                custom.hasGlyph -> PanelGlyph(custom, size = big, tint = content, contentDescription = metric.label())
+                                custom.hasGlyph -> PanelGlyph(custom, size = big, tint = glyphInk, contentDescription = metric.label())
                                 bitmap != null -> Image(
                                     bitmap, contentDescription = metric.label(), modifier = Modifier.size(big),
-                                    colorFilter = if (tint) iconWashFilter(wash) else null,
                                 )
                                 else -> Icon(
                                     imageVector = widgetKindIcon(spec?.kind, on),
                                     contentDescription = metric.label(),
-                                    tint = content,
+                                    tint = glyphInk,
                                     modifier = Modifier.size(big),
                                 )
                             }
@@ -187,9 +187,29 @@ fun WidgetPanelContent(
                 )
             }
         }
+        // THE DOT (Jim, 2026-10-29: "apps should have notif indicator
+        // that's low key"): small, the face's own ink, top-right, only
+        // while the app has a notification. Presence, never content.
+        if (spec != null && host?.hasNotification(spec) == true) NotificationDot(
+            content, Modifier.align(Alignment.TopEnd).padding(if (fill) 5.dp else 7.dp),
+        )
         val cueAlpha by pressCueAlpha(pressed)
         if (cueAlpha > 0f) Box(Modifier.fillMaxSize().background(content.copy(alpha = cueAlpha)))
+        }
     }
+}
+
+/** A quiet dot: 7 dp of ink with a hairline of the surface around it, so
+ *  it reads on a logo too. */
+@Composable
+fun NotificationDot(ink: Color, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .size(9.dp)
+            .background(contrastingContentColor(ink).copy(alpha = 0.6f), CircleShape)
+            .padding(1.dp)
+            .background(ink.copy(alpha = 0.92f), CircleShape),
+    )
 }
 
 /** The time now (here, or in [zone]), in the locale's short form, re-read at each new minute. */

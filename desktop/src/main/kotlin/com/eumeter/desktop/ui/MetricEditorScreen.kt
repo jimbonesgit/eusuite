@@ -1108,6 +1108,19 @@ private fun MetricTypeFields(
         )
         return
     }
+    // A WIDGET holds no data and has ONE colour (Jim, 2026-10-28) — what
+    // it opens and how it shows live in its panel's settings.
+    if (form.inputType == PanelInputType.WIDGET) {
+        Spacer(Modifier.height(12.dp))
+        Text("Panel colour", style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        ColourPickerRow(
+            selectedHex = form.completeColorHex.ifBlank { null },
+            onSelectHex = { hex -> up { copy(completeColorHex = hex ?: "") } },
+            roomHex     = roomHex,
+        )
+        return
+    }
     if (form.inputType == PanelInputType.ROOM) return
 
     // ── Goal period expander ─────────────────────────────────────────────────

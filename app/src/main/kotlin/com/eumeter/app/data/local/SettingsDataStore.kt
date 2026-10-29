@@ -89,6 +89,13 @@ class SettingsDataStore @Inject constructor(
     // a picture is not a record fact — nothing of it goes to the record.
     private val homeBackgroundPathKey = stringPreferencesKey("home_background_path")
 
+    // SWIPE DOWN ON HOME OPENS NOTIFICATIONS (James, 2026-10-28) — off until
+    // switched on in Settings; it works through eulock, never a permission
+    // of eumeter's own.
+    private val homeSwipeDownKey = booleanPreferencesKey("home_swipe_down_notifications")
+    val homeSwipeDownNotifications: Flow<Boolean> = context.dataStore.data.map { it[homeSwipeDownKey] ?: false }
+    suspend fun setHomeSwipeDownNotifications(on: Boolean) { context.dataStore.edit { it[homeSwipeDownKey] = on } }
+
     val homeBackgroundPath: Flow<String?> = context.dataStore.data
         .map { prefs -> prefs[homeBackgroundPathKey]?.takeIf { it.isNotBlank() } }
 
@@ -267,19 +274,20 @@ class SettingsDataStore @Inject constructor(
     // ── Widget defaults (record-wide, synced like the calendar) ───────────
     private val widgetDisplayKey = stringPreferencesKey("widget_display")
     private val widgetDisplayStampKey = longPreferencesKey("widget_display_updated_at")
-    private val widgetTintKey = stringPreferencesKey("widget_tint_icons")
-    private val widgetTintStampKey = longPreferencesKey("widget_tint_icons_updated_at")
+    private val widgetLookKey = stringPreferencesKey("widget_look")
+    private val widgetLookStampKey = longPreferencesKey("widget_look_updated_at")
 
     val widgetDisplay: Flow<String> = context.dataStore.data.map { it[widgetDisplayKey] ?: "both" }
     val widgetDisplayUpdatedAt: Flow<Long> = context.dataStore.data.map { it[widgetDisplayStampKey] ?: 0L }
-    val widgetTintIcons: Flow<String> = context.dataStore.data.map { it[widgetTintKey] ?: "false" }
-    val widgetTintIconsUpdatedAt: Flow<Long> = context.dataStore.data.map { it[widgetTintStampKey] ?: 0L }
+    /** A WidgetLook key: how widgets not coloured by hand look. */
+    val widgetLook: Flow<String> = context.dataStore.data.map { it[widgetLookKey] ?: "plain" }
+    val widgetLookUpdatedAt: Flow<Long> = context.dataStore.data.map { it[widgetLookStampKey] ?: 0L }
 
     suspend fun setWidgetDisplay(v: String) {
         context.dataStore.edit { it[widgetDisplayKey] = v; it[widgetDisplayStampKey] = com.eumeter.app.domain.sync.SyncStamp.now() }
     }
-    suspend fun setWidgetTintIcons(v: Boolean) {
-        context.dataStore.edit { it[widgetTintKey] = v.toString(); it[widgetTintStampKey] = com.eumeter.app.domain.sync.SyncStamp.now() }
+    suspend fun setWidgetLook(v: String) {
+        context.dataStore.edit { it[widgetLookKey] = v; it[widgetLookStampKey] = com.eumeter.app.domain.sync.SyncStamp.now() }
     }
 
     // ── Record-wide settings (SYNC_ENGINE_SPEC.md — "settings") ──────────
@@ -288,7 +296,7 @@ class SettingsDataStore @Inject constructor(
     // key, last writer wins by updatedAt. This device's copy is a mirror
     // with a stamp: an arriving row applies only when it is newer than the
     // choice made here, so a stale row can never undo a fresh one.
-    val RECORD_SETTING_KEYS = listOf("dayChangeTime", "weekStartDay", "widgetDisplay", "widgetTintIcons")
+    val RECORD_SETTING_KEYS = listOf("dayChangeTime", "weekStartDay", "widgetDisplay", "widgetLook")
 
     /** Apply a synced settings row. Returns true when the value changed. */
     suspend fun applySyncedSetting(key: String, value: String, at: Long): Boolean {
@@ -296,13 +304,13 @@ class SettingsDataStore @Inject constructor(
             "dayChangeTime" -> dayChangeTimeKey to dayChangeTimeStampKey
             "weekStartDay" -> weekStartDayKey to weekStartDayStampKey
             "widgetDisplay" -> widgetDisplayKey to widgetDisplayStampKey
-            "widgetTintIcons" -> widgetTintKey to widgetTintStampKey
+            "widgetLook" -> widgetLookKey to widgetLookStampKey
             else -> return false
         }
         val valid = when (key) {
             "dayChangeTime" -> Regex("\\d{1,2}:\\d{2}").matches(value)
             "widgetDisplay" -> value in listOf("both", "icon", "name")
-            "widgetTintIcons" -> value == "true" || value == "false"
+            "widgetLook" -> value in com.eumeter.ui.widget.WidgetLook.keys
             else -> value in listOf("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
         }
         if (!valid) return false

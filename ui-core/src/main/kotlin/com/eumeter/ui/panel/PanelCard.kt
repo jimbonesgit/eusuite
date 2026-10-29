@@ -365,8 +365,10 @@ private fun CompoundSlidingPanel(
         label         = "compound_bg",
     )
     val showFrontPage = remember(displayConfig) {
-        try { JSONObject(displayConfig).optBoolean("showFrontPage", false) }
-        catch (_: Exception) { false }
+        // ON BY DEFAULT (Jim, 2026-10-29: "drawers should have summary
+        // page on by default"); a drawer that turned it off stores false.
+        try { JSONObject(displayConfig).optBoolean("showFrontPage", true) }
+        catch (_: Exception) { true }
     }
     val pageItems: List<PanelPage> = remember(metrics, panelWithMetrics.childPanels, panelWithMetrics.metricPositions, showFrontPage) {
         buildList {
@@ -642,6 +644,47 @@ private fun CompoundSlidingPanel(
 }
 
 @OptIn(ExperimentalFoundationApi::class)
+/** A grid of small marks, one per item inside, each lit as its item is. */
+@Composable
+private fun TinyDrawerFace(panelWithMetrics: PanelWithContent, contentColor: Color) {
+    val host = com.eumeter.ui.widget.LocalWidgetHost.current
+    // An app's mark is lit while it has a notification.
+    val lit: List<Boolean> = panelWithMetrics.metrics.map { m ->
+        if (m.inputType == PanelInputType.WIDGET)
+            com.eumeter.ui.widget.WidgetSpec.parse(m.config)?.let { host?.hasNotification(it) } == true
+        else panelWithMetrics.metricSatisfied[m.id] == true ||
+            (panelWithMetrics.metricSaturation[m.id] ?: 0f) >= 0.99f
+    } + panelWithMetrics.childPanels.map { it.compoundSatisfied }
+    val n = lit.size
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().padding(4.dp), contentAlignment = Alignment.Center) {
+        if (n == 0) return@BoxWithConstraints
+        // As square a grid as the room allows: a wide 2×1 drawer lays its
+        // marks in one row, a 1×1 in a block.
+        val ratio = (maxWidth / maxHeight).coerceAtLeast(0.1f)
+        val cols = kotlin.math.ceil(kotlin.math.sqrt(n * ratio)).toInt().coerceIn(1, n)
+        val rows = (n + cols - 1) / cols
+        val gap = 2.dp
+        val cell = minOf(
+            (maxWidth - gap * (cols - 1)) / cols,
+            (maxHeight - gap * (rows - 1)) / rows,
+            10.dp,
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(gap), horizontalAlignment = Alignment.CenterHorizontally) {
+            for (r in 0 until rows) Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                for (c in 0 until cols) {
+                    val i = r * cols + c
+                    if (i < n) Box(
+                        Modifier
+                            .size(cell)
+                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(2.dp))
+                            .background(contentColor.copy(alpha = if (lit[i]) 0.95f else 0.28f)),
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 internal fun CompoundFrontFace(
     panelWithMetrics: PanelWithContent,
@@ -715,6 +758,7 @@ internal fun CompoundFrontFace(
     // click acknowledges itself on the DOWN instead of leaving a still panel.
     val frontPressCue = LocalPointerDialect.current == PointerDialect.Mouse
     var frontPressed by remember { mutableStateOf(false) }
+    val frontHost = com.eumeter.ui.widget.LocalWidgetHost.current
 
     Surface(
         shape    = MaterialTheme.shapes.medium,
@@ -729,6 +773,14 @@ internal fun CompoundFrontFace(
                 }
             },
     ) {
+        // THE TINY FACE (Jim, 2026-10-29: "tiny drawers like 1x1 shouldn't
+        // just get 3 dots … a grid of tiny tiny elements of what's inside"):
+        // a one-row or one-column drawer has no room for a name, so it shows
+        // what it holds — one small mark per item, lit as that item is.
+        if (panelWithMetrics.panel.gridColSpan == 1 || panelWithMetrics.panel.gridRowSpan == 1) {
+            TinyDrawerFace(panelWithMetrics, contentColor)
+            return@Surface
+        }
         val scrollState = rememberScrollState()
         val noScrollPropagation = remember {
             object : NestedScrollConnection {
@@ -818,7 +870,12 @@ internal fun CompoundFrontFace(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f).padding(end = 6.dp),
                         )
-                        if (showValue) {
+                        // An app's row carries its notification dot, as the
+                        // panel does (Jim, 2026-10-29).
+                        val widgetNotif = metric.inputType == PanelInputType.WIDGET &&
+                            com.eumeter.ui.widget.WidgetSpec.parse(metric.config)?.let { frontHost?.hasNotification(it) } == true
+                        if (widgetNotif) NotificationDot(contentColor)
+                        else if (showValue) {
                             if (isBool && boolEntry != null) {
                                 val metSatisfied = panelWithMetrics.metricSatisfied[metric.id]
                                 val metActive    = panelWithMetrics.metricActiveThisPeriod[metric.id] ?: true
@@ -865,7 +922,7 @@ internal fun CompoundFrontFace(
                                 JSONObject(childPwm.panel.displayConfig)
                                     .optString("drawerDoorFor", "").isNotBlank()
                             }.getOrDefault(false)
-                        ) "Drawer" else "PanelBox"
+                        ) "Drawer" else "Drawer"
                     }
                     Column(
                         modifier = Modifier
@@ -917,7 +974,10 @@ internal fun CompoundFrontFace(
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f).padding(end = 4.dp),
                                 )
-                                if (childShowValue) {
+                                val childWidgetNotif = childMetric.inputType == PanelInputType.WIDGET &&
+                                    com.eumeter.ui.widget.WidgetSpec.parse(childMetric.config)?.let { frontHost?.hasNotification(it) } == true
+                                if (childWidgetNotif) NotificationDot(contentColor)
+                                else if (childShowValue) {
                                     if (childIsBool && childBool != null) {
                                         val childMetSatisfied = childPwm.metricSatisfied[childMetric.id]
                                         val childMetActive    = childPwm.metricActiveThisPeriod[childMetric.id] ?: true
@@ -951,7 +1011,7 @@ internal fun CompoundFrontFace(
                             val grandName = remember(grandPwm.panel.displayConfig) {
                                 try { JSONObject(grandPwm.panel.displayConfig).optString("panelName", "") }
                                 catch (_: Exception) { "" }
-                            }.ifBlank { grandPwm.metrics.firstOrNull()?.label() ?: "PanelBox" }
+                            }.ifBlank { grandPwm.metrics.firstOrNull()?.label() ?: "Drawer" }
                             Row(
                                 modifier              = Modifier.fillMaxWidth(),
                                 verticalAlignment     = Alignment.CenterVertically,

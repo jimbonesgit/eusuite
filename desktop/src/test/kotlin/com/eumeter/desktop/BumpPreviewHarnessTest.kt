@@ -190,9 +190,10 @@ class BumpPreviewHarnessTest {
                 GridEdit.ghostStateFor(a, 1, 0, 2, 2, PanelOps.boxesOf(s, a)),
             )
 
-            // HELD, not released: past the slide, b is DRAWN at its landing
-            // and its own cell is empty grid — while nothing is stored yet.
-            frames(400)
+            // HELD, not released: past the dwell (DISPLACE_DWELL_MS) and the
+            // slide, b is DRAWN at its landing and its own cell is empty
+            // grid — while nothing is stored yet.
+            frames(400 + com.eumeter.ui.gesture.GestureSpec.DISPLACE_DWELL_MS)
             val mid = shot("2-held-mid-drag")
             assertEquals("stored positions untouched mid-drag", 2 to 0, cellOf(s, b))
             assertEquals("stored positions untouched mid-drag", 0 to 0, cellOf(s, a))
@@ -224,7 +225,7 @@ class BumpPreviewHarnessTest {
                 )
                 frames(16)
             }
-            frames(400)
+            frames(400 + com.eumeter.ui.gesture.GestureSpec.DISPLACE_DWELL_MS)
             val again = shot("4-held-again")
             assertEquals(tileFill, again.at(probe(predicted.first, predicted.second)))
             scene.sendPointerEvent(PointerEventType.Release, held, timeMillis = now())

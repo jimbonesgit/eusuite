@@ -93,6 +93,37 @@ object DesktopCounterparts {
             windows -> Counterpart("the lock screen", "rundll32.exe user32.dll,LockWorkStation", obvious = true)
             else -> null
         }
+        // MORE POWER (Jim, 2026-10-28). Sleep is obvious; the menu, a
+        // restart and a shutdown are the desktop's own dialog where it has
+        // one (asked about on first use), else the bare command — which
+        // DesktopWidgetHost confirms before every run.
+        WidgetKind.SLEEP -> when {
+            linux -> program(true, "systemctl")?.let { Counterpart("sleep", "systemctl suspend", obvious = true) }
+            mac -> Counterpart("sleep", "pmset sleepnow", obvious = true)
+            windows -> Counterpart("sleep", "rundll32.exe powrprof.dll,SetSuspendState 0,1,0", obvious = true)
+            else -> null
+        }
+        WidgetKind.POWER -> when {
+            linux -> program(false, "gnome-session-quit")?.let { Counterpart("the power menu", "gnome-session-quit --power-off") }
+                ?: program(false, "cinnamon-session-quit")?.let { Counterpart("the power menu", "cinnamon-session-quit --power-off") }
+                ?: program(false, "xfce4-session-logout")?.let { Counterpart("the logout menu", "xfce4-session-logout") }
+                ?: program(false, "mate-session-save")?.let { Counterpart("the shutdown menu", "mate-session-save --shutdown-dialog") }
+            else -> null
+        }
+        WidgetKind.RESTART -> when {
+            linux -> program(false, "gnome-session-quit")?.let { Counterpart("the restart menu", "gnome-session-quit --reboot") }
+                ?: program(false, "systemctl")?.let { Counterpart("a restart", "systemctl reboot") }
+            mac -> Counterpart("a restart", "osascript -e 'tell application \"System Events\" to restart'")
+            windows -> Counterpart("a restart", "shutdown /r /t 0")
+            else -> null
+        }
+        WidgetKind.SHUTDOWN -> when {
+            linux -> program(false, "gnome-session-quit")?.let { Counterpart("the shutdown menu", "gnome-session-quit --power-off") }
+                ?: program(false, "systemctl")?.let { Counterpart("a shutdown", "systemctl poweroff") }
+            mac -> Counterpart("a shutdown", "osascript -e 'tell application \"System Events\" to shut down'")
+            windows -> Counterpart("a shutdown", "shutdown /s /t 0")
+            else -> null
+        }
         WidgetKind.SETTINGS -> when {
             linux -> program(true, "gnome-control-center", "systemsettings", "systemsettings5", "xfce4-settings-manager",
                 "cinnamon-settings", "mate-control-center", "lxqt-config", "unity-control-center", "budgie-control-center")

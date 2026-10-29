@@ -93,7 +93,7 @@ internal fun PanelSettingsDialog(
     ) }
     val isCompound by remember { derivedStateOf { selectedMetricIds.size > 1 } }
     var panelName        by remember { mutableStateOf(cfg.optString("panelName", "")) }
-    var showFrontPage    by remember { mutableStateOf(cfg.optBoolean("showFrontPage", false)) }
+    var showFrontPage    by remember { mutableStateOf(cfg.optBoolean("showFrontPage", true)) }
     var satisfactionMode by remember { mutableStateOf(cfg.optString("satisfactionMode", "all")) }
     var satisfactionRule by remember {
         mutableStateOf(
@@ -147,7 +147,7 @@ internal fun PanelSettingsDialog(
         if (isCompound) {
             if (panelName.isNotBlank()) out.put("panelName", panelName.trim())
             if (satisfactionMode == "custom") out.put("satisfactionRule", satisfactionRule.toJson())
-            if (showFrontPage) out.put("showFrontPage", true)
+            out.put("showFrontPage", showFrontPage)
             if (frontNumericMode != "none") out.put("frontNumericMode", frontNumericMode)
             if (!partialIllumination) out.put("partialIllumination", false)
         }
@@ -172,7 +172,7 @@ internal fun PanelSettingsDialog(
                         OutlinedTextField(
                             value         = panelName,
                             onValueChange = { panelName = it; pushDisplayConfig() },
-                            label         = { Text("Folder name (optional)") },
+                            label         = { Text("Drawer name (optional)") },
                             singleLine    = true,
                             modifier      = Modifier.fillMaxWidth(),
                         )

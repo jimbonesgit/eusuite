@@ -1246,10 +1246,16 @@ class DesktopStore(
         const val JOURNAL_ARCHIVE_DIR = "journal-archive"
 
         /** ~/.config/eumeter — this machine's own store, never synced. */
-        fun configHome(): File = File(
-            System.getenv("XDG_CONFIG_HOME")?.takeIf { it.isNotBlank() }
-                ?: (System.getProperty("user.home") + "/.config"),
-            "eumeter",
-        )
+        /** ~/.config/eumeter — or wherever `eumeter.prefsDir` points (the
+         *  tests set it to a build folder, so a test store's rolled
+         *  journals never land beside the person's own: 25 MB of a test
+         *  writer's segments did, 2026-10-28). Same property Prefs uses. */
+        fun configHome(): File =
+            System.getProperty("eumeter.prefsDir")?.takeIf { it.isNotBlank() }?.let(::File)
+                ?: File(
+                    System.getenv("XDG_CONFIG_HOME")?.takeIf { it.isNotBlank() }
+                        ?: (System.getProperty("user.home") + "/.config"),
+                    "eumeter",
+                )
     }
 }

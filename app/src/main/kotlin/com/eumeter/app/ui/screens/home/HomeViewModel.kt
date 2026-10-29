@@ -1448,8 +1448,12 @@ class HomeViewModel @Inject constructor(
      * The view follows the panel to its new page.
      */
     fun movePanelToAdjacentPage(panelId: Long, direction: Int) {
-        viewModelScope.launch {
-            val panel     = panelRepository.getPanelById(panelId) ?: return@launch
+        viewModelScope.launch { movePageNow(panelId, direction) }
+    }
+
+    private suspend fun movePageNow(panelId: Long, direction: Int) {
+        run {
+            val panel     = panelRepository.getPanelById(panelId) ?: return@run
             // Pages and occupancy are PER surface: main home and each room
             // have independent page/grid spaces.
             val allPanels = panelRepository.observePanelsWithMetrics().first()
@@ -1877,32 +1881,83 @@ class HomeViewModel @Inject constructor(
      * below everything, and each later arrival went below that (Jim:
      * "sends things way way below where open spots are").
      */
+    /** One surface's one page of top-level panels, as the grid rules see them. */
+    private suspend fun pageBoxesOf(panel: Panel): List<com.eumeter.ui.grid.GridEdit.Box> =
+        panelRepository.observePanelsWithMetrics().first()
+            .filter {
+                it.panel.parentPanelId == null &&
+                    it.panel.gridPage == panel.gridPage &&
+                    it.panel.roomId == panel.roomId &&
+                    it.panel.drawerUid == panel.drawerUid
+            }
+            .map { pwm ->
+                com.eumeter.ui.grid.GridEdit.Box(
+                    pwm.panel.id, pwm.panel.gridCol, pwm.panel.gridRow,
+                    pwm.panel.gridColSpan, pwm.panel.gridRowSpan,
+                )
+            }
+
+    /** A drop that lands on other panels: EVERY one covered is bumped to
+     *  the free cell nearest it (GridEdit.displacementsFor — the preview's
+     *  own answer). */
     fun movePanelWithDisplacement(
         draggingId : Long, newCol: Int, newRow: Int, newColSpan: Int, newRowSpan: Int,
-        displacedId: Long,
     ) {
         viewModelScope.launch {
-            val dragging  = panelRepository.getPanelById(draggingId)  ?: return@launch
-            val displaced = panelRepository.getPanelById(displacedId) ?: return@launch
-            val boxes = panelRepository.observePanelsWithMetrics().first()
-                .filter {
-                    it.panel.parentPanelId == null &&
-                        it.panel.gridPage == dragging.gridPage &&
-                        it.panel.roomId == dragging.roomId &&
-                        it.panel.drawerUid == dragging.drawerUid
-                }
-                .map { pwm ->
-                    com.eumeter.ui.grid.GridEdit.Box(
-                        pwm.panel.id, pwm.panel.gridCol, pwm.panel.gridRow,
-                        pwm.panel.gridColSpan, pwm.panel.gridRowSpan,
-                    )
-                }
-            val (freeCol, freeRow) = com.eumeter.ui.grid.GridEdit.displacementFor(
-                draggingId, newCol, newRow, newColSpan, newRowSpan, displacedId, boxes,
-            ) ?: return@launch
+            val dragging = panelRepository.getPanelById(draggingId) ?: return@launch
+            val pushes = com.eumeter.ui.grid.GridEdit.displacementsFor(
+                draggingId, newCol, newRow, newColSpan, newRowSpan, pageBoxesOf(dragging),
+            )
             panelRepository.updatePanel(dragging.copy(gridCol = newCol, gridRow = newRow, gridColSpan = newColSpan, gridRowSpan = newRowSpan))
-            panelRepository.updatePanel(displaced.copy(gridCol = freeCol, gridRow = freeRow))
+            pushes.forEach { (id, c, r) ->
+                val pushed = panelRepository.getPanelById(id) ?: return@forEach
+                panelRepository.updatePanel(pushed.copy(gridCol = c, gridRow = r))
+            }
         }
+    }
+
+    /** The pick bar's size chips: resize in place, pushing what is covered
+     *  (the corner handle's rule, for tiles too small to carry the handle). */
+    fun resizePanelTo(panelId: Long, colSpan: Int, rowSpan: Int) {
+        viewModelScope.launch {
+            val panel = panelRepository.getPanelById(panelId) ?: return@launch
+            val col = panel.gridCol.coerceAtMost(com.eumeter.ui.grid.GRID_COLUMNS - colSpan).coerceAtLeast(0)
+            val pushes = com.eumeter.ui.grid.GridEdit.resizePushesFor(
+                panelId, col, panel.gridRow, colSpan, rowSpan, pageBoxesOf(panel),
+            )
+            panelRepository.updatePanel(panel.copy(gridCol = col, gridColSpan = colSpan, gridRowSpan = rowSpan))
+            pushes.forEach { (id, c, r) ->
+                val pushed = panelRepository.getPanelById(id) ?: return@forEach
+                panelRepository.updatePanel(pushed.copy(gridCol = c, gridRow = r))
+            }
+        }
+    }
+
+    /** The picked panels, one after another, into a drawer on the grid. */
+    fun mergePanelsInto(ids: List<Long>, targetId: Long) {
+        viewModelScope.launch { ids.filter { it != targetId }.forEach { mergeNow(it, targetId) } }
+    }
+
+    /** A new drawer where the first picked panel stood, holding them all. */
+    fun newDrawerWith(ids: List<Long>) {
+        viewModelScope.launch {
+            val first = ids.firstNotNullOfOrNull { panelRepository.getPanelById(it) } ?: return@launch
+            val drawerId = panelRepository.insertPanel(
+                Panel(
+                    gridCol = first.gridCol, gridRow = first.gridRow,
+                    gridColSpan = first.gridColSpan, gridRowSpan = first.gridRowSpan,
+                    gridPage = first.gridPage, roomId = first.roomId, drawerUid = first.drawerUid,
+                    displayConfig = com.eumeter.ui.model.DrawerPanel.config("Drawer"),
+                ),
+                emptyList(),
+            )
+            ids.forEach { mergeNow(it, drawerId) }
+        }
+    }
+
+    /** The picked panels to the page before or after, one after another. */
+    fun movePanelsToAdjacentPage(ids: List<Long>, direction: Int) {
+        viewModelScope.launch { ids.forEach { movePageNow(it, direction) } }
     }
 
     fun updatePanelMetrics(panelId: Long, metricIds: List<Long>) {
@@ -1931,10 +1986,14 @@ class HomeViewModel @Inject constructor(
      * it is nested inside the target instead of flat-merged.
      */
     fun mergePanelInto(movingId: Long, targetId: Long) {
-        viewModelScope.launch {
+        viewModelScope.launch { mergeNow(movingId, targetId) }
+    }
+
+    private suspend fun mergeNow(movingId: Long, targetId: Long) {
+        run {
             val allPwm    = panelRepository.observePanelsWithMetrics().first()
-            val movingPwm = allPwm.firstOrNull { it.panel.id == movingId } ?: return@launch
-            val targetPwm = allPwm.firstOrNull { it.panel.id == targetId } ?: return@launch
+            val movingPwm = allPwm.firstOrNull { it.panel.id == movingId } ?: return@run
+            val targetPwm = allPwm.firstOrNull { it.panel.id == targetId } ?: return@run
 
             // A door has no metrics: the flat-merge path below would carry
             // nothing over and then DELETE the door panel. Doors always
@@ -1952,7 +2011,7 @@ class HomeViewModel @Inject constructor(
                 // flat-merge's stored undo.
                 lastMergeUndo = null
                 lastNestUndo = movingId
-                return@launch
+                return@run
             }
 
             lastNestUndo = null
@@ -1964,7 +2023,7 @@ class HomeViewModel @Inject constructor(
             )
             val combined  = (targetPwm.metrics.map { it.id } + movingPwm.metrics.map { it.id }).distinct()
             panelRepository.updatePanelMetrics(targetId, combined)
-            val movingPanel = panelRepository.getPanelById(movingId) ?: return@launch
+            val movingPanel = panelRepository.getPanelById(movingId) ?: return@run
             panelRepository.deletePanel(movingPanel)
         }
     }

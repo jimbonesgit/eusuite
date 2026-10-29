@@ -41,7 +41,7 @@ fi
 echo "Device: $TARGET"
 
 java -cp gradle/wrapper/gradle-wrapper.jar org.gradle.wrapper.GradleWrapperMain \
-  -Dorg.gradle.java.home="$JBR" :app:assembleDebug :eusync:assembleDebug
+  -Dorg.gradle.java.home="$JBR" :app:assembleDebug :eusync:assembleDebug :eulock:assembleDebug
 
 
 install_to() {
@@ -63,12 +63,13 @@ install_to() {
 
 install_to app/build/outputs/apk/debug/app-debug.apk com.eumeter.app
 install_to eusync/build/outputs/apk/debug/eusync-debug.apk com.eumeter.eusync
+install_to eulock/build/outputs/apk/debug/eulock-debug.apk com.eumeter.eulock
 
 # PROOF, not hope: print what the phone now actually carries. A silent
 # success that left the old build on the device is the failure this whole
 # script exists to prevent.
-echo "installed: eumeter + eusync"
-for pkg in com.eumeter.app com.eumeter.eusync; do
+echo "installed: eumeter + eusync + eulock"
+for pkg in com.eumeter.app com.eumeter.eusync com.eumeter.eulock; do
   stamp=$("$ADB" -s "$TARGET" shell dumpsys package "$pkg" 2>/dev/null \
     | awk -F= '/lastUpdateTime/ { print $2; exit }')
   echo "  $pkg  updated ${stamp:-unknown}"
