@@ -29,7 +29,7 @@ enum class WidgetKind(val key: String, val title: String, val blurb: String, val
     // eumeter's accessibility service) or the computer's session.
     SCREEN_OFF("screenoff", "Screen off", "Locks the screen, like the power button"),
     // MORE POWER (Jim, 2026-10-28). On a phone the lock and the menu go
-    // through eulock, the separate app that holds that access; a restart
+    // through euhome, the separate app that holds that access; a restart
     // or a shutdown is a computer's thing only.
     POWER("power", "Power menu", "The power menu — sleep, restart, shut down"),
     SLEEP("sleep", "Sleep", "Suspends a computer; locks a phone"),
@@ -70,8 +70,12 @@ enum class WidgetKind(val key: String, val title: String, val blurb: String, val
     PROGRAM("program", "Program", "Opens a program on a computer"),
     WEB("web", "Website", "Opens a web address — works on every device"),
     APPS("apps", "App drawer", "Every app (or program) on this device, one tap away"),
-    // THE SHADE as a button (Jim, 2026-10-28) — through eulock on a phone.
-    NOTIFICATIONS("notifications", "Notifications", "Pulls down the notification shade");
+    // THE SHADE as a button (Jim, 2026-10-28) — through euhome on a phone.
+    NOTIFICATIONS("notifications", "Notifications", "Pulls down the notification shade"),
+    // ANOTHER APP'S OWN WIDGET, live (Jim, 2026-10-30: "actual home screen
+    // widgets from other apps … at least currently playing music"). A phone
+    // hosts it through euhome; anywhere else it is that app's plain face.
+    HOSTED("hosted", "App widget", "Another app's live widget — music playing, weather… (through euhome)");
 
     companion object {
         fun of(key: String?): WidgetKind? = entries.firstOrNull { it.key == key }
@@ -103,7 +107,7 @@ enum class WidgetDisplay(val key: String, val title: String) {
 /** An app id, package or program name of the eu family. */
 fun isEuFamily(id: String): Boolean {
     val l = id.lowercase()
-    return l.startsWith("com.eumeter.") || l.contains("eumeter") || l.contains("eusync") || l.contains("eulock")
+    return l.startsWith("com.eumeter.") || l.contains("eumeter") || l.contains("eusync") || l.contains("euhome") || l.contains("eulock") || l.contains("eumaps")
 }
 
 enum class WidgetIconMode(val key: String, val title: String) {
@@ -144,8 +148,16 @@ data class WidgetSpec(
     /** A CLOCK's time zone (IANA id, "Asia/Tokyo"); blank = wherever the
      *  device is. World clocks are clocks with a zone (Jim, 2026-10-27). */
     val zone: String = "",
+    /** The quiet notification dot, on by default; a panel can turn its
+     *  own off (Jim, 2026-10-29). Stored only when off. */
+    val dot: Boolean = true,
+    /** HOSTED: the widget's id with its host (euhome) on the phone that
+     *  added it — device-local; another device shows the app's face. */
+    val hostedId: Int = 0,
+    /** HOSTED: the providing component ("pkg/.Cls"), to name it anywhere. */
+    val hostedProvider: String = "",
 ) {
-    /** One of the eu family (eumeter, eusync, eulock) — already drawn in
+    /** One of the eu family (eumeter, eusync, euhome, eulock, eumaps) — already drawn in
      *  eumeter's tones, so the eumeter-tone mode leaves its icon alone
      *  (Jim, 2026-10-29). */
     val euFamily: Boolean get() = isEuFamily(packageName) || isEuFamily(desktopTarget)
@@ -160,6 +172,9 @@ data class WidgetSpec(
         if (iconMode != null) o.put("iconMode", iconMode.key) else o.remove("iconMode")
         if (glow) o.put("glow", true) else o.remove("glow")
         opt("zone", zone)
+        if (!dot) o.put("dot", false) else o.remove("dot")
+        if (hostedId != 0) o.put("hostedId", hostedId) else o.remove("hostedId")
+        opt("hostedProvider", hostedProvider)
         return o.toString()
     }
 
@@ -176,6 +191,9 @@ data class WidgetSpec(
                 iconMode = WidgetIconMode.of(o.optString("iconMode").ifBlank { if (o.has("tintIcon")) o.optBoolean("tintIcon").toString() else "" }),
                 glow = o.optBoolean("glow", false),
                 zone = o.optString("zone", ""),
+                dot = o.optBoolean("dot", true),
+                hostedId = o.optInt("hostedId", 0),
+                hostedProvider = o.optString("hostedProvider", ""),
             )
         }
     }
@@ -207,10 +225,34 @@ interface WidgetHost {
     fun torchOn(): Boolean = false
     /** The launched app's own icon, when the device has one for it. */
     fun iconFor(spec: WidgetSpec): ImageBitmap? = null
+    /** [iconFor] only when it is already in memory — never loads. The panel
+     *  draws this on its first frame and loads anything else off the main
+     *  thread (2026-10-30: icon loads were most of a cold home's stall). */
+    fun cachedIconFor(spec: WidgetSpec): ImageBitmap? = null
     /** Does the app this widget opens have a notification right now?
      *  Presence only (snapshot state behind it); a quiet dot follows. */
     fun hasNotification(spec: WidgetSpec): Boolean = false
+    /** Can this device know that at all? (A phone with euhome can; a
+     *  computer has no source.) The per-panel switch shows only where it
+     *  means something. */
+    val notificationDots: Boolean get() = false
+    /** Whether this device hands icons over already CUT TO A LAUNCHER MASK
+     *  (a phone: every adaptive icon is a circle or rounded square, so its
+     *  outline says nothing about the art) — or as the artist drew them (a
+     *  computer: a white square is a ground, a white splat is a shape).
+     *  See liftWhiteGround. */
+    val iconsMasked: Boolean get() = false
+    /** Can this device show another app's live widget (a HOSTED spec)? */
+    val hostsWidgets: Boolean get() = false
+    /** The live widget itself, filling [modifier]. Only called when
+     *  [hostsWidgets]; the panel draws its plain face otherwise. */
+    @androidx.compose.runtime.Composable
+    fun HostedWidget(spec: WidgetSpec, modifier: androidx.compose.ui.Modifier) {}
 }
+
+/** True where a panel is drawn only to be LOOKED at (the edit grid's faces,
+ *  a drawer being rearranged): nothing live that would take touches. */
+val LocalPanelInert = androidx.compose.runtime.compositionLocalOf { false }
 
 val LocalWidgetHost = staticCompositionLocalOf<WidgetHost?> { null }
 
@@ -248,6 +290,23 @@ data class WidgetDefaults(val display: WidgetDisplay = WidgetDisplay.BOTH, val l
 }
 
 val LocalWidgetDefaults = androidx.compose.runtime.compositionLocalOf { WidgetDefaults() }
+
+/**
+ * HIDE UNLINKED APPS (Jim, 2026-10-31): a per-device switch in Settings —
+ * "usually people will turn on show them to do some linking then turn off
+ * again so only linked ones remain". True = an app (or hosted widget) this
+ * device cannot open is left off the home and out of drawer fronts. Each
+ * host provides it as the setting AND not editing: in edit mode they show,
+ * ghosted, so nothing is arranged blind over a hidden panel.
+ */
+val LocalHideUnlinked = androidx.compose.runtime.compositionLocalOf { false }
+
+/** An app or hosted widget row this device cannot open — "unlinked". */
+fun WidgetHost?.isUnlinkedApp(config: String?): Boolean {
+    val host = this ?: return false
+    val spec = WidgetSpec.parse(config) ?: return false
+    return (spec.kind == WidgetKind.APP || spec.kind == WidgetKind.HOSTED) && !host.available(spec)
+}
 
 fun WidgetSpec.displayOr(d: WidgetDefaults) = display ?: d.display
 fun WidgetSpec.iconModeOr(d: WidgetDefaults) = iconMode ?: d.look.iconMode

@@ -227,8 +227,15 @@ fun LayoutGridScreen(
     var removeArchiveAsk by remember { mutableStateOf<Triple<DesktopStore, Long, List<String>>?>(null) }
     fun removePanelAsking(s: DesktopStore, pid: Long) {
         val orphans = com.eumeter.desktop.store.PanelOps.orphansIfRemoved(s, pid)
-        if (orphans.isEmpty()) com.eumeter.desktop.store.PanelOps.removePanel(s, pid)
-        else removeArchiveAsk = Triple(s, pid, orphans)
+        // Only real content is asked about (the phone's rule, 2026-10-30): an
+        // app/widget is no metric — the program is still there — so its row
+        // goes quietly with its panel.
+        val rows = s.rows(com.eumeter.desktop.model.T.METRICS).filter { it.optString("uid") in orphans }
+        val (widgets, real) = rows.partition { it.optString("inputType") == "WIDGET" }
+        if (real.isEmpty()) {
+            com.eumeter.desktop.store.PanelOps.removePanel(s, pid)
+            widgets.forEach { com.eumeter.desktop.store.Ops.setMetricArchived(s, it, true) }
+        } else removeArchiveAsk = Triple(s, pid, real.map { it.optString("uid") })
     }
     /** Compound quick-access overlay — the phone's tap-a-compound view.
      *  A stack, because a child compound opens one level deeper. Saveable,
@@ -821,6 +828,8 @@ fun LayoutGridScreen(
     androidx.compose.runtime.CompositionLocalProvider(
         com.eumeter.ui.widget.LocalWidgetHost provides widgetHost,
         com.eumeter.ui.widget.LocalWidgetDefaults provides widgetDefaults,
+        // Hidden only outside edit mode: arranging is never done blind.
+        com.eumeter.ui.widget.LocalHideUnlinked provides (!UnlinkedApps.show && !editMode),
         com.eumeter.ui.cabinet.LocalAltOpen provides { target ->
             when (target) {
                 is com.eumeter.ui.cabinet.AltOpenTarget.Note ->
@@ -2118,7 +2127,7 @@ fun LayoutGridScreen(
         val accessTitle = runCatching {
             org.json.JSONObject(accessTarget.panel.displayConfig).optString("panelName", "")
         }.getOrDefault("").ifBlank {
-            accessTarget.metrics.firstOrNull()?.label() ?: "Drawer"
+            com.eumeter.ui.util.groupLabel(accessTarget.metrics) ?: "Drawer"
         }
         TabOverlay(
             title = accessTitle,
@@ -2164,6 +2173,10 @@ fun LayoutGridScreen(
                                             store = contentStore,
                                             onRemovePanel = { removePanelAsking(contentStore, it) },
                                             pwm = accessTarget.copy(
+                                                // The drawer's own icon stays on the drawer.
+                                                panel = accessTarget.panel.copy(
+                                                    displayConfig = com.eumeter.ui.panel.PanelIcon.forContents(accessTarget.panel.displayConfig),
+                                                ),
                                                 metrics = listOf(item),
                                                 childPanels = emptyList(),
                                             ),

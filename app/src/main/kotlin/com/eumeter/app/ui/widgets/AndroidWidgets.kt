@@ -1,5 +1,6 @@
 package com.eumeter.app.ui.widgets
 
+import androidx.compose.material.icons.outlined.Category
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -21,6 +22,9 @@ import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -58,6 +62,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -95,7 +101,9 @@ import com.eumeter.ui.widget.WidgetIconMode
 import com.eumeter.ui.widget.WidgetKind
 import com.eumeter.ui.widget.WidgetSpec
 import com.eumeter.ui.widget.normalisedUrl
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -107,7 +115,8 @@ fun launchableApps(context: Context): List<LaunchableApp> = runCatching {
     val pm = context.packageManager
     pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
         .map { LaunchableApp(it.activityInfo.packageName, it.loadLabel(pm).toString()) }
-        .filter { it.packageName != context.packageName }
+        // eumeter stays in its own drawer, launcher or not (Jim, 2026-10-30:
+        // "still want it to appear on app drawer … just for visuals").
         .distinctBy { it.packageName }
         .sortedBy { it.label.lowercase() }
 }.getOrDefault(emptyList())
@@ -132,11 +141,15 @@ class AndroidWidgetHost(private val context: Context) : WidgetHost {
     private var torch by mutableStateOf(false)
     /** The app drawer open, with the drawer widget's spec (how it shows). */
     var drawer by mutableStateOf<WidgetSpec?>(null)
+    /** Bumped when eumeter is opened from inside eumeter: the "you're here" moment plays. */
+    var hereEgg by mutableStateOf(0)
     /** The widget whose settings are open: (metric id, name, spec). */
     var settings by mutableStateOf<Triple<Long, String, WidgetSpec>?>(null)
     /** Set by the home screen while it shows: the drawer's "Put on home" —
      *  one app or several picked at once, each with the name its panel shows. */
     var putOnHome by mutableStateOf<((List<Pair<String, WidgetSpec>>) -> Unit)?>(null)
+    /** Set by the home screen: the drawer's "Organise…" — the layer seen whole. */
+    var organise by mutableStateOf<(() -> Unit)?>(null)
     private val icons = java.util.concurrent.ConcurrentHashMap<String, ImageBitmap>()
     /** Panel-sized icons (a one-cell tile is all logo), kept apart from the
      *  drawer's small ones so a hundred apps don't cost a hundred big bitmaps. */
@@ -155,26 +168,84 @@ class AndroidWidgetHost(private val context: Context) : WidgetHost {
         }
     }
 
-    /** NOTIFICATION PRESENCE from eulock (Jim, 2026-10-29): the packages
-     *  with a notification right now. Re-read whenever eulock says the set
-     *  changed; empty when eulock is absent or its access is off. */
+    /** NOTIFICATION PRESENCE from euhome (Jim, 2026-10-29): the packages
+     *  with a notification right now. Re-read whenever euhome says the set
+     *  changed; empty when euhome is absent or its access is off. */
     private var notifPackages by mutableStateOf<Set<String>>(emptySet())
     private val notifObserver = object : android.database.ContentObserver(Handler(Looper.getMainLooper())) {
-        override fun onChange(selfChange: Boolean) { refreshNotifs() }
+        // euhome announced a change: just READ. Asking it to refresh from
+        // here made it announce again — a loop that flickered the dots.
+        override fun onChange(selfChange: Boolean) { refreshNotifs(ask = false) }
     }
-    fun refreshNotifs() {
+    private val notifLock = kotlinx.coroutines.sync.Mutex()
+    /** Re-reads the set; [ask] first has euhome look again (on resume, start).
+     *  One read at a time, so an older answer never lands after a newer one. */
+    fun refreshNotifs(ask: Boolean = true) {
         preload.launch {
-            val now = com.eumeter.app.data.launcher.Eulock.notifPackages(context)
-            if (now != notifPackages) notifPackages = now
+            notifLock.withLock {
+                val now = com.eumeter.app.data.launcher.Euhome.notifPackages(context, ask)
+                if (now != notifPackages) notifPackages = now
+            }
         }
     }
-    override fun hasNotification(spec: WidgetSpec): Boolean =
-        spec.packageName.isNotBlank() && spec.packageName in notifPackages
+    /** Every icon here comes through the launcher's adaptive mask. */
+    override val iconsMasked: Boolean get() = true
+
+    /** Other apps' live widgets, hosted by euhome (Android 11+). */
+    override val hostsWidgets: Boolean
+        get() = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R && euhomeHere
+    private val euhomeHere: Boolean by lazy { com.eumeter.app.data.launcher.Euhome.installed(context) }
+
+    @Composable
+    override fun HostedWidget(spec: WidgetSpec, modifier: Modifier) {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) return
+        var problem by remember(spec.hostedId) { mutableStateOf<String?>(null) }
+        Box(modifier) {
+            key(spec.hostedId) {
+                androidx.compose.ui.viewinterop.AndroidView(
+                    factory  = { ctx -> HostedWidgetView(ctx, spec.hostedId) { problem = it } },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            problem?.let {
+                Text(
+                    it, style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.align(Alignment.Center).padding(8.dp),
+                )
+            }
+        }
+    }
+    override val notificationDots: Boolean get() = true
+    /** The app a widget opens: its chosen package, else the app a BASIC
+     *  resolves to right now (Email → whatever handles mail), so a basic
+     *  wears its app's dot too (Jim, 2026-10-29: "even once my email is
+     *  set up to be gmail, no notif on that"). */
+    override fun hasNotification(spec: WidgetSpec): Boolean {
+        val pkg = packageOf(spec) ?: return false
+        return pkg in notifPackages
+    }
+    private val basicPackages = java.util.concurrent.ConcurrentHashMap<WidgetKind, Pair<Long, String>>()
+    private fun packageOf(spec: WidgetSpec): String? {
+        if (spec.packageName.isNotBlank()) return spec.packageName
+        if (!spec.kind.basic) return null
+        val now = System.currentTimeMillis()
+        basicPackages[spec.kind]?.let { (at, pkg) -> if (now - at < 60_000L) return pkg.ifBlank { null } }
+        val pkg = runCatching {
+            val pm = context.packageManager
+            basicIntents(spec.kind).firstNotNullOfOrNull { intent ->
+                pm.resolveActivity(intent, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)
+                    ?.activityInfo?.packageName?.takeIf { it != "android" }
+            }
+        }.getOrNull() ?: ""
+        basicPackages[spec.kind] = now to pkg
+        return pkg.ifBlank { null }
+    }
 
     fun start() {
         runCatching { cameras?.registerTorchCallback(torchCallback, Handler(Looper.getMainLooper())) }
         runCatching {
-            context.contentResolver.registerContentObserver(com.eumeter.app.data.launcher.Eulock.NOTIFS_URI, true, notifObserver)
+            context.contentResolver.registerContentObserver(com.eumeter.app.data.launcher.Euhome.NOTIFS_URI, true, notifObserver)
         }
         refreshNotifs()
         // THE DRAWER IS READY BEFORE IT IS ASKED FOR: last time's list from
@@ -208,23 +279,40 @@ class AndroidWidgetHost(private val context: Context) : WidgetHost {
         kind.basic -> true
         kind == WidgetKind.FLASHLIGHT -> torchCamera != null
         kind == WidgetKind.APPS -> true
-        // Power kinds act through eulock when it is there (Eulock.kt);
+        // Power kinds act through euhome when it is there (Euhome.kt);
         // a restart or shutdown is not a thing a phone app can do at all.
         kind == WidgetKind.SCREEN_OFF || kind == WidgetKind.SLEEP || kind == WidgetKind.POWER ||
-            kind == WidgetKind.NOTIFICATIONS -> eulockPresent()
+            kind == WidgetKind.NOTIFICATIONS -> euhomePresent()
         else -> false
     }
 
-    fun installed(pkg: String): Boolean =
-        pkg.isNotBlank() && context.packageManager.getLaunchIntentForPackage(pkg) != null
+    /** Launchable here? Answered from the app list once it is loaded, else
+     *  asked once per package and remembered: this runs for every app panel
+     *  in composition, ON MAIN, and a package-manager call per panel per
+     *  frame was 1.3 s of the home's load after unlock (freeze.log,
+     *  2026-10-30). The list refreshes on each start and drawer open. */
+    fun installed(pkg: String): Boolean {
+        if (pkg.isBlank()) return false
+        if (pkg == context.packageName) return true   // the list leaves eumeter out
+        launchableSet()?.let { return pkg in it }
+        return installedAsked.getOrPut(pkg) { context.packageManager.getLaunchIntentForPackage(pkg) != null }
+    }
+    private val installedAsked = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+    /** [apps] as a set, rebuilt only when the list itself is replaced. */
+    @Volatile private var launchable: Pair<List<LaunchableApp>, Set<String>>? = null
+    private fun launchableSet(): Set<String>? {
+        val list = apps ?: return null
+        launchable?.let { (l, set) -> if (l === list) return set }
+        return list.mapTo(HashSet()) { it.packageName }.also { launchable = list to it }
+    }
 
-    /** eulock installed — asked of the package manager at most every half minute. */
-    private var eulockAt = 0L
-    private var eulockThere = false
-    private fun eulockPresent(): Boolean {
+    /** euhome installed — asked of the package manager at most every half minute. */
+    private var euhomeAt = 0L
+    private var euhomeThere = false
+    private fun euhomePresent(): Boolean {
         val now = System.currentTimeMillis()
-        if (now - eulockAt > 30_000L) { eulockThere = com.eumeter.app.data.launcher.Eulock.installed(context); eulockAt = now }
-        return eulockThere
+        if (now - euhomeAt > 30_000L) { euhomeThere = com.eumeter.app.data.launcher.Euhome.installed(context); euhomeAt = now }
+        return euhomeThere
     }
 
     override fun available(spec: WidgetSpec): Boolean =
@@ -268,6 +356,9 @@ class AndroidWidgetHost(private val context: Context) : WidgetHost {
         return iconOf(spec.packageName, px = 216)
     }
 
+    override fun cachedIconFor(spec: WidgetSpec): ImageBitmap? =
+        if (installed(spec.packageName)) panelIcons[spec.packageName] else null
+
     override fun configure(metricId: Long, name: String, spec: WidgetSpec) { settings = Triple(metricId, name, spec) }
 
     /** The intents a basic tries, in order, on a phone without a chosen app. */
@@ -308,9 +399,50 @@ class AndroidWidgetHost(private val context: Context) : WidgetHost {
         }
     }
 
+    /** Settings › Motion: expressive (apps zoom out of their panel) or classic. */
+    var expressive = true
+    /** An app on its way: the panel it zooms out of, its colour, what it starts. */
+    var zoom by mutableStateOf<Triple<androidx.compose.ui.geometry.Rect, androidx.compose.ui.graphics.Color, Intent>?>(null)
+    /** The panel an app zoomed out of, while that app is on top: coming
+     *  back shrinks into it. With when home went away (a stale one is dropped). */
+    var zoomedAway: Triple<androidx.compose.ui.geometry.Rect, androidx.compose.ui.graphics.Color, Long>? = null
+    var zoomBack by mutableStateOf<Pair<androidx.compose.ui.geometry.Rect, androidx.compose.ui.graphics.Color>?>(null)
+
+    /** The zoom has filled the screen: the app now, fading in over it. */
+    /** The activity eumeter is showing in: a launch's own transition holds
+     *  only when started from it — from the app context Android ignored it
+     *  and added its default slide after the zoom (2026-10-30). */
+    var activity: java.lang.ref.WeakReference<android.app.Activity>? = null
+
+    fun launchZoomed(intent: Intent) {
+        val act = activity?.get()
+        val from: Context = act ?: context
+        // A SCALE-UP FROM THE WHOLE SCREEN, not a custom animation: Android
+        // ignores custom animations on a launch into ANOTHER app's task and
+        // played its own slide after the zoom (Jim, 2026-10-31, again).
+        // Scale-up is the launcher transition it does honour there; from the
+        // full screen to the full screen it is no movement at all — the app
+        // simply stands up over the colour the zoom already filled.
+        val opts = act?.window?.decorView?.let { v ->
+            android.app.ActivityOptions.makeScaleUpAnimation(v, 0, 0, v.width, v.height).toBundle()
+        } ?: android.app.ActivityOptions.makeCustomAnimation(from, android.R.anim.fade_in, 0).toBundle()
+        // THE WAY BACK cannot be ours: leaving another app is a task
+        // transition Android plays itself, and only a launcher built into the
+        // system (remote animations, a privileged permission) may replace it.
+        // overrideActivityTransition was tried (2026-10-31) — ignored across
+        // tasks. The shrink back into the panel follows Android's slide.
+        try { from.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), opts) }
+        catch (_: Exception) { Toast.makeText(context, "Couldn't open that", Toast.LENGTH_SHORT).show() }
+    }
+
     /** True when the intent started something. */
     private fun start(intent: Intent?): Boolean {
         if (intent == null) return false
+        // EXPRESSIVE: the app zooms out of the panel just pressed — only for
+        // an intent that surely resolves, so a basic's fallbacks still run.
+        if (expressive && runCatching { intent.resolveActivity(context.packageManager) != null }.getOrDefault(false)) {
+            com.eumeter.app.ui.motion.MotionAnchor.take()?.let { (r, c) -> zoom = Triple(r, c, intent); return true }
+        }
         return try {
             context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true
         } catch (_: ActivityNotFoundException) { false } catch (_: SecurityException) { false } catch (_: Exception) { false }
@@ -325,11 +457,14 @@ class AndroidWidgetHost(private val context: Context) : WidgetHost {
             // A clock is its own face; a tap does nothing — eumeter is the
             // alarm app (Jim, 2026-10-26: "don't take to another one").
             spec.kind == WidgetKind.CLOCK -> Unit
-            // POWER through eulock, the separate app that holds that access (Eulock.kt).
+            // POWER through euhome, the separate app that holds that access (Euhome.kt).
             spec.kind == WidgetKind.SCREEN_OFF || spec.kind == WidgetKind.SLEEP ->
-                com.eumeter.app.data.launcher.Eulock.lock(context)
-            spec.kind == WidgetKind.POWER -> com.eumeter.app.data.launcher.Eulock.power(context)
-            spec.kind == WidgetKind.NOTIFICATIONS -> com.eumeter.app.data.launcher.Eulock.notifications(context)
+                com.eumeter.app.data.launcher.Euhome.lock(context)
+            spec.kind == WidgetKind.POWER -> com.eumeter.app.data.launcher.Euhome.power(context)
+            spec.kind == WidgetKind.NOTIFICATIONS -> com.eumeter.app.data.launcher.Euhome.notifications(context)
+            // EUMETER, FROM INSIDE EUMETER: nothing to open — you're here
+            // (Jim, 2026-10-30: "a little eumeter style and theme Easter egg").
+            spec.packageName == context.packageName -> hereEgg++
             // A chosen app wins for every kind — a basic pointed at an app included.
             installed(spec.packageName) -> {
                 if (!start(context.packageManager.getLaunchIntentForPackage(spec.packageName)))
@@ -361,8 +496,13 @@ interface WidgetsEntryPoint {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProvideAndroidWidgets(content: @Composable () -> Unit) {
-    val context = LocalContext.current.applicationContext
+    val activityContext = LocalContext.current
+    val context = activityContext.applicationContext
     val host = remember { AndroidWidgetHost(context) }
+    host.activity = remember(activityContext) {
+        generateSequence(activityContext) { (it as? android.content.ContextWrapper)?.baseContext }
+            .firstNotNullOfOrNull { it as? android.app.Activity }?.let { java.lang.ref.WeakReference(it) }
+    }
     val repo = remember {
         dagger.hilt.android.EntryPointAccessors.fromApplication(context, WidgetsEntryPoint::class.java).metricRepository()
     }
@@ -373,7 +513,20 @@ fun ProvideAndroidWidgets(content: @Composable () -> Unit) {
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
-            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) host.refreshNotifs()
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                host.refreshNotifs()
+                // Back from the app that zoomed out of a panel: back into it.
+                host.zoomedAway?.let { (r, c, at) ->
+                    if (host.expressive && System.currentTimeMillis() - at < 30 * 60_000L) host.zoomBack = r to c
+                }
+                host.zoomedAway = null
+            }
+            // The zoomed-to app is on top: the colour behind it goes, kept in
+            // mind for the way back.
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP) {
+                host.zoom?.let { (r, c, _) -> host.zoomedAway = Triple(r, c, System.currentTimeMillis()) }
+                host.zoom = null
+            }
         }
         lifecycleOwner.lifecycle.addObserver(obs)
         onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
@@ -397,16 +550,47 @@ fun ProvideAndroidWidgets(content: @Composable () -> Unit) {
     val argbImage = remember<(IntArray, Int, Int) -> ImageBitmap?> {
         { px, w, h -> runCatching { android.graphics.Bitmap.createBitmap(px, w, h, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap() }.getOrNull() }
     }
+    val showUnlinked by settingsStore.showUnlinkedApps.collectAsState(initial = true)
+    val motion by settingsStore.motion.collectAsState(initial = "expressive")
+    val expressive = motion != "classic"
+    host.expressive = expressive
     CompositionLocalProvider(
         LocalWidgetHost provides host,
         com.eumeter.ui.widget.LocalWidgetDefaults provides defaults,
+        com.eumeter.ui.widget.LocalHideUnlinked provides !showUnlinked,
         LocalImageDecoder provides decoder,
         com.eumeter.ui.panel.LocalArgbImage provides argbImage,
-    ) { content() }
+        com.eumeter.app.ui.motion.LocalExpressiveMotion provides expressive,
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            content()
+            host.zoomBack?.let { back ->
+                key(back) {
+                    com.eumeter.app.ui.motion.AppZoomOverlay(
+                        from = back.first, color = back.second, reverse = true,
+                        onFilled = {}, onDone = { if (host.zoomBack === back) host.zoomBack = null },
+                    )
+                }
+            }
+            host.zoom?.let { (r, c, intent) ->
+                key(intent) {
+                    com.eumeter.app.ui.motion.AppZoomOverlay(
+                        from = r, color = c,
+                        onFilled = { host.launchZoomed(intent) },
+                        onDone = { if (host.zoom?.third === intent) host.zoom = null },
+                    )
+                }
+            }
+        }
+    }
+    if (host.hereEgg > 0) key(host.hereEgg) { YoureHere() }
     host.drawer?.let { drawerSpec ->
         AppDrawerSheet(
             host = host,
-            display = drawerSpec.display ?: defaults.display,
+            // Apps in the drawer always carry their names (Jim, 2026-10-30:
+            // "want names in app drawer") — an icon-only look for panels on
+            // home is not a reason to strip them here. A names-only list stays.
+            display = if ((drawerSpec.display ?: defaults.display) == WidgetDisplay.NAME) WidgetDisplay.NAME else WidgetDisplay.BOTH,
             iconMode = drawerSpec.iconMode ?: defaults.look.iconMode,
             onDismiss = { host.drawer = null },
             onOpen = { app ->
@@ -475,9 +659,9 @@ private fun PhoneLinkSection(host: AndroidWidgetHost, spec: WidgetSpec, onChange
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         spec.kind in WidgetKind.power || spec.kind == WidgetKind.NOTIFICATIONS -> {
-            val eulock = com.eumeter.app.data.launcher.Eulock
-            val installed = eulock.installed(context)
-            val on = installed && eulock.serviceOn(context)
+            val euhome = com.eumeter.app.data.launcher.Euhome
+            val installed = euhome.installed(context)
+            val on = installed && euhome.serviceOn(context)
             Text(
                 when (spec.kind) {
                     WidgetKind.RESTART, WidgetKind.SHUTDOWN ->
@@ -489,14 +673,14 @@ private fun PhoneLinkSection(host: AndroidWidgetHost, spec: WidgetSpec, onChange
                     }) +
                         when {
                             on -> "."
-                            installed -> " — once eulock is switched on."
-                            else -> " — through eulock, a small separate app, which isn't installed."
+                            installed -> " — once euhome is switched on."
+                            else -> " — through euhome, a small separate app, which isn't installed."
                         }
                 },
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (installed && !on && spec.kind !in setOf(WidgetKind.RESTART, WidgetKind.SHUTDOWN)) {
-                androidx.compose.material3.TextButton(onClick = { eulock.open(context) }) { Text("Open eulock\u2026") }
+                androidx.compose.material3.TextButton(onClick = { euhome.open(context) }) { Text("Open euhome\u2026") }
             }
         }
         // A BASIC: the phone's default app for its kind, or one chosen here
@@ -591,9 +775,12 @@ private fun AppTile(
     onLongClick: (() -> Unit)?,
 ) {
     val cs = MaterialTheme.colorScheme
-    val icon by produceState(initialValue = host.cachedIcon(app.packageName), app.packageName) {
-        if (value == null) value = host.loadIcon(app.packageName)
+    // Keyed to the app — produceState would keep a recycled row's old icon.
+    val iconState = remember(app.packageName) { mutableStateOf(host.cachedIcon(app.packageName)) }
+    androidx.compose.runtime.LaunchedEffect(app.packageName) {
+        if (iconState.value == null) iconState.value = host.loadIcon(app.packageName)
     }
+    val icon = iconState.value
     val well = if (compact) 44.dp else 56.dp
     val glyph = if (compact) 28.dp else 36.dp
     if (display == WidgetDisplay.NAME) {
@@ -680,8 +867,16 @@ private fun AppDrawerSheet(
             )
         },
     ) {
-        Box(Modifier.fillMaxWidth().fillMaxHeight(0.94f)) {
-            AppGrid(host = host, display = display, iconMode = iconMode, onPick = onOpen, drawer = true)
+        Column(Modifier.fillMaxWidth().fillMaxHeight(0.94f)) {
+            host.organise?.let { org ->
+                androidx.compose.material3.IconButton(
+                    onClick = { host.drawer = null; org() },
+                    modifier = Modifier.align(Alignment.End).padding(end = 8.dp),
+                ) { Icon(androidx.compose.material.icons.Icons.Outlined.Category, contentDescription = "Organise") }
+            }
+            Box(Modifier.weight(1f)) {
+                AppGrid(host = host, display = display, iconMode = iconMode, onPick = onOpen, drawer = true)
+            }
         }
     }
 }
@@ -835,11 +1030,15 @@ fun AppGrid(
             }
         }
         // THE PICKING BAR: what the picked apps can do, as long as any are picked.
-        if (drawer && picked.isNotEmpty()) Row(
+        // Two lines, never one squeezed row (Jim, 2026-10-31: the "put on
+        // home" button "gets distorted from line breaks"): the small actions
+        // above, the main one full width below, every label one line.
+        if (drawer && picked.isNotEmpty()) Column(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 12.dp)) {
+        Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 12.dp),
+            modifier = Modifier.fillMaxWidth(),
         ) {
-            androidx.compose.material3.TextButton(onClick = { picked = emptyMap() }) { Text("Cancel") }
+            androidx.compose.material3.TextButton(onClick = { picked = emptyMap() }) { Text("Cancel", maxLines = 1) }
             Text(
                 "${picked.size} picked", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant,
                 modifier = Modifier.padding(start = 4.dp),
@@ -854,7 +1053,7 @@ fun AppGrid(
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                     )
                 }
-            }) { Text("App info") }
+            }) { Text("App info", maxLines = 1) }
             // UNINSTALL (Jim, 2026-10-29): the system's own confirmation
             // does the asking; eumeter only points at the package.
             if (picked.size == 1) androidx.compose.material3.TextButton(onClick = {
@@ -866,8 +1065,9 @@ fun AppGrid(
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                     )
                 }
-            }) { Text("Uninstall") }
-            if (h.putOnHome != null) androidx.compose.material3.Button(onClick = {
+            }) { Text("Uninstall", maxLines = 1) }
+        }
+            if (h.putOnHome != null) androidx.compose.material3.Button(modifier = Modifier.fillMaxWidth(), onClick = {
                 val items = picked.values.map { it.label to WidgetSpec(WidgetKind.APP, packageName = it.packageName) }
                 picked = emptyMap()
                 h.putOnHome?.invoke(items)
@@ -877,7 +1077,7 @@ fun AppGrid(
                     if (items.size == 1) "${items.first().first} is on your home" else "${items.size} apps are on your home",
                     Toast.LENGTH_SHORT,
                 ).show()
-            }) { Text(if (picked.size == 1) "Put on home" else "Put ${picked.size} on home") }
+            }) { Text(if (picked.size == 1) "Put on home" else "Put ${picked.size} on home", maxLines = 1) }
         }
     }
 }
@@ -955,6 +1155,44 @@ fun NewWidgetDialog(
                                     Text(k.title, style = MaterialTheme.typography.bodyLarge, color = cs.primary)
                                     Text(k.blurb, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
                                 }
+                            }
+                        }
+                        // ANOTHER APP'S LIVE WIDGET (Jim, 2026-10-30), chosen in euhome,
+                        // which holds the hosting and Android's one-time consent for it.
+                        val ctx = androidx.compose.ui.platform.LocalContext.current
+                        val pickWidget = androidx.activity.compose.rememberLauncherForActivityResult(
+                            androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
+                        ) { r ->
+                            val data = r.data
+                            val id = data?.getIntExtra(com.eumeter.app.data.launcher.Euhome.EXTRA_WIDGET_ID, 0) ?: 0
+                            if (r.resultCode == android.app.Activity.RESULT_OK && id != 0) onCreate(
+                                data!!.getStringExtra(com.eumeter.app.data.launcher.Euhome.EXTRA_WIDGET_LABEL) ?: "Widget",
+                                WidgetSpec(
+                                    WidgetKind.HOSTED,
+                                    packageName = data.getStringExtra(com.eumeter.app.data.launcher.Euhome.EXTRA_WIDGET_PACKAGE) ?: "",
+                                    hostedId = id,
+                                    hostedProvider = data.getStringExtra(com.eumeter.app.data.launcher.Euhome.EXTRA_WIDGET_PROVIDER) ?: "",
+                                ),
+                            )
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                when {
+                                    android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R ->
+                                        Toast.makeText(ctx, "App widgets need Android 11 or newer", Toast.LENGTH_SHORT).show()
+                                    !com.eumeter.app.data.launcher.Euhome.installed(ctx) ->
+                                        Toast.makeText(ctx, "This needs euhome — the small separate app that holds the home-screen accesses", Toast.LENGTH_LONG).show()
+                                    else -> runCatching { pickWidget.launch(com.eumeter.app.data.launcher.Euhome.widgetPickIntent()) }
+                                        .onFailure { Toast.makeText(ctx, "euhome needs updating for widgets", Toast.LENGTH_SHORT).show() }
+                                }
+                            }.padding(vertical = 10.dp),
+                        ) {
+                            Icon(widgetKindIcon(WidgetKind.HOSTED), contentDescription = null, tint = cs.primary, modifier = Modifier.size(22.dp))
+                            Spacer(Modifier.width(12.dp))
+                            Column {
+                                Text(WidgetKind.HOSTED.title, style = MaterialTheme.typography.bodyLarge, color = cs.primary)
+                                Text(WidgetKind.HOSTED.blurb, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
                             }
                         }
                         // POWER, behind one row (Jim: more power options; sleek until asked).
@@ -1052,4 +1290,165 @@ fun NewWidgetDialog(
             }
         },
     )
+}
+
+
+/**
+ * "BE HERE NOW": eumeter opened from inside eumeter (Jim, 2026-10-30). Its
+ * orb swells in the middle of the screen with the words under it; the orb
+ * can be dragged anywhere, and a tap on it sends out a glow. A tap anywhere
+ * else (or back) and it fades, and the home is as it was. Hidden fun —
+ * three animated floats and a position, nothing heavier.
+ */
+@Composable
+private fun YoureHere() {
+    val grow = remember { androidx.compose.animation.core.Animatable(0f) }
+    val fade = remember { androidx.compose.animation.core.Animatable(1f) }
+    // Each tap's glow is its own wave — a second tap adds one, never cuts the first.
+    val waves = remember { androidx.compose.runtime.mutableStateListOf<androidx.compose.animation.core.Animatable<Float, androidx.compose.animation.core.AnimationVector1D>>() }
+    var gone by remember { mutableStateOf(false) }
+    var closing by remember { mutableStateOf(false) }
+    var pos by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { grow.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.45f, stiffness = 220f)) }
+    fun close() {
+        if (closing) return
+        closing = true
+        scope.launch { fade.animateTo(0f, androidx.compose.animation.core.tween(300)); gone = true }
+    }
+    if (gone) return
+    val density = LocalDensity.current
+    val orbPx = with(density) { 160.dp.toPx() }
+    androidx.compose.ui.window.Popup(
+        alignment        = Alignment.TopStart,
+        onDismissRequest = { close() },
+        properties       = androidx.compose.ui.window.PopupProperties(focusable = true, clippingEnabled = false),
+    ) {
+        androidx.compose.foundation.layout.BoxWithConstraints(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = fade.value }
+                .pointerInput(Unit) { detectTapGestures { close() } },
+        ) {
+            val w = with(density) { maxWidth.toPx() }
+            val h = with(density) { maxHeight.toPx() }
+            val p = pos ?: androidx.compose.ui.geometry.Offset(w / 2f, h / 2f)
+            // The glow a tap sends out: a ring of light widening and fading.
+            if (waves.isNotEmpty()) androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                waves.forEach { wave ->
+                    val g = wave.value
+                    if (g <= 0f || g >= 1f) return@forEach
+                    val r = orbPx * (0.5f + 2.2f * g)
+                    drawCircle(
+                        brush = androidx.compose.ui.graphics.Brush.radialGradient(
+                            0f to com.eumeter.ui.theme.AmberGlow.copy(alpha = 0f),
+                            0.7f to com.eumeter.ui.theme.AmberGlow.copy(alpha = 0.45f * (1f - g)),
+                            1f to com.eumeter.ui.theme.AmberGlow.copy(alpha = 0f),
+                            center = p, radius = r,
+                        ),
+                        radius = r, center = p,
+                    )
+                }
+            }
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.offset { androidx.compose.ui.unit.IntOffset((p.x - orbPx / 2f).toInt(), (p.y - orbPx / 2f).toInt()) },
+            ) {
+                com.eumeter.ui.panel.NotificationDot(
+                    Modifier
+                        .graphicsLayer { scaleX = grow.value; scaleY = grow.value }
+                        .pointerInput(Unit) {
+                            detectTapGestures {
+                                val wave = androidx.compose.animation.core.Animatable(0f)
+                                waves.add(wave)
+                                scope.launch { wave.animateTo(1f, androidx.compose.animation.core.tween(900)); waves.remove(wave) }
+                            }
+                        }
+                        .pointerInput(Unit) {
+                            detectDragGestures { change, d ->
+                                change.consume()
+                                val cur = pos ?: androidx.compose.ui.geometry.Offset(w / 2f, h / 2f)
+                                pos = androidx.compose.ui.geometry.Offset((cur.x + d.x).coerceIn(0f, w), (cur.y + d.y).coerceIn(0f, h))
+                            }
+                        },
+                    size = 160.dp,
+                )
+                Text(
+                    "be here now",
+                    // Glowing a little, like the orb.
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        shadow = androidx.compose.ui.graphics.Shadow(
+                            color = com.eumeter.ui.theme.ArcHigh.copy(alpha = 0.9f),
+                            blurRadius = with(density) { 14.dp.toPx() },
+                        ),
+                    ),
+                    color = com.eumeter.ui.theme.AmberGlow,
+                    modifier = Modifier.graphicsLayer { alpha = grow.value.coerceIn(0f, 1f) },
+                )
+            }
+        }
+    }
+}
+
+
+/**
+ * Another app's widget, live: a SurfaceView into which euhome embeds the
+ * widget it hosts (SurfaceControlViewHost). Asks for it once laid out,
+ * follows its size, lets it go when it leaves the screen. Touches on it
+ * reach the widget directly.
+ */
+@androidx.annotation.RequiresApi(android.os.Build.VERSION_CODES.R)
+private class HostedWidgetView(
+    context: Context,
+    private val widgetId: Int,
+    private val onProblem: (String?) -> Unit,
+) : android.view.SurfaceView(context) {
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Main)
+    private var surface: android.view.SurfaceControlViewHost.SurfacePackage? = null
+    private var sentW = 0
+    private var sentH = 0
+    private var asking = false
+
+    init { holder.setFormat(android.graphics.PixelFormat.TRANSLUCENT) }
+
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); fetch() }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (surface == null) fetch()
+        else if (w > 0 && h > 0 && (w != sentW || h != sentH)) {
+            sentW = w; sentH = h
+            scope.launch(Dispatchers.IO) { com.eumeter.app.data.launcher.Euhome.resizeWidget(context, widgetId, w, h) }
+        }
+    }
+
+    private fun fetch() {
+        if (asking || surface != null || width <= 0 || height <= 0 || !isAttachedToWindow) return
+        asking = true
+        val w = width; val h = height
+        val token = hostToken
+        val displayId = display?.displayId ?: 0
+        val density = resources.displayMetrics.density
+        scope.launch {
+            val (pkg, err) = withContext(Dispatchers.IO) {
+                com.eumeter.app.data.launcher.Euhome.attachWidget(context, widgetId, w, h, displayId, token, density)
+            }
+            asking = false
+            val p = pkg as? android.view.SurfaceControlViewHost.SurfacePackage
+            if (p == null || !isAttachedToWindow) { onProblem(err ?: "Widget unavailable"); return@launch }
+            surface = p; sentW = w; sentH = h
+            setChildSurfacePackage(p)
+            onProblem(null)
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        val had = surface != null
+        surface?.release(); surface = null
+        if (had) kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+            com.eumeter.app.data.launcher.Euhome.detachWidget(context, widgetId)
+        }
+        scope.coroutineContext[kotlinx.coroutines.Job]?.cancelChildren()
+    }
 }

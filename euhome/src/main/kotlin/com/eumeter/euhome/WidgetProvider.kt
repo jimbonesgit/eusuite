@@ -1,0 +1,145 @@
+package com.eumeter.euhome
+
+import android.appwidget.AppWidgetHost
+import android.appwidget.AppWidgetManager
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.content.Context
+import android.database.Cursor
+import android.hardware.display.DisplayManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.util.SizeF
+import android.view.SurfaceControlViewHost
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/**
+ * OTHER APPS' WIDGETS, HOSTED HERE (Jim, 2026-10-30: "actual home screen
+ * widgets from other apps … at least currently playing music"; permissions
+ * "thru euhome … prefer not in eumeter itself").
+ *
+ * euhome is the widget host: it holds the bindings (and Android's consent
+ * for them), renders each widget off-screen, and hands eumeter a live
+ * surface of it (SurfaceControlViewHost, Android 11+). Touches on that
+ * surface go straight to the widget. eumeter itself holds no widget access.
+ *
+ * Over the HOME_SEAM signature seam, like the other providers:
+ *  - "attach"  (id, width, height px, displayId, hostToken) → the surface
+ *  - "resize"  (id, width, height px)
+ *  - "detach"  (id) — eumeter stopped showing it
+ *  - "delete"  (id) — the panel is gone; the binding is released
+ */
+class WidgetProvider : ContentProvider() {
+    override fun onCreate(): Boolean = true
+
+    override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
+        val ctx = context ?: return null
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return Bundle().apply { putString(KEY_ERROR, "Needs Android 11") }
+        val id = extras?.getInt(KEY_ID, 0) ?: 0
+        if (id == 0) return null
+        // The view work belongs on the main thread; the binder thread waits.
+        return onMain {
+            when (method) {
+                METHOD_ATTACH -> Hosted.attach(
+                    ctx, id,
+                    extras!!.getInt(KEY_WIDTH), extras.getInt(KEY_HEIGHT),
+                    extras.getInt(KEY_DISPLAY), extras.getBinder(KEY_TOKEN),
+                    extras.getFloat(KEY_DENSITY, ctx.resources.displayMetrics.density),
+                )
+                METHOD_RESIZE -> { Hosted.resize(id, extras!!.getInt(KEY_WIDTH), extras.getInt(KEY_HEIGHT)); Bundle() }
+                METHOD_DETACH -> { Hosted.detach(id); Bundle() }
+                METHOD_DELETE -> { Hosted.detach(id); Hosted.host(ctx).deleteAppWidgetId(id); Bundle() }
+                else -> null
+            }
+        }
+    }
+
+    private fun onMain(block: () -> Bundle?): Bundle? {
+        if (Looper.myLooper() == Looper.getMainLooper()) return block()
+        var out: Bundle? = null
+        val done = CountDownLatch(1)
+        Handler(Looper.getMainLooper()).post {
+            out = runCatching(block).getOrElse { e -> Bundle().apply { putString(KEY_ERROR, e.message ?: e.javaClass.simpleName) } }
+            done.countDown()
+        }
+        done.await(5, TimeUnit.SECONDS)
+        return out
+    }
+
+    override fun query(uri: Uri, projection: Array<String>?, selection: String?, selectionArgs: Array<String>?, sortOrder: String?): Cursor? = null
+    override fun getType(uri: Uri): String? = null
+    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+    override fun delete(uri: Uri, selection: String?, selectionArgs: Array<String>?): Int = 0
+    override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<String>?): Int = 0
+
+    companion object {
+        const val AUTHORITY = "com.eumeter.euhome.widgets"
+        const val METHOD_ATTACH = "attach"
+        const val METHOD_RESIZE = "resize"
+        const val METHOD_DETACH = "detach"
+        const val METHOD_DELETE = "delete"
+        const val KEY_ID = "id"
+        const val KEY_WIDTH = "width"
+        const val KEY_HEIGHT = "height"
+        const val KEY_DISPLAY = "display"
+        const val KEY_TOKEN = "token"
+        const val KEY_DENSITY = "density"
+        const val KEY_SURFACE = "surface"
+        const val KEY_ERROR = "error"
+    }
+}
+
+/** The one widget host and the widgets on show. Main thread only. */
+internal object Hosted {
+    private const val HOST_ID = 0x6575   // "eu"
+    private var host: AppWidgetHost? = null
+    private val shown = HashMap<Int, SurfaceControlViewHost>()
+
+    fun host(ctx: Context): AppWidgetHost =
+        host ?: AppWidgetHost(ctx.applicationContext, HOST_ID).also {
+            host = it
+            // Updates reach this process only while it listens.
+            runCatching { it.startListening() }
+        }
+
+    fun attach(ctx: Context, id: Int, w: Int, h: Int, displayId: Int, token: android.os.IBinder?, density: Float): Bundle {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return Bundle()
+        val info = AppWidgetManager.getInstance(ctx).getAppWidgetInfo(id)
+            ?: return Bundle().apply { putString(WidgetProvider.KEY_ERROR, "This widget is no longer here") }
+        detach(id)
+        val app = ctx.applicationContext
+        val display = app.getSystemService(DisplayManager::class.java).getDisplay(displayId)
+            ?: return Bundle().apply { putString(WidgetProvider.KEY_ERROR, "No display") }
+        val view = host(app).createView(app, id, info)
+        sizeOptions(view, id, w, h, density)
+        val scvh = SurfaceControlViewHost(app, display, token)
+        scvh.setView(view, w.coerceAtLeast(1), h.coerceAtLeast(1))
+        shown[id] = scvh
+        return Bundle().apply { putParcelable(WidgetProvider.KEY_SURFACE, scvh.surfacePackage) }
+    }
+
+    fun resize(id: Int, w: Int, h: Int) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        val scvh = shown[id] ?: return
+        scvh.relayout(w.coerceAtLeast(1), h.coerceAtLeast(1))
+        (scvh.view as? android.appwidget.AppWidgetHostView)?.let { v ->
+            sizeOptions(v, id, w, h, v.resources.displayMetrics.density)
+        }
+    }
+
+    fun detach(id: Int) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        shown.remove(id)?.release()
+    }
+
+    /** The size the widget lays itself out for, in dp, as a launcher reports it. */
+    private fun sizeOptions(view: android.appwidget.AppWidgetHostView, id: Int, w: Int, h: Int, density: Float) {
+        val wd = (w / density).toInt(); val hd = (h / density).toInt()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) view.updateAppWidgetSize(Bundle(), listOf(SizeF(wd.toFloat(), hd.toFloat())))
+        else @Suppress("DEPRECATION") view.updateAppWidgetSize(null, wd, hd, wd, hd)
+    }
+}

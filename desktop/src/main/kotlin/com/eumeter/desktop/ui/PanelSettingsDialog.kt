@@ -106,6 +106,7 @@ internal fun PanelSettingsDialog(
         )
     }
     var frontNumericMode by remember { mutableStateOf(cfg.optString("frontNumericMode", "none")) }
+    var frontStyle       by remember { mutableStateOf(cfg.optString(com.eumeter.ui.panel.FRONT_STYLE_KEY, com.eumeter.ui.panel.FRONT_STYLE_LIST)) }
     var partialIllumination by remember { mutableStateOf(cfg.optBoolean("partialIllumination", true)) }
     // TEXT STYLING — the power-user knobs, folded away. Off by default and
     // absent from the stored config until something is actually changed, so
@@ -137,7 +138,7 @@ internal fun PanelSettingsDialog(
         val ours = listOf(
             "colorHex", "satisfactionMode", "panelName", "satisfactionRule",
             "showFrontPage", "frontNumericMode", "partialIllumination",
-            "textStyle", "icon",
+            "textStyle", "icon", com.eumeter.ui.panel.FRONT_STYLE_KEY,
         )
         ours.forEach { out.remove(it) }
         if (!textStyle.isDefault) out.put("textStyle", textStyle.toJson())
@@ -149,6 +150,7 @@ internal fun PanelSettingsDialog(
             if (satisfactionMode == "custom") out.put("satisfactionRule", satisfactionRule.toJson())
             out.put("showFrontPage", showFrontPage)
             if (frontNumericMode != "none") out.put("frontNumericMode", frontNumericMode)
+            if (frontStyle == com.eumeter.ui.panel.FRONT_STYLE_ICONS) out.put(com.eumeter.ui.panel.FRONT_STYLE_KEY, frontStyle)
             if (!partialIllumination) out.put("partialIllumination", false)
         }
         onDisplayConfigChange(out.toString())
@@ -181,6 +183,16 @@ internal fun PanelSettingsDialog(
                             checked         = showFrontPage,
                             onCheckedChange = { showFrontPage = it; pushDisplayConfig() },
                         )
+                        if (showFrontPage) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(com.eumeter.ui.panel.FRONT_STYLE_LIST to "List", com.eumeter.ui.panel.FRONT_STYLE_ICONS to "Icons")
+                                .forEach { (key, label) ->
+                                    FilterChip(
+                                        selected = frontStyle == key,
+                                        onClick  = { frontStyle = key; pushDisplayConfig() },
+                                        label    = { Text(label) },
+                                    )
+                                }
+                        }
                         if (showFrontPage && hasNumericOrInteger) {
                             Spacer(Modifier.height(8.dp))
                             Text(

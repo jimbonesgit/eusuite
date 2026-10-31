@@ -6,6 +6,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException
@@ -42,7 +44,16 @@ fun Modifier.panelGestures(
     // composition. The machine must dispatch into whatever the panel wired
     // LAST, never what it wired first.
     val onEvent by rememberUpdatedState(handler)
-    return this.pointerInput(key, dialect) {
+    // WHERE THE PANEL IS ON SCREEN, kept current without recomposing. A
+    // finger resting on a panel that a list scrolls (or a pager swipes)
+    // moves WITH it, so its drift in the panel's own coordinates stays near
+    // zero — and a slow scroll, stopped while still held, used to become a
+    // hold and open edit mode (Jim, 2026-10-31: "once a scroll has
+    // started … it will never be a hold in the same press").
+    val rootPos = androidx.compose.runtime.remember { floatArrayOf(0f, 0f) }
+    return this.onGloballyPositioned { c ->
+        val p = c.positionInRoot(); rootPos[0] = p.x; rootPos[1] = p.y
+    }.pointerInput(key, dialect) {
     val density: Density = this
     val tapMaxDriftPx   = with(density) { dialect.tapMaxDriftDp.toPx() }
     val dragActivatePx  = with(density) { dialect.dragActivateDp.toPx() }
@@ -79,6 +90,9 @@ fun Modifier.panelGestures(
         // waiting for the tap/double-tap disambiguation window to settle.
         onEvent(PanelGestureEvent.Down)
         val downPos     = down.position
+        val rootAtDown  = Offset(rootPos[0], rootPos[1])
+        // Carried by a scroll/swipe past a tap's wobble: no longer a hold.
+        fun carried() = (Offset(rootPos[0], rootPos[1]) - rootAtDown).getDistance() > tapMaxDriftPx
         val downTimeMs  = System.currentTimeMillis()
         var maxDriftPx  = 0f
         var state       = MachineState.PRESSING
@@ -114,6 +128,18 @@ fun Modifier.panelGestures(
             }
 
             val nowMs = System.currentTimeMillis() - downTimeMs
+
+            // The panel moved under the finger: a scroll had it. Never a
+            // hold, an overlay or edit mode in this press.
+            if ((state == MachineState.PRESSING || state == MachineState.OVERLAY_OPEN) && carried()) {
+                onEvent(if (state == MachineState.OVERLAY_OPEN) PanelGestureEvent.OverlayCancel else PanelGestureEvent.Cancel)
+                // Sit out the rest of the press, interpreting nothing.
+                while (true) {
+                    val ev = awaitPointerEvent()
+                    if (ev.changes.none { it.pressed }) break
+                }
+                return@awaitEachGesture
+            }
 
             if (event == null) {
                 // Timeout-driven transition.

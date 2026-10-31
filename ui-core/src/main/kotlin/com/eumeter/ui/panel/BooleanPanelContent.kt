@@ -225,17 +225,20 @@ fun BooleanPanelContent(
             // Labels — name only; the divider line alone
             // distinguishes the two tap halves (left = false, right = true).
             Box(modifier = Modifier.fillMaxSize()) {
+                // One line in a one-row tile: two were cut through at the bottom.
+                androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
                 PanelName(
                     text     = metric.label(),
                     style    = MaterialTheme.typography.bodySmall,
                     displayConfig = displayConfig,
                     color    = contentColor.copy(alpha = 0.9f),
-                    maxLines = 2,
+                    maxLines = if (maxHeight < 64.dp) 1 else 2,
                     alone    = true,
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(start = 10.dp, end = 10.dp, top = 10.dp),
                 )
+                }
             }
         } else {
             // Toggle mode — whole panel tap
@@ -259,17 +262,20 @@ fun BooleanPanelContent(
                 }
                 // No big centre glyph — the panel-wide fill colour (see backgroundColor
                 // animation above) is the only true/false indication.
+                // One line in a one-row tile: two were cut through at the bottom.
+                androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
                 PanelName(
                     text     = metric.label(),
                     style    = MaterialTheme.typography.bodySmall,
                     displayConfig = displayConfig,
                     color    = contentColor.copy(alpha = 0.9f),
-                    maxLines = 2,
+                    maxLines = if (maxHeight < 64.dp) 1 else 2,
                     alone    = true,
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(start = 10.dp, end = 10.dp, top = 10.dp),
                 )
+                }
             }
         }
     }

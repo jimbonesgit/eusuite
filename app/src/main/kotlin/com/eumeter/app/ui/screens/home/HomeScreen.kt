@@ -18,8 +18,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import com.eumeter.ui.util.widgetColor
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.automirrored.outlined.ViewList
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.SortByAlpha
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Settings
@@ -102,6 +107,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
@@ -126,6 +132,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
@@ -158,6 +165,7 @@ import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
@@ -172,7 +180,6 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.ArrowForwardIos
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -215,7 +222,12 @@ fun HomeScreen(
     val activeRoomId           by viewModel.activeRoomId.collectAsStateWithLifecycle()
     val activeDrawerUid        by viewModel.activeDrawerUid.collectAsStateWithLifecycle()
     val drawers                by viewModel.drawers.collectAsStateWithLifecycle()
-    val drawerInfo             = remember(drawers, allMetrics) { HomeViewModel.drawerDoorInfos(drawers, allMetrics) }
+    // Off main: it reads every metric's config, on every metric change — a
+    // cold home's first frames sampled it (freeze.log, 2026-10-30). The last
+    // answer stays up while the next is worked out.
+    val drawerInfo             by androidx.compose.runtime.produceState(initialValue = emptyMap<String, com.eumeter.ui.model.DrawerDoorInfo>(), drawers, allMetrics) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { HomeViewModel.drawerDoorInfos(drawers, allMetrics) }
+    }
     val rooms                  by viewModel.rooms.collectAsStateWithLifecycle()
     val activeSessions         by viewModel.activeSessions.collectAsStateWithLifecycle()
     val roomParamsRequest      by viewModel.roomParamsRequest.collectAsStateWithLifecycle()
@@ -239,13 +251,59 @@ fun HomeScreen(
     val scrollState = rememberScrollState()
     var compoundManageId by remember { mutableStateOf<Long?>(null) }
     var folderNavStack   by remember { mutableStateOf<List<Long>>(emptyList()) }
+    // Opened from edit mode: the drawer opens in ITS edit mode too (Jim,
+    // 2026-10-31: "a way to enter the drawer and still be in drawers edit mode").
+    var folderStartEditing by remember { mutableStateOf(false) }
     // EDIT-MODE PICKING (Jim, 2026-10-29): the panels picked for the bar
     // at the bottom — their settings, removal, size, page, or a new drawer.
     var editPicked       by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    // ── MOTION (Settings › Motion; Motion.kt) ──
+    val expressiveMotion = com.eumeter.app.ui.motion.LocalExpressiveMotion.current
+    var doorAnim by remember { mutableStateOf<DoorAnim?>(null) }
+    /** Where the next surface grows from (the opening a door left); read by
+     *  the surface switch's transition, cleared once it has run. */
+    var surfaceBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    /** The way back: the door last gone through, from where to where — so
+     *  returning to exactly where it came from plays it backwards. */
+    var doorTrip by remember { mutableStateOf<DoorTrip?>(null) }
+    var lastSurface by remember { mutableStateOf<Pair<Long?, String?>?>(null) }
+    /** The next surface change happens under the door's full cover: no
+     *  crossfade, nothing half-old half-new on screen. */
+    var swapUnderCover by remember { mutableStateOf(false) }
+    /** Through a room's door, or a cabinet's — ONE THING AT A TIME (Jim,
+     *  2026-10-30: entering at once had "even more things competing and
+     *  conflicting on screen"): the door opens, the dark behind it fills the
+     *  screen, the place is entered under that cover and given a moment to
+     *  load, then the cover lifts. Classic, or no fresh press: the crossfade. */
+    fun throughDoor(cabinet: Boolean, arrive: () -> Unit) {
+        val a = if (expressiveMotion && doorAnim == null) com.eumeter.app.ui.motion.MotionAnchor.take() else null
+        if (a == null) { arrive(); return }
+        val (r, c) = a
+        doorTrip = DoorTrip(cabinet, r, c, activeRoomId to activeDrawerUid)
+        doorAnim = DoorAnim(cabinet, r, c, reverse = false, onCovered = { swapUnderCover = true; arrive() })
+    }
+    // Where the surface went, to know a return trip when it comes.
+    LaunchedEffect(activeRoomId, activeDrawerUid) {
+        val now = activeRoomId to activeDrawerUid
+        val trip = doorTrip
+        if (trip != null) when {
+            trip.to == null && now != trip.from -> trip.to = now
+            trip.to != null && lastSurface == trip.to && now == trip.from -> {
+                if (expressiveMotion) doorAnim = DoorAnim(trip.cabinet, trip.rect, trip.color, reverse = true, onCovered = {})
+                doorTrip = null
+            }
+            trip.to != null && now != trip.to -> doorTrip = null
+        }
+        lastSurface = now
+    }
     LaunchedEffect(editModeActive) { if (!editModeActive) editPicked = emptySet() }
     // A tap on the home corners while a drawer is open closes it (OpenDrawerGate).
+    // An open drawer closes ITS way (shrinking into its panel, Motion.kt) —
+    // asked through folderCloseRequest, not cut off.
+    var folderCloseRequest by remember { mutableIntStateOf(0) }
     com.eumeter.app.ui.OpenDrawerGate.Register(compoundManageId != null || folderNavStack.isNotEmpty()) {
-        compoundManageId = null; folderNavStack = emptyList()
+        compoundManageId = null
+        if (folderNavStack.isNotEmpty()) folderCloseRequest++
     }
     // settingsPanelId drives the gear-icon PanelEditSheet. Lifted up here so the
     // sheet renders at the screen root (otherwise it nests inside HomePanelGrid
@@ -254,6 +312,9 @@ fun HomeScreen(
     // this screen; on the way back the sheet must be there again to keep
     // editing (Jim, 2026-09-23: "currently it's gone after you hit save").
     var settingsPanelId  by rememberSaveable { mutableStateOf<Long?>(null) }
+    // ORGANISE (OrganiseSheet): open, and the drawer it is focused on (null = the whole layer).
+    var organiseOpen     by remember { mutableStateOf(false) }
+    var organiseFocus    by remember { mutableStateOf<Long?>(null) }
     // Add chooser: dead-space taps and the + button offer "new metric" vs
     // "new panel from an existing metric" (the duplicates path) — once at
     // least one metric exists. In a room the panel path also chooses in-room
@@ -277,7 +338,8 @@ fun HomeScreen(
     val androidWidgetHost = com.eumeter.ui.widget.LocalWidgetHost.current as? com.eumeter.app.ui.widgets.AndroidWidgetHost
     androidx.compose.runtime.DisposableEffect(androidWidgetHost) {
         androidWidgetHost?.putOnHome = { items -> viewModel.createWidgets(items) }
-        onDispose { androidWidgetHost?.putOnHome = null }
+        androidWidgetHost?.organise = { organiseFocus = null; organiseOpen = true }
+        onDispose { androidWidgetHost?.putOnHome = null; androidWidgetHost?.organise = null }
     }
     /** "New drawer": the name prompt for an empty compound panel (DrawerPanel). */
     var newCompoundDialog by remember { mutableStateOf(false) }
@@ -467,7 +529,7 @@ fun HomeScreen(
     val backdropSettingsVm: com.eumeter.app.ui.screens.settings.SettingsViewModel = hiltViewModel()
     val homeBackgroundPath by backdropSettingsVm.homeBackgroundPath.collectAsStateWithLifecycle()
     // SWIPE DOWN AT THE TOP OPENS NOTIFICATIONS (Settings switch; through
-    // eulock). Decided BEFORE the page gets the drag: at the top, a
+    // euhome). Decided BEFORE the page gets the drag: at the top, a
     // downward drag is the shade's — it is consumed, the page stays put,
     // and past a thumb's travel the shade is asked for once per gesture.
     // Anywhere else, or dragging up, is scrolling and nothing here
@@ -496,7 +558,7 @@ fun HomeScreen(
                 if (source != androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput) return androidx.compose.ui.geometry.Offset.Zero
                 if (available.y > 0f && consumed.y == 0f && scrollState.value == 0) {
                     pulled += available.y
-                    if (!fired && pulled > shadePullPx) { fired = true; com.eumeter.app.data.launcher.Eulock.notifications(shadeCtx) }
+                    if (!fired && pulled > shadePullPx) { fired = true; com.eumeter.app.data.launcher.Euhome.notifications(shadeCtx) }
                     return androidx.compose.ui.geometry.Offset(0f, available.y)
                 }
                 pulled = 0f; fired = false
@@ -676,6 +738,7 @@ fun HomeScreen(
             onToggleHomeList = { viewModel.setHomeListView(!homeListView) },
             editMode      = editModeActive,
             onDone        = { viewModel.exitEditMode() },
+            onOrganise    = { organiseFocus = null; organiseOpen = true },
             onNavigate    = { dest ->
                 when (dest) {
                     "manage"   -> onNavigateToManage()
@@ -788,33 +851,98 @@ fun HomeScreen(
                 onDismiss = { moveItem = null },
             )
         }
-        // THE ASK before a removal that would ARCHIVE something (HomeViewModel.ArchiveAsk).
-        val archiveAsk by viewModel.archiveAsk.collectAsStateWithLifecycle()
-        archiveAsk?.let { ask ->
-            val what = ask.names.joinToString("\u201D, \u201C", prefix = "\u201C", postfix = "\u201D")
-            val thing = when {
-                ask.names.size > 1 -> "these"
-                ask.notes -> "this note"
-                else -> "this metric"
-            }
+        // THE ASK before removing a DRAWER with things in it (HomeViewModel.DrawerRemoveAsk).
+        val drawerRemoveAsk by viewModel.drawerRemoveAsk.collectAsStateWithLifecycle()
+        drawerRemoveAsk?.let { ask ->
             AlertDialog(
-                onDismissRequest = { viewModel.dismissArchiveAsk() },
-                title = { Text("Archive $thing?") },
+                onDismissRequest = { viewModel.dismissDrawerRemoveAsk() },
+                title = { Text("Remove \u201C${ask.name}\u201D?") },
                 text = {
                     Text(
-                        "$what ${if (ask.names.size > 1) "live" else "lives"} nowhere else: this panel is the only place. " +
-                            "Removing it moves ${if (ask.names.size > 1) "them" else "it"} to the archive \u2014 " +
-                            "every word and every entry is kept, and it comes back from Manage \u203A Archived, " +
-                            "to where it was.",
+                        "It holds ${ask.count} thing${if (ask.count == 1) "" else "s"}. Keep them and they go where the drawer was; " +
+                            "remove them too and you decide, one by one, about anything that is on no other panel.",
                     )
                 },
                 confirmButton = {
-                    TextButton(onClick = { viewModel.confirmArchiveAsk(ask) }) {
-                        Text("Archive", color = MaterialTheme.colorScheme.error)
+                    TextButton(onClick = { viewModel.answerDrawerRemoveAsk(ask, keep = true) }) { Text("Keep contents") }
+                },
+                dismissButton = {
+                    Row {
+                        TextButton(onClick = { viewModel.dismissDrawerRemoveAsk() }) { Text("Cancel") }
+                        TextButton(onClick = { viewModel.answerDrawerRemoveAsk(ask, keep = false) }) {
+                            Text("Remove all", color = MaterialTheme.colorScheme.error)
+                        }
                     }
                 },
-                dismissButton = { TextButton(onClick = { viewModel.dismissArchiveAsk() }) { Text("Cancel") } },
             )
+        }
+        // THE ASK before a removal leaves anything on no panel (HomeViewModel.RemovalReview):
+        // each thing decided on its own — a note to Unsorted or the archive,
+        // a tracker kept or archived. Nothing changes until answered.
+        val removalReview by viewModel.removalReview.collectAsStateWithLifecycle()
+        removalReview?.let { review ->
+            fun keepLabel(i: HomeViewModel.RemovalItem) = when {
+                i.isNote && i.inUnsorted -> "Keep in Unsorted"
+                i.isNote -> "Move to Unsorted"
+                else -> "Keep"
+            }
+            if (review.items.size == 1) {
+                val i = review.items[0]
+                AlertDialog(
+                    onDismissRequest = { viewModel.dismissRemovalReview() },
+                    title = { Text("\u201C${i.name}\u201D is on no other panel") },
+                    text = {
+                        Text(
+                            if (i.isNote) "Move it to Unsorted, or archive it \u2014 every word is kept, and Manage \u203A Archived brings it back."
+                            else "Keep it (${review.keepMeans}), or archive it \u2014 every entry is kept, and Manage \u203A Archived brings it back.",
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { viewModel.answerRemovalReview(review, mapOf(i.metricId to false)) }) { Text(keepLabel(i)) }
+                    },
+                    dismissButton = {
+                        Row {
+                            TextButton(onClick = { viewModel.dismissRemovalReview() }) { Text("Cancel") }
+                            TextButton(onClick = { viewModel.answerRemovalReview(review, mapOf(i.metricId to true)) }) {
+                                Text("Archive", color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    },
+                )
+            } else {
+                var archive by remember(review) { mutableStateOf(review.items.associate { it.metricId to false }) }
+                AlertDialog(
+                    onDismissRequest = { viewModel.dismissRemovalReview() },
+                    title = { Text("${review.items.size} things are on no other panel") },
+                    text = {
+                        Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                            Text(
+                                "Decide each one. Archived things keep all their data and come back from Manage \u203A Archived. " +
+                                    "A kept tracker: ${review.keepMeans}.",
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(bottom = 8.dp),
+                            )
+                            review.items.forEach { i ->
+                                Text(i.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 6.dp)) {
+                                    FilterChip(
+                                        selected = archive[i.metricId] != true,
+                                        onClick = { archive = archive + (i.metricId to false) },
+                                        label = { Text(keepLabel(i), maxLines = 1) },
+                                    )
+                                    FilterChip(
+                                        selected = archive[i.metricId] == true,
+                                        onClick = { archive = archive + (i.metricId to true) },
+                                        label = { Text("Archive", maxLines = 1) },
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = { TextButton(onClick = { viewModel.answerRemovalReview(review, archive) }) { Text("Done") } },
+                    dismissButton = { TextButton(onClick = { viewModel.dismissRemovalReview() }) { Text("Cancel") } },
+                )
+            }
         }
         deleteItem?.let { item ->
             val isFile = item.kind == DrawerListItem.Kind.FILE
@@ -884,13 +1012,41 @@ fun HomeScreen(
         // shared scroll/pager state was exactly the artifact factory.
         AnimatedContent(
             targetState = activeRoomId to activeDrawerUid,
+            modifier = Modifier.onGloballyPositioned { surfaceBounds = it.boundsInRoot() },
             // As simple as possible (Jim): a plain quick crossfade — no
             // scale, no sequenced delay (the 80ms gap flashed the background
             // and the grow-pop read as a glitch). The exit surface staying
             // DEAF to shared page/scroll state (below) is what makes even an
             // overlapped crossfade artifact-free.
+            // EXPRESSIVE (Settings › Motion): through a door, the new surface
+            // grows out of the opening the door left (DoorOverlay) while the
+            // old one gives way — the crossfade stays for everything else.
             transitionSpec = {
-                fadeIn(tween(150)).togetherWith(fadeOut(tween(150)))
+                val c = surfaceBounds
+                val trip = doorTrip
+                fun originOf(r: androidx.compose.ui.geometry.Rect) = androidx.compose.ui.graphics.TransformOrigin(
+                    ((r.center.x - c!!.left) / c.width).coerceIn(0f, 1f),
+                    ((r.center.y - c.top) / c.height).coerceIn(0f, 1f),
+                )
+                val ease = androidx.compose.animation.core.FastOutSlowInEasing
+                when {
+                    // IN THROUGH A DOOR: swapped under the door's full cover.
+                    swapUnderCover ->
+                        androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
+                    c == null || c.width <= 0f || c.height <= 0f ->
+                        fadeIn(tween(150)).togetherWith(fadeOut(tween(150)))
+                    // BACK THROUGH THE SAME DOOR: the place shrinks into the
+                    // opening it came out of, ABOVE the home it returns to;
+                    // the door then closes over it (DoorOverlay, reverse).
+                    expressiveMotion && trip?.to != null && initialState == trip.to && targetState == trip.from -> {
+                        val r = doorOpening(trip.cabinet, trip.rect)
+                        (fadeIn(tween(1)) togetherWith (
+                            androidx.compose.animation.scaleOut(tween(SHRINK_MS, easing = ease), targetScale = (r.width / c.width).coerceIn(0.05f, 1f), transformOrigin = originOf(r)) +
+                                fadeOut(tween(90, delayMillis = SHRINK_MS - 90))
+                        )).apply { targetContentZIndex = -1f }
+                    }
+                    else -> fadeIn(tween(150)).togetherWith(fadeOut(tween(150)))
+                }
             },
             label = "home-surface",
         ) { (surfaceRoomId, surfaceDrawerUid) ->
@@ -1072,6 +1228,9 @@ fun HomeScreen(
                             minSurfaceHeight        = pagerMinHeight,
                             editPicked              = editPicked,
                             onTogglePick            = { id -> editPicked = if (id in editPicked) editPicked - id else editPicked + id },
+                            // (Jim, 2026-10-30: "tapping away in dead space when edit menu of
+                            // small panel up should return to unselected edit mode, not leave").
+                            onEditDeadSpace         = { if (editPicked.isNotEmpty()) editPicked = emptySet() else viewModel.exitEditMode() },
                             onPutPickedInto         = { target -> viewModel.mergePanelsInto(editPicked.toList(), target); editPicked = emptySet() },
                             allMetrics              = allMetrics,
                             timerStates             = timerStates,
@@ -1081,11 +1240,13 @@ fun HomeScreen(
                             viewModel               = viewModel,
                             onCreatePanel           = requestAddPanel,
                             onCompoundTap           = { panelId -> compoundManageId = panelId },
-                            onFolderOpen            = { panelId -> folderNavStack = listOf(panelId) },
+                            onFolderOpen            = { panelId -> folderStartEditing = editModeActive; folderNavStack = listOf(panelId) },
                             onEditMetric            = onEditMetric,
                             onViewMetricLog         = onViewMetricLog,
                             onTimerStart            = { metricId, targetMs -> viewModel.startTimer(metricId, targetMs) },
-                            onOpenSettings          = { panelId -> settingsPanelId = panelId },
+                            // Settings take the screen: the pick menu and any open drawer
+                            // close first, never left floating over the sheet (2026-10-31).
+                            onOpenSettings          = { panelId -> editPicked = emptySet(); settingsPanelId = panelId },
                             scrollInProgress        = { scrollState.isScrollInProgress || pagerState.isScrollInProgress },
                             onAddMetricToPanel      = { panelId -> onCreateMetricInPanel(panelId) },
                             // Standing-note edits and survey sittings are data
@@ -1093,9 +1254,9 @@ fun HomeScreen(
                             onOpenNote              = { id -> if (viewModel.sessionGateOk()) { viewModel.markCabinetOpened("note:$id"); onOpenNote(id) } },
                             onOpenReminders         = { id -> if (viewModel.sessionGateOk()) onOpenReminders(id) },
                             onTakeSurvey            = { id -> if (viewModel.sessionGateOk()) onTakeSurvey(id) },
-                            onOpenRoom              = { roomId -> viewModel.enterRoomView(roomId) },
+                            onOpenRoom              = { roomId -> throughDoor(cabinet = false) { viewModel.enterRoomView(roomId) } },
                             onViewRoomData          = onOpenRoomData,
-                            onOpenDrawer            = { uid -> viewModel.enterDrawerView(uid) },
+                            onOpenDrawer            = { uid -> throughDoor(cabinet = true) { viewModel.enterDrawerView(uid) } },
                             drawerDoorInfo          = { uid -> drawerInfo[uid] },
                             roomDoorInfo            = { roomId ->
                                 rooms[roomId]?.let { room ->
@@ -1126,18 +1287,69 @@ fun HomeScreen(
         } // end inner padded Column
     } // end Column
 
+    // ── A DOOR OPENING (room: swings open; cabinet: pulls open) ──
+    doorAnim?.let { anim ->
+        androidx.compose.runtime.key(anim) {
+            DoorOverlay(anim = anim, onDone = { swapUnderCover = false; if (doorAnim === anim) doorAnim = null })
+        }
+    }
+
     // ── EDIT-MODE PICK BAR: what the picked panels can have done to them ──
     val pickedPanels = (uiState as? HomeUiState.Success)?.panels?.filter { it.panel.id in editPicked } ?: emptyList()
+    val layoutUndo by viewModel.layoutUndo.collectAsStateWithLifecycle()
     if (editModeActive && pickedPanels.isNotEmpty()) EditPickBar(
         picked      = pickedPanels,
         onCancel    = { editPicked = emptySet() },
-        onSettings  = { settingsPanelId = it },
+        onSettings  = { editPicked = emptySet(); settingsPanelId = it },
         onRemove    = { viewModel.removePanel(it); editPicked = emptySet() },
-        onSize      = { id, cs, rs -> viewModel.resizePanelTo(id, cs, rs) },
-        onPage      = { dir -> viewModel.movePanelsToAdjacentPage(editPicked.toList(), dir); editPicked = emptySet() },
+        onSize      = { cs, rs -> viewModel.resizePanelsTo(editPicked.toList(), cs, rs) },
         onNewDrawer = { viewModel.newDrawerWith(editPicked.toList()); editPicked = emptySet() },
+        undoLabel   = layoutUndo?.label,
+        onUndo      = viewModel::undoLayout,
         modifier    = Modifier.align(Alignment.BottomCenter),
     )
+    // Picks put down with a layout change still fresh: its undo stays at hand.
+    else if (editModeActive) layoutUndo?.let { undo ->
+        Box(
+            Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+                .padding(bottom = 96.dp).zIndex(50f),
+        ) { UndoChip(undo.label, onClick = viewModel::undoLayout, onDismiss = viewModel::dismissLayoutUndo) }
+    }
+
+    // ── ORGANISE: the layer seen whole ──
+    if (organiseOpen) {
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        val layerPanels = (uiState as? HomeUiState.Success)?.panels ?: emptyList()
+        val apps by androidx.compose.runtime.produceState(initialValue = emptyList<com.eumeter.app.ui.widgets.LaunchableApp>()) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.eumeter.app.ui.widgets.launchableApps(ctx) }
+        }
+        val elsewhere by androidx.compose.runtime.produceState(initialValue = emptyMap<String, OrgAway>(), layerPanels) {
+            value = viewModel.organiseElsewhere()
+        }
+        val surfaceName = when {
+            activeDrawerUid != null -> drawerInfo[activeDrawerUid]?.name ?: "this cabinet"
+            activeRoomId != null -> rooms[activeRoomId]?.name ?: "this room"
+            else -> "Home"
+        }
+        val orgItems = remember(layerPanels, apps, elsewhere, rooms, drawerInfo) {
+            buildOrgItems(layerPanels, apps, elsewhere) { door ->
+                val o = runCatching { org.json.JSONObject(door.panel.displayConfig) }.getOrNull()
+                o?.optLong("roomDoorFor", -1L)?.takeIf { it > 0 }?.let { rooms[it]?.name }
+                    ?: o?.optString("drawerDoorFor", "")?.takeIf { it.isNotBlank() }?.let { drawerInfo[it]?.name }
+                    ?: "Door"
+            }
+        }
+        OrganiseSheet(
+            items         = orgItems,
+            drawers       = remember(layerPanels) { orgDrawers(layerPanels) },
+            surfaceName   = surfaceName,
+            focusDrawerId = organiseFocus,
+            onPut         = { list, target, move -> viewModel.organisePut(list, target, move) },
+            onRemove      = { list -> viewModel.organiseRemove(list) },
+            onApply       = { d, ins, outs -> viewModel.organiseApply(d, ins, outs) },
+            onDismiss     = { organiseOpen = false },
+        )
+    }
 
     // ── Gentle nudge: tried to record in a room with no session running ──
     val sessionNudgeRoomId by viewModel.sessionNudgeRoomId.collectAsStateWithLifecycle()
@@ -1475,6 +1687,19 @@ fun HomeScreen(
         if (target != null) {
             CompoundFolderAccessOverlay(
                 panelWithMetrics        = target,
+                startEditing            = folderStartEditing,
+                onRename                = { name -> viewModel.renamePanel(target.panel.id, name) },
+                closeRequest            = folderCloseRequest,
+                onReorder               = { m, c -> viewModel.updateFolderOrder(target.panel.id, m, c) },
+                onTakeOutMetric         = { metricId -> viewModel.takeOutOfDrawer(target.panel.id, metricId = metricId) },
+                onTakeOutChild          = { childId -> viewModel.takeOutOfDrawer(target.panel.id, childId = childId) },
+                onRemoveMetric          = { metricId -> viewModel.removeFromDrawer(target.panel.id, metricId) },
+                onRemoveChild           = { childId -> viewModel.removePanel(childId) },
+                onDisplayConfig         = { cfg -> viewModel.updatePanelDisplayConfig(target.panel.id, cfg) },
+                onAddThings             = { organiseFocus = target.panel.id; organiseOpen = true },
+                onChildDisplayConfig    = { childId, cfg -> viewModel.updatePanelDisplayConfig(childId, cfg) },
+                onMetricSettings        = { metricId -> folderNavStack = emptyList(); onEditMetric(metricId) },
+                onChildSettings         = { childId -> folderNavStack = emptyList(); settingsPanelId = childId },
                 timerStates             = timerStates,
                 alarmRings              = alarmRings,
                 onAlarmRespond          = { metricId -> viewModel.respondToAlarm(metricId) },
@@ -1837,6 +2062,7 @@ private fun HomeHeader(
      *  the floating Done "goes onto the grid a bit covering panels"). */
     editMode: Boolean = false,
     onDone: () -> Unit = {},
+    onOrganise: () -> Unit = {},
     /** A background picture is under the header: the buttons sit on a
      *  quiet well so they read against any picture (Jim, 2026-10-29:
      *  "top buttons aren't so visible against some background colours"). */
@@ -1921,6 +2147,10 @@ private fun HomeHeader(
         // touch targets (five of them must leave "Good afternoon" and the
         // date their single lines), and the group is nudged the 8dp so the
         // gear's glyph lands on the content edge. Same order as the desktop.
+        // ORGANISE beside Done: the whole layer at once (OrganiseSheet).
+        if (editMode) IconButton(onClick = onOrganise, modifier = Modifier.size(38.dp)) {
+            Icon(Icons.Outlined.Category, contentDescription = "Organise")
+        }
         if (editMode) androidx.compose.material3.FilledTonalButton(
             onClick = onDone,
             colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(
@@ -2339,11 +2569,43 @@ private fun HomePanelGrid(
     /** EDIT-MODE PICKING (Jim, 2026-10-29): panels picked for the bar. */
     editPicked              : Set<Long> = emptySet(),
     onTogglePick            : (Long) -> Unit = {},
+    /** A tap on nothing in edit mode: puts down what is picked first, and
+     *  only leaves edit mode when nothing was. */
+    onEditDeadSpace         : () -> Unit = {},
     onPutPickedInto         : (drawerPanelId: Long) -> Unit = {},
 ) {
+    // THE PANEL'S OWN FACE IN EDIT MODE (Jim, 2026-10-30: "taking
+    // standing view as it looks already and highlighting boundary for
+    // edit mode"): the same card the home shows, inert — the edit
+    // grid's gesture surface lies over it and takes every touch.
+    val editMetrics = remember(allMetrics) { allMetrics.toPanelMetrics() }
+    val editTimers  = remember(timerStates) { timerStates.mapValues { it.value.toShared() } }
+    val editRings   = remember(alarmRings) { alarmRings.mapValues { it.value.toShared() } }
+    val editFace: @Composable (PanelWithMetrics) -> Unit = { pwm ->
+        PanelCard(
+            panelWithMetrics      = remember(pwm) { pwm.toPanelWithContent() },
+            allMetrics            = editMetrics,
+            timerStates           = editTimers,
+            alarmRings            = editRings,
+            onTapBoolean          = { _, _ -> },
+            onTapIncrement        = { _, _, _ -> },
+            onTapIncrementInt     = { _, _, _ -> },
+            onLogString           = { _, _ -> },
+            onLogChoice           = { _, _ -> },
+            onSliderRelease       = { _, _ -> },
+            onSliderReleaseInt    = { _, _ -> },
+            onSliderActivate      = { _, _, _, _, _, _ -> },
+            onSizeChange          = { _, _ -> },
+            onMetricsChange       = {},
+            onDisplayConfigChange = {},
+            onDelete              = {},
+            roomDoorInfo          = roomDoorInfo,
+            drawerDoorInfo        = drawerDoorInfo,
+        )
+    }
     val density       = androidx.compose.ui.platform.LocalDensity.current
     // Launcher mode: double-tap on dead space (gaps and the space under the
-    // grid alike) locks the phone through eulock. Re-read on each resume,
+    // grid alike) locks the phone through euhome. Re-read on each resume,
     // so flipping the Settings switch takes effect without a restart.
     val lockCtx = androidx.compose.ui.platform.LocalContext.current
     val launcherMode = rememberLauncherMode()
@@ -2461,6 +2723,7 @@ private fun HomePanelGrid(
             val sharedMetrics = remember(allMetrics) { allMetrics.toPanelMetrics() }
             val sharedTimers = remember(timerStates) { timerStates.mapValues { it.value.toShared() } }
             val sharedRings = remember(alarmRings) { alarmRings.mapValues { it.value.toShared() } }
+            val tileRects = remember { HashMap<Long, androidx.compose.ui.geometry.Rect>() }
             val items = panels.map { pwm ->
                 PanelGridItem(
                     panel   = pwm.panel.toPanelBox(),
@@ -2480,6 +2743,8 @@ private fun HomePanelGrid(
                                     // (EditPanelGrid renders its own origin-placeholder).
                                     alpha = if (tDragId == pwm.panel.id) 0f else 1f
                                 }
+                                // Where the tile is, for an animation out of it (Motion.kt).
+                                .onGloballyPositioned { tileRects[pwm.panel.id] = it.boundsInRoot() }
                                 // Every panel's hold is edit mode — the alarm
                                 // included (Jim, 2026-09-23: the alarm's
                                 // hold-for-the-dial "is stupid"; its time is
@@ -2491,6 +2756,7 @@ private fun HomePanelGrid(
                                             pass              = PointerEventPass.Initial,
                                         )
                                         val startPos     = down.position // tile-local
+                                        tileRects[pwm.panel.id]?.let { com.eumeter.app.ui.motion.MotionAnchor.set(it, panelTint(pwm, roomDoorInfo)) }
                                         val longPressMs  = com.eumeter.ui.gesture.GestureSpec.HOLD_EDIT_MS
                                         val slopPx       = with(density) {
                                             com.eumeter.ui.gesture.GestureSpec.TAP_MAX_DRIFT_DP.toPx()
@@ -2842,7 +3108,7 @@ private fun HomePanelGrid(
                             if ((ch.position - second.position).getDistance() > tapMaxDriftPx) secondTap = false
                             if (!ch.pressed) break
                         }
-                        if (secondTap) com.eumeter.app.data.launcher.Eulock.lock(lockCtx) else onCreatePanel()
+                        if (secondTap) com.eumeter.app.data.launcher.Euhome.lock(lockCtx) else onCreatePanel()
                     }
                 },
                 // Dead-space horizontal swipes are the HorizontalPager's job now
@@ -2855,7 +3121,8 @@ private fun HomePanelGrid(
         // normal grid below us owns the in-flight finger, so EditPanelGrid's
         // own gesture surface will see it as inactive until the finger lifts
         // and a fresh gesture begins.
-        if (editModeActive) {
+        // Edit mode shows unlinked apps even when Settings hides them (LocalHideUnlinked).
+        if (editModeActive) CompositionLocalProvider(LocalEditFace provides editFace, com.eumeter.ui.widget.LocalHideUnlinked provides false) {
             EditPanelGrid(
                 panels            = panels,
                 compoundViewedChild = viewModel.compoundViewedChild.collectAsStateWithLifecycle().value,
@@ -2876,7 +3143,7 @@ private fun HomePanelGrid(
                     editFolderNavStack   = emptyList()
                 },
                 onRemove          = { id -> viewModel.removePanel(id) },
-                onOpenSettings    = { id -> onOpenSettings(id) },
+                onOpenSettings    = { id -> editFolderNavStack = emptyList(); onOpenSettings(id) },
                 onResizeWithPush  = { panelId, pcol, prow, finCs, finRs, pushes ->
                     viewModel.resizePanelWithPush(panelId, pcol, prow, finCs, finRs, pushes)
                 },
@@ -2887,8 +3154,9 @@ private fun HomePanelGrid(
                     else doorDrawerUidOf(panels, doorId)?.let { viewModel.dropPanelOnDrawer(pid, it, doorId) }
                 },
                 onEdgeHover       = { viewModel.setDragEdgeDir(it) },
-                onDeadSpaceTap    = { viewModel.exitEditMode() },
+                onDeadSpaceTap    = onEditDeadSpace,
                 openFolderPanelId = editFolderNavStack.lastOrNull(),
+                onEnterDrawer     = { id -> editFolderNavStack = emptyList(); onFolderOpen(id) },
                 openFolderNavDepth = editFolderNavStack.size,
                 onOpenFolder      = { id -> editFolderNavStack = editFolderNavStack + id; undoPanelId = null },
                 onCloseFolder     = { editFolderNavStack = emptyList() },
@@ -2901,7 +3169,7 @@ private fun HomePanelGrid(
                 onReorderFolderItems = { panelId, mPos, cPos -> viewModel.updateFolderOrder(panelId, mPos, cPos) },
                 onEditMetric      = onEditMetric,
                 onViewMetricLog   = onViewMetricLog,
-                onEditChildPanel  = { childId -> onOpenSettings(childId) },
+                onEditChildPanel  = { childId -> editFolderNavStack = emptyList(); onOpenSettings(childId) },
                 onDetachChildPanel = { childId -> viewModel.detachChildPanel(childId); editFolderNavStack = emptyList() },
                 onAddMetricToPanel = { panelId -> editFolderNavStack = emptyList(); onAddMetricToPanel(panelId) },
                 undoPanelId       = undoPanelId,
@@ -2924,8 +3192,8 @@ private fun HomePanelGrid(
             maxOf(160.dp.toPx(), minSurfaceHeight.toPx() - gridHeightPx).toDp()
         }
         // DOUBLE-TAP TO LOCK when eumeter is the phone's home screen (Jim,
-        // 2026-10-27), as launchers do — through eulock, the separate app
-        // that holds that access (eumeter never will: Eulock.kt). Only
+        // 2026-10-27), as launchers do — through euhome, the separate app
+        // that holds that access (eumeter never will: Euhome.kt). Only
         // then: elsewhere a tap stays the instant single tap it was.
         Box(
             modifier         = Modifier
@@ -2936,8 +3204,8 @@ private fun HomePanelGrid(
                 .let {
                     if (launcherMode) it.pointerInput(editModeActive) {
                         detectTapGestures(
-                            onTap = { if (editModeActive) viewModel.exitEditMode() else onCreatePanel() },
-                            onDoubleTap = { com.eumeter.app.data.launcher.Eulock.lock(lockCtx) },
+                            onTap = { if (editModeActive) onEditDeadSpace() else onCreatePanel() },
+                            onDoubleTap = { com.eumeter.app.data.launcher.Euhome.lock(lockCtx) },
                         )
                     }
                     else if (!editModeActive) it.clickable(
@@ -2945,11 +3213,11 @@ private fun HomePanelGrid(
                         indication        = null,
                     ) { onCreatePanel() }
                     // In edit mode the same dead space is the exit: tapping
-                    // nothing means "done editing".
+                    // nothing means "done editing" — once nothing is picked.
                     else it.clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication        = null,
-                    ) { viewModel.exitEditMode() }
+                    ) { onEditDeadSpace() }
                 },
             // Top-anchored: the zone may now be viewport-tall, and the hint
             // belongs just under the grid, not floating mid-screen.
@@ -2976,7 +3244,16 @@ private fun HomePanelGrid(
         // driven by viewModel.dragEdgeDir.
         val pwm = panelsLatest.firstOrNull { it.panel.id == tid }
         if (pwm != null && tGhost != null) {
-            val (gc, gr, gs) = tGhost
+            val (gc0, gr0, gs) = tGhost
+            // A join outlines the panel it joins, not the tile's landing cell.
+            val joinTgt = if (gs == PanelGhostState.COMPOUND || gs == PanelGhostState.ROOM_DROP)
+                panelDropTargetFor(
+                    tid, gc0, gr0, tDragColSpan, tDragRowSpan, panelsLatest,
+                    tFingerX, tFingerY, colStride, rowStride, cellWidthPx, cellHeightPx, gapPx,
+                )?.let { t -> panelsLatest.firstOrNull { it.panel.id == t }?.panel }
+            else null
+            val gc = joinTgt?.gridCol ?: gc0
+            val gr = joinTgt?.gridRow ?: gr0
             val ghostColor = when (gs) {
                 PanelGhostState.VALID     -> MaterialTheme.colorScheme.primary
                 PanelGhostState.DISPLACE  -> MaterialTheme.colorScheme.secondary
@@ -2987,17 +3264,19 @@ private fun HomePanelGrid(
             }
             val tileW = tDragColSpan * cellWidthPx + (tDragColSpan - 1) * gapPx
             val tileH = tDragRowSpan * cellHeightPx + (tDragRowSpan - 1) * gapPx
+            val outW = joinTgt?.let { it.gridColSpan * cellWidthPx + (it.gridColSpan - 1) * gapPx } ?: tileW
+            val outH = joinTgt?.let { it.gridRowSpan * cellHeightPx + (it.gridRowSpan - 1) * gapPx } ?: tileH
             Box(
                 modifier = Modifier
                     .offset { IntOffset((gc * colStride).roundToInt(), (gr * rowStride).roundToInt()) }
-                    .width(with(density) { tileW.toDp() })
-                    .height(with(density) { tileH.toDp() })
+                    .width(with(density) { outW.toDp() })
+                    .height(with(density) { outH.toDp() })
                     .zIndex(15f)
                     .border(width = 2.dp, color = ghostColor, shape = MaterialTheme.shapes.medium)
                     .clip(MaterialTheme.shapes.medium)
                     .background(ghostColor.copy(alpha = 0.15f)),
             )
-            EditPanelTile(
+            CompositionLocalProvider(LocalEditFace provides editFace) { EditPanelTile(
                 pwm                 = pwm,
                 widthPx             = tileW,
                 heightPx            = tileH,
@@ -3007,7 +3286,7 @@ private fun HomePanelGrid(
                     .offset { IntOffset((tFingerX - tDragGrabX).roundToInt(), (tFingerY - tDragGrabY).roundToInt()) }
                     .zIndex(20f)
                     .shadow(elevation = 16.dp, shape = MaterialTheme.shapes.medium),
-            )
+            ) }
         }
     }
     } // end Box (parent gesture surface)
@@ -3293,14 +3572,61 @@ private fun CompoundFolderAccessOverlay(
     onOpenNote       : (metricId: Long) -> Unit = {},
     onOpenReminders  : (metricId: Long) -> Unit = {},
     onTakeSurvey     : (surveyId: Long) -> Unit = {},
+    /** The drawer's name, typed over its title. */
+    onRename         : (String) -> Unit = {},
+    /** EDITING INSIDE THE DRAWER (Jim, 2026-10-30: "long press while drawer
+     *  is open should allow to rearrange drawer contents"): the new order,
+     *  what is taken out, whose settings open. */
+    onReorder        : (metricPositions: List<Pair<Long, Int>>, childPositions: List<Pair<Long, Int>>) -> Unit = { _, _ -> },
+    onTakeOutMetric  : (metricId: Long) -> Unit = {},
+    onTakeOutChild   : (childId: Long) -> Unit = {},
+    /** The X: remove it, as the X does on any panel (a window goes; the only place → Unsorted). */
+    onRemoveMetric   : (metricId: Long) -> Unit = {},
+    onRemoveChild    : (childId: Long) -> Unit = {},
+    onMetricSettings : (metricId: Long) -> Unit = {},
+    onChildSettings  : (childId: Long) -> Unit = {},
+    /** Bumped from outside (the home corners) to close this drawer its own way. */
+    closeRequest     : Int = 0,
+    /** "Add": things into this drawer (Organise, focused on it). */
+    onAddThings      : (() -> Unit)? = null,
+    /** The drawer's displayConfig rewritten (its inner grid: columns, sizes). */
+    onDisplayConfig  : (String) -> Unit = {},
+    /** A drawer inside it, its displayConfig rewritten (its size in here). */
+    onChildDisplayConfig: (childId: Long, String) -> Unit = { _, _ -> },
+    /** Opened from home's edit mode: start in the drawer's edit mode. */
+    startEditing: Boolean = false,
 ) {
-    BackHandler { onClose() }
+    var editing  by remember(panelWithMetrics.panel.id) { mutableStateOf(startEditing) }
+    var renaming by remember(panelWithMetrics.panel.id) { mutableStateOf(false) }
+    // GROWS FROM ITS PANEL (Settings › Motion, expressive): the card opens
+    // out of the drawer's own panel and shrinks back into it on close.
+    val expressive = com.eumeter.app.ui.motion.LocalExpressiveMotion.current
+    val growFrom = remember { if (expressive) com.eumeter.app.ui.motion.MotionAnchor.take()?.first else null }
+    val grow = remember { androidx.compose.animation.core.Animatable(if (growFrom == null) 1f else 0f) }
+    var cardRect by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    val growScope = rememberCoroutineScope()
+    LaunchedEffect(cardRect != null) {
+        if (cardRect != null && growFrom != null) grow.animateTo(1f, tween(260, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+    }
+    fun closeAnimated() {
+        if (growFrom == null || cardRect == null) { onClose(); return }
+        growScope.launch { grow.animateTo(0f, tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)); onClose() }
+    }
+    BackHandler {
+        when {
+            renaming -> renaming = false
+            editing  -> editing = false
+            else     -> closeAnimated()
+        }
+    }
+    val openedAtRequest = remember { closeRequest }
+    LaunchedEffect(closeRequest) { if (closeRequest != openedAtRequest) closeAnimated() }
     // Full-screen scrim — tap outside to close
     Box(
         modifier         = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.6f))
-            .clickable { onClose() },
+            .background(Color.Black.copy(alpha = 0.6f * grow.value))
+            .clickable { closeAnimated() },
         contentAlignment = Alignment.Center,
     ) {
         val folderShape = MaterialTheme.shapes.large
@@ -3308,6 +3634,20 @@ private fun CompoundFolderAccessOverlay(
             modifier = Modifier
                 .widthIn(max = 380.dp)
                 .padding(horizontal = 24.dp)
+                .onGloballyPositioned { cardRect = it.boundsInRoot() }   // kept current: a drop outside reads it too
+                .graphicsLayer {
+                    val from = growFrom
+                    val to = cardRect
+                    if (from != null) {
+                        if (to == null) { alpha = 0f; return@graphicsLayer }
+                        val v = grow.value
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f)
+                        scaleX = androidx.compose.ui.util.lerp(from.width / to.width, 1f, v)
+                        scaleY = androidx.compose.ui.util.lerp(from.height / to.height, 1f, v)
+                        translationX = androidx.compose.ui.util.lerp(from.left - to.left, 0f, v)
+                        translationY = androidx.compose.ui.util.lerp(from.top - to.top, 0f, v)
+                    }
+                }
                 .shadow(elevation = 4.dp, shape = folderShape, clip = false)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh, shape = folderShape)
                 // Keep card taps off the scrim WITHOUT starving children —
@@ -3326,6 +3666,7 @@ private fun CompoundFolderAccessOverlay(
                     // cap the card and scroll inside (scroll-everywhere rule;
                     // this overlay simply lacked it).
                     .heightIn(max = 560.dp)
+                    .graphicsLayer { if (growFrom != null) alpha = com.eumeter.app.ui.motion.ramp(grow.value, 0.35f, 1f) }
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp)
                     .padding(top = 16.dp, bottom = 12.dp),
@@ -3351,15 +3692,44 @@ private fun CompoundFolderAccessOverlay(
                     }
                     val panelName = com.eumeter.ui.model.ConfigCache
                         .parse(panelWithMetrics.panel.displayConfig).optString("panelName", "")
-                    Text(
+                    // TAP THE NAME TO RENAME (Jim, 2026-10-30).
+                    if (renaming) {
+                        var draft by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(panelName, androidx.compose.ui.text.TextRange(panelName.length))) }
+                        val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+                        LaunchedEffect(Unit) { focus.requestFocus() }
+                        fun commit() { if (draft.text.trim() != panelName) onRename(draft.text); renaming = false }
+                        OutlinedTextField(
+                            value           = draft,
+                            onValueChange   = { draft = it },
+                            singleLine      = true,
+                            placeholder     = { Text("Drawer name") },
+                            textStyle       = MaterialTheme.typography.titleMedium,
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+                            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { commit() }),
+                            modifier        = Modifier.weight(1f).focusRequester(focus),
+                        )
+                        TextButton(onClick = { commit() }) { Text("Save") }
+                    } else Text(
                         text     = panelName.ifBlank {
-                            panelWithMetrics.metrics.firstOrNull()?.label() ?: "Panel"
+                            com.eumeter.ui.util.groupLabel(panelWithMetrics.metrics.map { it.toPanelMetric() }) ?: "Drawer"
                         },
                         style    = MaterialTheme.typography.titleMedium,
                         color    = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication        = null,
+                        ) { renaming = true },
                     )
-                    IconButton(onClick = onClose) {
+                    // ICONS, NOT WORDS (Jim, 2026-10-31): + adds, ✓ finishes.
+                    if (!renaming && onAddThings != null) IconButton(onClick = onAddThings) {
+                        Icon(Icons.Outlined.Add, contentDescription = "Add to this drawer", tint = MaterialTheme.colorScheme.onSurface)
+                    }
+                    if (editing && !renaming) IconButton(onClick = { editing = false }) {
+                        Icon(Icons.Outlined.Check, contentDescription = "Done", tint = MaterialTheme.colorScheme.primary)
+                    }
+                    if (!renaming) IconButton(onClick = { closeAnimated() }) {
                         Icon(
                             Icons.Outlined.Close,
                             contentDescription = "Close",
@@ -3379,24 +3749,107 @@ private fun CompoundFolderAccessOverlay(
                         }
                     }.sortedBy { it.first }
                 }
-                // Two-column grid, consistent with the home screen layout, instead
-                // of a single stack of full-width rows.
-                overlayItems.chunked(2).forEach { rowItems ->
-                    Row(
-                        modifier              = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                      rowItems.forEach { (_, item) ->
+                // The order shown; dragged in edit mode, kept until the record
+                // catches up with what was committed.
+                var order by remember(overlayItems) { mutableStateOf(overlayItems.map { it.second }) }
+                var dragIndex by remember { mutableStateOf<Int?>(null) }
+                var dragOffset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+                // A RESIZE IN HAND (the size pill dragged, as on home): which
+                // tile, and how far the pill has moved.
+                var resizeIndex by remember { mutableStateOf<Int?>(null) }
+                var resizeDelta by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+                var tileSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+                // Where the grid sits on screen, to tell a drop outside the card.
+                var gridOrigin by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
+                val stepGapPx = with(LocalDensity.current) { 8.dp.toPx() }
+                fun commitOrder(list: List<Any>) {
+                    val m = mutableListOf<Pair<Long, Int>>(); val c = mutableListOf<Pair<Long, Int>>()
+                    list.forEachIndexed { i, it ->
+                        when (it) { is Metric -> m += it.id to i; is PanelWithMetrics -> c += it.panel.id to i }
+                    }
+                    onReorder(m, c)
+                }
+                if (editing) Text(
+                    "Drag to rearrange · drag out or the pop-out icon to take out",
+                    style    = MaterialTheme.typography.labelSmall,
+                    color    = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
+                // A REAL MINI GRID (Jim, 2026-10-31): the drawer's own columns
+                // and each thing's own size (DrawerGrid), packed in order — the
+                // same layout its Icons front draws in small.
+                val cfg = panelWithMetrics.panel.displayConfig
+                val gcols = com.eumeter.ui.model.DrawerGrid.cols(cfg)
+                fun spanOf(item: Any): Pair<Int, Int> = when (item) {
+                    is Metric -> com.eumeter.ui.model.DrawerGrid.metricSpan(cfg, item.id)
+                    is PanelWithMetrics -> com.eumeter.ui.model.DrawerGrid.childSpan(item.panel.displayConfig)
+                    else -> 1 to 1
+                }
+                if (editing) Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                ) {
+                    Text("Columns", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    com.eumeter.ui.model.DrawerGrid.COLUMN_CHOICES.forEach { n ->
+                        FilterChip(
+                            selected = gcols == n,
+                            onClick  = { onDisplayConfig(com.eumeter.ui.model.DrawerGrid.withCols(cfg, n)) },
+                            label    = { Text("$n") },
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                    // A–Z, ASKED FOR (Jim, 2026-10-31: "arrange by alphabetical
+                    // when in edit mode"): a one-time rearrangement, never a rule.
+                    IconButton(onClick = {
+                        val sorted = order.sortedBy { item ->
+                            when (item) { is Metric -> item.name; is PanelWithMetrics -> drawerNameOf(item); else -> "" }.lowercase()
+                        }
+                        order = sorted
+                        commitOrder(sorted)
+                    }) { Icon(Icons.Outlined.SortByAlpha, contentDescription = "Arrange A–Z") }
+                }
+                val cells = com.eumeter.ui.model.DrawerGrid.pack(order.map { spanOf(it) }, gcols)
+                val gridRows = com.eumeter.ui.model.DrawerGrid.rows(cells).coerceAtLeast(1)
+                val unitH = 88.dp
+                val gridGap = 8.dp
+                androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                  val unitW = (maxWidth - gridGap * (gcols - 1)) / gcols
+                  val unitWPx = with(LocalDensity.current) { (unitW + gridGap).toPx() }
+                  val unitHPx = with(LocalDensity.current) { (unitH + gridGap).toPx() }
+                  Box(Modifier.fillMaxWidth().height(unitH * gridRows + gridGap * (gridRows - 1))
+                      .onGloballyPositioned { gridOrigin = it.positionInRoot() }) {
+                      order.withIndex().forEach { (index, item) ->
+                        val dragging = dragIndex == index
+                        val cell = cells[index]
+                        val growing = resizeIndex == index
+                        val density = LocalDensity.current
+                        val growW = if (growing) with(density) { resizeDelta.x.toDp() } else 0.dp
+                        val growH = if (growing) with(density) { resizeDelta.y.toDp() } else 0.dp
                         Box(
                             modifier = Modifier
-                                .weight(1f)
-                                .height(88.dp),
+                                .offset((unitW + gridGap) * cell.col, (unitH + gridGap) * cell.row)
+                                .zIndex(if (growing) 2f else 0f)
+                                .size(
+                                    (unitW * cell.colSpan + gridGap * (cell.colSpan - 1) + growW).coerceIn(unitW, unitW * gcols + gridGap * (gcols - 1)),
+                                    (unitH * cell.rowSpan + gridGap * (cell.rowSpan - 1) + growH).coerceIn(unitH, unitH * 4 + gridGap * 3),
+                                )
+                                .onSizeChanged { tileSize = it }
+                                .zIndex(if (dragging) 1f else 0f)
+                                .graphicsLayer {
+                                    if (dragging) {
+                                        translationX = dragOffset.x; translationY = dragOffset.y
+                                        scaleX = 1.04f; scaleY = 1.04f
+                                    }
+                                },
                         ) {
+                        CompositionLocalProvider(com.eumeter.ui.widget.LocalPanelInert provides editing) {
                         when (item) {
                             is Metric -> SingleMetricPanel(
                                 metric            = item.toPanelMetric(),
                                 latestEntry       = panelWithMetrics.latestEntries[item.id]?.toPanelEntry(),
-                                displayConfig     = panelWithMetrics.panel.displayConfig,
+                                // The drawer's own icon stays on the drawer.
+                                displayConfig     = com.eumeter.ui.panel.PanelIcon.forContents(panelWithMetrics.panel.displayConfig),
                                 timerState        = timerStates[item.id]?.toShared(),
                                 recentlyLogged    = item.id in recentlyLoggedMetricIds,
                                 periodTotal       = panelWithMetrics.periodTotals[item.id],
@@ -3412,7 +3865,7 @@ private fun CompoundFolderAccessOverlay(
                                 onSliderRelease   = { _, _ -> },
                                 onSliderReleaseInt = { _, _ -> },
                                 onSliderActivate  = onSliderActivate,
-                                onLongPress       = onClose,
+                                onLongPress       = { editing = true },
                                 onManualEntry     = onManualEntry,
                                 onTimerTap    = { onTimerTap(item.id) },
                                 onTimerStart  = { targetMs -> onTimerStart(item.id, targetMs) },
@@ -3447,7 +3900,7 @@ private fun CompoundFolderAccessOverlay(
                                         count        = info?.count,
                                         isCabinet    = info?.isCabinet == true,
                                         onOpenDrawer = { uid -> onClose(); onOpenDrawer(uid) },
-                                        onLongPress  = onClose,
+                                        onLongPress  = { editing = true },
                                         modifier     = Modifier.fillMaxSize(),
                                     )
                                 } else if (doorRoomId != null) {
@@ -3463,23 +3916,146 @@ private fun CompoundFolderAccessOverlay(
                                         sessionPaused  = info?.sessionPaused == true,
                                         onOpenRoom     = { rid -> onClose(); onOpenRoom(rid) },
                                         onViewRoomData = {},
-                                        onLongPress    = onClose,
+                                        onLongPress    = { editing = true },
                                         modifier       = Modifier.fillMaxSize(),
                                     )
                                 } else CompoundFrontFace(
                                     panelWithMetrics = item.toPanelWithContent(),
                                     displayConfig    = item.panel.displayConfig,
-                                    onLongPress      = onClose,
+                                    onLongPress      = { editing = true },
                                     onTap            = { onPushChildPanel(item.panel.id) },
                                     modifier         = Modifier.fillMaxSize(),
                                 )
                             }
                         }
                         }
+                        // EDITING: the face stays, outlined; a drag moves it, the
+                        // pills take it out or open its settings. The layer over
+                        // the face takes every touch, so nothing logs by accident.
+                        if (editing) {
+                            Box(
+                                Modifier
+                                    .matchParentSize()
+                                    .border(2.dp, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.medium)
+                                    .pointerInput(item, order, cells, gcols) {
+                                        detectDragGestures(
+                                            onDragStart = { dragIndex = index; dragOffset = androidx.compose.ui.geometry.Offset.Zero },
+                                            onDrag      = { change, d -> change.consume(); dragOffset += d },
+                                            onDragCancel = { dragIndex = null; dragOffset = androidx.compose.ui.geometry.Offset.Zero },
+                                            onDragEnd   = {
+                                                // DROPPED OUTSIDE THE DRAWER: out, one level up.
+                                                val card = cardRect
+                                                val home = gridOrigin
+                                                if (card != null && home != null) {
+                                                    val dc = cells[index]
+                                                    val cx = home.x + dc.col * unitWPx + dc.colSpan * unitWPx / 2f + dragOffset.x
+                                                    val cy = home.y + dc.row * unitHPx + dc.rowSpan * unitHPx / 2f + dragOffset.y
+                                                    if (!card.contains(androidx.compose.ui.geometry.Offset(cx, cy))) {
+                                                        when (item) { is Metric -> onTakeOutMetric(item.id); is PanelWithMetrics -> onTakeOutChild(item.panel.id) }
+                                                        dragIndex = null; dragOffset = androidx.compose.ui.geometry.Offset.Zero
+                                                        return@detectDragGestures
+                                                    }
+                                                }
+                                                // WHERE IT WAS DROPPED, as a cell: it takes the
+                                                // place of whatever stands there (or the first
+                                                // thing after it), and the rest pack around it.
+                                                val my = cells[index]
+                                                val tc = ((my.col * unitWPx + (my.colSpan * unitWPx) / 2f + dragOffset.x) / unitWPx).toInt().coerceIn(0, gcols - 1)
+                                                val tr = ((my.row * unitHPx + (my.rowSpan * unitHPx) / 2f + dragOffset.y) / unitHPx).toInt().coerceAtLeast(0)
+                                                val under = cells.indexOfFirst { c -> tc in c.col until c.col + c.colSpan && tr in c.row until c.row + c.rowSpan }
+                                                val to = (if (under >= 0) under
+                                                    else cells.indexOfFirst { c -> c.row > tr || (c.row == tr && c.col > tc) }.let { if (it < 0) order.lastIndex else it })
+                                                    .coerceIn(0, order.lastIndex)
+                                                if (to != index) {
+                                                    val next = order.toMutableList().apply { add(to, removeAt(index)) }
+                                                    order = next
+                                                    commitOrder(next)
+                                                }
+                                                dragIndex = null; dragOffset = androidx.compose.ui.geometry.Offset.Zero
+                                            },
+                                        )
+                                    },
+                            )
+                            EditPillVisual(
+                                modifier       = Modifier.align(Alignment.TopStart).padding(4.dp).clickable {
+                                    when (item) { is Metric -> onMetricSettings(item.id); is PanelWithMetrics -> onChildSettings(item.panel.id) }
+                                },
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                iconTint       = MaterialTheme.colorScheme.onSecondaryContainer,
+                                icon           = Icons.Outlined.Settings,
+                                contentDesc    = "Settings",
+                            )
+                            // X = REMOVE, as on every panel; taking it out of the
+                            // drawer is its own pop-out icon (Jim, 2026-10-31).
+                            EditPillVisual(
+                                modifier       = Modifier.align(Alignment.TopEnd).padding(4.dp).clickable {
+                                    when (item) { is Metric -> onRemoveMetric(item.id); is PanelWithMetrics -> onRemoveChild(item.panel.id) }
+                                },
+                                containerColor = MaterialTheme.colorScheme.errorContainer,
+                                iconTint       = MaterialTheme.colorScheme.onErrorContainer,
+                                icon           = Icons.Outlined.Close,
+                                contentDesc    = "Remove",
+                            )
+                            EditPillVisual(
+                                modifier       = Modifier.align(Alignment.BottomStart).padding(4.dp).clickable {
+                                    when (item) { is Metric -> onTakeOutMetric(item.id); is PanelWithMetrics -> onTakeOutChild(item.panel.id) }
+                                },
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                iconTint       = MaterialTheme.colorScheme.onSecondaryContainer,
+                                icon           = Icons.AutoMirrored.Outlined.OpenInNew,
+                                contentDesc    = "Take out of the drawer",
+                            )
+                            // ITS SIZE in the drawer's grid.
+                            var sizing by remember(item) { mutableStateOf(false) }
+                            Box(Modifier.align(Alignment.BottomEnd).padding(4.dp)) {
+                                EditPillVisual(
+                                    // DRAG TO RESIZE, tap for the sizes (Jim, 2026-10-31:
+                                    // the arrows "don't work" — a drag went to the drawer's
+                                    // scroll). The drag is consumed here, so it never scrolls.
+                                    modifier       = Modifier
+                                        .pointerInput(item, gcols, cells, cfg) {
+                                            detectDragGestures(
+                                                onDragStart = { resizeIndex = index; resizeDelta = androidx.compose.ui.geometry.Offset.Zero },
+                                                onDrag = { change, d -> change.consume(); resizeDelta += d },
+                                                onDragCancel = { resizeIndex = null; resizeDelta = androidx.compose.ui.geometry.Offset.Zero },
+                                                onDragEnd = {
+                                                    val c = cells[index]
+                                                    val cs = ((c.colSpan * unitWPx + resizeDelta.x) / unitWPx).roundToInt().coerceIn(1, gcols)
+                                                    val rs = ((c.rowSpan * unitHPx + resizeDelta.y) / unitHPx).roundToInt().coerceIn(1, 4)
+                                                    resizeIndex = null; resizeDelta = androidx.compose.ui.geometry.Offset.Zero
+                                                    if (cs != c.colSpan || rs != c.rowSpan) when (item) {
+                                                        is Metric -> onDisplayConfig(com.eumeter.ui.model.DrawerGrid.withMetricSpan(cfg, item.id, cs, rs))
+                                                        is PanelWithMetrics -> onChildDisplayConfig(item.panel.id, com.eumeter.ui.model.DrawerGrid.withChildSpan(item.panel.displayConfig, cs, rs))
+                                                    }
+                                                },
+                                            )
+                                        }
+                                        .clickable { sizing = true },
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    iconTint       = MaterialTheme.colorScheme.onPrimary,
+                                    icon           = Icons.Outlined.OpenInFull,
+                                    contentDesc    = "Size",
+                                )
+                                DropdownMenu(expanded = sizing, onDismissRequest = { sizing = false }) {
+                                    val now = spanOf(item)
+                                    com.eumeter.ui.model.DrawerGrid.SPAN_CHOICES.filter { it.first <= gcols }.forEach { (cs, rs) ->
+                                        DropdownMenuItem(
+                                            text = { Text(if (now == cs to rs) "$cs × $rs  ✓" else "$cs × $rs") },
+                                            onClick = {
+                                                sizing = false
+                                                when (item) {
+                                                    is Metric -> onDisplayConfig(com.eumeter.ui.model.DrawerGrid.withMetricSpan(cfg, item.id, cs, rs))
+                                                    is PanelWithMetrics -> onChildDisplayConfig(item.panel.id, com.eumeter.ui.model.DrawerGrid.withChildSpan(item.panel.displayConfig, cs, rs))
+                                                }
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        }
                       }
-                      // Keep a lone trailing tile at half-width rather than stretched.
-                      if (rowItems.size == 1) Spacer(modifier = Modifier.weight(1f))
-                    }
+                  }
                 }
             }
         }
@@ -3519,6 +4095,8 @@ private fun EditPanelGrid(
     onPutPickedInto   : (drawerPanelId: Long) -> Unit = {},
     onDeadSpaceTap    : () -> Unit = {},
     openFolderPanelId : Long? = null,
+    /** A tap on a drawer: open the drawer itself, in its edit mode. */
+    onEnterDrawer     : (Long) -> Unit = {},
     openFolderNavDepth: Int = 0,
     onOpenFolder      : (Long) -> Unit = {},
     onCloseFolder     : () -> Unit = {},
@@ -3693,7 +4271,7 @@ private fun EditPanelGrid(
                         viewedChild         = compoundViewedChild[pwm.panel.id],
                         isCompoundTarget    = (!isDragging && compoundTargetId == pwm.panel.id),
                         compoundGlowAlpha   = if (!isDragging && compoundTargetId == pwm.panel.id) compoundGlowAlpha else 0f,
-                        pills               = effective.gridColSpan > 1 && effective.gridRowSpan > 1,
+                        pills               = pillsFor(effective.gridColSpan, effective.gridRowSpan),
                         picked              = pwm.panel.id in picked,
                     )
                     if (isSuperRoomConfig(pwm.panel.displayConfig)) {
@@ -3713,9 +4291,23 @@ private fun EditPanelGrid(
             // ── 2. Landing ghost outline (only during drag) ───────────────────
             val g = ghost
             if (g != null) {
-                val (gc, gr, gs) = g
-                val ghostW = dragColSpan * cellWidthPx + (dragColSpan - 1) * gapPx
-                val ghostH = dragRowSpan * cellHeightPx + (dragRowSpan - 1) * gapPx
+                val (gc0, gr0, gs) = g
+                // A JOIN OUTLINES WHAT IT JOINS (Jim, 2026-10-31: "add to
+                // drawer seems centered on bottom right of panel … weirdly
+                // uncentered"): the moving tile's landing cell sat in one
+                // corner of a bigger drawer; the drawer itself is the target.
+                val joinTgt = if (gs == PanelGhostState.COMPOUND || gs == PanelGhostState.ROOM_DROP)
+                    panelDropTargetFor(
+                        dragId ?: -1L, gc0, gr0, dragColSpan, dragRowSpan, panelsLatest,
+                        fingerX, fingerY, colStride, rowStride, cellWidthPx, cellHeightPx, gapPx,
+                    )?.let { t -> panelsLatest.firstOrNull { it.panel.id == t }?.panel }
+                else null
+                val gc = joinTgt?.gridCol ?: gc0
+                val gr = joinTgt?.gridRow ?: gr0
+                val gcs = joinTgt?.gridColSpan ?: dragColSpan
+                val grs = joinTgt?.gridRowSpan ?: dragRowSpan
+                val ghostW = gcs * cellWidthPx + (gcs - 1) * gapPx
+                val ghostH = grs * cellHeightPx + (grs - 1) * gapPx
                 val ghostColor = when (gs) {
                     PanelGhostState.VALID     -> MaterialTheme.colorScheme.primary
                     PanelGhostState.DISPLACE  -> MaterialTheme.colorScheme.secondary
@@ -3838,10 +4430,24 @@ private fun EditPanelGrid(
                             // 28 dp pills never fit a 36 dp cell (Jim, 2026-10-29:
                             // "tiny ones don't see the gear and X and arrows").
                             // Its controls are the pick bar: tap it, act below.
-                            val tiny = hit.panel.gridColSpan == 1 || hit.panel.gridRowSpan == 1
-                            val inSettings = !tiny && localX < pillW && localY < pillH
-                            val inRemove   = !tiny && localX > tileW - pillW && localY < pillH
-                            val inResize   = !tiny && localX > tileW - pillW && localY > tileH - pillH
+                            // A 2×1 (or 1×2) has room for two: gear and resize at the
+                            // ends of its long side; X stays in the pick bar (Jim,
+                            // 2026-10-30: "they can fit the drag arrows and gears, just
+                            // then tap for delete").
+                            val pillMode = pillsFor(hit.panel.gridColSpan, hit.panel.gridRowSpan)
+                            val inSettings = when (pillMode) {
+                                EditPills.CORNERS -> localX < pillW && localY < pillH
+                                EditPills.ROW     -> localX < pillW
+                                EditPills.COLUMN  -> localY < pillH
+                                EditPills.NONE    -> false
+                            }
+                            val inRemove   = pillMode == EditPills.CORNERS && localX > tileW - pillW && localY < pillH
+                            val inResize   = when (pillMode) {
+                                EditPills.CORNERS -> localX > tileW - pillW && localY > tileH - pillH
+                                EditPills.ROW     -> localX > tileW - pillW
+                                EditPills.COLUMN  -> localY > tileH - pillH
+                                EditPills.NONE    -> false
+                            }
 
                             down.consume()
 
@@ -3908,8 +4514,16 @@ private fun EditPanelGrid(
                                     // or does nothing (single). A tap must NEVER relocate a
                                     // panel — starting the drag on touch-down meant a stray tap
                                     // near the screen edge teleported the panel to a new page.
-                                    val isCompoundPanel = hit.metrics.size > 1 ||
+                                    val isCompoundPanel = hit.metrics.size > 1 || hit.childPanels.isNotEmpty() ||
                                         com.eumeter.ui.model.DrawerPanel.isDrawer(hit.panel.displayConfig)
+                                    // A ONE-ROW OR ONE-COLUMN DRAWER carries no corner
+                                    // pills, so a tap PICKS it like every other small
+                                    // tile — its size and remove are on the pick bar
+                                    // (Jim, 2026-10-31: "tiny drawers don't have the
+                                    // same resize and delete options other do"); a
+                                    // second tap opens it.
+                                    val tinyDrawer = isCompoundPanel &&
+                                        (hit.panel.gridColSpan == 1 || hit.panel.gridRowSpan == 1)
                                     var startDrag = false
                                     var lastX = dx
                                     var lastY = dy
@@ -3936,6 +4550,11 @@ private fun EditPanelGrid(
                                                 when {
                                                     held -> onTogglePick(id)
                                                     isCompoundPanel && picking && id !in pickedLatest -> onPutPickedInto(id)
+                                                    tinyDrawer && pickedLatest == setOf(id) -> { onTogglePick(id); onOpenFolder(id) }
+                                                    tinyDrawer && !picking -> onTogglePick(id)
+                                                    // The small menu first, as always; its "Open drawer"
+                                                    // goes in, still editing (Jim, 2026-10-31: "first
+                                                    // bring up that menu … not automatically jump right in").
                                                     isCompoundPanel && !picking ->
                                                         if (openFolderLatest == id) onCloseFolder() else onOpenFolder(id)
                                                     else -> onTogglePick(id)
@@ -4056,90 +4675,33 @@ private fun EditPanelGrid(
                     },
             )
 
-            // ── 5. Undo button — anchored below the panel that was just merged ─────────
+            // ── 5. Undo merge — just below the panel that was merged into ─────────
+            // ── 5b. Undo remove — where the deleted panel stood ──────────────────
+            // NEVER SQUEEZED (Jim, 2026-10-30: "undo button too small, invisible
+            // text when icon is tiny"): the chip keeps its own size whatever it
+            // is anchored to — a 1×1 is narrower than the word "Undo" — centred
+            // on its anchor and nudged inward so it never leaves the grid.
             val undoTargetPwm = if (undoPanelId != null)
                 panelsLatest.firstOrNull { it.panel.id == undoPanelId } else null
-            var undoSwipeOffsetX by remember(undoPanelId) { mutableStateOf(0f) }
-            val undoDismissThreshPx = with(density) { 80.dp.toPx() }
             if (undoTargetPwm != null) {
-                val uw = undoTargetPwm.panel.gridColSpan * cellWidthPx + (undoTargetPwm.panel.gridColSpan - 1) * gapPx
-                val uh = undoTargetPwm.panel.gridRowSpan * cellHeightPx + (undoTargetPwm.panel.gridRowSpan - 1) * gapPx
+                val p = undoTargetPwm.panel
+                val uw = p.gridColSpan * cellWidthPx + (p.gridColSpan - 1) * gapPx
+                val uh = p.gridRowSpan * cellHeightPx + (p.gridRowSpan - 1) * gapPx
                 Box(
-                    modifier = Modifier
-                        .offset {
-                            IntOffset(
-                                (undoTargetPwm.panel.gridCol * colStride).roundToInt(),
-                                (undoTargetPwm.panel.gridRow * rowStride + uh + gapPx).roundToInt(),
-                            )
-                        }
-                        .width(with(density) { uw.toDp() })
-                        .zIndex(40f),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .graphicsLayer { translationX = undoSwipeOffsetX }
-                            .pointerInput(undoPanelId) {
-                                detectHorizontalDragGestures(
-                                    onDragEnd    = {
-                                        if (abs(undoSwipeOffsetX) > undoDismissThreshPx) onDismissUndo()
-                                        else undoSwipeOffsetX = 0f
-                                    },
-                                    onDragCancel = { undoSwipeOffsetX = 0f },
-                                    onHorizontalDrag = { change, dragAmount ->
-                                        change.consume()
-                                        undoSwipeOffsetX += dragAmount
-                                    },
-                                )
-                            },
-                    ) {
-                        FilledTonalButton(onClick = onUndoMerge) { Text("Undo merge", softWrap = false) }
-                    }
-                }
+                    Modifier.zIndex(40f).anchoredUndo(
+                        p.gridCol * colStride, p.gridRow * rowStride + uh + gapPx, uw, 0f, widthPx,
+                    ),
+                ) { UndoChip("Undo merge", onClick = onUndoMerge, onDismiss = onDismissUndo) }
             }
-
-            // ── 5b. Undo remove ─ anchored at the deleted panel's old grid cell ──────
-            // The panel no longer exists in `panels`, so we anchor by the snapshot's
-            // grid coords. Stays even while the user keeps interacting with the grid
-            // until they swipe it away, undo it, or auto-dismiss kicks in.
             val removedPanel = undoRemovedPanel
             if (removedPanel != null) {
                 val rw = removedPanel.gridColSpan * cellWidthPx + (removedPanel.gridColSpan - 1) * gapPx
                 val rh = removedPanel.gridRowSpan * cellHeightPx + (removedPanel.gridRowSpan - 1) * gapPx
-                var removeUndoSwipeX by remember(removedPanel) { mutableStateOf(0f) }
                 Box(
-                    modifier = Modifier
-                        .offset {
-                            IntOffset(
-                                (removedPanel.gridCol * colStride).roundToInt(),
-                                (removedPanel.gridRow * rowStride).roundToInt(),
-                            )
-                        }
-                        .width(with(density) { rw.toDp() })
-                        .height(with(density) { rh.toDp() })
-                        .zIndex(40f),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .graphicsLayer { translationX = removeUndoSwipeX }
-                            .pointerInput(removedPanel) {
-                                detectHorizontalDragGestures(
-                                    onDragEnd    = {
-                                        if (abs(removeUndoSwipeX) > undoDismissThreshPx) onDismissRemoveUndo()
-                                        else removeUndoSwipeX = 0f
-                                    },
-                                    onDragCancel = { removeUndoSwipeX = 0f },
-                                    onHorizontalDrag = { change, dragAmount ->
-                                        change.consume()
-                                        removeUndoSwipeX += dragAmount
-                                    },
-                                )
-                            },
-                    ) {
-                        FilledTonalButton(onClick = onUndoRemove) { Text("Undo remove", maxLines = 1, softWrap = false) }
-                    }
-                }
+                    Modifier.zIndex(40f).anchoredUndo(
+                        removedPanel.gridCol * colStride, removedPanel.gridRow * rowStride, rw, rh, widthPx,
+                    ),
+                ) { UndoChip("Undo remove", onClick = onUndoRemove, onDismiss = onDismissRemoveUndo) }
             }
 
             // ── 6. Edit-mode folder popup — anchored below the open compound panel ───
@@ -4184,6 +4746,7 @@ private fun EditPanelGrid(
                     onOpenChildPanel = { childId -> onOpenFolder(childId) },
                     onDetachChild    = { childId -> onDetachChildPanel(childId) },
                     onEditChildPanel = { childId -> onEditChildPanel(childId) },
+                    onEnter          = { onEnterDrawer(folderTargetPwm.panel.id) },
                     modifier  = Modifier
                         .offset {
                             IntOffset(popupLeftPx.roundToInt(), (fp_top + fp_h + gapPx).roundToInt())
@@ -4195,6 +4758,9 @@ private fun EditPanelGrid(
         }
     }
 }
+
+/** The panel's own face, drawn inert inside its edit tile (see HomePanelGrid). */
+private val LocalEditFace = androidx.compose.runtime.compositionLocalOf<(@Composable (PanelWithMetrics) -> Unit)?> { null }
 
 // Visual-only tile used in edit mode. NO pointerInputs — gesture surface above handles input.
 @Composable
@@ -4208,8 +4774,8 @@ private fun EditPanelTile(
     isCompoundTarget    : Boolean = false,
     compoundGlowAlpha   : Float   = 0f,
     viewedChild         : String? = null,
-    /** Big enough for the corner pills; a one-row or one-column tile has none. */
-    pills               : Boolean = true,
+    /** Which pills the tile wears — see [pillsFor]. */
+    pills               : EditPills = EditPills.CORNERS,
     /** Picked for the edit-mode bar. */
     picked              : Boolean = false,
     modifier            : Modifier = Modifier,
@@ -4243,6 +4809,9 @@ private fun EditPanelTile(
         val hex = panelCfg.optString("spacerColor", "")
         if (hex.isBlank()) null else Color(android.graphics.Color.parseColor(hex))
     }.getOrNull() else null
+    // The face the home shows, when there is one to show: no generic label,
+    // no badge — the outline alone says "edit mode".
+    val face = if (isSpacerPanel) null else LocalEditFace.current
 
     Box(
         modifier = modifier
@@ -4252,11 +4821,19 @@ private fun EditPanelTile(
             .background(
                 when {
                     spacerBg != null -> spacerBg
+                    face != null     -> Color.Transparent
                     isFloating       -> MaterialTheme.colorScheme.surfaceContainerHighest
                     else             -> MaterialTheme.colorScheme.surfaceContainerHigh
                 }
-            )
-            .border(
+            ),
+    ) {
+        if (face != null) Box(Modifier.matchParentSize()) {
+            CompositionLocalProvider(com.eumeter.ui.widget.LocalPanelInert provides true) { face(pwm) }
+        }
+        if (picked) Box(Modifier.matchParentSize().background(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.16f)))
+        // THE BOUNDARY, over the face.
+        Box(
+            Modifier.matchParentSize().border(
                 width = if (picked) 3.dp else 2.dp,
                 color = when {
                     picked     -> MaterialTheme.colorScheme.tertiary
@@ -4265,9 +4842,8 @@ private fun EditPanelTile(
                 },
                 shape = MaterialTheme.shapes.medium,
             ),
-    ) {
-        if (picked) Box(Modifier.matchParentSize().background(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.16f)))
-        Column(
+        )
+        if (face == null) Column(
             modifier            = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 12.dp, vertical = 4.dp),
@@ -4288,7 +4864,7 @@ private fun EditPanelTile(
             // A tiny tile cannot fit its name: once PICKED (a tap) it scrolls
             // by; every tiny name scrolling at once was "too visually noisy"
             // (Jim, 2026-10-29).
-            if (pills) Text(
+            if (pills == EditPills.CORNERS) Text(
                 text      = label,
                 style     = MaterialTheme.typography.bodyMedium,
                 color     = MaterialTheme.colorScheme.onSurface,
@@ -4301,11 +4877,33 @@ private fun EditPanelTile(
                 maxLines  = 1,
                 softWrap  = false,
                 overflow  = TextOverflow.Ellipsis,
-                modifier  = if (picked) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier,
+                modifier  = Modifier
+                    .padding(
+                        horizontal = if (pills == EditPills.ROW) 20.dp else 0.dp,
+                        vertical   = if (pills == EditPills.COLUMN) 26.dp else 0.dp,
+                    )
+                    .then(if (picked) Modifier.basicMarquee(iterations = Int.MAX_VALUE) else Modifier),
             )
         }
 
-        if (pills) {
+        if (pills == EditPills.ROW || pills == EditPills.COLUMN) {
+        EditPillVisual(
+            modifier       = Modifier.align(if (pills == EditPills.ROW) Alignment.CenterStart else Alignment.TopCenter).padding(4.dp),
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            iconTint       = MaterialTheme.colorScheme.onSecondaryContainer,
+            icon           = Icons.Outlined.Settings,
+            contentDesc    = "Panel settings",
+        )
+        EditPillVisual(
+            modifier       = Modifier.align(if (pills == EditPills.ROW) Alignment.CenterEnd else Alignment.BottomCenter).padding(4.dp),
+            containerColor = MaterialTheme.colorScheme.primary,
+            iconTint       = MaterialTheme.colorScheme.onPrimary,
+            icon           = Icons.Outlined.OpenInFull,
+            contentDesc    = "Resize panel",
+        )
+        }
+
+        if (pills == EditPills.CORNERS) {
         EditPillVisual(
             modifier       = Modifier.align(Alignment.TopStart).padding(4.dp),
             containerColor = MaterialTheme.colorScheme.secondaryContainer,
@@ -4330,7 +4928,7 @@ private fun EditPanelTile(
         }
 
         // Drawer badge — folder icon + metric count at bottom-start
-        if (isCompound && pills) {
+        if (face == null && isCompound && pills == EditPills.CORNERS) {
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
@@ -4371,6 +4969,18 @@ private fun EditPanelTile(
             )
         }
     }
+}
+
+/** Edit-mode pills by tile shape: CORNERS = gear, X, resize; ROW/COLUMN = a
+ *  two-cell strip with gear and resize at its ends (delete via the pick bar);
+ *  NONE = a single cell, all controls in the pick bar. */
+internal enum class EditPills { CORNERS, ROW, COLUMN, NONE }
+
+internal fun pillsFor(colSpan: Int, rowSpan: Int): EditPills = when {
+    colSpan > 1 && rowSpan > 1 -> EditPills.CORNERS
+    colSpan > 1                -> EditPills.ROW
+    rowSpan > 1                -> EditPills.COLUMN
+    else                       -> EditPills.NONE
 }
 
 @Composable
@@ -4605,6 +5215,7 @@ private fun drawerListItems(
             else -> out += com.eumeter.ui.cabinet.DrawerListItem(
                 key = "panel:${pwm.panel.id}", kind = com.eumeter.ui.cabinet.DrawerListItem.Kind.PANEL,
                 name = cfg.optString("panelName", "").takeIf { it.isNotBlank() && cfg.optBoolean(com.eumeter.ui.model.DrawerPanel.KEY, false) }
+                    ?: (if (pwm.metrics.size > 1) com.eumeter.ui.util.groupLabel(pwm.metrics.map { it.toPanelMetric() }) else null)
                     ?: pwm.metrics.firstOrNull()?.label() ?: cfg.optString("panelName", "Panel"),
                 detail = when {
                     cfg.optBoolean(com.eumeter.ui.model.DrawerPanel.KEY, false) ->
@@ -4954,6 +5565,8 @@ private fun EditFolderPopup(
     onOpenChildPanel : (panelId: Long) -> Unit = {},
     onDetachChild    : (childId: Long) -> Unit = {},
     onEditChildPanel : (panelId: Long) -> Unit = {},
+    /** Into the drawer itself, in its edit mode (the full grid, sizes, A–Z). */
+    onEnter          : () -> Unit = {},
     modifier         : Modifier = Modifier,
 ) {
     // Unified list entry for both metrics and child panels
@@ -4966,7 +5579,7 @@ private fun EditFolderPopup(
             val childName = runCatching {
                 org.json.JSONObject(c.panel.displayConfig).optString("panelName", "")
             }.getOrDefault("").ifBlank {
-                c.metrics.firstOrNull()?.label() ?: if (runCatching {
+                com.eumeter.ui.util.groupLabel(c.metrics.map { it.toPanelMetric() }) ?: if (runCatching {
                         org.json.JSONObject(c.panel.displayConfig)
                             .optLong("roomDoorFor", -1L) > 0
                     }.getOrDefault(false)
@@ -5025,12 +5638,23 @@ private fun EditFolderPopup(
                     )
                 }
             }
-            Text(
-                text     = "Panel contents",
-                style    = MaterialTheme.typography.labelMedium,
-                color    = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(bottom = 2.dp),
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text     = "Panel contents",
+                    style    = MaterialTheme.typography.labelMedium,
+                    color    = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f).padding(bottom = 2.dp),
+                )
+                FilledTonalButton(
+                    onClick = onEnter,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                    modifier = Modifier.height(32.dp),
+                ) {
+                    Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Open drawer", maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                }
+            }
             Text(
                 text  = "Drag to reorder  ·  drag sideways or tap ↗ to detach",
                 style = MaterialTheme.typography.labelSmall,
@@ -5343,7 +5967,7 @@ private fun RoomModeHeader(
             modifier              = Modifier.fillMaxWidth().padding(start = 8.dp),
         ) {
             if (session == null) {
-                FilledTonalButton(onClick = onStart) { Text("Start session") }
+                FilledTonalButton(onClick = onStart) { Text("Start session", maxLines = 1) }
                 Spacer(Modifier.width(10.dp))
                 Text(
                     text  = "Nothing records until you start.",
@@ -5352,9 +5976,9 @@ private fun RoomModeHeader(
                 )
             } else {
                 TextButton(onClick = if (paused) onResume else onPause) {
-                    Text(if (paused) "Resume" else "Pause")
+                    Text(if (paused) "Resume" else "Pause", maxLines = 1)
                 }
-                TextButton(onClick = onEnd) { Text("Save & end") }
+                TextButton(onClick = onEnd) { Text("Save & end", maxLines = 1) }
                 TextButton(onClick = { confirmDiscard = !confirmDiscard }) {
                     Text("Discard", color = MaterialTheme.colorScheme.error)
                 }
@@ -6171,10 +6795,10 @@ private fun HomeBackdrop(path: String) {
 private fun rememberLauncherMode(): Boolean {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    var on by remember { mutableStateOf(com.eumeter.app.data.launcher.Eulock.launcherMode(ctx)) }
+    var on by remember { mutableStateOf(com.eumeter.app.data.launcher.Euhome.launcherMode(ctx)) }
     androidx.compose.runtime.DisposableEffect(owner) {
         val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
-            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) on = com.eumeter.app.data.launcher.Eulock.launcherMode(ctx)
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) on = com.eumeter.app.data.launcher.Euhome.launcherMode(ctx)
         }
         owner.lifecycle.addObserver(obs)
         onDispose { owner.lifecycle.removeObserver(obs) }
@@ -6192,11 +6816,60 @@ object HomeNudge {
 private const val PICK_HOLD_MS = 450L
 
 /**
+ * An undo, at its own size (never the size of what it undoes): a compact
+ * tonal pill with the undo arrow and its words. Swiped sideways, it goes.
+ */
+@Composable
+private fun UndoChip(label: String, onClick: () -> Unit, onDismiss: () -> Unit) {
+    val density = LocalDensity.current
+    var swipeX by remember(label) { mutableStateOf(0f) }
+    val dismissPx = with(density) { 80.dp.toPx() }
+    Surface(
+        onClick         = onClick,
+        shape           = CircleShape,
+        color           = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor    = MaterialTheme.colorScheme.onSecondaryContainer,
+        shadowElevation = 4.dp,
+        modifier        = Modifier
+            .graphicsLayer { translationX = swipeX }
+            .pointerInput(label) {
+                detectHorizontalDragGestures(
+                    onDragEnd        = { if (abs(swipeX) > dismissPx) onDismiss() else swipeX = 0f },
+                    onDragCancel     = { swipeX = 0f },
+                    onHorizontalDrag = { change, d -> change.consume(); swipeX += d },
+                )
+            },
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier          = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+        ) {
+            Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
+        }
+    }
+}
+
+/** Places its content at its OWN measured size, centred on the anchor box
+ *  ([x],[y],[w],[h] in px) and kept inside 0‥[gridW] horizontally. */
+private fun Modifier.anchoredUndo(x: Float, y: Float, w: Float, h: Float, gridW: Float): Modifier =
+    layout { measurable, _ ->
+        val pl = measurable.measure(androidx.compose.ui.unit.Constraints())
+        layout(0, 0) {
+            val px = (x + w / 2f - pl.width / 2f).coerceIn(0f, (gridW - pl.width).coerceAtLeast(0f))
+            val py = if (h > 0f) y + h / 2f - pl.height / 2f else y
+            pl.place(px.roundToInt(), py.roundToInt())
+        }
+    }
+
+/**
  * THE PICK BAR (Jim, 2026-10-29: arranging "a whole bunch of tiny icons
  * … into drawers and arrangements of different sizes and shapes in one
  * sitting"). Picked panels get their controls here — the gear and X a
- * one-row tile cannot carry, a size, a page, a new drawer holding them
- * all; a tap on a drawer on the grid puts them in.
+ * one-row tile cannot carry, a size, a new drawer holding them all;
+ * (page arrows dropped 2026-10-30: "confusing, not symmetric, not even
+ * really needed" — a drag to the edge turns the page); a tap on a drawer on the grid puts them in.
  */
 @Composable
 private fun EditPickBar(
@@ -6204,9 +6877,10 @@ private fun EditPickBar(
     onCancel   : () -> Unit,
     onSettings : (Long) -> Unit,
     onRemove   : (Long) -> Unit,
-    onSize     : (id: Long, colSpan: Int, rowSpan: Int) -> Unit,
-    onPage     : (direction: Int) -> Unit,
+    onSize     : (colSpan: Int, rowSpan: Int) -> Unit,
     onNewDrawer: () -> Unit,
+    undoLabel  : String? = null,
+    onUndo     : () -> Unit = {},
     modifier   : Modifier = Modifier,
 ) {
     val one = picked.singleOrNull()
@@ -6224,6 +6898,7 @@ private fun EditPickBar(
                 Text(
                     if (one != null) "1 picked" else "${picked.size} picked",
                     style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
                     modifier = Modifier.weight(1f),
                 )
                 // The same pills the bigger tiles wear in their corners.
@@ -6243,11 +6918,13 @@ private fun EditPickBar(
                         contentDesc    = "Remove panel",
                     )
                 }
-                IconButton(onClick = { onPage(-1) }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "To the page before") }
-                IconButton(onClick = { onPage(+1) }) { Icon(Icons.AutoMirrored.Outlined.ArrowForwardIos, contentDescription = "To the next page", modifier = Modifier.size(16.dp)) }
-                TextButton(onClick = onCancel) { Text("Cancel") }
+                if (undoLabel != null) IconButton(onClick = onUndo) {
+                    Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo")
+                }
+                IconButton(onClick = onCancel) { Icon(Icons.Outlined.Close, contentDescription = "Put down") }
             }
-            if (one != null) Row(
+            // ONE SIZE FOR ALL PICKED (Jim, 2026-10-30: "make all 2x2").
+            Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment     = Alignment.CenterVertically,
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -6261,8 +6938,8 @@ private fun EditPickBar(
                 )
                 listOf(1 to 1, 2 to 1, 1 to 2, 2 to 2, 4 to 1, 4 to 2, 4 to 4).forEach { (cs, rs) ->
                     FilterChip(
-                        selected = one.panel.gridColSpan == cs && one.panel.gridRowSpan == rs,
-                        onClick  = { onSize(one.panel.id, cs, rs) },
+                        selected = picked.all { it.panel.gridColSpan == cs && it.panel.gridRowSpan == rs },
+                        onClick  = { onSize(cs, rs) },
                         label    = { Text("$cs\u00d7$rs") },
                     )
                 }
@@ -6300,4 +6977,104 @@ private fun Modifier.bleedHorizontal(amount: Dp): Modifier = layout { measurable
     )
     val placeable = measurable.measure(wide)
     layout(placeable.width - extra, placeable.height) { placeable.placeRelative(-extra / 2, 0) }
+}
+
+
+/** A door being gone through (or back through, [reverse]): which kind, the panel, its colour. */
+private class DoorAnim(
+    val cabinet: Boolean,
+    val rect: androidx.compose.ui.geometry.Rect,
+    val color: Color,
+    val reverse: Boolean,
+    /** IN: the screen is fully covered — the moment to enter the place. */
+    val onCovered: () -> Unit,
+)
+
+/** The door last gone through: from which surface, to which (once arrived). */
+private class DoorTrip(
+    val cabinet: Boolean,
+    val rect: androidx.compose.ui.geometry.Rect,
+    val color: Color,
+    val from: Pair<Long?, String?>,
+    var to: Pair<Long?, String?>? = null,
+)
+
+private const val SWING_MS = 170   // the door swings / the drawer pulls
+private const val PULL_MS = 160
+private const val FILL_MS = 200    // IN: the dark behind it fills the screen
+private const val SETTLE_MS = 60L  // IN: under cover, the place composes and loads
+private const val LIFT_MS = 140    // IN: the cover lifts
+private const val SHRINK_MS = 240  // BACK: the place shrinks into its door
+
+/** Where a place grows out of: a door's whole outline, or a filing drawer's open inside. */
+private fun doorOpening(cabinet: Boolean, r: androidx.compose.ui.geometry.Rect) =
+    if (cabinet) androidx.compose.ui.geometry.Rect(r.left + r.width * 0.04f, r.top, r.right - r.width * 0.04f, r.top + r.height * 0.7f)
+    else r
+
+/**
+ * The door. IN: it opens — a room's swings on its hinge over a dark
+ * opening, a cabinet's pulls out like a filing drawer — while the place
+ * loads behind; the opening fades only once the place, grown out of it,
+ * covers it. BACK: the place shrinks into the opening, which darkens, and
+ * the door closes over it. Touches nothing.
+ */
+@Composable
+private fun DoorOverlay(anim: DoorAnim, onDone: () -> Unit) {
+    val door = if (anim.cabinet) PULL_MS else SWING_MS
+    val t = remember { androidx.compose.animation.core.Animatable(if (anim.reverse) 1f else 0f) }
+    val fade = remember { androidx.compose.animation.core.Animatable(if (anim.reverse) 1f else 0f) }
+    // IN only: the dark behind the door growing to the whole screen, and its cover.
+    val fill = remember { androidx.compose.animation.core.Animatable(0f) }
+    val cover = remember { androidx.compose.animation.core.Animatable(1f) }
+    LaunchedEffect(Unit) {
+        val ease = androidx.compose.animation.core.FastOutSlowInEasing
+        if (!anim.reverse) {
+            // 1. the door opens  2. the dark fills the screen  3. the place is
+            // entered under it, and loads  4. the dark lifts.
+            t.animateTo(1f, tween(door, easing = ease))
+            fill.animateTo(1f, tween(FILL_MS, easing = ease))
+            anim.onCovered()
+            kotlinx.coroutines.delay(SETTLE_MS)
+            cover.animateTo(0f, tween(LIFT_MS))
+        } else {
+            kotlinx.coroutines.delay((SHRINK_MS - 100).toLong())
+            fade.animateTo(0f, tween(100))            // the opening darkens as the place goes into it
+            t.animateTo(0f, tween(door, easing = ease))   // and the door closes
+        }
+        onDone()
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        if (fill.value < 1f) {
+            if (anim.cabinet) com.eumeter.app.ui.motion.DrawerPull(anim.rect, anim.color, t.value, fade.value)
+            else com.eumeter.app.ui.motion.DoorSwing(anim.rect, anim.color, t.value, fade.value)
+        }
+        val f = fill.value
+        if (f > 0f) {
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            val full = androidx.compose.ui.geometry.Rect(0f, 0f, with(density) { maxWidth.toPx() }, with(density) { maxHeight.toPx() })
+            // The dark warms to the background as it fills, so the lift
+            // reveals the place on the colour it sits on.
+            com.eumeter.app.ui.motion.MotionBlock(
+                com.eumeter.app.ui.motion.lerpRect(doorOpening(anim.cabinet, anim.rect), full, f),
+                androidx.compose.ui.graphics.lerp(Color(0xFF070504), MaterialTheme.colorScheme.background, f),
+                cornerDp = androidx.compose.ui.util.lerp(12f, 0f, f),
+                alpha = cover.value,
+            )
+        }
+    }
+}
+
+/** A panel's colour as it shows on home, near enough for an animation out of it. */
+private fun panelTint(pwm: PanelWithMetrics, roomDoorInfo: (Long) -> RoomDoorInfo?): Color {
+    val cfg = com.eumeter.ui.model.ConfigCache.parse(pwm.panel.displayConfig)
+    com.eumeter.ui.util.parseColorOrNull(cfg.optString("colorHex", ""))?.let { return it }
+    cfg.optLong("roomDoorFor", -1L).takeIf { it > 0 }?.let { rid ->
+        roomDoorInfo(rid)?.bannerColorHex?.let { com.eumeter.ui.util.parseColorOrNull(it) }?.let { return it }
+    }
+    val m = pwm.metrics.singleOrNull()?.toPanelMetric()
+    if (m != null && m.inputType == com.eumeter.ui.model.PanelInputType.WIDGET) {
+        val spec = com.eumeter.ui.widget.WidgetSpec.parse(m.config)
+        return m.widgetColor(glow = spec?.glow == true)
+    }
+    return com.eumeter.ui.theme.BoolFalseDefault
 }

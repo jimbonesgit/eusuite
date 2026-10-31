@@ -219,6 +219,7 @@ fun PanelEditSheet(
         )
     }
     var frontNumericMode by remember { mutableStateOf(cfg.optString("frontNumericMode", "none")) }
+    var frontStyle       by remember { mutableStateOf(cfg.optString(com.eumeter.ui.panel.FRONT_STYLE_KEY, com.eumeter.ui.panel.FRONT_STYLE_LIST)) }
     var partialIllumination by remember { mutableStateOf(cfg.optBoolean("partialIllumination", true)) }
     // THE PANEL'S ICON (PanelIcon): a glyph beside or instead of the name.
     var icon by remember { mutableStateOf(com.eumeter.ui.panel.PanelIcon.of(cfg)) }
@@ -335,6 +336,8 @@ fun PanelEditSheet(
             if (satisfactionMode == "custom") out.put("satisfactionRule", satisfactionRule.toJson())
             out.put("showFrontPage", showFrontPage)
             if (frontNumericMode != "none") out.put("frontNumericMode", frontNumericMode)
+            if (frontStyle == com.eumeter.ui.panel.FRONT_STYLE_ICONS) out.put(com.eumeter.ui.panel.FRONT_STYLE_KEY, frontStyle)
+            else out.remove(com.eumeter.ui.panel.FRONT_STYLE_KEY)
             if (!partialIllumination) out.put("partialIllumination", false)
         }
         // Keys set elsewhere ride through untouched: the desktop's text
@@ -488,6 +491,18 @@ fun PanelEditSheet(
                         checked         = showFrontPage,
                         onCheckedChange = { showFrontPage = it; pushDisplayConfig() },
                     )
+                    // What the front page shows (Jim, 2026-10-30): the names, or
+                    // tiny versions of what is inside.
+                    if (showFrontPage) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(com.eumeter.ui.panel.FRONT_STYLE_LIST to "List", com.eumeter.ui.panel.FRONT_STYLE_ICONS to "Icons")
+                            .forEach { (key, label) ->
+                                FilterChip(
+                                    selected = frontStyle == key,
+                                    onClick  = { frontStyle = key; pushDisplayConfig() },
+                                    label    = { Text(label) },
+                                )
+                            }
+                    }
                     if (showFrontPage && hasNumericOrInteger) {
                         Spacer(Modifier.height(8.dp))
                         Text(

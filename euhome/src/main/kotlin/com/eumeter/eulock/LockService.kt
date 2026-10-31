@@ -1,11 +1,16 @@
 package com.eumeter.eulock
 
+// THIS CLASS NAME IS WRITTEN INTO ANDROID'S SETTINGS (the accessibility /
+// notification-listener grant stores "package/class"), so it keeps the
+// old package while the app is euhome everywhere else — the same app,
+// renamed (Jim, 2026-10-29). See euhome/build.gradle.kts.
+
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
 
-/** The one access eulock exists for: two global actions, nothing read. */
+/** The one access euhome exists for: two global actions, nothing read. */
 class LockService : AccessibilityService() {
     override fun onServiceConnected() { instance = this }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit

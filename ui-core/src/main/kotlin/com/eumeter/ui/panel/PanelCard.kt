@@ -1,5 +1,6 @@
 package com.eumeter.ui.panel
 
+import com.eumeter.ui.widget.isUnlinkedApp
 import androidx.compose.animation.animateColorAsState
 import com.eumeter.ui.model.PanelInputType
 import com.eumeter.ui.model.RoomDoorInfo
@@ -26,6 +27,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -42,6 +44,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -54,6 +57,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.Spacer
+import com.eumeter.ui.util.widgetColor
 import androidx.compose.ui.unit.dp
 import com.eumeter.ui.model.PanelMetric
 import com.eumeter.ui.model.PanelEntry
@@ -193,6 +200,12 @@ fun PanelCard(
         return
     }
     if (metrics.isEmpty() && !isDrawer) return
+
+    // HIDDEN WHILE UNLINKED (LocalHideUnlinked): the cell stays empty.
+    val hideUnlinked = com.eumeter.ui.widget.LocalHideUnlinked.current
+    val cardHost = com.eumeter.ui.widget.LocalWidgetHost.current
+    if (hideUnlinked && metrics.size == 1 && !isDrawer && metrics[0].inputType == PanelInputType.WIDGET &&
+        remember(metrics[0].config, cardHost) { cardHost.isUnlinkedApp(metrics[0].config) }) return
 
     if (metrics.size == 1 && !isDrawer) {
         SingleMetricPanel(
@@ -386,6 +399,8 @@ private fun CompoundSlidingPanel(
             combined.sortedBy { it.first }.forEach { add(it.second) }
         }
     }
+    // The drawer's own icon stays on the drawer (PanelIcon.forContents).
+    val contentsConfig = remember(displayConfig) { PanelIcon.forContents(displayConfig) }
     val totalItems = pageItems.size
     // Wrap-around carousel: large virtual count starting in the middle.
     val pagerState = rememberPagerState(initialPage = totalItems * 1000) { totalItems * 2000 }
@@ -479,7 +494,7 @@ private fun CompoundSlidingPanel(
                         SingleMetricPanel(
                             metric            = item.metric,
                             latestEntry       = panelWithMetrics.latestEntries[item.metric.id],
-                            displayConfig     = displayConfig,
+                            displayConfig     = contentsConfig,
                             timerState        = timerStates[item.metric.id],
                             recentlyLogged    = item.metric.id in recentlyLoggedMetricIds,
                             periodTotal       = panelWithMetrics.periodTotals[item.metric.id],
@@ -643,47 +658,197 @@ private fun CompoundSlidingPanel(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
-/** A grid of small marks, one per item inside, each lit as its item is. */
+/**
+ * A grid of TINY VERSIONS of what the drawer holds (Jim, 2026-10-30:
+ * "small drawer front screen should use tiny version of actual contents,
+ * not just generic … tiny grey boxes"): an app wears its icon, a metric
+ * its colour and initial, a drawer inside its own colour — each lit as
+ * its item is. [maxCell] caps a mark's size (a tiny drawer fills itself;
+ * a big drawer's Icons page keeps them tile-sized).
+ */
 @Composable
-private fun TinyDrawerFace(panelWithMetrics: PanelWithContent, contentColor: Color) {
+internal fun MiniContentsGrid(
+    panelWithMetrics: PanelWithContent,
+    contentColor: Color,
+    modifier: Modifier = Modifier,
+    maxCell: Dp = 30.dp,
+) {
     val host = com.eumeter.ui.widget.LocalWidgetHost.current
-    // An app's mark is lit while it has a notification.
-    val lit: List<Boolean> = panelWithMetrics.metrics.map { m ->
-        if (m.inputType == PanelInputType.WIDGET)
-            com.eumeter.ui.widget.WidgetSpec.parse(m.config)?.let { host?.hasNotification(it) } == true
-        else panelWithMetrics.metricSatisfied[m.id] == true ||
-            (panelWithMetrics.metricSaturation[m.id] ?: 0f) >= 0.99f
-    } + panelWithMetrics.childPanels.map { it.compoundSatisfied }
-    val n = lit.size
-    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().padding(4.dp), contentAlignment = Alignment.Center) {
+    data class Mini(val metric: PanelMetric?, val child: PanelWithContent?, val lit: Boolean)
+    val hideUnlinked = com.eumeter.ui.widget.LocalHideUnlinked.current
+    val items: List<Mini> = panelWithMetrics.metrics.filter { m ->
+        !hideUnlinked || m.inputType != PanelInputType.WIDGET || !host.isUnlinkedApp(m.config)
+    }.map { m ->
+        val lit = if (m.inputType == PanelInputType.WIDGET)
+            com.eumeter.ui.widget.WidgetSpec.parse(m.config)?.let { it.dot && host?.hasNotification(it) == true } == true
+        else panelWithMetrics.metricSatisfied[m.id] == true || (panelWithMetrics.metricSaturation[m.id] ?: 0f) >= 0.99f
+        Mini(m, null, lit)
+    } + panelWithMetrics.childPanels.map { Mini(null, it, it.compoundSatisfied) }
+    val n = items.size
+    // AN ARRANGED DRAWER (DrawerGrid): its own columns and sizes, in its own
+    // order — the front is the inside, in small.
+    val cfg = panelWithMetrics.panel.displayConfig
+    if (com.eumeter.ui.model.DrawerGrid.arranged(cfg) && n > 0) {
+        val ordered = items.sortedBy { m ->
+            m.metric?.let { panelWithMetrics.metricPositions[it.id] ?: Int.MAX_VALUE } ?: m.child!!.panel.positionInParent
+        }
+        val gcols = com.eumeter.ui.model.DrawerGrid.cols(cfg)
+        val cells = com.eumeter.ui.model.DrawerGrid.pack(ordered.map { m ->
+            m.metric?.let { com.eumeter.ui.model.DrawerGrid.metricSpan(cfg, it.id) }
+                ?: com.eumeter.ui.model.DrawerGrid.childSpan(m.child!!.panel.displayConfig)
+        }, gcols)
+        val grows = com.eumeter.ui.model.DrawerGrid.rows(cells)
+        androidx.compose.foundation.layout.BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+            val gap = if (maxCell > 16.dp) 4.dp else 2.dp
+            // MORE THAN FITS: the rows that fit at a readable size, never a
+            // front shrunk to nothing (2026-10-31: "added new things to a
+            // drawer and now its icon went full grey").
+            val fitRows = (((maxHeight + gap) / (miniMinCell(maxCell) + gap)).toInt()).coerceAtLeast(1)
+            val shownRows = minOf(grows, fitRows)
+            val cell = minOf((maxWidth - gap * (gcols - 1)) / gcols, (maxHeight - gap * (shownRows - 1)) / shownRows, maxCell)
+            if (cell < 2.dp) return@BoxWithConstraints
+            Box(Modifier.size(cell * gcols + gap * (gcols - 1), cell * shownRows + gap * (shownRows - 1))) {
+                ordered.forEachIndexed { i, m ->
+                    val c = cells[i]
+                    if (c.row + c.rowSpan > shownRows) return@forEachIndexed
+                    val w = cell * c.colSpan + gap * (c.colSpan - 1)
+                    val h = cell * c.rowSpan + gap * (c.rowSpan - 1)
+                    Box(Modifier.offset((cell + gap) * c.col, (cell + gap) * c.row)) {
+                        MiniContentTile(m.metric, m.child, m.lit, minOf(w, h), contentColor, w, h)
+                    }
+                }
+            }
+        }
+        return
+    }
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         if (n == 0) return@BoxWithConstraints
         // As square a grid as the room allows: a wide 2×1 drawer lays its
         // marks in one row, a 1×1 in a block.
+        val gap = if (maxCell > 16.dp) 4.dp else 2.dp
+        // MORE THAN FITS: as many as fit at a readable size, the rest left
+        // for the open drawer — never every mark shrunk to nothing.
+        val minCell = miniMinCell(maxCell)
+        val capacity = (((maxWidth + gap) / (minCell + gap)).toInt().coerceAtLeast(1)) *
+            (((maxHeight + gap) / (minCell + gap)).toInt().coerceAtLeast(1))
+        val n = minOf(n, capacity)
         val ratio = (maxWidth / maxHeight).coerceAtLeast(0.1f)
         val cols = kotlin.math.ceil(kotlin.math.sqrt(n * ratio)).toInt().coerceIn(1, n)
         val rows = (n + cols - 1) / cols
-        val gap = 2.dp
         val cell = minOf(
             (maxWidth - gap * (cols - 1)) / cols,
             (maxHeight - gap * (rows - 1)) / rows,
-            10.dp,
+            maxCell,
         )
+        // SQUEEZED BELOW ITS MARKS (a shrink draws a frame or two at the new
+        // size before the span catches up; a 0-high Icons page): the cell
+        // went negative and a negative corner threw — the 2026-10-31 crash
+        // on shrinking an Icons drawer to 1×1. Too small to draw: nothing.
+        if (cell < 2.dp) return@BoxWithConstraints
         Column(verticalArrangement = Arrangement.spacedBy(gap), horizontalAlignment = Alignment.CenterHorizontally) {
             for (r in 0 until rows) Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                 for (c in 0 until cols) {
                     val i = r * cols + c
-                    if (i < n) Box(
-                        Modifier
-                            .size(cell)
-                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(2.dp))
-                            .background(contentColor.copy(alpha = if (lit[i]) 0.95f else 0.28f)),
-                    )
+                    if (i < n) MiniContentTile(items[i].metric, items[i].child, items[i].lit, cell, contentColor)
                 }
             }
         }
     }
 }
+
+@Composable
+private fun MiniContentTile(metric: PanelMetric?, child: PanelWithContent?, lit: Boolean, size: Dp, ink: Color, width: Dp = size, height: Dp = size) {
+    val host = com.eumeter.ui.widget.LocalWidgetHost.current
+    val spec = metric?.takeIf { it.inputType == PanelInputType.WIDGET }?.let { com.eumeter.ui.widget.WidgetSpec.parse(it.config) }
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(size * 0.22f)
+    // What is in memory shows at once; anything else loads off the main
+    // thread (an app that lives only in a drawer was never loaded).
+    val bg: Color = when {
+        spec != null -> metric.widgetColor(glow = spec.glow)
+        metric != null -> if (lit) metric.completeColor() else metric.incompleteColor()
+        else -> child?.metrics?.firstOrNull()?.let { if (lit) it.completeColor() else it.incompleteColor() }
+            ?: ink.copy(alpha = if (lit) 0.95f else 0.28f)
+    }
+    // THE PANEL'S ICON STYLE, in small (Jim, 2026-10-31: "eumeter tone
+    // applied to icon style folder front screen too"): the same styling an
+    // app's own panel wears, against this tile's colour.
+    val iconMode = spec?.iconMode ?: com.eumeter.ui.widget.LocalWidgetDefaults.current.look.iconMode
+    val tileInk = contrastingContentColor(bg)
+    val euFam = spec?.euFamily == true
+    val masked = host?.iconsMasked == true
+    val make = LocalArgbImage.current
+    val cached = remember(spec, iconMode, bg) {
+        spec?.let { host?.cachedIconFor(it) }?.let { styledIconCached(it, iconMode, bg, tileInk, euFam, masked) }
+    }
+    // Keyed to the item: produceState would carry the previous item's icon
+    // into this slot when the drawer's contents shift.
+    val iconState = remember(spec, iconMode, bg) { mutableStateOf(cached) }
+    androidx.compose.runtime.LaunchedEffect(spec, iconMode, bg) {
+        if (iconState.value == null && spec != null && host != null)
+            iconState.value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                runCatching { host.iconFor(spec)?.let { styledIconCaching(it, iconMode, bg, tileInk, euFam, make, masked) } }.getOrNull()
+            }
+    }
+    val icon = iconState.value
+    // A faint lift of the drawer's own ink, so a tile the drawer's colour
+    // (an unlit metric, a default-coloured app) still reads as a tile.
+    Box(
+        Modifier.size(width, height).clip(shape).background(bg).background(ink.copy(alpha = 0.10f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        when {
+            icon != null -> androidx.compose.foundation.Image(
+                icon!!, contentDescription = metric?.label(),
+                modifier = Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            )
+            // NO ICON HERE (an app linked only on the other device): the
+            // kind's glyph with the app's name under it, tiny — a drawer of
+            // identical "App" marks told nothing (Jim, 2026-10-31).
+            spec != null && spec.kind != com.eumeter.ui.widget.WidgetKind.APP && spec.kind != com.eumeter.ui.widget.WidgetKind.HOSTED -> androidx.compose.material3.Icon(
+                widgetKindIcon(spec.kind), contentDescription = metric?.label(),
+                tint = glyphModeInk(iconMode, tileInk), modifier = Modifier.size(size * 0.62f),
+            )
+            spec != null -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                // The type fits the name across the tile, as small as it must.
+                val name = com.eumeter.ui.panel.unlinkedAppName(metric.label(), spec)
+                val fs = minOf(size.value * 0.22f, size.value * 0.92f / (name.length.coerceAtLeast(3) * 0.74f)).coerceAtLeast(2.5f)
+                androidx.compose.material3.Icon(
+                    widgetKindIcon(spec.kind), contentDescription = metric?.label(),
+                    tint = contrastingContentColor(bg), modifier = Modifier.size(size * 0.46f),
+                )
+                Text(
+                    name,
+                    color = contrastingContentColor(bg), fontSize = fs.sp, lineHeight = fs.sp,
+                    maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Clip,
+                )
+            }
+            size >= 12.dp -> {
+                val name = metric?.label() ?: child?.let { c ->
+                    runCatching { JSONObject(c.panel.displayConfig).optString("panelName", "") }.getOrDefault("")
+                        .ifBlank { c.metrics.firstOrNull()?.label() ?: "" }
+                } ?: ""
+                Text(
+                    name.trim().take(1).uppercase(),
+                    color = contrastingContentColor(bg),
+                    fontSize = (size.value * 0.5f).sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+            }
+        }
+        // An app with a notification: its orb, in small.
+        if (spec != null && lit) NotificationDot(Modifier.align(Alignment.TopEnd), size = size * 0.5f)
+    }
+}
+
+/** The smallest a drawer front's mark is drawn; below it, fewer marks. */
+private fun miniMinCell(maxCell: Dp): Dp = if (maxCell > 16.dp) 12.dp else 7.dp
+
+/** A drawer's front page: its contents by name (List, the original) or as
+ *  tiny tiles (Icons). Stored in the panel's displayConfig. */
+const val FRONT_STYLE_KEY = "frontStyle"
+const val FRONT_STYLE_LIST = "list"
+const val FRONT_STYLE_ICONS = "icons"
 
 @Composable
 internal fun CompoundFrontFace(
@@ -696,6 +861,10 @@ internal fun CompoundFrontFace(
     val frontNumericMode = remember(displayConfig) {
         try { JSONObject(displayConfig).optString("frontNumericMode", "none") }
         catch (_: Exception) { "none" }
+    }
+    val frontStyle = remember(displayConfig) {
+        try { JSONObject(displayConfig).optString(FRONT_STYLE_KEY, FRONT_STYLE_LIST) }
+        catch (_: Exception) { FRONT_STYLE_LIST }
     }
     val metrics       = panelWithMetrics.metrics
     val satisfiedCount = panelWithMetrics.metricSatisfied.values.count { it }
@@ -777,8 +946,31 @@ internal fun CompoundFrontFace(
         // just get 3 dots … a grid of tiny tiny elements of what's inside"):
         // a one-row or one-column drawer has no room for a name, so it shows
         // what it holds — one small mark per item, lit as that item is.
+        // THE DRAWER'S OWN ICON, when one is picked, is its front (Jim,
+        // 2026-10-31: the front panel showing the picked icon is the intent).
+        val frontIcon = remember(displayConfig) { PanelIcon.of(displayConfig) }
         if (panelWithMetrics.panel.gridColSpan == 1 || panelWithMetrics.panel.gridRowSpan == 1) {
-            TinyDrawerFace(panelWithMetrics, contentColor)
+            if (frontIcon.hasGlyph) androidx.compose.foundation.layout.BoxWithConstraints(
+                Modifier.fillMaxSize().padding(4.dp), contentAlignment = Alignment.Center,
+            ) { PanelGlyph(frontIcon, size = minOf(maxWidth, maxHeight) * 0.7f, tint = contentColor) }
+            else MiniContentsGrid(panelWithMetrics, contentColor, Modifier.fillMaxSize().padding(4.dp))
+            return@Surface
+        }
+        // THE ICONS PAGE (Jim, 2026-10-30: the front page as a "name list
+        // (current behaviour) or mini icon grid"): the drawer's name over
+        // tiny versions of what it holds.
+        if (frontStyle == FRONT_STYLE_ICONS) {
+            Column(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 8.dp)) {
+                val name = remember(panelWithMetrics.panel.displayConfig) {
+                    runCatching { JSONObject(panelWithMetrics.panel.displayConfig).optString("panelName", "") }.getOrDefault("")
+                }.ifBlank { "Drawer" }
+                PanelName(
+                    text = name, style = MaterialTheme.typography.titleSmall, color = contentColor,
+                    displayConfig = displayConfig, maxLines = 1,
+                )
+                Spacer(Modifier.height(6.dp))
+                MiniContentsGrid(panelWithMetrics, contentColor, Modifier.fillMaxWidth().weight(1f), maxCell = 44.dp)
+            }
             return@Surface
         }
         val scrollState = rememberScrollState()
@@ -804,6 +996,10 @@ internal fun CompoundFrontFace(
                 val panelName = try {
                     JSONObject(panelWithMetrics.panel.displayConfig).optString("panelName", "")
                 } catch (_: Exception) { "" }
+                // No name, but an icon: the icon on its own.
+                if (panelName.isBlank() && frontIcon.hasGlyph) {
+                    PanelGlyph(frontIcon, size = 22.dp, tint = contentColor, modifier = Modifier.padding(bottom = 2.dp))
+                }
                 if (panelName.isNotBlank()) {
                     // The power-user overrides, when a panel has any — see
                     // PanelTextStyle. Absent by default, so an untouched
@@ -873,8 +1069,8 @@ internal fun CompoundFrontFace(
                         // An app's row carries its notification dot, as the
                         // panel does (Jim, 2026-10-29).
                         val widgetNotif = metric.inputType == PanelInputType.WIDGET &&
-                            com.eumeter.ui.widget.WidgetSpec.parse(metric.config)?.let { frontHost?.hasNotification(it) } == true
-                        if (widgetNotif) NotificationDot(contentColor)
+                            com.eumeter.ui.widget.WidgetSpec.parse(metric.config)?.let { it.dot && frontHost?.hasNotification(it) == true } == true
+                        if (widgetNotif) RowNotificationOrb()
                         else if (showValue) {
                             if (isBool && boolEntry != null) {
                                 val metSatisfied = panelWithMetrics.metricSatisfied[metric.id]
@@ -914,7 +1110,7 @@ internal fun CompoundFrontFace(
                         try { JSONObject(childPwm.panel.displayConfig).optString("panelName", "") }
                         catch (_: Exception) { "" }
                     }.ifBlank {
-                        childPwm.metrics.firstOrNull()?.label() ?: if (runCatching {
+                        com.eumeter.ui.util.groupLabel(childPwm.metrics) ?: if (runCatching {
                                 JSONObject(childPwm.panel.displayConfig)
                                     .optLong("roomDoorFor", -1L) > 0
                             }.getOrDefault(false)
@@ -975,8 +1171,8 @@ internal fun CompoundFrontFace(
                                     modifier = Modifier.weight(1f).padding(end = 4.dp),
                                 )
                                 val childWidgetNotif = childMetric.inputType == PanelInputType.WIDGET &&
-                                    com.eumeter.ui.widget.WidgetSpec.parse(childMetric.config)?.let { frontHost?.hasNotification(it) } == true
-                                if (childWidgetNotif) NotificationDot(contentColor)
+                                    com.eumeter.ui.widget.WidgetSpec.parse(childMetric.config)?.let { it.dot && frontHost?.hasNotification(it) == true } == true
+                                if (childWidgetNotif) RowNotificationOrb()
                                 else if (childShowValue) {
                                     if (childIsBool && childBool != null) {
                                         val childMetSatisfied = childPwm.metricSatisfied[childMetric.id]
@@ -1011,7 +1207,7 @@ internal fun CompoundFrontFace(
                             val grandName = remember(grandPwm.panel.displayConfig) {
                                 try { JSONObject(grandPwm.panel.displayConfig).optString("panelName", "") }
                                 catch (_: Exception) { "" }
-                            }.ifBlank { grandPwm.metrics.firstOrNull()?.label() ?: "Drawer" }
+                            }.ifBlank { com.eumeter.ui.util.groupLabel(grandPwm.metrics) ?: "Drawer" }
                             Row(
                                 modifier              = Modifier.fillMaxWidth(),
                                 verticalAlignment     = Alignment.CenterVertically,
@@ -1337,3 +1533,19 @@ private fun configTapIncrementInt(config: String?): Long =
     try { org.json.JSONObject(config ?: "{}").optDouble("tapIncrement", 1.0).toLong().coerceAtLeast(1L) }
     catch (_: Exception) { 1L }
 
+
+
+/**
+ * An app's notification orb in a drawer's list row: it takes the room of
+ * the row's ordinary 8 dp dot and no more — the orb is PAINTED past that
+ * slot, glowing onto its neighbours, so a row with a notification is
+ * exactly as tall as one without (Jim, 2026-10-30).
+ */
+@Composable
+private fun RowNotificationOrb() {
+    Box(
+        Modifier
+            .size(8.dp)
+            .drawBehind { drawNotificationOrb(center, 11.dp.toPx()) },
+    )
+}

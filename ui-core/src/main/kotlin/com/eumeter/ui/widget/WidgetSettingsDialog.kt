@@ -66,6 +66,19 @@ fun WidgetSettingsSection(
             }
             if (picking) WorldClockPicker(onPick = { z -> onChange(spec.copy(zone = z.id)); picking = false })
         }
+        // THE DOT, per panel (Jim, 2026-10-29: "each panel should of
+        // course be able to turn off notif dots") — only where the device
+        // can know, and only for a widget that opens an app.
+        val host = LocalWidgetHost.current
+        if (host?.notificationDots == true && (spec.kind == WidgetKind.APP || spec.kind.basic)) {
+            androidx.compose.foundation.layout.Row(
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+            ) {
+                Text("Notification dot", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                androidx.compose.material3.Switch(checked = spec.dot, onCheckedChange = { onChange(spec.copy(dot = it)) })
+            }
+        }
         Text("Show", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 12.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             FilterChip(selected = spec.display == null, onClick = { onChange(spec.copy(display = null)) },

@@ -53,6 +53,17 @@ android {
                 "proguard-rules.pro"
             )
         }
+        // THE PHONE BUILD THAT FEELS LIKE THE REAL ONE (2026-10-30): release's
+        // code (R8, not debuggable, so ART compiles it) under the DEBUG key, so
+        // it installs over the debug build without an uninstall — data kept —
+        // and stays signed alike with the debug eusync/euhome the seam needs.
+        // A debuggable build runs Compose largely interpreted.
+        create("fast") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            proguardFile("proguard-fast.pro")
+            matchingFallbacks += listOf("release")
+        }
     }
 
     compileOptions {

@@ -1,0 +1,38 @@
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
+}
+
+// EUMAPS for Android (Jim, 2026-10-30: "eumaps is supposed to be an Android
+// app at heart"). ONE eumaps: the app carries the very same engine and screens
+// as the web build — eumaps/web is this APK's assets, served from a private
+// https origin inside the app — and Android supplies only what a phone app
+// owns: location asked on the tap of ◎ and never before, Back closing what is
+// open, links handed to the Google Maps app, copy to the clipboard, and
+// reopening exactly where you were. The family rule (one implementation,
+// platform differences injected, never forked) — no second copy of the
+// search to drift. The pinned MapLibre (the bytes the web page's integrity
+// hashes name) travels in the APK too, so no CDN is needed to start.
+android {
+    namespace  = "com.eumeter.eumaps"
+    compileSdk = libs.versions.compileSdk.get().toInt()
+
+    defaultConfig {
+        applicationId = "com.eumeter.eumaps"
+        minSdk        = 28
+        targetSdk     = libs.versions.targetSdk.get().toInt()
+        versionCode   = 1
+        versionName   = "0.1.0"
+    }
+
+    sourceSets["main"].assets.srcDirs("../web", "vendor-assets")
+
+    buildTypes {
+        release { isMinifyEnabled = false }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = "17" }
+}

@@ -1,0 +1,29 @@
+# eumaps proxy — Cloudflare Worker (free plan is plenty for a handful of people).
+#
+# One-time setup (needs node + wrangler, which this repo does not otherwise use):
+#   npm i -g wrangler && wrangler login
+#   wrangler kv namespace create EUMAPS        → paste the id below
+#   wrangler secret put GOOGLE_API_KEY         → the Places API (New) key, restricted to that API in Google Cloud
+#   wrangler secret put GROUP_KEY              → any long random string; the same goes into eumaps Settings
+#   wrangler secret put ANTHROPIC_API_KEY      → optional, only for the learned lexicon (and set LEARNING = "on")
+#   wrangler deploy
+# Then put the worker URL and the group key into eumaps → Settings.
+
+name = "eumaps-proxy"
+main = "src/index.js"
+compatibility_date = "2026-10-01"
+
+[[kv_namespaces]]
+binding = "EUMAPS"
+id = "REPLACE_WITH_KV_NAMESPACE_ID"
+
+[vars]
+# Hard caps, each below Google's free tier (verified 2026-10-29: Essentials 10k/mo, Pro 5k/mo, Enterprise 1k/mo; IDs-only unlimited).
+CAP_TEXT_SEARCH_IDS = "3000"       # per day — the SKU is free; this just stops a runaway loop
+CAP_DETAILS_ESSENTIALS = "8000"    # per month
+CAP_DETAILS_PRO = "4000"           # per month
+CAP_DETAILS_ENTERPRISE = "800"     # per month
+CAP_LEARN = "200"                  # per month, Claude calls
+LEARNING = "off"                   # "on" to enable /v1/lexicon/expand (needs ANTHROPIC_API_KEY)
+ALLOWED_ORIGINS = "*"              # or "https://your-eumaps-site.example" (comma-separated)
+# ANTHROPIC_MODEL = "claude-haiku-5-5"

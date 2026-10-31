@@ -90,11 +90,18 @@ class SettingsDataStore @Inject constructor(
     private val homeBackgroundPathKey = stringPreferencesKey("home_background_path")
 
     // SWIPE DOWN ON HOME OPENS NOTIFICATIONS (James, 2026-10-28) — off until
-    // switched on in Settings; it works through eulock, never a permission
+    // switched on in Settings; it works through euhome, never a permission
     // of eumeter's own.
     private val homeSwipeDownKey = booleanPreferencesKey("home_swipe_down_notifications")
     val homeSwipeDownNotifications: Flow<Boolean> = context.dataStore.data.map { it[homeSwipeDownKey] ?: false }
     suspend fun setHomeSwipeDownNotifications(on: Boolean) { context.dataStore.edit { it[homeSwipeDownKey] = on } }
+
+    // SHOW UNLINKED APPS (James, 2026-10-31): per device — what is unlinked
+    // depends on what THIS device has. On by default (nothing hides until
+    // asked); people switch it on to link, off again to see only linked ones.
+    private val showUnlinkedKey = booleanPreferencesKey("show_unlinked_apps")
+    val showUnlinkedApps: Flow<Boolean> = context.dataStore.data.map { it[showUnlinkedKey] ?: true }
+    suspend fun setShowUnlinkedApps(on: Boolean) { context.dataStore.edit { it[showUnlinkedKey] = on } }
 
     val homeBackgroundPath: Flow<String?> = context.dataStore.data
         .map { prefs -> prefs[homeBackgroundPathKey]?.takeIf { it.isNotBlank() } }
@@ -290,13 +297,26 @@ class SettingsDataStore @Inject constructor(
         context.dataStore.edit { it[widgetLookKey] = v; it[widgetLookStampKey] = com.eumeter.app.domain.sync.SyncStamp.now() }
     }
 
+    // ── Motion (record-wide, synced) ──────────────────────────────────────
+    // How eumeter moves (James, 2026-10-30, chosen in the animation
+    // playground): "expressive" = apps zoom out of their panel, drawers grow
+    // from theirs, rooms open through a door, cabinets pull open like a
+    // filing drawer; "classic" = instant overlays and the plain crossfade.
+    private val motionKey = stringPreferencesKey("motion")
+    private val motionStampKey = longPreferencesKey("motion_updated_at")
+    val motion: Flow<String> = context.dataStore.data.map { it[motionKey] ?: "expressive" }
+    val motionUpdatedAt: Flow<Long> = context.dataStore.data.map { it[motionStampKey] ?: 0L }
+    suspend fun setMotion(v: String) {
+        context.dataStore.edit { it[motionKey] = v; it[motionStampKey] = com.eumeter.app.domain.sync.SyncStamp.now() }
+    }
+
     // ── Record-wide settings (SYNC_ENGINE_SPEC.md — "settings") ──────────
     // Day change time and week start are THE RECORD'S calendar, not this
     // device's: they travel in data.json's `settings` array, one row per
     // key, last writer wins by updatedAt. This device's copy is a mirror
     // with a stamp: an arriving row applies only when it is newer than the
     // choice made here, so a stale row can never undo a fresh one.
-    val RECORD_SETTING_KEYS = listOf("dayChangeTime", "weekStartDay", "widgetDisplay", "widgetLook")
+    val RECORD_SETTING_KEYS = listOf("dayChangeTime", "weekStartDay", "widgetDisplay", "widgetLook", "motion")
 
     /** Apply a synced settings row. Returns true when the value changed. */
     suspend fun applySyncedSetting(key: String, value: String, at: Long): Boolean {
@@ -305,12 +325,14 @@ class SettingsDataStore @Inject constructor(
             "weekStartDay" -> weekStartDayKey to weekStartDayStampKey
             "widgetDisplay" -> widgetDisplayKey to widgetDisplayStampKey
             "widgetLook" -> widgetLookKey to widgetLookStampKey
+            "motion" -> motionKey to motionStampKey
             else -> return false
         }
         val valid = when (key) {
             "dayChangeTime" -> Regex("\\d{1,2}:\\d{2}").matches(value)
             "widgetDisplay" -> value in listOf("both", "icon", "name")
             "widgetLook" -> value in com.eumeter.ui.widget.WidgetLook.keys
+            "motion" -> value in listOf("expressive", "classic")
             else -> value in listOf("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
         }
         if (!valid) return false

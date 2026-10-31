@@ -78,6 +78,7 @@ object FreezeWatch {
         val mainThread = Looper.getMainLooper().thread
         val log = File(app.filesDir, LOG_NAME)
         Thread({
+            startMirror(app, log)
             runCatching {
                 append(log, "=== process start ${dayStamp()} pid ${Process.myPid()} build ${BuildConfig.BUILD_TIME}\n")
             }
@@ -240,6 +241,27 @@ object FreezeWatch {
 
     private fun append(log: File, text: String) {
         runCatching { log.appendText(text) }
+        runCatching { mirror?.appendText(text) }
+    }
+
+    /**
+     * A copy in the app's own folder in shared storage
+     * (Android/data/com.eumeter.app/files/diagnostics/freeze.log): a
+     * release build's filesDir cannot be read over the cable, and the
+     * share sheet truncates a long log pasted as text (2026-10-31). No
+     * permission — the folder is the app's own. Stall timings and stacks
+     * only, never record content.
+     */
+    @Volatile private var mirror: File? = null
+
+    private fun startMirror(context: Context, log: File) {
+        runCatching {
+            val dir = context.getExternalFilesDir("diagnostics") ?: return
+            dir.mkdirs()
+            val m = File(dir, LOG_NAME)
+            if (log.exists()) log.copyTo(m, overwrite = true) else m.writeText("")
+            mirror = m
+        }
     }
 
     /** Keep the newest half, cut at a block boundary so no block is torn. */
@@ -249,6 +271,7 @@ object FreezeWatch {
             val text = log.readText()
             val cut = text.indexOf("\n=== ", text.length / 2)
             log.writeText(if (cut > 0) text.substring(cut + 1) else text.substring(text.length / 2))
+            mirror?.let { m -> runCatching { log.copyTo(m, overwrite = true) } }
         }
     }
 }

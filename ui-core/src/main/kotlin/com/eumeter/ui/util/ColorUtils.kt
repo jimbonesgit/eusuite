@@ -155,3 +155,14 @@ fun contrastingContentColor(background: Color): Color {
               0.0722f * linearise(background.blue)
     return if (lum < 0.385f) OnSurfaceWarm else BackgroundDeep
 }
+
+
+/** AN UNNAMED GROUP IS NAMED BY WHAT IT HOLDS — "Zomato, Rapido", "A, B +3"
+ *  — never by its first item alone, which read as a drawer holding itself
+ *  (Jim, 2026-10-30). Null when it holds no metrics. */
+fun groupLabel(metrics: List<com.eumeter.ui.model.PanelMetric>): String? = when (metrics.size) {
+    0 -> null
+    1 -> metrics[0].label()
+    2 -> metrics[0].label() + ", " + metrics[1].label()
+    else -> metrics[0].label() + ", " + metrics[1].label() + " +" + (metrics.size - 2)
+}

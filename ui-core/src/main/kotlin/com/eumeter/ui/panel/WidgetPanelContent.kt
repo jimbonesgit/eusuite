@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -17,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -25,11 +27,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.eumeter.ui.gesture.LocalPointerDialect
@@ -95,10 +99,13 @@ fun WidgetPanelContent(
     // to know it worked"): lit on the press, fading after the release.
     val pressCue = LocalPointerDialect.current == PointerDialect.Mouse
     var pressed by remember { mutableStateOf(false) }
+    // The dot sits OUTSIDE the clipped face, so it may lean a little past
+    // the panel's corner (Jim, 2026-10-29: "can, but doesn't have to").
+    Box(modifier.fillMaxSize()) {
     Surface(
         shape = MaterialTheme.shapes.medium,
         color = surface,
-        modifier = modifier
+        modifier = Modifier
             .fillMaxSize()
             .panelGestures(key = metric.id to "widget") { event ->
                 if (pressCue) pressed = event is PanelGestureEvent.Down
@@ -113,7 +120,19 @@ fun WidgetPanelContent(
                 }
             },
     ) {
-        Box(Modifier.fillMaxSize()) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+        // ANOTHER APP'S LIVE WIDGET, where this device can host one: it
+        // fills the panel but for a thin rim, and the rim is still the
+        // panel's — a hold there is edit mode, as on every panel. Inert
+        // (edit grid, a drawer being arranged): the app's plain face below.
+        if (spec?.kind == WidgetKind.HOSTED && spec.hostedId != 0 && host?.hostsWidgets == true && !com.eumeter.ui.widget.LocalPanelInert.current) {
+            host.HostedWidget(
+                spec,
+                Modifier.fillMaxSize().padding(6.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)),
+            )
+            return@BoxWithConstraints
+        }
+        val room = minOf(maxWidth, maxHeight)
         val display = spec?.display ?: defaults.display
         val iconMode = spec?.iconMode ?: defaults.look.iconMode
         // A themed glyph in eumeter tone wears the core amber too.
@@ -127,12 +146,56 @@ fun WidgetPanelContent(
         // wears the time.
         val custom = remember(displayConfig) { PanelIcon.of(displayConfig) }
         val isClock = spec?.kind == WidgetKind.CLOCK && !custom.hasGlyph
-        val raw = if (custom.hasGlyph) null else spec?.let { host?.iconFor(it) }
-        val bitmap = raw?.let { rememberStyledIcon(it, iconMode, surface, content, euFamily = spec?.euFamily == true) }
+        // THE ICON NEVER HOLDS UP THE HOME (2026-10-30: loading and styling
+        // every app icon in the first composition was most of a cold home's
+        // 4 s stall): what is already in memory shows on the first frame;
+        // anything else loads off the main thread, the slot empty meanwhile
+        // (not the kind's glyph, which would flash and change).
+        val wantIcon = !custom.hasGlyph && spec != null && host != null
+        val euFam = spec?.euFamily == true
+        val make = LocalArgbImage.current
+        val masked = host?.iconsMasked == true
+        val instant = remember(spec, iconMode, surface, content) {
+            if (!wantIcon) null
+            else host!!.cachedIconFor(spec!!)?.let { styledIconCached(it, iconMode, surface, content, euFam, masked) }
+        }
+        // (done, icon): done = false while the background load is out.
+        // KEYED STATE, not produceState: produceState keeps its value across
+        // key changes, so when panels shifted (one removed, the next taking
+        // its slot) each kept the OLD panel's icon (2026-10-31: "icon
+        // positions and logos were wrong and wack").
+        val loadedState = remember(spec, iconMode, surface, content) { mutableStateOf((instant != null || !wantIcon) to instant) }
+        LaunchedEffect(spec, iconMode, surface, content) {
+            if (loadedState.value.first) return@LaunchedEffect
+            loadedState.value = true to kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                runCatching { host!!.iconFor(spec!!)?.let { styledIconCaching(it, iconMode, surface, content, euFam, make, masked) } }.getOrNull()
+            }
+        }
+        val loaded = loadedState.value
+        val iconPending = !loaded.first
+        val bitmap = loaded.second
+        // AN APP NOT LINKED ON THIS DEVICE SAYS WHICH APP IT IS (Jim,
+        // 2026-10-31: "all phone apps just look like the same greyed out
+        // 'app' on desktop — how the hell supposed to link them to device
+        // appropriate program if you cant see what they are"). With no icon
+        // of its own here, the kind's glyph is the same on every one of
+        // them — so it wears that glyph AND its name, small, whatever the
+        // display (Jim: "just text is ugly … the app icon with the text
+        // name underneath so we have both … depending on panel shape above
+        // or beside, but even in smallest panels"). Syncing the other
+        // device's icon images is not worth what it costs.
+        val unlinked = !available && bitmap == null && !iconPending && !custom.hasGlyph &&
+            (spec?.kind == WidgetKind.APP || spec?.kind == WidgetKind.HOSTED)
+        val shownDisplay = display
+        val title = if (unlinked) unlinkedAppName(metric.label(), spec!!) else metric.label()
         // ONE CELL, all icon: no name, no well, no border.
-        val fill = single && display != WidgetDisplay.NAME
-        if (fill && bitmap != null) Image(
-            bitmap, contentDescription = metric.label(),
+        val fill = single && shownDisplay != WidgetDisplay.NAME
+        if (unlinked) UnlinkedAppFace(
+            title, widgetKindIcon(spec?.kind, on), content,
+            Modifier.fillMaxSize().padding(if (single) 2.dp else 6.dp).alpha(0.72f),
+        )
+        else if (fill && bitmap != null) Image(
+            bitmap, contentDescription = title,
             modifier = Modifier.fillMaxSize().alpha(ghost),
             contentScale = ContentScale.Crop,
         )
@@ -141,31 +204,38 @@ fun WidgetPanelContent(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            if (display != WidgetDisplay.NAME) {
+            if (shownDisplay != WidgetDisplay.NAME) {
                 when {
-                    isClock -> ClockFace(content, zone = spec?.zone ?: "", modifier = if (fill || display == WidgetDisplay.ICON) Modifier.fillMaxSize() else Modifier)
+                    isClock -> ClockFace(content, zone = spec?.zone ?: "", modifier = if (fill || shownDisplay == WidgetDisplay.ICON) Modifier.fillMaxSize() else Modifier)
                     fill -> BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         val big = (minOf(maxWidth, maxHeight) * 0.58f)
-                        if (custom.hasGlyph) PanelGlyph(custom, size = big, tint = glyphInk, contentDescription = metric.label())
-                        else Icon(widgetKindIcon(spec?.kind, on), contentDescription = metric.label(), tint = glyphInk, modifier = Modifier.size(big))
+                        if (custom.hasGlyph) PanelGlyph(custom, size = big, tint = glyphInk, contentDescription = title)
+                        else if (!iconPending) Icon(widgetKindIcon(spec?.kind, on), contentDescription = title, tint = glyphInk, modifier = Modifier.size(big))
                     }
                     else -> {
-                        val big = if (display == WidgetDisplay.ICON) 44.dp else 30.dp
+                        // THE ICON GROWS WITH ITS PANEL (Jim, 2026-10-30: "at a
+                        // certain point the icon becomes tiny relative to a giant
+                        // panel"): the old fixed sizes are the floor, a share of the
+                        // panel's short side the size, with a ceiling so it stays
+                        // an icon and not a poster.
+                        val big = if (shownDisplay == WidgetDisplay.ICON) (room * 0.5f).coerceIn(44.dp, 128.dp)
+                                  else (room * 0.36f).coerceIn(30.dp, 96.dp)
                         // A soft well behind a themed glyph, so an icon-only tile
                         // reads as a button rather than a stray symbol.
-                        val well = bitmap == null
+                        val well = bitmap == null && !iconPending
                         Box(
                             modifier = if (well) Modifier.size(big + 16.dp).background(content.copy(alpha = 0.10f), CircleShape) else Modifier,
                             contentAlignment = Alignment.Center,
                         ) {
                             when {
-                                custom.hasGlyph -> PanelGlyph(custom, size = big, tint = glyphInk, contentDescription = metric.label())
+                                custom.hasGlyph -> PanelGlyph(custom, size = big, tint = glyphInk, contentDescription = title)
                                 bitmap != null -> Image(
-                                    bitmap, contentDescription = metric.label(), modifier = Modifier.size(big),
+                                    bitmap, contentDescription = title, modifier = Modifier.size(big),
                                 )
+                                iconPending -> Spacer(Modifier.size(big))
                                 else -> Icon(
                                     imageVector = widgetKindIcon(spec?.kind, on),
-                                    contentDescription = metric.label(),
+                                    contentDescription = title,
                                     tint = glyphInk,
                                     modifier = Modifier.size(big),
                                 )
@@ -174,11 +244,11 @@ fun WidgetPanelContent(
                     }
                 }
             }
-            if (display != WidgetDisplay.ICON && !fill) {
-                if (display == WidgetDisplay.BOTH) Spacer(Modifier.height(6.dp))
+            if (shownDisplay != WidgetDisplay.ICON && !fill) {
+                if (shownDisplay == WidgetDisplay.BOTH) Spacer(Modifier.height(6.dp))
                 Text(
-                    metric.label(),
-                    style = if (display == WidgetDisplay.NAME) MaterialTheme.typography.titleSmall
+                    title,
+                    style = if (shownDisplay == WidgetDisplay.NAME && !single) MaterialTheme.typography.titleSmall
                             else MaterialTheme.typography.labelMedium,
                     color = content,
                     maxLines = 2,
@@ -187,29 +257,86 @@ fun WidgetPanelContent(
                 )
             }
         }
-        // THE DOT (Jim, 2026-10-29: "apps should have notif indicator
-        // that's low key"): small, the face's own ink, top-right, only
-        // while the app has a notification. Presence, never content.
-        if (spec != null && host?.hasNotification(spec) == true) NotificationDot(
-            content, Modifier.align(Alignment.TopEnd).padding(if (fill) 5.dp else 7.dp),
-        )
         val cueAlpha by pressCueAlpha(pressed)
         if (cueAlpha > 0f) Box(Modifier.fillMaxSize().background(content.copy(alpha = cueAlpha)))
         }
     }
+    // THE DOT (Jim, 2026-10-29: "apps should have notif indicator that's
+    // low key"): only while the app has a notification, and only when this
+    // panel has not turned its dot off. Presence, never content.
+    // ON THE CORNER, NOT ON THE FACE (Jim, 2026-10-30: "too much over the
+    // panel, should be more on the corner edge off the panel"), and then not
+    // floating off it either ("put the center of the orb on the corner edge
+    // of the panel exactly"). THE PANEL'S corner, not the cell's ("corner of
+    // the cell is ambiguous to all that share the corner, corner of panel is
+    // identifiable"): the orb's centre sits ON the rounded edge, where the
+    // corner arc crosses the diagonal — R(1 − 1/√2) in from each side.
+    // PAINTED, NOT LAID OUT: a one-cell tile (~36 dp) is smaller than the
+    // orb, and a child is squeezed to its parent's size — the phone drew a
+    // shrunken orb whose centre missed the corner (2026-10-30 screenshot).
+    // Drawn over the panel, the orb is its full size and lands exactly.
+    if (spec != null && spec.dot && host?.hasNotification(spec) == true) {
+        val corner = MaterialTheme.shapes.medium.topEnd
+        androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
+            val r = corner.toPx(this.size, this)
+            val inset = r * (1f - 1f / kotlin.math.sqrt(2f))
+            drawNotificationOrb(
+                androidx.compose.ui.geometry.Offset(this.size.width - inset, inset),
+                DOT_SIZE.toPx() / 2f,
+            )
+        }
+    }
+    }
 }
 
-/** A quiet dot: 7 dp of ink with a hairline of the surface around it, so
- *  it reads on a logo too. */
+private val DOT_SIZE = 45.dp
+
+/**
+ * THE DOT, in the family's parts: a glowing orb in eumeter's amber — a
+ * bright yellow heart fading out through orange, the same on every face
+ * (Jim, 2026-10-29: "less coloured circle and more glowing orb").
+ * ONE CONTINUOUS FADE (Jim, 2026-10-30: "less lines concentric in it …
+ * more diffuse orb with strong center than sphere with an aura"): no
+ * separate heart disc and no few-stop bands, but a single radial falloff
+ * sampled finely, its colour drifting outward as its light thins.
+ */
 @Composable
-fun NotificationDot(ink: Color, modifier: Modifier = Modifier) {
-    Box(
-        modifier
-            .size(9.dp)
-            .background(contrastingContentColor(ink).copy(alpha = 0.6f), CircleShape)
-            .padding(1.dp)
-            .background(ink.copy(alpha = 0.92f), CircleShape),
-    )
+fun NotificationDot(modifier: Modifier = Modifier, size: Dp = 50.dp) {
+    androidx.compose.foundation.Canvas(modifier.size(size)) {
+        val r = this.size.minDimension / 2f
+        drawNotificationOrb(androidx.compose.ui.geometry.Offset(r, r), r)
+    }
+}
+
+/** The orb itself, centred on [center]; free to spill past the bounds it is drawn in. */
+fun androidx.compose.ui.graphics.drawscope.DrawScope.drawNotificationOrb(
+    center: androidx.compose.ui.geometry.Offset,
+    radius: Float,
+) = drawCircle(
+    brush = androidx.compose.ui.graphics.Brush.radialGradient(*ORB_STOPS, center = center, radius = radius),
+    radius = radius, center = center,
+)
+
+/** The orb's colour along its radius: near-white heart → yellow → amber → orange. */
+private val ORB_HUES = listOf(
+    0f to Color(0xFFFFF6C8),
+    0.18f to com.eumeter.ui.theme.ArcHigh,
+    0.45f to com.eumeter.ui.theme.AmberGlow,
+    0.8f to com.eumeter.ui.theme.LogoOrange,
+)
+
+/** Light falls off smoothly from a strong, solid centre to nothing at the
+ *  rim (a Gaussian, pinned to zero at the edge) — sampled finely so no
+ *  step reads as a ring. */
+private val ORB_STOPS: Array<Pair<Float, Color>> = Array(33) { i ->
+    val t = i / 32f
+    val k = ORB_HUES.indexOfLast { it.first <= t }
+    val hue = if (k == ORB_HUES.lastIndex) ORB_HUES[k].second else {
+        val (t0, c0) = ORB_HUES[k]; val (t1, c1) = ORB_HUES[k + 1]
+        androidx.compose.ui.graphics.lerp(c0, c1, (t - t0) / (t1 - t0))
+    }
+    val a = (1.25f * kotlin.math.exp(-3.2f * t * t) * (1f - t * t)).coerceIn(0f, 1f)
+    t to hue.copy(alpha = a)
 }
 
 /** The time now (here, or in [zone]), in the locale's short form, re-read at each new minute. */
@@ -251,5 +378,52 @@ private fun ClockFace(color: Color, zone: String = "", modifier: Modifier = Modi
             hint, color = color.copy(alpha = 0.7f), style = MaterialTheme.typography.labelSmall,
             modifier = Modifier.align(Alignment.BottomCenter),
         )
+    }
+}
+
+/** The name an unlinked app wears: the panel's own, unless that is only the
+ *  kind's title ("App"), then the app's own name from its package, program
+ *  or widget provider ("com.zomato.android" → "Zomato"). */
+fun unlinkedAppName(label: String, spec: WidgetSpec): String {
+    if (label.isNotBlank() && label != spec.kind.title) return label
+    val raw = spec.packageName.ifBlank { spec.hostedProvider.substringBefore('/') }
+    val fromPackage = raw.split('.').filter { it.isNotBlank() && it !in setOf("com", "org", "net", "android", "app", "apps", "mobile", "io", "co") }
+        .firstOrNull()
+    val fromProgram = spec.desktopTarget.trim().substringAfterLast('/').substringBefore(' ').substringBeforeLast(".desktop")
+    val name = fromPackage ?: fromProgram.ifBlank { null } ?: return label.ifBlank { spec.kind.title }
+    return name.replaceFirstChar { it.uppercase() }
+}
+
+/** An unlinked app's face: the kind's glyph with the app's name in small
+ *  type — under it on a squarish or tall panel, beside it on a wide one. */
+@Composable
+private fun UnlinkedAppFace(name: String, glyph: androidx.compose.ui.graphics.vector.ImageVector, ink: Color, modifier: Modifier) {
+    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+        val wide = maxWidth > maxHeight * 1.6f
+        val short = minOf(maxWidth, maxHeight)
+        if (wide) {
+            val g = (short * 0.6f).coerceAtMost(56.dp)
+            androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(glyph, contentDescription = null, tint = ink, modifier = Modifier.size(g))
+                Spacer(Modifier.width((short * 0.12f).coerceIn(2.dp, 10.dp)))
+                Text(
+                    name, color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    fontSize = (short.value * 0.24f).coerceIn(7f, 14f).sp, lineHeight = (short.value * 0.28f).coerceIn(8f, 17f).sp,
+                )
+            }
+        } else {
+            // Even a one-cell tile keeps both: the type shrinks before the
+            // name goes.
+            val fs = minOf((maxWidth.value * 0.2f).coerceAtMost(13f), maxWidth.value * 0.92f / (name.length.coerceAtLeast(3) * 0.6f)).coerceAtLeast(5f)
+            val g = (minOf(maxWidth, maxHeight - (fs * 1.25f).dp) * 0.62f).coerceIn(10.dp, 72.dp)
+            val lines = if (maxHeight > 80.dp) 2 else 1
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                Icon(glyph, contentDescription = null, tint = ink, modifier = Modifier.size(g))
+                Text(
+                    name, color = ink, maxLines = lines, overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center, fontSize = fs.sp, lineHeight = (fs * 1.15f).sp,
+                )
+            }
+        }
     }
 }

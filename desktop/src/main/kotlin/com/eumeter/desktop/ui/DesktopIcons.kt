@@ -17,7 +17,9 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object DesktopIcons {
     private val cache = ConcurrentHashMap<String, Optional<ImageBitmap>>()
-    private const val SIZE = 128
+    /** The phone caches its panel icons at 216 px; the same here, so a
+     *  one-cell full-bleed logo is not an upscaled 128. */
+    private const val SIZE = 216
 
     fun load(icon: String?): ImageBitmap? {
         val key = icon?.trim()?.takeIf { it.isNotBlank() } ?: return null
@@ -63,8 +65,17 @@ object DesktopIcons {
         val bytes = f.readBytes()
         val image = if (f.name.endsWith(".svg", ignoreCase = true)) {
             val dom = org.jetbrains.skia.svg.SVGDOM(org.jetbrains.skia.Data.makeFromBytes(bytes))
-            dom.setContainerSize(SIZE.toFloat(), SIZE.toFloat())
+            // An SVG with a fixed width/height and no viewBox (Studio's:
+            // 128×128) draws at THAT size in the corner of any container;
+            // the canvas is scaled from its own size up to the square.
+            val root = dom.root
+            fun side(len: org.jetbrains.skia.svg.SVGLength?): Float =
+                len?.takeIf { it.unit == org.jetbrains.skia.svg.SVGLengthUnit.NUMBER || it.unit == org.jetbrains.skia.svg.SVGLengthUnit.PX }
+                    ?.value?.takeIf { it > 0f } ?: SIZE.toFloat()
+            val iw = side(root?.width); val ih = side(root?.height)
+            dom.setContainerSize(iw, ih)
             val surface = org.jetbrains.skia.Surface.makeRasterN32Premul(SIZE, SIZE)
+            surface.canvas.scale(SIZE / iw, SIZE / ih)
             dom.render(surface.canvas)
             surface.makeImageSnapshot()
         } else {
@@ -74,15 +85,20 @@ object DesktopIcons {
     }.getOrNull()
 
     /**
-     * The icon on a transparent square, scaled into the middle (two thirds
-     * of the side, aspect kept) — so a one-cell tile shows the logo at a
-     * sensible size on the panel's own colour instead of edge to edge.
-     * Nothing more (Jim, 2026-10-28).
+     * The icon on a transparent square at the phone's own scale (aspect
+     * kept). Nothing more (Jim, 2026-10-28: no adaptive ground;
+     * 2026-10-29: no inset beyond what the phone's mask gives).
      */
     private fun tile(image: org.jetbrains.skia.Image): org.jetbrains.skia.Image {
         val surface = org.jetbrains.skia.Surface.makeRasterN32Premul(SIZE, SIZE)
         surface.canvas.clear(0x00000000)
-        val inner = SIZE * 0.66f
+        // THE PHONE'S SCALE: an adaptive icon's art sits in the safe zone of
+        // its mask (66 of 72), so a phone logo spans ~92 % of its square; a
+        // desktop PNG spans all of it. Drawn at that same share here, so
+        // the two match — not the earlier 66 % inset, which made every
+        // desktop logo sit small (Jim, 2026-10-29: "some buffer that
+        // mobile doesn't"; then "slightly too large, shrink them slightly").
+        val inner = SIZE * (66f / 72f)
         val scale = inner / maxOf(image.width, image.height).toFloat()
         val dw = image.width * scale; val dh = image.height * scale
         val dst = org.jetbrains.skia.Rect.makeXYWH((SIZE - dw) / 2f, (SIZE - dh) / 2f, dw, dh)

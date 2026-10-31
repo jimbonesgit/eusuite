@@ -1,0 +1,204 @@
+// The Place model: one shape for anything that serves food, whether it came
+// from OpenStreetMap, from Google (a Google-only place), or both once linked.
+
+import { elementPoint } from './overpass.js';
+import { parseOpeningHours } from './hours.js';
+
+export const KINDS = {
+  restaurant: 'Restaurant', cafe: 'Café', fast_food: 'Fast food', bar: 'Bar', pub: 'Pub',
+  biergarten: 'Beer garden', food_court: 'Food court', ice_cream: 'Ice cream',
+  bakery: 'Bakery', pastry: 'Pastry shop', deli: 'Deli', confectionery: 'Confectionery',
+};
+
+/** Diet tags we read: key → label. */
+export const DIETS = {
+  vegetarian: 'Vegetarian', vegan: 'Vegan', halal: 'Halal', kosher: 'Kosher', gluten_free: 'Gluten-free',
+};
+
+/** Build a Place from an Overpass element. Returns null for elements without a usable point or kind. */
+export function placeFromOsm(e) {
+  const t = e.tags || {};
+  const p = elementPoint(e);
+  if (!p) return null;
+  const kind = t.amenity && KINDS[t.amenity] ? t.amenity : t.shop && KINDS[t.shop] ? t.shop : null;
+  if (!kind) return null;
+  const names = {};
+  for (const [k, v] of Object.entries(t)) if (k.startsWith('name:') && v) names[k.slice(5)] = v;
+  const cuisines = (t.cuisine || '').split(/[;,]/).map((s) => s.trim().toLowerCase()).filter(Boolean);
+  const diet = {};
+  for (const k of Object.keys(DIETS)) if (t[`diet:${k}`]) diet[k] = t[`diet:${k}`];
+  const hoursRaw = t.opening_hours || null;
+  return {
+    key: `osm:${e.type[0]}${e.id}`,
+    source: 'osm',
+    osm: { type: e.type, id: e.id, timestamp: e.timestamp || null, version: e.version || null },
+    lat: p.lat,
+    lon: p.lon,
+    name: t.name || t['name:en'] || t.brand || null,
+    names,
+    kind,
+    cuisines,
+    diet,
+    hoursRaw,
+    hours: parseOpeningHours(hoursRaw),
+    website: t.website || t['contact:website'] || t.url || null,
+    phone: t.phone || t['contact:phone'] || null,
+    brand: t.brand || null,
+    brandWikidata: t['brand:wikidata'] || null,
+    description: t.description || null,
+    tags: t,
+    google: null, // filled in when linked: { id, displayName, businessStatus, rating, ... , fetchedAt: {tier: ms} }
+  };
+}
+
+// The map's own vector tiles (OpenFreeMap, OpenMapTiles schema) carry every food place
+// with its name, names in other languages and its type — but no cuisine, hours or diet.
+// They arrive with the map itself, so the list never waits on Overpass; when Overpass
+// answers, the full OSM place replaces the thin one under the same key (the tile id is
+// the OSM id × 10 + 1 node / 2 way / 3 relation).
+const TILE_KINDS = {
+  restaurant: 'restaurant', cafe: 'cafe', fast_food: 'fast_food', bar: 'bar', pub: 'pub', biergarten: 'biergarten',
+  food_court: 'food_court', ice_cream: 'ice_cream', bakery: 'bakery', pastry: 'pastry', deli: 'deli',
+  confectionery: 'confectionery', chocolate: 'confectionery',
+};
+const TILE_SHOPS = new Set(['bakery', 'pastry', 'deli', 'confectionery']);
+const TILE_TYPES = { 1: 'node', 2: 'way', 3: 'relation' };
+
+/** Build a thin Place from a map-tile POI feature, or null when it is not a named food place. */
+export function placeFromTile(f) {
+  const p = f.properties || {};
+  const kind = TILE_KINDS[p.subclass] || (p.class !== 'shop' && p.class !== 'grocery' ? TILE_KINDS[p.class] : null);
+  const id = Number(f.id);
+  const type = TILE_TYPES[id % 10];
+  if (!kind || !p.name || !Number.isFinite(id) || !type || f.geometry?.type !== 'Point') return null;
+  const [lon, lat] = f.geometry.coordinates;
+  const tags = { name: p.name, [TILE_SHOPS.has(kind) ? 'shop' : 'amenity']: kind };
+  for (const [k, v] of Object.entries(p)) if (k.startsWith('name:') && v && v !== p.name) tags[k] = v;
+  const place = placeFromOsm({ type, id: Math.floor(id / 10), lat, lon, tags });
+  if (place) place.thin = true;
+  return place;
+}
+
+/** Build a Google-only Place (one Google found that OSM does not have). */
+export function placeFromGoogle(g) {
+  const types = g.types || [];
+  return {
+    key: `g:${g.id}`,
+    source: 'google',
+    osm: null,
+    lat: g.location?.latitude ?? g.lat,
+    lon: g.location?.longitude ?? g.lon,
+    name: g.displayName?.text || g.displayName || null,
+    names: {},
+    kind: kindFromGoogleTypes(types, g.primaryType),
+    cuisines: cuisinesFromGoogleTypes(types, g.primaryType),
+    diet: {},
+    hoursRaw: null,
+    hours: null,
+    website: g.websiteUri || null,
+    phone: null,
+    brand: null,
+    brandWikidata: null,
+    description: null,
+    tags: {},
+    google: { id: g.id, ...g },
+  };
+}
+
+const GOOGLE_KIND = {
+  restaurant: 'restaurant', cafe: 'cafe', coffee_shop: 'cafe', bakery: 'bakery', bar: 'bar', pub: 'pub',
+  meal_takeaway: 'fast_food', fast_food_restaurant: 'fast_food', hamburger_restaurant: 'fast_food',
+  ice_cream_shop: 'ice_cream', dessert_shop: 'pastry', confectionery: 'confectionery', deli: 'deli',
+  food_court: 'food_court', beer_garden: 'biergarten', wine_bar: 'bar', night_club: 'bar',
+};
+
+export function kindFromGoogleTypes(types, primary) {
+  if (primary && GOOGLE_KIND[primary]) return GOOGLE_KIND[primary];
+  for (const t of types) if (GOOGLE_KIND[t]) return GOOGLE_KIND[t];
+  if (types.some((t) => /_restaurant$/.test(t))) return 'restaurant';
+  return 'restaurant';
+}
+
+/** Google's typed cuisines (e.g. vietnamese_restaurant) → OSM-style cuisine values. */
+export function cuisinesFromGoogleTypes(types, primary) {
+  const out = new Set();
+  for (const t of [primary, ...types].filter(Boolean)) {
+    const m = t.match(/^(.+)_restaurant$/);
+    if (m && !['fast_food', 'fine_dining', 'family'].includes(m[1])) out.add(m[1]);
+    if (t === 'pizza_restaurant') out.add('pizza');
+    if (t === 'sushi_restaurant') out.add('sushi');
+    if (t === 'ramen_restaurant') out.add('ramen');
+    if (t === 'steak_house') out.add('steak_house');
+    if (t === 'seafood_restaurant') out.add('seafood');
+    if (t === 'vegetarian_restaurant') out.add('vegetarian');
+    if (t === 'vegan_restaurant') out.add('vegan');
+    if (t === 'barbecue_restaurant') out.add('barbecue');
+    if (t === 'hamburger_restaurant') out.add('burger');
+    if (t === 'sandwich_shop') out.add('sandwich');
+    if (t === 'coffee_shop') out.add('coffee_shop');
+    if (t === 'tea_house') out.add('tea');
+    if (t === 'juice_shop') out.add('juice');
+    if (t === 'dessert_shop') out.add('dessert');
+    if (t === 'donut_shop') out.add('donut');
+    if (t === 'bagel_shop') out.add('bagel');
+    if (t === 'chocolate_shop') out.add('chocolate');
+  }
+  return [...out];
+}
+
+/** Is a Google type family compatible with an OSM kind? Used when matching the two. */
+export function kindsCompatible(osmKind, googleTypes = [], primary = null) {
+  const gk = kindFromGoogleTypes(googleTypes, primary);
+  if (gk === osmKind) return 2;
+  const drinks = new Set(['bar', 'pub', 'biergarten']);
+  const sweet = new Set(['bakery', 'pastry', 'confectionery', 'ice_cream', 'cafe']);
+  const food = new Set(['restaurant', 'fast_food', 'food_court', 'deli', 'cafe']);
+  if ((drinks.has(gk) && drinks.has(osmKind)) || (sweet.has(gk) && sweet.has(osmKind)) || (food.has(gk) && food.has(osmKind))) return 1;
+  return 0;
+}
+
+/** Local-language display: the name as signed, plus a familiar-language secondary when it differs. */
+export function displayNames(place, userLangs = navigator.languages || ['en']) {
+  const primary = place.name || Object.values(place.names)[0] || null;
+  let secondary = null;
+  for (const l of userLangs) {
+    const short = l.split('-')[0];
+    const cand = place.names[l] || place.names[short];
+    if (cand && cand !== primary) { secondary = cand; break; }
+  }
+  if (!secondary && place.google?.displayName?.text && place.google.displayName.text !== primary) secondary = place.google.displayName.text;
+  return { primary, secondary };
+}
+
+/** Haversine distance in metres. */
+export function distanceM(aLat, aLon, bLat, bLon) {
+  const R = 6371000;
+  const toR = (d) => (d * Math.PI) / 180;
+  const dLat = toR(bLat - aLat), dLon = toR(bLon - aLon);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(toR(aLat)) * Math.cos(toR(bLat)) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+export function fmtDistance(m, units = 'metric') {
+  if (m == null || !isFinite(m)) return '';
+  if (units === 'imperial') {
+    const ft = m * 3.28084;
+    if (ft < 1000) return `${Math.round(ft / 10) * 10} ft`;
+    const mi = m / 1609.344;
+    return mi < 10 ? `${mi.toFixed(1)} mi` : `${Math.round(mi)} mi`;
+  }
+  if (m < 1000) return `${Math.round(m / 10) * 10} m`;
+  return m < 10000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m / 1000)} km`;
+}
+
+/** Google Maps hand-off link (free, no key). */
+export function googleMapsUrl(place) {
+  const q = encodeURIComponent(place.name || `${place.lat},${place.lon}`);
+  if (place.google?.id) return `https://www.google.com/maps/search/?api=1&query=${q}&query_place_id=${encodeURIComponent(place.google.id)}`;
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${place.name || ''} ${place.lat},${place.lon}`.trim())}`;
+}
+
+export function osmUrl(place) {
+  if (!place.osm) return null;
+  return `https://www.openstreetmap.org/${place.osm.type}/${place.osm.id}`;
+}

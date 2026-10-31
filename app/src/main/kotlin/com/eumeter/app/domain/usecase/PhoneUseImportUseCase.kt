@@ -1,11 +1,6 @@
 package com.eumeter.app.domain.usecase
 
-import android.app.AppOpsManager
-import android.app.usage.UsageEvents
-import android.app.usage.UsageStatsManager
 import android.content.Context
-import android.os.Build
-import android.os.Process
 import com.eumeter.app.data.local.SettingsDataStore
 import com.eumeter.app.data.local.dao.MetricDao
 import com.eumeter.app.data.local.entity.MetricEntity
@@ -25,7 +20,9 @@ import javax.inject.Singleton
 /**
  * PHONE USE — what Android already records about the person, brought into
  * their own record as DATA, only when they switch it on (Settings → Phone
- * use) and grant Android's usage access themselves.
+ * use) and grant Android's usage access to EUHOME themselves (Jim,
+ * 2026-10-29: the access lives in the small transparent app, which hands
+ * eumeter the stretches; eumeter holds no usage access).
  *
  * RAW EVENTS, never summaries: every screen-on stretch, every unlock, every
  * stretch an app was in front — one event each; totals are the views' job.
@@ -51,17 +48,8 @@ class PhoneUseImportUseCase @Inject constructor(
 ) {
     private val mutex = Mutex()
 
-    fun hasAccess(): Boolean = runCatching {
-        val ops = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
-        val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
-            ops.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
-        else @Suppress("DEPRECATION")
-            ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
-        mode == AppOpsManager.MODE_ALLOWED
-    }.getOrDefault(false)
-
-    /** One closed stretch of something, ready to be a row. */
-    private data class Stretch(val kind: String, val pkg: String, val start: Long, val end: Long)
+    /** Usage access is euhome's (Jim, 2026-10-29): eumeter holds none. */
+    fun hasAccess(): Boolean = com.eumeter.app.data.launcher.Euhome.usageAccessOn(context)
 
     /** Bring in everything Android holds that is not here yet. [force] skips the throttle. */
     suspend fun run(force: Boolean = false) = mutex.withLock {
@@ -70,14 +58,16 @@ class PhoneUseImportUseCase @Inject constructor(
         val now = System.currentTimeMillis()
         if (!force && now - settings.phoneUseLastRun.first() < THROTTLE_MS) return@withLock
         settings.setPhoneUseLastRun(now)
-        val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return@withLock
 
         // From a little before where the last run stopped — a stretch that
         // was still open then is whole now — never further back than
         // Android keeps. Derived uids make the overlap free.
         val mark = settings.phoneUseWatermark.first()
         val from = maxOf(now - LOOKBACK_MS, if (mark > 0) mark - OVERLAP_MS else 0L)
-        val (stretches, unlocks) = read(usm, from, now)
+        // Read by euhome, which holds the access; closed stretches and unlocks.
+        val all = com.eumeter.app.data.launcher.Euhome.usage(context, from, now)
+        val stretches = all.filter { it.kind != "unlock" }
+        val unlocks = all.filter { it.kind == "unlock" }.map { it.start }
 
         // The metrics by derived uid, tombstones included: a deleted one
         // stays deleted, and its events are not brought in.
@@ -180,55 +170,6 @@ class PhoneUseImportUseCase @Inject constructor(
         }.timeInMillis
     }.getOrNull()
 
-    /**
-     * Android's event log → closed stretches (screen on, each app in
-     * front) and unlock moments. An app that swaps one of its screens for
-     * another pauses and resumes within a moment; that is one stretch, not
-     * two. A stretch still open at [to] is left for the next run.
-     */
-    private fun read(usm: UsageStatsManager, from: Long, to: Long): Pair<List<Stretch>, List<Long>> {
-        val events = usm.queryEvents(from, to)
-        val e = UsageEvents.Event()
-        val out = mutableListOf<Stretch>()
-        val unlocks = mutableListOf<Long>()
-        var screenSince: Long? = null
-        val appSince = HashMap<String, Long>()
-        val appLeft = HashMap<String, Long>()   // paused at, maybe coming straight back
-        fun closeApp(pkg: String) {
-            val start = appSince.remove(pkg) ?: return
-            val end = appLeft.remove(pkg) ?: return
-            out += Stretch("app", pkg, start, end)
-        }
-        fun settle(now: Long) {
-            appLeft.entries.filter { now - it.value > JOIN_MS }.map { it.key }.forEach(::closeApp)
-        }
-        while (events.hasNextEvent()) {
-            events.getNextEvent(e)
-            val t = e.timeStamp
-            settle(t)
-            when (e.eventType) {
-                UsageEvents.Event.SCREEN_INTERACTIVE -> if (screenSince == null) screenSince = t
-                UsageEvents.Event.SCREEN_NON_INTERACTIVE -> {
-                    screenSince?.let { out += Stretch("screen", "", it, t) }
-                    screenSince = null
-                    // Nothing is in front with the screen off.
-                    appSince.keys.toList().forEach { pkg -> if (pkg !in appLeft) appLeft[pkg] = t; closeApp(pkg) }
-                }
-                UsageEvents.Event.KEYGUARD_HIDDEN -> unlocks += t
-                UsageEvents.Event.ACTIVITY_RESUMED -> {
-                    val pkg = e.packageName ?: continue
-                    if (appLeft.remove(pkg) == null) appSince.putIfAbsent(pkg, t)
-                }
-                UsageEvents.Event.ACTIVITY_PAUSED, UsageEvents.Event.ACTIVITY_STOPPED -> {
-                    val pkg = e.packageName ?: continue
-                    if (pkg in appSince && pkg !in appLeft) appLeft[pkg] = t
-                }
-            }
-        }
-        settle(to)
-        return out to unlocks
-    }
-
     private fun appLabel(pkg: String): String = runCatching {
         val pm = context.packageManager
         pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
@@ -263,8 +204,6 @@ class PhoneUseImportUseCase @Inject constructor(
         private const val LOOKBACK_MS = 7 * 24 * 3_600_000L
         /** Re-read this far behind the last run, so a stretch open then is caught whole. */
         private const val OVERLAP_MS = 12 * 3_600_000L
-        /** An app back in front within this is the same stretch. */
-        private const val JOIN_MS = 2_000L
         private const val BATCH = 500
     }
 }

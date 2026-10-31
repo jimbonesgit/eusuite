@@ -44,6 +44,17 @@ object DisplayConfigIds {
         var changed = false
         cfg.optJSONObject("satisfactionRule")?.let { changed = remapRule(it, idMap) || changed }
         cfg.optJSONObject("panelGoalExpr")?.let { changed = remapGoal(it, idMap) || changed }
+        // A drawer's inner grid names its things' sizes by metric id (DrawerGrid).
+        cfg.optJSONObject(DrawerGrid.KEY)?.optJSONObject("m")?.let { m ->
+            val moved = JSONObject()
+            var any = false
+            for (k in m.keys()) {
+                val to = k.toLongOrNull()?.let { idMap[it] }
+                if (to != null) any = true
+                moved.put((to ?: k).toString(), m.get(k))
+            }
+            if (any) { cfg.getJSONObject(DrawerGrid.KEY).put("m", moved); changed = true }
+        }
         return if (changed) cfg.toString() else displayConfig
     }
 

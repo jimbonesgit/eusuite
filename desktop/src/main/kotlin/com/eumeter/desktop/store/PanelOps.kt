@@ -508,11 +508,16 @@ object PanelOps {
     /** The phone's centre-drop merge: the moving panel's metrics join the
      *  target and the moving panel goes — a compound is born. */
     fun mergePanelInto(store: DesktopStore, movingId: Long, targetId: Long): Boolean {
+        if (movingId == targetId) return false
         var ok = false
         store.editOwnLayout {
             val all = panelsOf(this)
             val moving = all.firstOrNull { it.optLong("id") == movingId }
                 ?: return@editOwnLayout
+            // Never into itself or anything it holds (the phone's rule).
+            val parentOf = all.associate { it.optLong("id") to (it.opt("parentPanelId") as? Number)?.toLong() }
+            var up: Long? = targetId; var hops = 0
+            while (up != null && hops++ < 64) { if (up == movingId) return@editOwnLayout; up = parentOf[up] }
             val links = optJSONArray("panelMetrics")?.objects().orEmpty()
             val movingLinks = links.filter { it.optLong("panelId") == movingId }
             // The phone's rule: a compound mover NESTS inside the target,

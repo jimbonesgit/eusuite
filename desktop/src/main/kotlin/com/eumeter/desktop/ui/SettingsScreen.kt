@@ -508,6 +508,21 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
                 onCheckedChange = { on -> Prefs.setFollowLayouts(on); followLayouts = on },
             )
         }
+        // SHOW UNLINKED APPS — per device, flipped on to link, off again after.
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Show unlinked apps", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    "Apps from your other devices that this computer can't open yet. Off hides them; edit mode still shows them.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            androidx.compose.material3.Switch(
+                checked = UnlinkedApps.show,
+                onCheckedChange = { on -> UnlinkedApps.set(on) },
+            )
+        }
         Spacer(Modifier.height(16.dp))
         Text("Notes", style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.primary)

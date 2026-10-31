@@ -191,6 +191,14 @@ object Prefs {
      *  form and still works. */
     /** ON unless turned off (Jim, 2026-09-15): appearance follows wherever the change came from. */
     fun followLayouts(): Boolean = load().getProperty("followLayouts") != "false"
+
+    /** SHOW UNLINKED APPS (Jim, 2026-10-31): this device only; on unless turned off. */
+    fun showUnlinkedApps(): Boolean = load().getProperty("showUnlinkedApps") != "false"
+    fun setShowUnlinkedApps(on: Boolean) {
+        val p = load()
+        p.setProperty("showUnlinkedApps", on.toString())
+        store(p)
+    }
     fun setFollowLayouts(on: Boolean) {
         val p = load()
         p.setProperty("followLayouts", on.toString())

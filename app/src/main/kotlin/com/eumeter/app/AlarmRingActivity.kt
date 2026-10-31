@@ -182,13 +182,18 @@ class AlarmRingActivity : ComponentActivity() {
                                     horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
+                                    // Equal shares, one line each: three
+                                    // "Snooze 10m" side by side wrapped to two
+                                    // lines on a narrow phone.
                                     snoozes.take(3).forEach { mins ->
                                         OutlinedButton(
                                             onClick = {
                                                 lifecycleScope.launch(Dispatchers.IO) { alarmEngine.snooze(fire.metricId, mins) }
                                                 finish()
                                             },
-                                        ) { Text("Snooze ${mins}m") }
+                                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        ) { Text("Snooze ${mins}m", maxLines = 1, softWrap = false) }
                                     }
                                 }
                                 Spacer(Modifier.height(16.dp))

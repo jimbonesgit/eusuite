@@ -280,29 +280,23 @@ fun SettingsScreen(
                 checked = phoneUseOn,
                 onCheckedChange = { on ->
                     viewModel.setPhoneUseEnabled(on)
-                    if (on && !phoneUseAccess) runCatching {
-                        phoneUseCtx.startActivity(
-                            android.content.Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS)
-                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
-                        )
-                    }
+                    // The access is euhome's (Jim, 2026-10-29): its screen
+                    // is one tap from Android's Usage access list.
+                    if (on && !phoneUseAccess) com.eumeter.app.data.launcher.Euhome.open(phoneUseCtx)
                 },
             )
         }
         if (phoneUseOn && !phoneUseAccess) {
             Text(
-                text  = "Waiting for usage access — allow eumeter in Android's \"Usage access\" list.",
+                text  = if (com.eumeter.app.data.launcher.Euhome.installed(phoneUseCtx))
+                            "Waiting for usage access — allow euhome in Android's \"Usage access\" list. euhome reads the log and hands eumeter the stretches; eumeter holds no such access itself."
+                        else "Needs euhome, the small separate app that holds this access; it isn't installed.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.tertiary,
             )
-            androidx.compose.material3.TextButton(onClick = {
-                runCatching {
-                    phoneUseCtx.startActivity(
-                        android.content.Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS)
-                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
-                    )
-                }
-            }) { Text("Open usage access") }
+            if (com.eumeter.app.data.launcher.Euhome.installed(phoneUseCtx)) androidx.compose.material3.TextButton(onClick = {
+                com.eumeter.app.data.launcher.Euhome.open(phoneUseCtx)
+            }) { Text("Open euhome") }
         }
 
         Spacer(Modifier.height(24.dp))
@@ -414,6 +408,27 @@ fun SettingsScreen(
                 onCheckedChange = { viewModel.setIsDarkTheme(it) },
             )
         }
+        // ── Motion (Jim, 2026-10-30, chosen in the animation playground):
+        // apps zoom out of their panel, drawers grow from theirs, rooms open
+        // through a door, cabinets pull open — or, classic, none of it.
+        val motion by viewModel.motion.collectAsStateWithLifecycle()
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier          = Modifier.fillMaxWidth(),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Classic motion", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(
+                    "Instant drawers and plain fades, instead of apps zooming out of their panel, drawers growing, doors and cabinet drawers opening.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked         = motion == "classic",
+                onCheckedChange = { viewModel.setClassicMotion(it) },
+            )
+        }
         // ── Theme colour (Jim, 2026-09-15): the app's accent, from the
         // standard amber to any colour — then home is treated exactly as a
         // room in that colour is, except the top bar. Device-local.
@@ -478,7 +493,7 @@ fun SettingsScreen(
             Column(Modifier.weight(1f)) {
                 Text("Use eumeter as a home screen", style = MaterialTheme.typography.bodyMedium)
                 Text(
-                    if (homeOffered) "Android lists eumeter among your home apps. Pick it in the system's Home app settings; an App drawer widget opens everything else. With eulock installed, double-tap empty space on home to lock the screen."
+                    if (homeOffered) "Android lists eumeter among your home apps. Pick it in the system's Home app settings; an App drawer widget opens everything else. With euhome installed, double-tap empty space on home to lock the screen."
                     else "When on, Android can make eumeter your home screen. Your other launcher stays as it is.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -502,15 +517,15 @@ fun SettingsScreen(
                 },
             )
         }
-        // SWIPE DOWN FOR NOTIFICATIONS — a launcher's gesture, through eulock
-        // (Jim, 2026-10-28). Off until asked for; needs eulock on.
+        // SWIPE DOWN FOR NOTIFICATIONS — a launcher's gesture, through euhome
+        // (Jim, 2026-10-28). Off until asked for; needs euhome on.
         val swipeDown by viewModel.homeSwipeDownNotifications.collectAsStateWithLifecycle()
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
             Column(Modifier.weight(1f)) {
                 Text("Swipe down on home opens notifications", style = MaterialTheme.typography.bodyMedium)
                 Text(
-                    if (com.eumeter.app.data.launcher.Eulock.installed(homeCtx)) "At the top of the home screen, pulling down opens the shade — through eulock."
-                    else "Needs eulock, the small separate app that can do this; it isn't installed.",
+                    if (com.eumeter.app.data.launcher.Euhome.installed(homeCtx)) "At the top of the home screen, pulling down opens the shade — through euhome."
+                    else "Needs euhome, the small separate app that can do this; it isn't installed.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -519,27 +534,49 @@ fun SettingsScreen(
                 checked = swipeDown,
                 onCheckedChange = { on ->
                     viewModel.setHomeSwipeDownNotifications(on)
-                    if (on && com.eumeter.app.data.launcher.Eulock.installed(homeCtx) && !com.eumeter.app.data.launcher.Eulock.serviceOn(homeCtx)) {
-                        com.eumeter.app.data.launcher.Eulock.open(homeCtx)
+                    if (on && com.eumeter.app.data.launcher.Euhome.installed(homeCtx) && !com.eumeter.app.data.launcher.Euhome.serviceOn(homeCtx)) {
+                        com.eumeter.app.data.launcher.Euhome.open(homeCtx)
                     }
                 },
             )
         }
-        // NOTIFICATION DOTS — presence only, through eulock (Jim,
-        // 2026-10-29). Nothing to switch here: eulock's access IS the switch.
-        if (com.eumeter.app.data.launcher.Eulock.installed(homeCtx)) {
-            val notifsOn = com.eumeter.app.data.launcher.Eulock.notifAccessOn(homeCtx)
+        // SHOW UNLINKED APPS — per device, flipped on to link, off again after.
+        val showUnlinked by viewModel.showUnlinkedApps.collectAsStateWithLifecycle()
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text("Show unlinked apps", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    "Apps from your other devices that this phone can't open. Off hides them; edit mode still shows them.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(checked = showUnlinked, onCheckedChange = { viewModel.setShowUnlinkedApps(it) })
+        }
+        // NOTIFICATION DOTS — presence only, through euhome (Jim,
+        // 2026-10-29). Nothing to switch here: euhome's access IS the switch.
+        if (com.eumeter.app.data.launcher.Euhome.installed(homeCtx)) {
+            val notifsOn = com.eumeter.app.data.launcher.Euhome.notifAccessOn(homeCtx)
+            // euhome's own account, so a missing dot can be placed here:
+            // bound or not, and how many apps it counts right now.
+            val notifState by produceState<com.eumeter.app.data.launcher.Euhome.NotifState?>(initialValue = null, notifsOn) {
+                value = withContext(Dispatchers.IO) { com.eumeter.app.data.launcher.Euhome.notifState(homeCtx) }
+            }
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
                 Column(Modifier.weight(1f)) {
                     Text("Notification dots on app panels", style = MaterialTheme.typography.bodyMedium)
                     Text(
-                        if (notifsOn) "On — a quiet dot while an app has a notification. eulock keeps only which apps do, never what they say."
-                        else "Off — allow eulock notification access to show a quiet dot while an app has a notification. Only which apps do is kept, never what they say.",
+                        if (notifsOn) "On — a quiet dot while an app has a notification. euhome keeps only which apps do, never what they say." +
+                            (notifState?.let { st ->
+                                if (!st.connected) " Android has not connected euhome's listener yet — switching it off and on under Notification access usually does it."
+                                else if (st.count == 1) " 1 app has a notification right now." else " ${st.count} apps have a notification right now."
+                            } ?: "")
+                        else "Off — allow euhome notification access to show a quiet dot while an app has a notification. Only which apps do is kept, never what they say.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                TextButton(onClick = { com.eumeter.app.data.launcher.Eulock.open(homeCtx) }) { Text(if (notifsOn) "eulock" else "Allow") }
+                TextButton(onClick = { com.eumeter.app.data.launcher.Euhome.open(homeCtx) }) { Text(if (notifsOn) "euhome" else "Allow") }
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -1407,6 +1444,15 @@ fun SettingsScreen(
             freezeCtx.startActivity(Intent.createChooser(send, "Share alarm log"))
         }) {
             Text("Share alarm log\u2026", style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+
+        // A place to compare candidate animations on pretend panels (Jim,
+        // 2026-10-30) — nothing there touches the record.
+        TextButton(onClick = {
+            freezeCtx.startActivity(Intent(freezeCtx, com.eumeter.app.ui.playground.AnimationPlaygroundActivity::class.java))
+        }) {
+            Text("Animation playground\u2026", style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 

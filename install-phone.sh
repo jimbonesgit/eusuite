@@ -1,9 +1,24 @@
 #!/usr/bin/env bash
-# Installs BOTH phone apps in one go — never depends on which run
+# Installs ALL the phone apps (eumeter, eusync, euhome, eumaps) in one go — never depends on which run
 # configuration Android Studio happens to have selected. Builds first, then
 # installs over ADB (USB or wireless debugging).
+#
+# eumeter goes on as the FAST build by default (2026-10-30): release code,
+# not debuggable, so Android compiles it — a cold home in ~0.3–0.6 s with no
+# stall, against 1.4–2.3 s + a 4 s stall for debug. Same app, same data,
+# same debug key. Pass --debug when actually debugging (debugger, layout
+# inspector, `adb run-as` to pull freeze.log); the fast build takes a few
+# minutes longer to build. eusync, euhome and eumaps are debug either way.
 set -e
 cd "$(dirname "$0")"
+APP_VARIANT=fast
+for arg in "$@"; do
+  case "$arg" in
+    --debug) APP_VARIANT=debug ;;
+    *) echo "Unknown option: $arg (only --debug)" >&2; exit 2 ;;
+  esac
+done
+APP_TASK=":app:assemble${APP_VARIANT^}"
 JBR=/home/jim/Downloads/android-studio-panda4-patch1-linux/android-studio/jbr
 ADB=/home/jim/Android/Sdk/platform-tools/adb
 
@@ -39,9 +54,10 @@ fi
 # wall of Gradle output ending in BUILD SUCCESSFUL reads as success — that is
 # exactly how a 2026-10-11 run "installed" nothing. Fail first, fail loudly.
 echo "Device: $TARGET"
+echo "eumeter build: $APP_VARIANT"
 
 java -cp gradle/wrapper/gradle-wrapper.jar org.gradle.wrapper.GradleWrapperMain \
-  -Dorg.gradle.java.home="$JBR" :app:assembleDebug :eusync:assembleDebug :eulock:assembleDebug
+  -Dorg.gradle.java.home="$JBR" $APP_TASK :eusync:assembleDebug :euhome:assembleDebug :eumaps:assembleDebug
 
 
 install_to() {
@@ -61,15 +77,22 @@ install_to() {
   echo "$out" | tail -1
 }
 
-install_to app/build/outputs/apk/debug/app-debug.apk com.eumeter.app
+install_to "app/build/outputs/apk/$APP_VARIANT/app-$APP_VARIANT.apk" com.eumeter.app
+# Compile it NOW from its profile: left alone, Android does that only when
+# the phone is idle and charging, and until then the fast build runs JIT.
+if [ "$APP_VARIANT" = fast ]; then
+  "$ADB" -s "$TARGET" shell cmd package compile -m speed-profile com.eumeter.app >/dev/null 2>&1 \
+    && echo "eumeter compiled (speed-profile)" || echo "eumeter compile skipped — it will happen when the phone is idle"
+fi
 install_to eusync/build/outputs/apk/debug/eusync-debug.apk com.eumeter.eusync
-install_to eulock/build/outputs/apk/debug/eulock-debug.apk com.eumeter.eulock
+install_to euhome/build/outputs/apk/debug/euhome-debug.apk com.eumeter.eulock
+install_to eumaps/android/build/outputs/apk/debug/eumaps-debug.apk com.eumeter.eumaps
 
 # PROOF, not hope: print what the phone now actually carries. A silent
 # success that left the old build on the device is the failure this whole
 # script exists to prevent.
-echo "installed: eumeter + eusync + eulock"
-for pkg in com.eumeter.app com.eumeter.eusync com.eumeter.eulock; do
+echo "installed: eumeter ($APP_VARIANT) + eusync + euhome + eumaps"
+for pkg in com.eumeter.app com.eumeter.eusync com.eumeter.eulock com.eumeter.eumaps; do
   stamp=$("$ADB" -s "$TARGET" shell dumpsys package "$pkg" 2>/dev/null \
     | awk -F= '/lastUpdateTime/ { print $2; exit }')
   echo "  $pkg  updated ${stamp:-unknown}"

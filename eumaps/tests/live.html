@@ -1,0 +1,20 @@
+<!doctype html><html><head><meta charset="utf-8"><title>LIVE RUNNING</title>
+<style>html,body{margin:0;background:#14110E;color:#E4DACD;font:12px monospace}iframe{width:100%;height:760px;border:0;display:block}</style></head>
+<body><pre id="out" style="margin:4px 8px">…</pre>
+<!-- Live check: loads the real app against real Overpass and waits for places. Usage: tests/live.html?v=51.34,12.375,15.5&q=pho -->
+<iframe id="f"></iframe>
+<script type="module">
+const p = new URLSearchParams(location.search);
+const f = document.getElementById('f');
+f.src = `/web/index.html#${p.get('q') ? 'q=' + encodeURIComponent(p.get('q')) + '&' : ''}v=${p.get('v') || '51.34,12.375,15.5'}`;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const t0 = Date.now(); let rows = 0, status = '';
+for (let i = 0; i < 900; i++) {
+  await sleep(100);
+  const d = f.contentDocument; if (!d) continue;
+  rows = d.querySelectorAll('#list .row').length; status = d.querySelector('#status')?.textContent || '';
+  if (rows > 0 && !/loading/i.test(status)) break;
+}
+document.getElementById('out').textContent = `rows=${rows} after ${Date.now() - t0}ms · status="${status}"`;
+document.title = `LIVE rows=${rows}`;
+</script></body></html>

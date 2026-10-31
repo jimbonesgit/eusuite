@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -110,6 +111,19 @@ data class PanelIcon(
                 image = o.optString("image").takeIf { it.isNotBlank() },
                 show = Show.of(o.optString("show")),
             )
+        }
+
+        /**
+         * A drawer's displayConfig as handed to what is INSIDE it: everything
+         * but the drawer's own icon. The icon names the drawer, never its
+         * contents (2026-10-31: an icon set on a drawer appeared on every
+         * thing inside it).
+         */
+        fun forContents(displayConfig: String?): String {
+            if (displayConfig.isNullOrBlank() || !displayConfig.contains("\"icon\"")) return displayConfig ?: ""
+            val obj = runCatching { JSONObject(displayConfig) }.getOrNull() ?: return displayConfig
+            obj.remove("icon")
+            return obj.toString()
         }
 
         /** [displayConfig] with this icon written in (or the key removed for the default). */
@@ -231,6 +245,7 @@ fun widgetKindIcon(kind: WidgetKind?, on: Boolean = false): ImageVector = when (
     WidgetKind.RESTART -> Icons.Outlined.RestartAlt
     WidgetKind.SHUTDOWN -> Icons.Outlined.PowerOff
     WidgetKind.NOTIFICATIONS -> Icons.Outlined.Notifications
+    WidgetKind.HOSTED -> Icons.Outlined.Widgets
     WidgetKind.APP, null -> Icons.Outlined.OpenInNew
 }
 
@@ -547,13 +562,14 @@ fun styledIcon(
     content: Color,
     euFamily: Boolean,
     make: (IntArray, Int, Int) -> ImageBitmap?,
+    masked: Boolean = false,
 ): ImageBitmap? {
     if (mode == com.eumeter.ui.widget.WidgetIconMode.OWN) return src
     val w = src.width; val h = src.height
     if (w <= 0 || h <= 0) return null
     val px = IntArray(w * h)
     runCatching { src.readPixels(px, 0, 0, w, h) }.getOrElse { return null }
-    val lifted = liftWhiteGround(px, w, h)
+    val lifted = liftWhiteGround(px, w, h, masked)
     val stops: List<Color>? = when (mode) {
         com.eumeter.ui.widget.WidgetIconMode.OWN -> null
         com.eumeter.ui.widget.WidgetIconMode.MONO -> listOf(MonoDark, com.eumeter.ui.theme.OnSurfaceWarm)
@@ -590,10 +606,21 @@ private val MonoDark = lerp(Color(0.21f, 0.21f, 0.21f), com.eumeter.ui.theme.OnS
  *  a meaningful difference between them"). The flood runs through clear
  *  and white alike, so a ground inside a launcher's soft-edged mask goes
  *  too, fringe included; a coloured fringe stays. True when it changed. */
-private fun liftWhiteGround(px: IntArray, w: Int, h: Int): Boolean {
+private fun liftWhiteGround(px: IntArray, w: Int, h: Int, masked: Boolean): Boolean {
     fun white(c: Int) = ((c ushr 16) and 0xFF) >= 228 && ((c ushr 8) and 0xFF) >= 228 && (c and 0xFF) >= 228
     fun clear(c: Int) = ((c ushr 24) and 0xFF) < 10
     fun ground(c: Int) = clear(c) || white(c)
+    // THE SHAPE TEST (Jim, 2026-10-29: Studio's splat and WhatsApp's
+    // disc are "meaningful shapes"; Play, Drive, Wallet are "really
+    // strongly just a white background"): as the artist drew it, a ground
+    // fills its square — a white disc or splat does not, and stays. An
+    // icon a launcher has already cut to its mask always fills it, so the
+    // outline is no evidence there and only the amount of white decides.
+    if (!masked) {
+        var opaque = 0
+        for (c in px) if (!clear(c)) opaque++
+        if (opaque < SILHOUETTE_FILL_MIN * w * h) return false
+    }
     for (x in 0 until w) for (y in intArrayOf(0, h - 1)) if (!ground(px[y * w + x])) return false
     for (y in 0 until h) for (x in intArrayOf(0, w - 1)) if (!ground(px[y * w + x])) return false
     val seen = BooleanArray(w * h)
@@ -638,8 +665,14 @@ private fun liftWhiteGround(px: IntArray, w: Int, h: Int): Boolean {
 }
 
 /** The share of the icon's box the edge-joined white must cover to count
- *  as a ground rather than a shape. */
+ *  as a ground rather than a shape. Both devices hand icons over edge to
+ *  edge (no inset), so the box means the same on each. */
 private const val WHITE_GROUND_MIN = 0.45f
+
+/** How much of its square an unmasked icon's silhouette must fill for a
+ *  white ground to be a ground: a square or rounded square passes, a
+ *  circle (0.785) or a splat does not. */
+private const val SILHOUETTE_FILL_MIN = 0.85f
 
 private fun lerp(a: Color, b: Color, t: Float): Color =
     Color(a.red + (b.red - a.red) * t, a.green + (b.green - a.green) * t, a.blue + (b.blue - a.blue) * t, 1f)
@@ -653,11 +686,40 @@ fun rememberStyledIcon(
     surface: Color,
     content: Color,
     euFamily: Boolean = false,
+    masked: Boolean = com.eumeter.ui.widget.LocalWidgetHost.current?.iconsMasked == true,
 ): ImageBitmap {
     val make = LocalArgbImage.current
-    return remember(bitmap, mode, surface, content, euFamily, make) {
-        styledIcon(bitmap, mode, surface, content, euFamily, make) ?: bitmap
+    return remember(bitmap, mode, surface, content, euFamily, masked, make) {
+        styledIconCaching(bitmap, mode, surface, content, euFamily, make, masked)
     }
+}
+
+/** [styledIcon] through the process-wide cache; safe on any thread. */
+fun styledIconCaching(
+    bitmap: ImageBitmap, mode: com.eumeter.ui.widget.WidgetIconMode, surface: Color, content: Color,
+    euFamily: Boolean, make: (IntArray, Int, Int) -> ImageBitmap?, masked: Boolean,
+): ImageBitmap = styledIconCached(bitmap, mode, surface, content, euFamily, masked)
+    ?: (styledIcon(bitmap, mode, surface, content, euFamily, make, masked) ?: bitmap)
+        .also { synchronized(styledCache) { styledCache[StyledKey(bitmap, mode, surface, content, euFamily, masked)] = it } }
+
+/** The cached styled icon, or null — never computes. */
+fun styledIconCached(
+    bitmap: ImageBitmap, mode: com.eumeter.ui.widget.WidgetIconMode, surface: Color, content: Color,
+    euFamily: Boolean, masked: Boolean,
+): ImageBitmap? =
+    if (mode == com.eumeter.ui.widget.WidgetIconMode.OWN) bitmap
+    else synchronized(styledCache) { styledCache[StyledKey(bitmap, mode, surface, content, euFamily, masked)] }
+
+/** Styled icons kept for the life of the process: a home re-entered after
+ *  an unlock rebuilt every one pixel by pixel on main (freeze.log,
+ *  2026-10-30). Keyed by the source bitmap's identity — the hosts cache
+ *  those per app — so a changed icon is a new entry. */
+private data class StyledKey(
+    val src: ImageBitmap, val mode: com.eumeter.ui.widget.WidgetIconMode,
+    val surface: Color, val content: Color, val euFamily: Boolean, val masked: Boolean,
+)
+private val styledCache = object : LinkedHashMap<StyledKey, ImageBitmap>(64, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<StyledKey, ImageBitmap>?) = size > 96   // ≤ ~18 MB at 216 px
 }
 
 /** The ink a THEMED glyph wears: eumeter's core amber in eumeter tone,

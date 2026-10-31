@@ -1,0 +1,4 @@
+# Copy to worker/.dev.vars for `wrangler dev`. Never commit .dev.vars.
+GOOGLE_API_KEY=
+GROUP_KEY=change-me-to-a-long-random-string
+# ANTHROPIC_API_KEY=

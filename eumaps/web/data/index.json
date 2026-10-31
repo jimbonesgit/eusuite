@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "_about": "What the knowledge layer loads. Dishes are split across files by region so each stays readable; add a file here and it is picked up. Paths are relative to this folder.",
+  "cuisines": "cuisines.json",
+  "vibes": "vibes.json",
+  "name_lexicon": "name_lexicon.json",
+  "dishes": [
+    "dishes/east-asia.json",
+    "dishes/southeast-asia.json",
+    "dishes/south-asia.json",
+    "dishes/middle-east-africa.json",
+    "dishes/europe.json",
+    "dishes/americas.json"
+  ]
+}

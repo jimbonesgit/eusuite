@@ -120,6 +120,13 @@ class PanelRepositoryImpl @Inject constructor(
 
     override suspend fun nestPanelInside(childId: Long, parentId: Long) {
         val allPanels = panelDao.getAllPanelsSuspend()
+        // NEVER INSIDE ITSELF: a panel nested in itself, or in anything it
+        // holds, has no root left — the whole loop silently vanished from
+        // the grid (2026-10-30, "a drawer with itself in it somehow").
+        if (childId == parentId) return
+        val parentOf = allPanels.associate { it.id to it.parentPanelId }
+        var up: Long? = parentId; var hops = 0
+        while (up != null && hops++ < 64) { if (up == childId) return; up = parentOf[up] }
         val allJoins  = panelDao.getAllPanelMetricsSuspend()
         val existingChildCount = allPanels.count { it.parentPanelId == parentId }
         val metricCount        = allJoins.count  { it.panelId == parentId }

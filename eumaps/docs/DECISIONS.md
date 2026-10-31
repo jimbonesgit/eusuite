@@ -1,0 +1,275 @@
+# eumaps — decisions
+
+Where `SPEC.md` left a choice open, or where building it changed the plan.
+Dated so later readers know what was known when. The owner can overturn any
+of these; the code is arranged so each is a small change.
+
+## 2026-10-29 — first build (phases 0–3, phase 4 behind a switch)
+
+**Hosting: Cloudflare, as the spec recommends.** The web app is a static
+folder (`web/`) that any host serves — Cloudflare Pages, GitHub Pages, a
+`python3 -m http.server`. The proxy is a Cloudflare Worker with KV
+(`worker/`). Not deployed from this machine: the owner's Google Cloud project
+and Cloudflare login are needed, and this dev machine has no node, which only
+`wrangler` requires.
+
+**Map tiles: OpenFreeMap, `dark` style by default.** Free, no key, permits
+app traffic, and its `dark` style sits well with the family's warm dark theme.
+Liberty, Positron and Bright are selectable in Settings. Never
+tile.openstreetmap.org.
+
+**Phase 4 (learned lexicon via Claude): built, off by default.** The Worker
+route `/v1/lexicon/expand` exists and the app offers "Teach eumaps this word"
+only when the proxy reports learning on. Turning it on means setting
+`ANTHROPIC_API_KEY` and `LEARNING = "on"` on the Worker; cost is capped
+(200 calls/month) and the model is `claude-haiku-5-5`. Learned entries are
+shown with a "learned" tag in evidence badges.
+
+**No build step.** The dev machine has no node; the spec suggested Vite +
+TypeScript. The app is plain ES modules with JSDoc, MapLibre loaded from
+unpkg pinned to 5.6.0 with integrity hashes. This is a feature for a
+privacy-first family app: the deployed files are the source. Tests run in
+headless Chrome and Python.
+
+**Knowledge files live in `web/data/`, dishes split by region.** The spec
+said `data/`; serving them with the app avoids a copy step, and one 800-dish
+file would be unreadable. `web/data/index.json` lists the files.
+
+**Spec correction — Text Search vs Place Details tiers.** Google's data-fields
+page (checked 2026-10-29) puts `location`, `types`, `formattedAddress` in
+**Pro** for Text Search but **Essentials** for Place Details. The spec's
+matching flow (IDs-only search → Place Details Essentials for location) is
+therefore right and must stay that way; never ask Text Search for anything
+but `places.id,nextPageToken`.
+
+**Caps below the free tier.** Essentials 8,000 of 10,000; Pro 4,000 of 5,000;
+Enterprise 800 of 1,000; IDs-only 3,000/day (free, but a loop guard); Claude
+200/month. KV counters are not atomic, so a burst from two people can
+overshoot by a few — the Google console quota is the second fence, as the
+spec asks.
+
+**Ratings are loaded lazily and shown, never sorted on.** Ranking modes are
+Strongest evidence · Nearest · Google rank (the last appears once Google has
+answered for the current query).
+
+**"Open now" keeps only places whose hours say open.** Places with unknown
+hours are left out of that filter rather than shown as maybes; the row shows
+"hours?" when hours exist but could not be read, and a staleness hint when
+OSM's hours are over 18 months old (from `check_date:opening_hours`,
+`check_date`, or the element's timestamp).
+
+**Local food inheritance.** A cuisine is local where its `local_to` says, and
+children *without* a region of their own (pizza, sausage, dim sum) inherit
+from a local parent, while children that name their own region (bavarian
+under german) do not. So Saxony gets german + saxon + sausage, not bavarian.
+
+**Overpass: zoom-14 tiles, 7-day cache, ≤4 tiles per request, ≤20 tiles per
+view, five mirrors rotated with exponential backoff.** The main server was at
+capacity during the build (502 "all workers busy"), so the fallback path was
+exercised for real. Elements come with `meta` so timestamps feed the
+staleness hint.
+
+**Country/region lookup is OSM too.** `is_in()` on the map centre returns
+the admin areas with ISO 3166-1/-2 codes, cached per 0.25° cell for 90 days.
+No third-party geocoder.
+
+**Family rules applied.** Lowercase `eumaps`; the mark is the dial's arc
+told as a folded map with the dial's dots (see the next entry); warm palette from
+ui-core `Color.kt`; settings behind the mark; filters behind one pill; details
+behind "More"; everything selectable; location only on tap; no analytics.
+
+## 2026-10-29 — second round
+
+**The mark is a folded map told in the family's dots, not a pin.** Jim: no
+map pin; more of an actual map, using dots. Three paper panels zig-zag like a
+folded map, the middle one in the fold's shadow; the dial's seven dots arc
+over it exactly as they arc over euhome's roof; a dotted route is cut through
+the paper and ends in a ring (the place). `art/build_icon.py` keeps the other
+candidates (B: the map built only of dots) behind `--sheet`.
+
+**More candidates, 2026-10-30.** Jim liked C (dots cut into the map rather
+than placed over it) but wants the dots in the dial's colours. Added E–M,
+all on `art/variants-sheet.png` (`python3 build_icon.py --sheet FILE`): E
+outline map with a gradient route, F dial-arc road on dark paper, G creases
+as dots, H a street grid of dots, I contour rings, J/K a route leading to a
+pin, L a pin made of dots, M the pin sitting in a bowl of the dial's seven
+dots (eumeter's composition). Then, from K (a trail leading to a pin, like
+eusync's trail behind the plane): N the trail with no map, O the map with
+every dot clear of the folds, P/Q the dots ringing the pin's drop point
+(flat ring / round ring). `--sheet FILE --only K,N,O,M,P,Q` compares them.
+Jim narrowed it to N or Q, wanting N's trail to meander like the
+map's route rather than sweep: R (climb, level, climb) and S (a wandering
+trail) are N redrawn that way. T and U follow eusync's rule: one smooth path,
+dots at equal spacing counted back from the pin's tip, one size, so the
+last dot leads into the tip from below (U: rise, sag, climb). Then Jim
+preferred T and asked for half the dots: every trail now runs light (amber)
+far away to dark (orange) at the pin, so it pulls toward the destination,
+and `N|R|T|U-sparse` (double spacing) / `-short` (last half only, the mark
+recentred) exist.
+
+**Chosen 2026-10-30: R-short.** A pin with a short trail of four of the
+dial's dots leading up into its tip. Same day, Jim reversed the colour
+run: dark (orange) far away, lightening to amber at the pin's tip. It is
+now `build_icon.py`'s default and every icon is regenerated. The same day
+Jim changed euhome too: its dots now ring the whole house instead of
+arcing over the roof, so the family preview shows that.
+
+**The family preview draws each sibling from its live launcher source** —
+eumeter's `mipmap-xxxhdpi/ic_launcher_foreground.png`, eusync's and euhome's
+`drawable/ic_launcher_foreground.xml` (the script renders Android vectors
+itself) — so it can never show an outdated mark again, as it did for euhome.
+
+**Live-load bugs fixed.** The Overpass client called `fetch` detached from
+`window`, which every browser rejects, so no places ever loaded outside the
+fixture-driven tests; places also waited for the map style's `load` event.
+Both fixed, and `tests/live.html` now checks the real path against live
+Overpass. The service worker is network-first, so an update is never hidden
+behind a cached copy.
+
+## 2026-10-30 — boolean search, and eumaps for Android
+
+**Boolean search: commas separate terms; All or Any.** Jim: "being able to
+put in multiple terms and specify if you want all of them or any". Commas
+(also the CJK ， 、 and ;) split the query; each term is parsed on its own,
+so every chip knows which term it serves. A term counts as matched when its
+own evidence reaches 0.25 (weight × confidence). *All* keeps places matching
+every term; *Any* keeps places matching one or more, places matching more
+terms first, and each row says which ("1 of 2: late night"). The switch
+appears only with two or more terms; one term is the old search exactly
+(tested). Words are not operators — "mac and cheese" is a dish — so there is
+no typed AND/OR. Google: All asks one IDs-only search for the terms
+together; Any asks one per term, at most three, merged in turn. The mode is
+`m=any` in the URL (All is the default and stays out).
+
+**eumaps for Android: one engine, bundled.** Jim: eumaps is "supposed to
+be an Android app at heart". The APK (`android/`, Gradle `:eumaps`, id
+`com.eumeter.eumaps`) carries `web/` as its assets and serves it from the
+private https origin Android reserves for this (appassets.androidplatform.net)
+— the family rule of one implementation with platform differences injected,
+not a second copy of the search in Kotlin to drift. Android supplies: location
+asked only when ◎ is tapped; Back closes the open sheet/settings/filters, then
+steps back through searches; links open in their own apps (Google Maps);
+native copy; the page's URL (its whole state) handed to the app on every change,
+so even an app the system killed reopens exactly there; a fresh page if the
+system ends the renderer (unhandled, that kills the app — seen on a 2 GB
+emulator). No service worker in the app (it carries every file). MapLibre
+5.6.0 is bundled (`android/vendor-assets/`, verified against the page's
+SRI hashes) and served in place of unpkg, so no CDN is needed to start. A
+fully native Compose UI stays possible later; nothing here blocks it.
+
+Verified on the Pixel 8 emulator: launch, map tiles, logo, location prompt on
+◎ only, fly to the position, two-term chips with the All/Any switch, state
+restored after a forced stop. Overpass's servers refused connections during
+the session (all five mirrors), so live places on Android are unverified;
+the same engine's results are covered by the 117 + 32 browser tests.
+
+**The knowledge layer by geography (2026-10-30).** Jim: "the aim is really
+geography — African includes West African includes Nigerian includes Cross
+River State; Asian includes Southeast Asian includes Thai includes Isaan."
+The graph grew from 294 to 713 cuisines, 438 to 886 dish bags and 716 to
+4,663 name tokens, built region by region (Africa; East & Southeast Asia;
+South Asia, Central Asia, Caucasus, Middle East & Jewish; Europe; Americas,
+Caribbean & Oceania) and merged through the validator. A new `asian` root
+sits above East, Southeast, South and Central Asian (OSM's `cuisine=asian`
+means it); noodles and dumplings became worldwide roots instead of East
+Asian. Lumped dish bags were split to their regions (egusi → Yoruba, Igbo,
+Efik-Ibibio, Niger Delta…). Grouping levels nobody types (Mainland/Maritime
+Southeast Asian) were folded back. Engine changes that make depth work:
+- Every ISO3166-2 level OSM gives for the map centre counts for local food
+  (was: only the broadest), so county codes like Cornwall's GB-CON fire;
+  evidence names the narrowest area that matched.
+- Reasons show the trail (`cuisine=efik (African › West African › Nigerian ›
+  Efik-Ibibio)`; `cuisine=thai (broader: Thai › Isan)`).
+- A broader tag counts 0.4 / 0.3 / 0.2 for one / two / three+ steps up.
+- Fan-out to neighbours skips the cuisine's own parents and regions (they
+  are already covered), so sideways neighbours like Thai for Vietnamese stay.
+- A dish or name word climbs to a broader search only through its main
+  cuisine (falafel: Levantine 1.0, Egyptian 0.8 → Middle Eastern yes,
+  African no).
+- Graph walks are memoised and a place's name hits are worked out once, so a
+  search over a city stays a few milliseconds after the first read.
+Judgement calls worth knowing: "West Indian" means the Caribbean (the
+Indian region is "Western Indian"); `creole` is a cross-cutting root
+(Louisiana, Haiti, Antilles, Réunion, Mauritius, Seychelles); city names that
+are big places elsewhere (Georgia, Santiago, Granada, Cartagena, Valencia,
+Lima) are left out of name tokens or kept weak; ISO codes the agents were
+unsure of were left out rather than guessed (Vietnam's 2025 province merger
+means its regional codes may only partly fire; VN itself always does).
+
+**Places come from the map; Overpass only adds details (2026-10-30, on Jim's
+phone).** Jim: "it just always says nothing loaded here waiting for
+openstreetmap". Cause: overpass-api.de refused his whole connection (every
+address, even /api/status — most likely a temporary block after our own
+heavy testing), two mirrors hung for 90 s+, and the list waited on Overpass.
+Jim: "do we really need to go thru weird russian servers? maps apps should
+be able to be simpler" — no: the mail.ru mirror was tried and dropped.
+- The map's own vector tiles (OpenFreeMap, OpenMapTiles `poi` layer) carry
+  every food place with its names and type. `placeFromTile` reads them from
+  the tiles the map already loaded (`querySourceFeatures`, on map idle), so
+  places appear with the map — 216–710 in Leipzig views on the phone. Tile
+  id = OSM id × 10 + 1/2/3 (node/way/relation), so the full OSM place from
+  Overpass replaces the thin one under the same key when it comes.
+- Region codes for local food come from Nominatim reverse first (one fast
+  call per 0.25° cell per 90 days; its address carries ISO3166-2-lvlN for
+  every level), Overpass `is_in` second.
+- Overpass is hedged: best mirror first, a failure asks the next at once, a
+  mirror silent for 10 s gets the next asked alongside; first answer wins.
+  The mirror that answered is remembered (localStorage). No custom request
+  header (it forced a CORS preflight).
+- Status says what is true ("Places from the map · OpenStreetMap details:
+  trying …"), never "nothing loaded" when the map gave places.
+
+**Answers before related places (2026-10-30, from testing the concepts on real
+Leipzig names).** Searching "korean" listed sushi bars, "thai" listed
+Vietnamese places, "pizza" was topped by an ice-cream shop — all through
+suggestions (neighbours, a dish's cuisine) shown as if they were answers.
+Now a place is an answer only if evidence for what was typed (typed / text /
+lexicon chips, or a chip set by hand, or Google's rank) reaches 0.3;
+everything else lists after a line naming what it is related through
+("Nothing for “korean” itself here · related: Japanese, …"). The count shows
+answers. Also from that testing: name text matches at word starts ("late" ≠
+Chocolaterie); same-label chips show as one (Breakfast vibe + cuisine);
+typed chips stay typed however they were first reached; dish lists lost
+eatery and place words that misfired on real names (imbiss, brauhaus,
+diner, kaffeehaus, biergarten, berliner, thüringer, koko, baba, magic,
+piccolo…); "asia" in a name means Asian (not East Asian), "bistro" barely
+means French, "napoli" means pizza.
+
+**Three tiers: answers, could be, related (2026-10-30, Jim).** "korean"
+missed Korean places and listed sushi bars above generic Asian ones. Jim:
+a place that only categorises itself at a higher level that takes in the
+search is *possibly* it; worry about misses, not odd inclusions. Now every
+result has a `tier` (search.js `TIER`): ANSWER (says it: tag, Google type, a
+word/dish/script in its name that mainly means it — threshold 0.45, so
+"napoli" still answers pizza); POSSIBLE (a broader tag or name word —
+cuisine=asian, "Asia Bistro" — or a secondary meaning, or a place of a typed
+dish's own cuisine); POSSIBLE_OTHER (possible, but its tags/name point to a
+sibling in the same family: asian;sushi or a Vietnamese name, searching
+Korean); RELATED (suggestions only). Possibles order by steps up the tree
+(East Asian before Asian). Nothing is dropped for being faint — it sinks.
+Jim, same day: the lessons must not be fixated on Korean or Asian (that
+was only the first search tried) — so the rules are checked over the WHOLE
+graph by a sweep in engine.test.js ("possible: the whole graph": every
+cuisine's name, tag, parent tag, child tag, other names, every dish name, every
+dish search; zero misses). A dish's own cuisines are every one it belongs to at
+≥ 0.5 plus its strongest (spring rolls: Chinese, Vietnamese, Filipino).
+Name reading widened for misses: inflected words ("Koreanisches", "Siciliana")
+and cuisine names in place names, up to five words ("Río de la Plata") — a
+cuisine's own name (label/OSM value) or a several-word name answers, any other
+single-word alias (chino, dali) only makes a place possible, and words the
+lexicon defines keep its meaning (bistro, berliner); the writing system of the
+place's own name (Hangul → Korean, Vietnamese letters, Thai, Ethiopic,
+Georgian…; lexicon `match: "script"`), never of name:xx transliterations and
+ignored where that cuisine is local (every name in Seoul is Hangul);
+`cuisine=` values split on commas too, and unknown values read as cuisine
+aliases (`cuisine=koreanisch`). Badges prefer the wording of what was
+asked over a suggestion's guess.
+
+## Open for the owner
+
+- Create the Google Cloud project, enable Places API (New), restrict the key,
+  set console quotas, deploy the Worker, share the group key.
+- Choose the public host for `web/` (Cloudflare Pages is the obvious pair).
+- Whether to turn on phase 4.
+- More fixtures: capture Overpass samples for Naples, Bangkok, Mexico City,
+  Lima and extend `tests/engine.test.js` with travel cases.

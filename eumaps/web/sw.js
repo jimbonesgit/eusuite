@@ -1,0 +1,32 @@
+// Service worker: the app shell and knowledge files work offline; map tiles,
+// Overpass and the proxy always go to the network. Bump VERSION when files change.
+const VERSION = 'eumaps-v4';
+const SHELL = [
+  './', './index.html', './styles.css', './manifest.webmanifest',
+  './src/main.js', './src/knowledge.js', './src/hours.js', './src/overpass.js', './src/places.js',
+  './src/search.js', './src/state.js', './src/google.js', './src/db.js', './src/ui.js',
+  './data/index.json', './data/cuisines.json', './data/vibes.json', './data/name_lexicon.json',
+  './data/dishes/east-asia.json', './data/dishes/southeast-asia.json', './data/dishes/south-asia.json',
+  './data/dishes/middle-east-africa.json', './data/dishes/europe.json', './data/dishes/americas.json',
+  './icons/mark.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png',
+];
+
+self.addEventListener('install', (e) => {
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+});
+self.addEventListener('activate', (e) => {
+  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+});
+self.addEventListener('fetch', (e) => {
+  const url = new URL(e.request.url);
+  if (e.request.method !== 'GET') return;
+  const sameOrigin = url.origin === location.origin;
+  const isMapLib = url.hostname === 'unpkg.com';
+  if (!sameOrigin && !isMapLib) return; // tiles, Overpass, proxy: network only
+  // Network first, so an updated app is never hidden behind an old copy; the cache is the offline fallback.
+  e.respondWith(
+    fetch(e.request)
+      .then((res) => { if (res.ok) caches.open(VERSION).then((c) => c.put(e.request, res.clone())); return res; })
+      .catch(async () => (await caches.match(e.request)) || new Response('offline', { status: 503 })),
+  );
+});

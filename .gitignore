@@ -53,3 +53,7 @@ drive-picker.properties
 
 # Java heap dumps
 *.hprof
+
+# eumaps proxy secrets
+eumaps/worker/.dev.vars
+eumaps/worker/.wrangler/

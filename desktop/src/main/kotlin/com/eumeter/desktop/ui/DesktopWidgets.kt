@@ -111,7 +111,8 @@ class DesktopWidgetHost(private val store: DesktopStore) : WidgetHost {
     /** A faded widget's click: the direct ask (Jim, 2026-10-26), not a settings form. */
     override fun configure(metricId: Long, name: String, spec: WidgetSpec) {
         linkAskPicking = false
-        linkAsk = Triple(uidOf(metricId) ?: return, name, spec)
+        // Named for the app it is, even when the panel is only called "App".
+        linkAsk = Triple(uidOf(metricId) ?: return, com.eumeter.ui.panel.unlinkedAppName(name, spec), spec)
     }
 
     override fun run(metricId: Long, name: String, spec: WidgetSpec) {
@@ -706,4 +707,11 @@ fun DesktopNewWidgetDialog(onCreate: (name: String, spec: WidgetSpec) -> Unit, o
         },
         dismissButton = { TextButton(onClick = { if (worldClock) worldClock = false else if (kind != null) kind = null else onDismiss() }) { Text(if (kind != null || worldClock) "Back" else "Cancel") } },
     )
+}
+
+/** "Show unlinked apps" (Settings), observable so the home follows a flip at once. */
+object UnlinkedApps {
+    var show by androidx.compose.runtime.mutableStateOf(com.eumeter.desktop.store.Prefs.showUnlinkedApps())
+        private set
+    fun set(on: Boolean) { com.eumeter.desktop.store.Prefs.setShowUnlinkedApps(on); show = on }
 }

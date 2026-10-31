@@ -83,6 +83,10 @@ class SettingsViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
     fun setHomeSwipeDownNotifications(on: Boolean) { viewModelScope.launch { settings.setHomeSwipeDownNotifications(on) } }
 
+    val showUnlinkedApps: StateFlow<Boolean> = settings.showUnlinkedApps
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+    fun setShowUnlinkedApps(on: Boolean) { viewModelScope.launch { settings.setShowUnlinkedApps(on) } }
+
     /**
      * Set (or clear, with null) the home background. The picked image is
      * COPIED into the app's own files: a picker's content URI is a loan
@@ -206,4 +210,9 @@ class SettingsViewModel @Inject constructor(
 
     fun setWidgetDisplay(d: com.eumeter.ui.widget.WidgetDisplay) { viewModelScope.launch { settings.setWidgetDisplay(d.key) } }
     fun setWidgetLook(l: com.eumeter.ui.widget.WidgetLook) { viewModelScope.launch { settings.setWidgetLook(l.key) } }
+
+    /** Settings › Motion: "classic" or "expressive" (record-wide, synced). */
+    val motion: StateFlow<String> = settings.motion
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "expressive")
+    fun setClassicMotion(classic: Boolean) { viewModelScope.launch { settings.setMotion(if (classic) "classic" else "expressive") } }
 }

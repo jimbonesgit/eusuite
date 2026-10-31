@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ImageComposeScene
@@ -56,7 +57,9 @@ class IconModesPreviewTest {
             }
             return com.eumeter.desktop.ui.DesktopArgbImage(px, n, n)
         }
-        val icons = listOfNotNull(phone) + icons0 + listOfNotNull(made(true)?.let { it to false }, made(false)?.let { it to false })
+        // (made(true) stands for a PHONE icon, cut to a round mask: judged as masked.)
+        val madeMasked = made(true)
+        val icons = listOfNotNull(phone) + icons0 + listOfNotNull(madeMasked?.let { it to false }, made(false)?.let { it to false })
         if (icons.isEmpty()) return
         val panels = listOf(Color(0xFF3A3530), Color(0xFF2E5A8C), Color(0xFFE8DCC8))
         val scene = ImageComposeScene(width = 110 * (icons.size + 2) + 120, height = 3 * 4 * 100 + 20, density = Density(1f)) {
@@ -69,9 +72,13 @@ class IconModesPreviewTest {
                             Box(Modifier.size(100.dp), contentAlignment = Alignment.Center) {
                                 androidx.compose.material3.Text(mode.title, color = Color.White, fontSize = androidx.compose.ui.unit.TextUnit(12f, androidx.compose.ui.unit.TextUnitType.Sp))
                             }
-                            icons.forEach { (bmp, eu) ->
-                                Box(Modifier.padding(5.dp).size(90.dp).background(surface, androidx.compose.foundation.shape.RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
-                                    Image(rememberStyledIcon(bmp, mode, surface, content, euFamily = eu), null, modifier = Modifier.size(56.dp))
+                            icons.forEachIndexed { i, (bmp, eu) ->
+                                Box(Modifier.padding(5.dp).size(90.dp)) {
+                                    Box(Modifier.fillMaxSize().background(surface, androidx.compose.foundation.shape.RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+                                        Image(rememberStyledIcon(bmp, mode, surface, content, euFamily = eu, masked = bmp === madeMasked), null, modifier = Modifier.size(56.dp))
+                                    }
+                                    // Every third tile wears THE DOT, to see it on each face and mode.
+                                    if (i % 3 == 1) com.eumeter.ui.panel.NotificationDot(Modifier.align(Alignment.TopEnd).offset(x = 8.dp, y = (-8).dp))
                                 }
                             }
                             // Two THEMED glyphs, in the ink the mode gives them.
@@ -103,8 +110,12 @@ class IconModesPreviewTest {
                     Row {
                         listOf(WidgetIconMode.MONO, WidgetIconMode.TONE).forEach { mode ->
                             madeTwo.forEach { bmp ->
-                                Box(Modifier.padding(5.dp).size(250.dp).background(surface, androidx.compose.foundation.shape.RoundedCornerShape(24.dp)), contentAlignment = Alignment.Center) {
-                                    Image(rememberStyledIcon(bmp, mode, surface, content), null, modifier = Modifier.size(224.dp), filterQuality = androidx.compose.ui.graphics.FilterQuality.None)
+                                Box(Modifier.padding(5.dp).size(250.dp)) {
+                                    Box(Modifier.fillMaxSize().background(surface, androidx.compose.foundation.shape.RoundedCornerShape(24.dp)), contentAlignment = Alignment.Center) {
+                                        Image(rememberStyledIcon(bmp, mode, surface, content, masked = bmp === madeTwo.first()), null, modifier = Modifier.size(224.dp), filterQuality = androidx.compose.ui.graphics.FilterQuality.None)
+                                    }
+                                    // The dot at 4x, as a one-cell phone tile of ~64 dp would show it.
+                                    com.eumeter.ui.panel.NotificationDot(Modifier.align(Alignment.TopEnd).offset(x = 32.dp, y = (-32).dp), size = 120.dp)
                                 }
                             }
                         }

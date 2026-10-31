@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>eumaps</title>
+  <meta name="description" content="Every place that serves food around you, from OpenStreetMap, with real filters and every match explained.">
+  <meta name="theme-color" content="#14110E">
+  <meta name="color-scheme" content="dark">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="icons/mark.svg">
+  <link rel="icon" type="image/png" sizes="64x64" href="icons/favicon-64.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="eumaps">
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css"
+        integrity="sha384-Nq6PQ+9vJPvw7U/VfDELyrWoGQMsy0gi6QShhaSrGzkpF5KkM40csg2leky+YMTd" crossorigin="anonymous">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="app" class="app">
+    <header class="top">
+      <button id="brand" class="brand" type="button" aria-label="eumaps settings" title="Settings">
+        <img src="icons/mark.svg" alt="" width="28" height="28">
+      </button>
+      <form id="search-form" class="search" role="search" autocomplete="off">
+        <input id="q" name="q" type="search" inputmode="search" enterkeyhint="search" placeholder="pizza, late night, 饺子" aria-label="Search for food" spellcheck="false">
+        <button id="clear-q" class="icon-btn ghost" type="button" aria-label="Clear" hidden>✕</button>
+      </form>
+      <button id="locate" class="icon-btn" type="button" aria-label="Go to my location" title="My location">◎</button>
+    </header>
+
+    <div id="chips" class="chips" hidden></div>
+
+    <div class="tools">
+      <button id="filters-btn" class="pill" type="button" aria-expanded="false" aria-controls="filters">Filters</button>
+      <div class="sort" role="group" aria-label="Sort">
+        <button class="pill sort-btn is-on" data-sort="evidence" type="button">Strongest evidence</button>
+        <button class="pill sort-btn" data-sort="nearest" type="button">Nearest</button>
+        <button class="pill sort-btn" data-sort="google" type="button" hidden>Google rank</button>
+      </div>
+      <span id="count" class="count"></span>
+    </div>
+
+    <div id="filters" class="filters" hidden>
+      <label class="check"><input type="checkbox" data-filter="openNow"> Open now</label>
+      <label class="check"><input type="checkbox" data-filter="localFood"> Local food</label>
+      <label class="check"><input type="checkbox" data-filter="independent"> Independent</label>
+      <label class="check"><input type="checkbox" data-filter="outdoor"> Outdoor seating</label>
+      <label class="check"><input type="checkbox" data-filter="takeaway"> Takeaway</label>
+      <div class="filter-row">
+        <span class="filter-label">Diet</span>
+        <label class="check"><input type="checkbox" data-diet="vegetarian"> Vegetarian</label>
+        <label class="check"><input type="checkbox" data-diet="vegan"> Vegan</label>
+        <label class="check"><input type="checkbox" data-diet="halal"> Halal</label>
+        <label class="check"><input type="checkbox" data-diet="kosher"> Kosher</label>
+        <label class="check"><input type="checkbox" data-diet="gluten_free"> Gluten-free</label>
+      </div>
+      <div class="filter-row" id="kind-filters">
+        <span class="filter-label">Type</span>
+      </div>
+    </div>
+
+    <main class="main">
+      <section id="map-wrap" class="map-wrap">
+        <div id="map" class="map" role="region" aria-label="Map"></div>
+        <button id="map-toggle" class="map-toggle" type="button" aria-label="Expand or collapse map">▾</button>
+        <div id="status" class="status" aria-live="polite"></div>
+      </section>
+      <section id="list-wrap" class="list-wrap">
+        <ol id="list" class="list" aria-label="Places"></ol>
+        <div id="empty" class="empty" hidden></div>
+      </section>
+    </main>
+
+    <aside id="sheet" class="sheet" hidden aria-label="Place details"></aside>
+    <div id="scrim" class="scrim" hidden></div>
+    <aside id="settings" class="settings" hidden aria-label="Settings"></aside>
+  </div>
+
+  <script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"
+          integrity="sha384-GfxBM9x46BaAFxtCq39Fxir8fNZ4VDnwgfi6Kzi5/F1tAFsm0amuuV8kd+Pxzuf/" crossorigin="anonymous"></script>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

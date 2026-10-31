@@ -1379,6 +1379,8 @@ class BackupUseCase @Inject constructor(
             ?.let { row("widgetDisplay", settings.widgetDisplay.first(), it) }
         settings.widgetLookUpdatedAt.first().takeIf { it > 0 }
             ?.let { row("widgetLook", settings.widgetLook.first(), it) }
+        settings.motionUpdatedAt.first().takeIf { it > 0 }
+            ?.let { row("motion", settings.motion.first(), it) }
     }
 
     /**

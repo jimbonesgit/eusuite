@@ -1,0 +1,77 @@
+// Everything that matters lives in the URL hash, so a tab that comes back from
+// Google Maps lands exactly where it left: query, chip overrides, map view,
+// filters, sort, the open place, and the list's scroll position.
+//
+//   #q=pizza,late night&m=any  (several comma-separated terms; m=any = match any, default all)
+//   #q=pho&c=cuisine:thai=1,vibe:late_night=0&v=51.3400,12.3750,15.2&f=open,veg,k:cafe&s=nearest&p=osm:n123&sc=840
+
+import { weightToDots, dotsToWeight } from './search.js';
+
+const FILTER_FLAGS = { open: 'openNow', indie: 'independent', outdoor: 'outdoor', takeaway: 'takeaway', local: 'localFood' };
+const DIET_FLAGS = { veg: 'vegetarian', vegan: 'vegan', halal: 'halal', kosher: 'kosher', gf: 'gluten_free' };
+
+export function readState() {
+  const h = location.hash.startsWith('#') ? location.hash.slice(1) : location.hash;
+  const p = new URLSearchParams(h);
+  const state = {
+    query: p.get('q') || '',
+    chipOverrides: {},
+    view: null,
+    filters: { openNow: false, diets: [], independent: false, outdoor: false, takeaway: false, localFood: false, kinds: [] },
+    match: p.get('m') === 'any' ? 'any' : 'all',
+    sort: p.get('s') || 'evidence',
+    place: p.get('p') || null,
+    scroll: p.get('sc') ? +p.get('sc') : 0,
+  };
+  if (p.get('c')) {
+    for (const part of p.get('c').split(',')) {
+      const i = part.lastIndexOf('=');
+      if (i < 0) continue;
+      state.chipOverrides[part.slice(0, i)] = dotsToWeight(+part.slice(i + 1));
+    }
+  }
+  if (p.get('v')) {
+    const [lat, lon, zoom] = p.get('v').split(',').map(Number);
+    if (isFinite(lat) && isFinite(lon)) state.view = { lat, lon, zoom: isFinite(zoom) ? zoom : 15 };
+  }
+  if (p.get('f')) {
+    for (const flag of p.get('f').split(',')) {
+      if (FILTER_FLAGS[flag]) state.filters[FILTER_FLAGS[flag]] = true;
+      else if (DIET_FLAGS[flag]) state.filters.diets.push(DIET_FLAGS[flag]);
+      else if (flag.startsWith('k:')) state.filters.kinds.push(flag.slice(2));
+    }
+  }
+  return state;
+}
+
+export function encodeState(state) {
+  const p = new URLSearchParams();
+  if (state.query) p.set('q', state.query);
+  if (state.match === 'any') p.set('m', 'any');
+  const c = Object.entries(state.chipOverrides || {}).map(([k, w]) => `${k}=${weightToDots(w)}`);
+  if (c.length) p.set('c', c.join(','));
+  if (state.view) p.set('v', `${state.view.lat.toFixed(5)},${state.view.lon.toFixed(5)},${state.view.zoom.toFixed(2)}`);
+  const f = [];
+  for (const [flag, key] of Object.entries(FILTER_FLAGS)) if (state.filters?.[key]) f.push(flag);
+  for (const [flag, diet] of Object.entries(DIET_FLAGS)) if (state.filters?.diets?.includes(diet)) f.push(flag);
+  for (const k of state.filters?.kinds || []) f.push(`k:${k}`);
+  if (f.length) p.set('f', f.join(','));
+  if (state.sort && state.sort !== 'evidence') p.set('s', state.sort);
+  if (state.place) p.set('p', state.place);
+  if (state.scroll) p.set('sc', String(Math.round(state.scroll)));
+  // URLSearchParams escapes ':' and ',' — undo that so links stay readable.
+  return p.toString().replace(/%3A/g, ':').replace(/%2C/g, ',').replace(/%3D/g, '=');
+}
+
+let lastWritten = null;
+export function writeState(state, { push = false } = {}) {
+  const enc = encodeState(state);
+  if (enc === lastWritten) return;
+  lastWritten = enc;
+  const url = enc ? `#${enc}` : location.pathname + location.search;
+  if (push) history.pushState(null, '', url);
+  else history.replaceState(null, '', url);
+  // eumaps for Android keeps the latest state itself, so even an app the system
+  // ended without warning reopens exactly here.
+  try { window.EumapsAndroid?.remember?.(location.href); } catch { /* not in the app */ }
+}

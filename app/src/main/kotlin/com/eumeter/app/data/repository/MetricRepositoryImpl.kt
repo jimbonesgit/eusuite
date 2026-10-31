@@ -26,9 +26,11 @@ class MetricRepositoryImpl @Inject constructor(
 
     override fun observeActive(): Flow<List<Metric>> =
         metricDao.observeActive().map { list -> list.map { it.toDomain() } }
+            .flowOn(kotlinx.coroutines.Dispatchers.Default)
 
     override fun observeAll(): Flow<List<Metric>> =
         metricDao.observeAll().map { list -> list.map { it.toDomain() } }
+            .flowOn(kotlinx.coroutines.Dispatchers.Default)
 
     override fun observeAllEntries(): Flow<List<MetricEntry>> =
         entryDao.observeAll().map { list -> list.map { it.toDomain() } }

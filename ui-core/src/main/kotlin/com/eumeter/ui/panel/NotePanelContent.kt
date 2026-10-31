@@ -176,10 +176,13 @@ fun NotePanelContent(
         // maxValue is known after the first layout; until then (and whenever
         // it is 0) the swipe goes straight through to the page.
         val overflows = scrollState.maxValue > 0
-        Box(
+        androidx.compose.foundation.layout.BoxWithConstraints(
             Modifier.fillMaxSize()
                 .then(if (overflows) Modifier.nestedScroll(noScrollPropagation) else Modifier),
         ) {
+            // A ONE-ROW TILE HOLDS ONE LINE of name: two were cut through at
+            // the bottom edge (2026-10-31 screenshot, "detailed reports").
+            val nameLines = if (maxHeight < 64.dp) 1 else 2
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -192,7 +195,7 @@ fun NotePanelContent(
                     style    = MaterialTheme.typography.labelMedium,
                     displayConfig = displayConfig,
                     color    = contentColor.copy(alpha = 0.75f),
-                    maxLines = 2,
+                    maxLines = nameLines,
                 )
 
                 if (previewLines.isNotEmpty()) {

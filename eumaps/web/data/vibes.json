@@ -1,0 +1,196 @@
+{
+  "$schema": "./schema/vibes.schema.json",
+  "version": 1,
+  "_about": "A vibe is a word people search with that no tag spells out. Each is a list of checkable rules: a signal we can test against a place, a weight (how much it counts when it fires), a confidence (how much we trust the signal) and a note the UI shows as the reason. Signals: tag:<key>=<value> (value * = any), tag:<key>~<regex>, no_tag:<key>, kind:<amenity-or-shop-value>, open_after:HH:MM, open_now, open_before:HH:MM, google:priceLevel<=N, google:open_now, local_cuisine, osm_regional, name_vibe (a name token in the lexicon implies this vibe), cuisine:<id>, dish_attr:<attr> (a dish with this attribute appears in the name).",
+  "vibes": [
+    {"id": "late_night", "label": "Late night", "aliases": ["late", "late night", "open late", "midnight", "after hours", "nachts", "spät", "tarde", "nocturno", "notte", "tard", "nuit", "深夜", "夜宵", "심야", "đêm"],
+     "rules": [
+       {"signal": "open_after:23:00", "weight": 1.0, "confidence": 0.75, "note": "open past 23:00 (hours from OSM — may be stale)"},
+       {"signal": "open_after:01:00", "weight": 0.6, "confidence": 0.75, "note": "open past 01:00"},
+       {"signal": "kind:bar", "weight": 0.35, "confidence": 0.6, "note": "bars keep late hours"},
+       {"signal": "kind:pub", "weight": 0.3, "confidence": 0.6, "note": "pubs keep late hours"},
+       {"signal": "name_vibe", "weight": 0.5, "confidence": 0.6, "note": "name suggests late hours"}
+     ]},
+    {"id": "cheap_eats", "label": "Cheap eats", "aliases": ["cheap", "cheap eats", "budget", "inexpensive", "affordable", "street food", "street", "günstig", "billig", "barato", "económico", "economico", "pas cher", "便宜", "실속", "rẻ", "ถูก", "murah"],
+     "rules": [
+       {"signal": "kind:fast_food", "weight": 0.8, "confidence": 0.8, "note": "fast food"},
+       {"signal": "kind:food_court", "weight": 0.6, "confidence": 0.7, "note": "food court"},
+       {"signal": "tag:takeaway=only", "weight": 0.5, "confidence": 0.7, "note": "takeaway only"},
+       {"signal": "tag:takeaway=yes", "weight": 0.2, "confidence": 0.6, "note": "does takeaway"},
+       {"signal": "tag:street_vendor=yes", "weight": 0.8, "confidence": 0.8, "note": "street vendor"},
+       {"signal": "google:priceLevel<=1", "weight": 1.0, "confidence": 0.9, "note": "Google price level: inexpensive"},
+       {"signal": "name_vibe", "weight": 0.6, "confidence": 0.65, "note": "name suggests a cheap place"}
+     ]},
+    {"id": "laptop_cafe", "label": "Laptop café", "aliases": ["laptop", "laptop cafe", "laptop café", "wifi", "wi-fi", "wlan", "work", "coworking", "remote work", "study", "arbeiten", "trabajar", "lavorare", "travailler", "作业", "카페 공부"],
+     "rules": [
+       {"signal": "tag:internet_access=wlan", "weight": 1.0, "confidence": 0.85, "note": "wifi listed"},
+       {"signal": "tag:internet_access=yes", "weight": 0.8, "confidence": 0.8, "note": "internet access listed"},
+       {"signal": "tag:internet_access:fee=no", "weight": 0.3, "confidence": 0.8, "note": "free wifi"},
+       {"signal": "kind:cafe", "weight": 0.6, "confidence": 0.7, "note": "a café"},
+       {"signal": "tag:socket=yes", "weight": 0.4, "confidence": 0.8, "note": "power sockets"},
+       {"signal": "name_vibe", "weight": 0.5, "confidence": 0.6, "note": "name suggests a work café"}
+     ]},
+    {"id": "outdoor", "label": "Outdoor seating", "aliases": ["outdoor", "outside", "terrace", "terrasse", "garden", "garten", "biergarten", "beer garden", "patio", "terraza", "al fresco", "rooftop", "courtyard", "露台", "テラス", "테라스"],
+     "rules": [
+       {"signal": "tag:outdoor_seating=yes", "weight": 1.0, "confidence": 0.9, "note": "outdoor seating"},
+       {"signal": "tag:outdoor_seating=*", "weight": 0.6, "confidence": 0.7, "note": "outdoor seating noted"},
+       {"signal": "kind:biergarten", "weight": 1.0, "confidence": 0.95, "note": "a beer garden"},
+       {"signal": "tag:leisure=outdoor_seating", "weight": 1.0, "confidence": 0.9, "note": "outdoor seating area"},
+       {"signal": "name_vibe", "weight": 0.5, "confidence": 0.6, "note": "name suggests a garden or terrace"}
+     ]},
+    {"id": "independent", "label": "Independent", "aliases": ["independent", "indie", "local business", "family run", "family-run", "no chains", "not a chain", "inhabergeführt", "familiar", "familiare", "familial"],
+     "rules": [
+       {"signal": "no_tag:brand", "weight": 0.7, "confidence": 0.6, "note": "no brand tag"},
+       {"signal": "no_tag:brand:wikidata", "weight": 0.3, "confidence": 0.6, "note": "not a catalogued chain"},
+       {"signal": "name_vibe", "weight": 0.4, "confidence": 0.5, "note": "name suggests a family place"}
+     ]},
+    {"id": "chain", "label": "Chain", "aliases": ["chain", "franchise", "kette", "cadena", "catena", "chaîne"],
+     "rules": [
+       {"signal": "tag:brand=*", "weight": 1.0, "confidence": 0.9, "note": "brand tag"},
+       {"signal": "tag:brand:wikidata=*", "weight": 0.5, "confidence": 0.95, "note": "catalogued chain"}
+     ]},
+    {"id": "local_food", "label": "Local food", "aliases": ["local", "local food", "regional", "typical", "traditional", "authentic", "typisch", "regional", "típico", "tipico", "comida típica", "cucina tipica", "du terroir", "terroir", "本地", "地元", "현지", "đặc sản", "อาหารพื้นเมือง"],
+     "rules": [
+       {"signal": "local_cuisine", "weight": 1.0, "confidence": 0.85, "note": "cuisine native to where the map is"},
+       {"signal": "osm_regional", "weight": 1.0, "confidence": 0.9, "note": "tagged cuisine=regional (local cuisine)"},
+       {"signal": "name_vibe", "weight": 0.5, "confidence": 0.6, "note": "name suggests a traditional place"}
+     ]},
+    {"id": "takeaway", "label": "Takeaway", "aliases": ["takeaway", "take away", "take-out", "takeout", "to go", "zum mitnehmen", "para llevar", "da asporto", "à emporter", "打包", "持ち帰り", "포장", "mang về"],
+     "rules": [
+       {"signal": "tag:takeaway=yes", "weight": 1.0, "confidence": 0.9, "note": "takeaway"},
+       {"signal": "tag:takeaway=only", "weight": 1.0, "confidence": 0.95, "note": "takeaway only"},
+       {"signal": "kind:fast_food", "weight": 0.6, "confidence": 0.7, "note": "fast food"},
+       {"signal": "name_vibe", "weight": 0.5, "confidence": 0.6, "note": "name suggests takeaway"}
+     ]},
+    {"id": "delivery", "label": "Delivery", "aliases": ["delivery", "delivers", "lieferung", "lieferservice", "a domicilio", "domicilio", "consegna", "livraison", "外卖", "出前", "배달", "giao hàng"],
+     "rules": [
+       {"signal": "tag:delivery=yes", "weight": 1.0, "confidence": 0.9, "note": "delivers"},
+       {"signal": "tag:delivery=only", "weight": 1.0, "confidence": 0.95, "note": "delivery only"}
+     ]},
+    {"id": "breakfast", "label": "Breakfast", "aliases": ["breakfast", "brunch", "morning", "frühstück", "desayuno", "colazione", "petit déjeuner", "petit-déjeuner", "早餐", "朝食", "아침", "ăn sáng"],
+     "rules": [
+       {"signal": "open_before:08:30", "weight": 0.8, "confidence": 0.75, "note": "open before 08:30"},
+       {"signal": "cuisine:breakfast", "weight": 1.0, "confidence": 0.9, "note": "cuisine=breakfast"},
+       {"signal": "cuisine:brunch", "weight": 1.0, "confidence": 0.9, "note": "cuisine=brunch"},
+       {"signal": "kind:bakery", "weight": 0.6, "confidence": 0.7, "note": "a bakery"},
+       {"signal": "kind:cafe", "weight": 0.4, "confidence": 0.6, "note": "a café"},
+       {"signal": "name_vibe", "weight": 0.6, "confidence": 0.65, "note": "name suggests breakfast"}
+     ]},
+    {"id": "coffee", "label": "Coffee", "aliases": ["coffee", "espresso", "cappuccino", "flat white", "kaffee", "café", "cafe", "caffè", "kahve", "قهوة", "咖啡", "コーヒー", "커피", "cà phê", "กาแฟ", "kopi"],
+     "rules": [
+       {"signal": "kind:cafe", "weight": 1.0, "confidence": 0.85, "note": "a café"},
+       {"signal": "cuisine:coffee_shop", "weight": 1.0, "confidence": 0.95, "note": "cuisine=coffee_shop"},
+       {"signal": "tag:cuisine~coffee", "weight": 0.8, "confidence": 0.9, "note": "coffee in cuisine tag"},
+       {"signal": "name_vibe", "weight": 0.7, "confidence": 0.7, "note": "name says coffee"}
+     ]},
+    {"id": "drinks", "label": "Drinks", "aliases": ["drinks", "drink", "bar", "cocktails", "cocktail", "beer", "wine", "pub", "bier", "wein", "cerveza", "vino", "birra", "bière", "vin", "啤酒", "酒吧", "ビール", "술집", "bia"],
+     "rules": [
+       {"signal": "kind:bar", "weight": 1.0, "confidence": 0.9, "note": "a bar"},
+       {"signal": "kind:pub", "weight": 1.0, "confidence": 0.9, "note": "a pub"},
+       {"signal": "kind:biergarten", "weight": 1.0, "confidence": 0.9, "note": "a beer garden"},
+       {"signal": "tag:microbrewery=yes", "weight": 0.8, "confidence": 0.9, "note": "brews its own beer"},
+       {"signal": "cuisine:wine_bar", "weight": 1.0, "confidence": 0.9, "note": "a wine bar"},
+       {"signal": "name_vibe", "weight": 0.6, "confidence": 0.65, "note": "name suggests drinks"}
+     ]},
+    {"id": "sweet", "label": "Sweet", "aliases": ["sweet", "sweets", "dessert", "desserts", "cake", "pastry", "ice cream", "gelato", "süß", "kuchen", "eis", "postre", "dulce", "helado", "dolce", "gelateria", "dessert", "pâtisserie", "glace", "甜品", "甜点", "デザート", "디저트", "tráng miệng", "ขนม"],
+     "rules": [
+       {"signal": "kind:ice_cream", "weight": 1.0, "confidence": 0.9, "note": "ice cream"},
+       {"signal": "kind:pastry", "weight": 1.0, "confidence": 0.9, "note": "a pastry shop"},
+       {"signal": "kind:confectionery", "weight": 1.0, "confidence": 0.9, "note": "confectionery"},
+       {"signal": "kind:bakery", "weight": 0.5, "confidence": 0.7, "note": "a bakery"},
+       {"signal": "cuisine:dessert", "weight": 1.0, "confidence": 0.9, "note": "cuisine=dessert"},
+       {"signal": "cuisine:ice_cream", "weight": 1.0, "confidence": 0.9, "note": "cuisine=ice_cream"},
+       {"signal": "cuisine:cake", "weight": 1.0, "confidence": 0.9, "note": "cuisine=cake"},
+       {"signal": "dish_attr:dessert", "weight": 0.7, "confidence": 0.7, "note": "a dessert in the name"},
+       {"signal": "name_vibe", "weight": 0.6, "confidence": 0.65, "note": "name suggests sweets"}
+     ]},
+    {"id": "vegetarian", "label": "Vegetarian", "aliases": ["vegetarian", "veggie", "vegetarisch", "vegetariano", "végétarien", "vegetariana", "素食", "素", "ベジタリアン", "채식", "chay", "มังสวิรัติ", "शाकाहारी"],
+     "rules": [
+       {"signal": "tag:diet:vegetarian=only", "weight": 1.0, "confidence": 0.95, "note": "vegetarian only"},
+       {"signal": "tag:diet:vegetarian=yes", "weight": 0.8, "confidence": 0.9, "note": "vegetarian options"},
+       {"signal": "tag:diet:vegan=only", "weight": 1.0, "confidence": 0.95, "note": "vegan only"},
+       {"signal": "tag:diet:vegan=yes", "weight": 0.7, "confidence": 0.9, "note": "vegan options"},
+       {"signal": "cuisine:vegetarian", "weight": 1.0, "confidence": 0.9, "note": "cuisine=vegetarian"},
+       {"signal": "cuisine:vegan", "weight": 1.0, "confidence": 0.9, "note": "cuisine=vegan"},
+       {"signal": "dish_attr:vegetarian_friendly", "weight": 0.4, "confidence": 0.6, "note": "a vegetarian-friendly dish in the name"},
+       {"signal": "name_vibe", "weight": 0.7, "confidence": 0.7, "note": "name says vegetarian"}
+     ]},
+    {"id": "vegan", "label": "Vegan", "aliases": ["vegan", "plant based", "plant-based", "vegano", "végétalien", "végane", "純素", "纯素", "ヴィーガン", "비건", "thuần chay", "วีแกน"],
+     "rules": [
+       {"signal": "tag:diet:vegan=only", "weight": 1.0, "confidence": 0.95, "note": "vegan only"},
+       {"signal": "tag:diet:vegan=yes", "weight": 0.9, "confidence": 0.9, "note": "vegan options"},
+       {"signal": "cuisine:vegan", "weight": 1.0, "confidence": 0.9, "note": "cuisine=vegan"},
+       {"signal": "tag:diet:vegetarian=only", "weight": 0.4, "confidence": 0.8, "note": "vegetarian only (often has vegan dishes)"},
+       {"signal": "name_vibe", "weight": 0.8, "confidence": 0.75, "note": "name says vegan"}
+     ]},
+    {"id": "halal", "label": "Halal", "aliases": ["halal", "حلال", "helal", "halal food", "清真"],
+     "rules": [
+       {"signal": "tag:diet:halal=yes", "weight": 1.0, "confidence": 0.95, "note": "halal"},
+       {"signal": "tag:diet:halal=only", "weight": 1.0, "confidence": 0.95, "note": "halal only"},
+       {"signal": "name_vibe", "weight": 0.8, "confidence": 0.75, "note": "name says halal"}
+     ]},
+    {"id": "kosher", "label": "Kosher", "aliases": ["kosher", "koscher", "כשר", "casher", "cacher"],
+     "rules": [
+       {"signal": "tag:diet:kosher=yes", "weight": 1.0, "confidence": 0.95, "note": "kosher"},
+       {"signal": "tag:diet:kosher=only", "weight": 1.0, "confidence": 0.95, "note": "kosher only"},
+       {"signal": "name_vibe", "weight": 0.8, "confidence": 0.75, "note": "name says kosher"}
+     ]},
+    {"id": "gluten_free", "label": "Gluten-free", "aliases": ["gluten free", "gluten-free", "glutenfree", "coeliac", "celiac", "glutenfrei", "sin gluten", "senza glutine", "sans gluten"],
+     "rules": [
+       {"signal": "tag:diet:gluten_free=yes", "weight": 1.0, "confidence": 0.95, "note": "gluten-free options"},
+       {"signal": "tag:diet:gluten_free=only", "weight": 1.0, "confidence": 0.95, "note": "gluten-free only"},
+       {"signal": "name_vibe", "weight": 0.7, "confidence": 0.7, "note": "name says gluten-free"}
+     ]},
+    {"id": "accessible", "label": "Wheelchair access", "aliases": ["wheelchair", "accessible", "step free", "step-free", "barrierefrei", "rollstuhl", "accesible", "accessibile", "accessible", "无障碍", "車椅子", "휠체어"],
+     "rules": [
+       {"signal": "tag:wheelchair=yes", "weight": 1.0, "confidence": 0.9, "note": "wheelchair accessible"},
+       {"signal": "tag:wheelchair=limited", "weight": 0.5, "confidence": 0.9, "note": "limited wheelchair access"}
+     ]},
+    {"id": "with_kids", "label": "With kids", "aliases": ["kids", "children", "family", "family friendly", "family-friendly", "kinder", "niños", "bambini", "enfants", "playground", "high chair"],
+     "rules": [
+       {"signal": "tag:kids_area=yes", "weight": 1.0, "confidence": 0.9, "note": "kids area"},
+       {"signal": "tag:highchair=yes", "weight": 0.8, "confidence": 0.9, "note": "high chairs"},
+       {"signal": "tag:changing_table=yes", "weight": 0.6, "confidence": 0.9, "note": "changing table"},
+       {"signal": "kind:ice_cream", "weight": 0.4, "confidence": 0.6, "note": "ice cream"},
+       {"signal": "kind:biergarten", "weight": 0.3, "confidence": 0.5, "note": "beer gardens are usually easy with kids"}
+     ]},
+    {"id": "dog_friendly", "label": "Dogs welcome", "aliases": ["dog", "dogs", "dog friendly", "dog-friendly", "hunde", "hund", "perros", "cani", "chiens"],
+     "rules": [
+       {"signal": "tag:dog=yes", "weight": 1.0, "confidence": 0.9, "note": "dogs allowed"},
+       {"signal": "tag:dog=leashed", "weight": 0.8, "confidence": 0.9, "note": "leashed dogs allowed"},
+       {"signal": "tag:dog=outside", "weight": 0.5, "confidence": 0.9, "note": "dogs outside only"}
+     ]},
+    {"id": "quiet", "label": "Quiet", "aliases": ["quiet", "calm", "peaceful", "ruhig", "tranquilo", "tranquillo", "calme", "安静", "静か", "조용한"],
+     "rules": [
+       {"signal": "no_tag:smoking", "weight": 0.0, "confidence": 0.0, "note": "nothing in the data says quiet — this vibe leans on names only"},
+       {"signal": "kind:cafe", "weight": 0.4, "confidence": 0.5, "note": "a café"},
+       {"signal": "tag:cuisine~tea", "weight": 0.5, "confidence": 0.5, "note": "a tea house"},
+       {"signal": "name_vibe", "weight": 0.7, "confidence": 0.6, "note": "name suggests calm"}
+     ]},
+    {"id": "live_music", "label": "Live music", "aliases": ["live music", "music", "jazz", "concert", "gig", "livemusik", "música en vivo", "musica dal vivo", "musique live"],
+     "rules": [
+       {"signal": "tag:live_music=yes", "weight": 1.0, "confidence": 0.9, "note": "live music"},
+       {"signal": "tag:amenity=nightclub", "weight": 0.3, "confidence": 0.6, "note": "a nightclub"},
+       {"signal": "name_vibe", "weight": 0.7, "confidence": 0.65, "note": "name suggests music"}
+     ]},
+    {"id": "sit_down", "label": "Sit-down meal", "aliases": ["sit down", "sit-down", "dinner", "proper meal", "restaurant", "abendessen", "cena", "dîner", "晚餐", "夕食", "저녁", "bữa tối"],
+     "rules": [
+       {"signal": "kind:restaurant", "weight": 1.0, "confidence": 0.85, "note": "a restaurant"},
+       {"signal": "tag:reservation=yes", "weight": 0.5, "confidence": 0.8, "note": "takes reservations"},
+       {"signal": "tag:takeaway=only", "weight": -1.0, "confidence": 0.9, "note": "takeaway only"}
+     ]},
+    {"id": "card_payment", "label": "Cards accepted", "aliases": ["card", "cards", "credit card", "contactless", "kartenzahlung", "karte", "tarjeta", "carta", "carte bancaire", "刷卡", "カード", "카드"],
+     "rules": [
+       {"signal": "tag:payment:cards=yes", "weight": 1.0, "confidence": 0.9, "note": "cards accepted"},
+       {"signal": "tag:payment:credit_cards=yes", "weight": 1.0, "confidence": 0.9, "note": "credit cards accepted"},
+       {"signal": "tag:payment:contactless=yes", "weight": 0.9, "confidence": 0.9, "note": "contactless"},
+       {"signal": "tag:payment:cash=only", "weight": -1.0, "confidence": 0.95, "note": "cash only"}
+     ]},
+    {"id": "smoke_free", "label": "Smoke-free", "aliases": ["non smoking", "non-smoking", "smoke free", "smoke-free", "nichtraucher", "rauchfrei", "no fumadores", "non fumatori", "non-fumeur", "禁烟", "禁煙", "금연"],
+     "rules": [
+       {"signal": "tag:smoking=no", "weight": 1.0, "confidence": 0.9, "note": "no smoking"},
+       {"signal": "tag:smoking=outside", "weight": 0.7, "confidence": 0.9, "note": "smoking outside only"},
+       {"signal": "tag:smoking=yes", "weight": -1.0, "confidence": 0.9, "note": "smoking allowed"}
+     ]}
+  ]
+}
