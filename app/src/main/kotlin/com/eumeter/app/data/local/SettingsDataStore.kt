@@ -723,6 +723,53 @@ class SettingsDataStore @Inject constructor(
         context.dataStore.edit { it[cabinetListViewKey] = list }
     }
 
+    // PER CABINET (James, 2026-11-06: "changing one cabinet view to list
+    // shouldn't change where all others start, leave at what was last used
+    // per cabinet"). Each cabinet you toggle remembers its own view here;
+    // one you never toggled opens as the old device-wide choice above.
+    // Device-local like the rest: how YOU last looked at a cabinet is not a
+    // fact about the cabinet. Stored "uid=1\nuid=0".
+    private val cabinetViewByUidKey = stringPreferencesKey("cabinet_view_by_uid")
+
+    val cabinetViewByUid: Flow<Map<String, Boolean>> = context.dataStore.data
+        .map { prefs -> parseCabinetViews(prefs[cabinetViewByUidKey]) }
+
+    suspend fun setCabinetListViewFor(drawerUid: String, list: Boolean) {
+        context.dataStore.edit { prefs ->
+            val m = parseCabinetViews(prefs[cabinetViewByUidKey]).toMutableMap()
+            m[drawerUid] = list
+            prefs[cabinetViewByUidKey] = m.entries.joinToString("\n") { (k, v) -> k + "=" + (if (v) "1" else "0") }
+        }
+    }
+
+    // LEFT WITHOUT A PANEL ON PURPOSE (James, 2026-11-07: removing a panel
+    // no longer archives or asks; the thing stays in the record with no
+    // panel, findable under the gear's "No panel here"). Device-local like
+    // panels themselves: the two repairs that supply a missing panel
+    // (RepairArchiveInvariant, RepairCabinets' filing panels) skip these
+    // ids, and the mark comes off the moment a panel for it exists again.
+    private val unpanelledKey = stringPreferencesKey("unpanelled_metric_ids")
+
+    val unpanelledMetricIds: Flow<Set<Long>> = context.dataStore.data
+        .map { prefs -> parseIds(prefs[unpanelledKey]) }
+
+    suspend fun markUnpanelled(ids: Collection<Long>) {
+        if (ids.isEmpty()) return
+        context.dataStore.edit { prefs -> prefs[unpanelledKey] = (parseIds(prefs[unpanelledKey]) + ids).joinToString(",") }
+    }
+
+    suspend fun clearUnpanelled(ids: Collection<Long>) {
+        if (ids.isEmpty()) return
+        context.dataStore.edit { prefs -> prefs[unpanelledKey] = (parseIds(prefs[unpanelledKey]) - ids.toSet()).joinToString(",") }
+    }
+
+    private fun parseIds(raw: String?): Set<Long> =
+        raw.orEmpty().split(',').mapNotNull { it.trim().toLongOrNull() }.toSet()
+
+    private fun parseCabinetViews(raw: String?): Map<String, Boolean> =
+        raw.orEmpty().lineSequence().filter { it.contains('=') }
+            .associate { line -> line.substringBeforeLast('=') to (line.substringAfterLast('=') == "1") }
+
     /** "COLUMN:asc" / "COLUMN:desc" — the classic view's sort. */
     val cabinetSort: Flow<String> = context.dataStore.data
         .map { prefs -> prefs[cabinetSortKey] ?: "NAME:asc" }

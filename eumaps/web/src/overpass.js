@@ -6,9 +6,10 @@
 // blocks everything.
 
 import { db } from './db.js';
+import { FOOD_AMENITIES, FOOD_SHOPS } from './kinds.js';
+import { FoodLayer } from './foodlayer.js';
 
-export const FOOD_AMENITIES = ['restaurant', 'cafe', 'fast_food', 'bar', 'pub', 'biergarten', 'food_court', 'ice_cream'];
-export const FOOD_SHOPS = ['bakery', 'pastry', 'deli', 'confectionery'];
+export { FOOD_AMENITIES, FOOD_SHOPS };
 
 export const DEFAULT_MIRRORS = [
   'https://overpass-api.de/api/interpreter',
@@ -19,6 +20,7 @@ export const DEFAULT_MIRRORS = [
 ];
 
 const GOOD_MIRROR_KEY = 'eumaps.overpass.good';
+const PENALTY_KEY = 'eumaps.overpass.penalty';
 /** How long a mirror may stay silent before the next one is asked alongside it. */
 const HEDGE_MS = 10000;
 
@@ -73,11 +75,15 @@ export function buildAreaQuery(lat, lon) {
 
 // ── fetching with mirror rotation ─────────────────────────────────────────
 export class OverpassClient {
-  constructor({ mirrors = DEFAULT_MIRRORS, fetchImpl = globalThis.fetch, onStatus = () => {} } = {}) {
+  constructor({ mirrors = DEFAULT_MIRRORS, fetchImpl = globalThis.fetch, onStatus = () => {}, layer = null } = {}) {
+    this.layer = layer; // a FoodLayer (baked bundles) asked before any mirror, or null
     this.mirrors = [...mirrors];
     this.fetch = (...args) => fetchImpl.call(globalThis, ...args); // fetch must be called on window, never detached
     this.onStatus = onStatus;
     this.penalty = new Map(); // mirror → until timestamp
+    // Mirrors set aside stay set aside across a restart: a rate limit (429) is per connection
+    // and renews with every request, so knocking again at each launch keeps the door shut.
+    try { for (const [m, until] of Object.entries(JSON.parse(localStorage.getItem(PENALTY_KEY) || '{}'))) if (until > Date.now()) this.penalty.set(m, until); } catch { /* storage may be blocked */ }
     this.inflight = new Map(); // tile key → promise
     // The mirror that last answered goes first next time: some networks are refused by
     // one mirror and not another (overpass-api.de refused Jim's whole connection).
@@ -147,7 +153,8 @@ export class OverpassClient {
         signal: ctrl.signal,
       });
       if (res.status === 429 || res.status === 504 || res.status === 502) {
-        this.setAside(mirror, 60000);
+        // 429 = this connection asked too often: leave that mirror alone for a good while.
+        this.setAside(mirror, res.status === 429 ? 10 * 60000 : 60000);
         throw new Error(`mirror busy (${res.status})`);
       }
       if (!res.ok) throw new Error(`overpass ${res.status}`);
@@ -170,6 +177,7 @@ export class OverpassClient {
   setAside(mirror, ms) {
     const until = Date.now() + ms;
     if ((this.penalty.get(mirror) || 0) < until) this.penalty.set(mirror, until);
+    try { localStorage.setItem(PENALTY_KEY, JSON.stringify(Object.fromEntries(this.penalty))); } catch { /* storage may be blocked */ }
   }
 
   /**
@@ -177,24 +185,61 @@ export class OverpassClient {
    * Cached tiles come back immediately via `onPartial`, then missing ones are fetched in small batches.
    */
   async loadBounds(bounds, { onPartial = () => {}, force = false, signal } = {}) {
-    let tiles = tilesForBounds(bounds);
-    const truncated = tiles.length > MAX_TILES_PER_VIEW;
-    if (truncated) tiles = tiles.slice(0, MAX_TILES_PER_VIEW);
+    if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
+    const all = tilesForBounds(bounds);
+    const layerIdx = this.layer ? await this.layer.load() : null;
+    // Baked tiles are free; the cap is for what would have to be asked of Overpass.
+    const layered = layerIdx ? all.filter((t) => this.layer.covers(t) !== 'no') : [];
+    const askable = all.filter((t) => !layered.includes(t));
+    const truncated = askable.length > MAX_TILES_PER_VIEW;
+    const tiles = [...layered, ...(truncated ? askable.slice(0, MAX_TILES_PER_VIEW) : askable)];
     const cached = await db.getMany('tiles', tiles.map((t) => t.key));
     const now = Date.now();
     const fresh = [], missing = [];
     for (const t of tiles) {
       const c = cached.get(t.key);
-      if (c && !force && now - c.fetchedAt < TILE_TTL_MS) fresh.push({ tile: t, data: c });
+      const inLayer = layerIdx && this.layer.covers(t) !== 'no';
+      // A tile from the layer is fresh while the bake it came from is the current one.
+      const ok = c && !force && (inLayer ? c.baked === layerIdx.baked : now - c.fetchedAt < TILE_TTL_MS);
+      if (ok) fresh.push({ tile: t, data: c });
       else missing.push(t);
     }
     const byId = new Map();
     const absorb = (els) => { for (const e of els) byId.set(`${e.type[0]}${e.id}`, e); };
     for (const f of fresh) absorb(f.data.elements);
-    const oldest = fresh.length ? Math.min(...fresh.map((f) => f.data.fetchedAt)) : null;
-    if (fresh.length) onPartial({ elements: [...byId.values()], pending: missing.length, oldest });
+    let oldest = fresh.length ? Math.min(...fresh.map((f) => f.data.fetchedAt)) : null;
+    let baked = fresh.map((f) => f.data.baked).filter(Boolean).sort()[0] || null;
+    if (fresh.length) onPartial({ elements: [...byId.values()], pending: missing.length, oldest, baked });
+    // The layer first: whole bundles, cut into tiles and cached like any other.
+    const fromLayer = layerIdx ? missing.filter((t) => this.layer.covers(t) !== 'no') : [];
+    if (fromLayer.length) {
+      const bundles = new Map();
+      for (const t of fromLayer) { const b = FoodLayer.bundleOf(t); if (!bundles.has(b.key)) bundles.set(b.key, []); bundles.get(b.key).push(t); }
+      const settled = await Promise.allSettled([...bundles.keys()].map((k) => (this.layer.covers(bundles.get(k)[0]) === 'yes' ? this.layer.bundle(k) : Promise.resolve([]))));
+      if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
+      const fetchedAt = Date.now();
+      const perTile = new Map(fromLayer.map((t) => [t.key, []]));
+      let gotAny = false;
+      [...bundles.keys()].forEach((k, i) => {
+        const r = settled[i];
+        if (r.status !== 'fulfilled') return; // unreachable right now: Overpass may still answer for these
+        gotAny = true;
+        for (const e of r.value) {
+          const p = elementPoint(e);
+          if (!p) continue;
+          const tk = tileKey(lonToX(p.lon, TILE_ZOOM), latToY(p.lat, TILE_ZOOM));
+          if (perTile.has(tk)) perTile.get(tk).push(e);
+        }
+        for (const t of bundles.get(k)) { absorb(perTile.get(t.key)); }
+        db.setMany('tiles', bundles.get(k).map((t) => [t.key, { fetchedAt, baked: layerIdx.baked, elements: perTile.get(t.key) }])).catch(() => {});
+      });
+      const got = new Set([...bundles.keys()].filter((k, i) => settled[i].status === 'fulfilled').flatMap((k) => bundles.get(k).map((t) => t.key)));
+      for (let i = missing.length - 1; i >= 0; i--) if (got.has(missing[i].key)) missing.splice(i, 1);
+      if (gotAny) { baked = baked ? [baked, layerIdx.baked].sort()[0] : layerIdx.baked; onPartial({ elements: [...byId.values()], pending: missing.length, oldest, baked }); }
+    }
     let fetched = 0;
     for (let i = 0; i < missing.length; i += TILES_PER_REQUEST) {
+      if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
       const batch = missing.slice(i, i + TILES_PER_REQUEST);
       const json = await this.run(buildFoodQuery(batch), { signal });
       const fetchedAt = Date.now();
@@ -210,9 +255,9 @@ export class OverpassClient {
       await db.setMany('tiles', [...perTile].map(([k, els]) => [k, { fetchedAt, elements: els }]));
       absorb(json.elements || []);
       fetched += batch.length;
-      onPartial({ elements: [...byId.values()], pending: missing.length - fetched, oldest });
+      onPartial({ elements: [...byId.values()], pending: missing.length - fetched, oldest, baked });
     }
-    return { elements: [...byId.values()], tiles: tiles.length, truncated, fromCache: fresh.length, fetched, oldest };
+    return { elements: [...byId.values()], tiles: tiles.length, truncated, fromCache: fresh.length, fetched, oldest, baked };
   }
 
   /**

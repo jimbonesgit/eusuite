@@ -4,6 +4,104 @@ Where `SPEC.md` left a choice open, or where building it changed the plan.
 Dated so later readers know what was known when. The owner can overturn any
 of these; the code is arranged so each is a small change.
 
+## 2026-11-07 (evening) — the baked food layer, and wider
+
+**Overpass is no longer the base list; a baked layer is.** `bake/bake.py`
+(pyosmium in `bake/.venv`) reads Geofabrik extracts once and writes every food
+place with its tags, ways and multipolygons resolved to a centre point, into
+z12 bundles (`food/12/<x>/<y>.json`, Overpass's `out center tags meta` shape)
+plus `food/index.json` (bake date, bundle list, bounding box). Saxony: 18,765
+places, 524 bundles, 9 MB, 65 s. The app (`web/src/foodlayer.js`) asks the
+layer first for every tile it covers — one bundle is a whole district — caches
+the cut tiles in IndexedDB keyed to the bake date, and asks Overpass only
+outside the layer's coverage. Where the layer has coverage, Overpass is never
+contacted. The address is a Settings field; empty means the layer bundled with
+the app (`bake/out` rides in the APK as `./food/` when it has been baked —
+Saxony today; a country is ~15× that). Staleness is said plainly: "places
+baked 2026-11-07". Growing it: bake more extracts (several at once are fine),
+host `bake/out/food/` on any static server, put the address in Settings.
+
+**"Around here" is now 2.5 km each way** (was 900 m): a city's worth, which
+the layer makes free. With Overpass as the only source that would have been
+20 tiles of requests.
+
+**Food places are wide now** (Jim: "don't be too narrow" — Spätis that
+sell food were missing). `web/src/kinds.js` is the one list for the Overpass
+query, the tile reader, the Type filter and the baker: eating and drinking
+(restaurant … nightclub, marketplace) and the shops people buy food from
+(convenience = Späti, kiosk, supermarket, greengrocer, butcher, cheese,
+fishmonger, wine, drinks, coffee roaster, tea, health food, …). The Type
+filter shows them in two rows, Eat & drink and Shops. Search aliases cover
+späti/spätkauf/konbini/bodega and friends.
+
+## 2026-11-07 — made to work on the phone (Jim: "doesn't really work at all")
+
+**Places are a map layer, not DOM markers.** The markers wandered: the code
+overwrote the class MapLibre needs to position its marker (`position:
+absolute` was lost, so each dot sat offset from wherever it fell in page flow)
+and a CSS `transition: transform` made them trail every pan and pinch. Now
+places, the tapped place and the location dot are GeoJSON sources drawn as
+circle layers (`ensureLayers` in main.js, re-added on every style load), with
+a wide invisible hit layer under the dots so a finger lands. The map is flat
+and north-up: pitch and rotation are off, so a stray two-finger drag never
+tilts it. Verified on the Galaxy A54 over CDP.
+
+**Tile POI ids are OSM ids × 10 + 1 (node) / + 2 (way).** Checked against the
+Leipzig fixture (247 uniquely-named places, all match); the earlier reading
+stands.
+
+**Everything that looks draggable drags.** The bar between map and list is a
+real handle: drag sizes the map live (`map.resize` per frame), tap hides and
+shows it, the size is remembered per device (localStorage, not the URL).
+Place, Filters and Settings are bottom sheets with a grabber: swipe down
+closes (past 30% or a quick flick), a short pull springs back; the body drags
+only when scrolled to its top. Filters moved from a half-screen block above
+the map into a sheet of its own.
+
+**Search is "around here", not the visible sliver.** Results and loaded tiles
+cover the map's view widened to at least ~900 m each way from the centre: at
+street zoom (or with the map folded) the view is one block and "pizza" came
+back empty with the pizzeria a street past the edge.
+
+**Google Maps hand-off.** With a Google id: `query_place_id`. Without one:
+Google's own "search here" link, `/maps/search/<name, street, city>/@lat,lon,18z`,
+which lands on the place card; the old `query=<name> <lat>,<lon>` was read as
+a text search and often went elsewhere. In the app every outside link goes
+through the bridge (`EumapsAndroid.open`) and Google Maps links are handed to
+the Google Maps package first (`<queries>` in the manifest), never to whatever
+browser the system picks for google.com that day.
+
+**Chips say what they bring.** Every chip shows how many listed places carry
+its evidence under the current filters (a second `searchPlaces` pass with all
+chips at their own weight, so a removed chip says what it would add back);
+typed words first, then by count; chips that bring nothing are ghosted last.
+
+**Overpass is a rate-limited friend.** From Jim's connection
+overpass-api.de and z answer 429, lz4 fails outright, kumi and private.coffee
+hang, and the main server answers eventually. A 429 now sets a mirror aside
+for 10 minutes and the set-aside list persists across restarts, so relaunching
+does not renew the limit. The app stays useful without Overpass: places and
+types from the map tiles, matched by name.
+
+**One Overpass load at a time.** Overpass allows two requests in flight per
+connection; every map move used to start a load without cancelling the last,
+so a few pans stacked several and earned the 429. Now the load waits for the
+map to be still (600 ms) and aborts whatever was running for the previous
+view (`loadView` + AbortController; a cancelled request never counts against
+a mirror).
+
+**Delivery.** OSM's `delivery=` tag is a filter and a row label (free).
+Google's delivery flag is in its paid tier and is not read.
+
+**Smaller things.** Sort pills: "Best match" hides without a query (there is
+no evidence to sort by; the list is by distance and Nearest is lit). The count
+reads "6 answers" / "216 places". An empty list without a query says "No food
+places around here". Stale hours say "hours may be old" instead of a dot.
+Attribution starts folded to ⓘ. Buttons in sheets no longer render as
+underlined links. Distances are from you once ◎ was tapped (and you are on the
+map shown), else from the map's centre; the dot keeps following while the
+app is in front.
+
 ## 2026-10-29 — first build (phases 0–3, phase 4 behind a switch)
 
 **Hosting: Cloudflare, as the spec recommends.** The web app is a static

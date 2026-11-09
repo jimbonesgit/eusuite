@@ -259,6 +259,27 @@ object Prefs {
         store(p)
     }
 
+    // LEFT WITHOUT A PANEL ON PURPOSE (Jim, 2026-11-07; the phone's
+    // SettingsDataStore.unpanelledMetricIds): removing a panel neither
+    // archives nor asks; the metric stays housed where it is with no panel,
+    // and CabinetOps.ensure must not put a filing panel back for it.
+    fun unpanelledUids(): Set<String> =
+        load().getProperty("unpanelledUids").orEmpty().split(',').filter { it.isNotBlank() }.toSet()
+
+    fun markUnpanelled(uids: Collection<String>) {
+        if (uids.isEmpty()) return
+        val p = load()
+        p.setProperty("unpanelledUids", (unpanelledUids() + uids).joinToString(","))
+        store(p)
+    }
+
+    fun clearUnpanelled(uids: Collection<String>) {
+        if (uids.isEmpty()) return
+        val p = load()
+        p.setProperty("unpanelledUids", (unpanelledUids() - uids.toSet()).joinToString(","))
+        store(p)
+    }
+
     fun railExpanded(): Boolean = load().getProperty("railExpanded") != "false"
 
     fun setRailExpanded(on: Boolean) {
@@ -507,6 +528,26 @@ object Prefs {
     fun setCabinetListView(on: Boolean) {
         val p = load()
         p.setProperty("cabinetListView", on.toString())
+        store(p)
+    }
+
+    // PER CABINET (Jim, 2026-11-06: toggling one cabinet must not move
+    // where the others start). A cabinet you toggled remembers its own view
+    // ("cabinetView.<uid>"); one you never toggled opens as the device-wide
+    // choice above. Home (null) keeps the device-wide key.
+    fun cabinetListViewFor(drawerUid: String?): Boolean {
+        if (drawerUid == null) return cabinetListView()
+        return when (load().getProperty("cabinetView.$drawerUid")) {
+            "list" -> true
+            "grid" -> false
+            else -> cabinetListView()
+        }
+    }
+
+    fun setCabinetListViewFor(drawerUid: String?, on: Boolean) {
+        if (drawerUid == null) { setCabinetListView(on); return }
+        val p = load()
+        p.setProperty("cabinetView.$drawerUid", if (on) "list" else "grid")
         store(p)
     }
 

@@ -69,7 +69,7 @@ class NoteEditorViewModel @Inject constructor(
      */
     fun finishUntitled() {
         if (discarded) return
-        if (!com.eumeter.app.domain.model.Filing.isUntitled(_metric.value?.config)) return
+        if (!com.eumeter.app.domain.model.Filing.isAutoNamed(_metric.value?.config)) return
         saveScope.launch { runCatching { looseNotes.finish(metricId) } }
     }
 
@@ -80,8 +80,11 @@ class NoteEditorViewModel @Inject constructor(
         if (t.isBlank()) return
         saveScope.launch {
             val m = metricRepository.getMetricById(metricId) ?: return@launch
-            val cfg = com.eumeter.app.domain.model.Filing.withUntitled(m.config, untitled = false)
-            metricRepository.updateMetric(m.copy(name = t, config = cfg))
+            val cfg = runCatching { org.json.JSONObject(com.eumeter.app.domain.model.Filing.withUntitled(m.config, untitled = false)) }
+                .getOrDefault(org.json.JSONObject())
+            cfg.remove(com.eumeter.app.domain.model.Filing.AUTO_NAME_KEY)
+            if (cfg.has("displayName")) cfg.put("displayName", t)
+            metricRepository.updateMetric(m.copy(name = t, config = cfg.toString()))
             _metric.value = metricRepository.getMetricById(metricId)
         }
     }

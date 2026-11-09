@@ -1655,6 +1655,7 @@ fun PulseOverlay(
             initialDurationMs   = audioSheetInitialDurationMs,
             initialNoteText     = audioSheetInitialNoteText,
             initialTags         = audioSheetInitialTags,
+            tagsFolded          = audioReplaceTimestamp != null,
             availableTags       = availableTagNames,
             onCreateTag         = { viewModel.addTag(it) },
             recoveredAudioPath  = audioSheetRecoveredPath,
@@ -1743,6 +1744,7 @@ fun PulseOverlay(
                         noteEditEntry?.noteId?.let { viewModel.updateNoteTags(it, t) }
                     },
                     onCreateTag   = { viewModel.addTag(it) },
+                    startFolded   = true,
                     modifier      = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(

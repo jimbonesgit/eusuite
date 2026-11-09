@@ -98,6 +98,56 @@ class DesktopWidgetHost(private val store: DesktopStore) : WidgetHost {
 
     override fun torchOn(): Boolean = flashlight
 
+    /** A reminder that notified here and is still waiting (DesktopNotifs):
+     *  its dot, until answered, dismissed or an hour old. Only in the store
+     *  that holds its firing — reminders fire in the main record, so a room
+     *  sharing a metric id never borrows the dot. */
+    override fun metricHasNotification(metricId: Long): Boolean {
+        val s = com.eumeter.desktop.store.DesktopNotifs.shown[metricId] ?: return false
+        return store.row(com.eumeter.desktop.model.T.ENTRIES, s.fireUid)?.isNull("valueInt") == true
+    }
+
+    /** THE SHADE'S SWITCHES, the desktop's side of the phone's (Jim,
+     *  2026-11-03): lit when on, where this computer will say — on Linux,
+     *  NetworkManager, rfkill, GNOME's settings, PipeWire. Only the kinds a
+     *  panel has asked about are read, so a home without them costs nothing.
+     *  Absent = can't tell; the panel is a plain shortcut then. */
+    private var switches by mutableStateOf<Map<WidgetKind, Boolean>>(emptyMap())
+    /** WHAT A CLICK SAID IT WOULD BE, shown at once (Jim, 2026-11-09:
+     *  "change the colour instantly and let the action effect catch up").
+     *  The face wears this until the real read agrees, the flip fails, or
+     *  [SETTLE_MS] pass — then the truth shows, whatever it is. */
+    private var expected by mutableStateOf<Map<WidgetKind, Boolean>>(emptyMap())
+    private val askedSwitches = java.util.concurrent.ConcurrentHashMap.newKeySet<WidgetKind>()
+    private val switchReading = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val switchReadLock = Any()
+    private val expectedLock = Any()
+    /** Promise (or retire, with null) what [kind] is about to be. */
+    private fun expect(kind: WidgetKind, on: Boolean?) = synchronized(expectedLock) {
+        expected = if (on == null) expected - kind else expected + (kind to on)
+    }
+    override fun switchOn(kind: WidgetKind): Boolean? {
+        if (askedSwitches.add(kind)) refreshSwitches()
+        return expected[kind] ?: switches[kind]
+    }
+    /** Re-reads the asked switches off the UI thread; one read at a time. */
+    fun refreshSwitches() {
+        if (askedSwitches.isEmpty() || !switchReading.compareAndSet(false, true)) return
+        kotlin.concurrent.thread(isDaemon = true, name = "widget-switches") {
+            try { readSwitchesNow() } finally { switchReading.set(false) }
+        }
+    }
+    /** The read itself, on the calling (background) thread; serialised. A
+     *  truth that matches what a click promised retires the promise. */
+    private fun readSwitchesNow() = synchronized(switchReadLock) {
+        val now = DesktopSwitches.read(askedSwitches.toSet())
+        if (now != switches) switches = now
+        synchronized(expectedLock) {
+            val settled = expected.filter { (k, v) -> now[k] == v }.keys
+            if (settled.isNotEmpty()) expected = expected - settled
+        }
+    }
+
     /** The linked program's own icon, once one is picked (DesktopIcons). */
     override fun iconFor(spec: WidgetSpec): androidx.compose.ui.graphics.ImageBitmap? =
         spec.desktopTarget.takeIf { it.isNotBlank() }?.let { DesktopApps.byExec(it)?.icon }?.let { DesktopIcons.load(it) }
@@ -122,7 +172,57 @@ class DesktopWidgetHost(private val store: DesktopStore) : WidgetHost {
             powerConfirm = Triple(metricId, name, spec)
             return
         }
+        // ONE CLICK IS THE SWITCH (Jim, 2026-11-08: "even if phone can't,
+        // can desktop buttons like bluetooth airplane mode etc be toggles for
+        // the device instead of opening settings? double click should always
+        // be open settings"): where this computer told us the state, the
+        // click flips it — NetworkManager, BlueZ/rfkill, GNOME's settings,
+        // power-profiles, PipeWire — and the face follows. A switch it can't
+        // flip, or a flip that fails, opens the page as before.
+        val on = if (spec.kind in WidgetKind.quickSettings) switchOn(spec.kind) else null
+        if (on != null && DesktopSwitches.canSet(spec.kind)) {
+            // THE FACE FLIPS NOW; the tool runs behind it. A radio takes a
+            // second or more to come up, and a face that waited for it read
+            // as a click that did nothing (Jim, 2026-11-09).
+            val want = !on
+            expect(spec.kind, want)
+            kotlin.concurrent.thread(isDaemon = true, name = "widget-switch") {
+                if (DesktopSwitches.set(spec.kind, want)) {
+                    // Re-read until the truth catches up, then let it rule.
+                    val until = System.currentTimeMillis() + SETTLE_MS
+                    while (System.currentTimeMillis() < until) {
+                        readSwitchesNow()
+                        if (expected[spec.kind] == null) break
+                        Thread.sleep(400)
+                    }
+                    if (expected[spec.kind] != null) {
+                        expect(spec.kind, null)
+                        readSwitchesNow()
+                    }
+                } else {
+                    expect(spec.kind, null)
+                    openPage(metricId, name, spec)
+                }
+            }
+            return
+        }
         runNow(metricId, name, spec)
+    }
+
+    /** TWO CLICKS: the settings page behind a switch, always; anything else runs. */
+    override fun open(metricId: Long, name: String, spec: WidgetSpec) {
+        if (spec.kind in WidgetKind.quickSettings) openPage(metricId, name, spec) else run(metricId, name, spec)
+    }
+
+    /** The page behind a switch: the linked command if one was set, else this computer's own. */
+    private fun openPage(metricId: Long, name: String, spec: WidgetSpec) {
+        if (spec.desktopTarget.isNotBlank()) { launch(spec.desktopTarget) { problem = it }; return }
+        val c = DesktopCounterparts.of(spec.kind)
+        when {
+            c == null -> configure(metricId, name, spec)
+            c.obvious -> c.launch { problem = it }
+            else -> counterpartAsk = Triple(uidOf(metricId) ?: return, name, spec)
+        }
     }
 
     internal fun runNow(metricId: Long, name: String, spec: WidgetSpec) {
@@ -152,6 +252,8 @@ class DesktopWidgetHost(private val store: DesktopStore) : WidgetHost {
     }
 
     companion object {
+        /** How long a click's promised switch state may stand before the real reading takes over. */
+        private const val SETTLE_MS = 6_000L
         private val os = System.getProperty("os.name", "").lowercase()
         private val windows get() = os.contains("win")
         private val mac get() = os.contains("mac")
@@ -181,6 +283,11 @@ class DesktopWidgetHost(private val store: DesktopStore) : WidgetHost {
             when {
                 asFile.isDirectory -> if (!openFolder(asFile)) onProblem("Couldn't open the folder “$t”.")
                 isAddress(t) -> if (!browse(t)) onProblem("Couldn't open “$t” — nothing on this computer handles it.")
+                // AN OPEN WINDOW COMES TO THE FRONT (Jim, 2026-11-07: "open
+                // existing instance of an app instead of new one"): the
+                // program's window, if it has one, is raised; only without one
+                // is the command run.
+                X11Windows.focusExisting(t) -> Unit
                 else -> command(t, onProblem)
             }
         }
@@ -351,6 +458,24 @@ private fun ComputerLinkSection(spec: WidgetSpec, onChange: (WidgetSpec) -> Unit
             } ?: "No way to do this on this computer was found. Set a command below.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        // The shade's switches: one click flips it where this computer
+        // lets us and lights up while on; two clicks open its settings page.
+        in WidgetKind.quickSettings -> {
+            val known = com.eumeter.ui.widget.LocalWidgetHost.current?.switchOn(spec.kind) != null
+            val flips = known && DesktopSwitches.canSet(spec.kind)
+            val page = DesktopCounterparts.of(spec.kind)
+            Text(
+                when {
+                    flips -> "One click switches it on or off on this computer; it lights up while on." +
+                        (page?.let { " Two clicks open ${it.label}." } ?: "") +
+                        " Set a command below to open something else with two clicks."
+                    page != null -> "Opens ${page.label} on this computer." + (if (known) " Lights up while it's on." else "") +
+                        " Set a command below to open something else."
+                    else -> "A phone switch. Set a command below to open something here."
+                },
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         // A phone basic: this computer's own counterpart when it plainly has
         // one (the browser, Settings, the camera); a guess it asks about on
         // first use; otherwise faded here until linked — a web address does
@@ -561,6 +686,48 @@ fun DesktopWidgetDialogs(host: DesktopWidgetHost) {
     }
 }
 
+
+/** A basic's tile in the New widget chooser: a themed glyph in a disc, its name under. */
+@Composable
+private fun NewWidgetTile(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.width(66.dp).clip(MaterialTheme.shapes.medium).clickable(onClick = onClick).handCursor().padding(vertical = 6.dp),
+    ) {
+        Box(
+            Modifier.size(46.dp).clip(CircleShape).background(cs.surfaceVariant.copy(alpha = 0.7f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = title, tint = cs.primary, modifier = Modifier.size(24.dp))
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(title, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+    }
+}
+
+/** A row in the New widget chooser; [sub] = one of a fold's children, indented; [fold] = a fold's own row, with its state glyph. */
+@Composable
+private fun NewWidgetRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, blurb: String,
+    sub: Boolean = false, fold: Boolean? = null, onClick: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).handCursor()
+            .padding(start = if (sub) 34.dp else 0.dp, top = if (sub) 8.dp else 10.dp, bottom = if (sub) 8.dp else 10.dp),
+    ) {
+        Icon(icon, contentDescription = null, tint = cs.primary, modifier = Modifier.size(if (sub) 20.dp else 22.dp))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = if (sub) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge, color = cs.primary)
+            Text(blurb, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+        }
+        if (fold != null) Text(if (fold) "▾" else "▸", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+    }
+}
+
 /** NEW WIDGET on the desktop: the same kinds as the phone. Phone-only ones are made here faded, for the phone to switch on. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -576,88 +743,48 @@ fun DesktopNewWidgetDialog(onCreate: (name: String, spec: WidgetSpec) -> Unit, o
             when {
                 worldClock -> com.eumeter.ui.widget.WorldClockPicker(onPick = { z -> onCreate(z.city, WidgetSpec(WidgetKind.CLOCK, zone = z.id)) })
                 kind == null -> Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
-                    // THE BASICS as themed tiles — made here faded, for the
-                    // phone to open natively and this computer once linked.
+                    // GROUPED BY WHAT THEY ARE FOR, NOT WHEN THEY WERE ADDED
+                    // (Jim, 2026-11-07) — the phone's order, literally: APPS
+                    // (the basics as tiles, then any program, the drawer, a web
+                    // address), then THIS DEVICE (switches, torch, shade, power).
+                    // The basics are made here faded, for the phone to open
+                    // natively and this computer once linked.
                     val cs = MaterialTheme.colorScheme
-                    Text("Basics", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+                    Text("Apps", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp),
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp),
                     ) {
                         WidgetKind.basics.forEach { k ->
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.width(66.dp).clip(MaterialTheme.shapes.medium)
-                                    .clickable { onCreate(k.title, WidgetSpec(k)) }.handCursor().padding(vertical = 6.dp),
-                            ) {
-                                Box(
-                                    Modifier.size(46.dp).clip(CircleShape).background(cs.surfaceVariant.copy(alpha = 0.7f)),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(widgetKindIcon(k), contentDescription = k.title, tint = cs.primary, modifier = Modifier.size(24.dp))
-                                }
-                                Spacer(Modifier.height(4.dp))
-                                Text(k.title, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                            NewWidgetTile(widgetKindIcon(k), k.title) { onCreate(k.title, WidgetSpec(k)) }
+                            // A WORLD CLOCK is a clock with a place — beside the clock.
+                            if (k == WidgetKind.CLOCK) NewWidgetTile(Icons.Outlined.Public, "World clock") { worldClock = true }
+                        }
+                    }
+                    WidgetKind.appWays.forEach { k ->
+                        NewWidgetRow(widgetKindIcon(k), k.title, k.blurb) {
+                            when (k) {
+                                WidgetKind.APP, WidgetKind.WEB -> kind = k
+                                else -> onCreate(k.title, WidgetSpec(k))
                             }
                         }
                     }
-                    HorizontalDivider()
-                    WidgetKind.others.forEach { k ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth().clickable {
-                                when (k) {
-                                    WidgetKind.APP, WidgetKind.WEB -> kind = k
-                                    else -> onCreate(k.title, WidgetSpec(k))
-                                }
-                            }.handCursor().padding(vertical = 8.dp),
-                        ) {
-                            Icon(widgetKindIcon(k), contentDescription = null, tint = cs.primary, modifier = Modifier.size(22.dp))
-                            Spacer(Modifier.width(12.dp))
-                            Column {
-                                Text(k.title, style = MaterialTheme.typography.bodyLarge, color = cs.primary)
-                                Text(k.blurb, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
-                            }
-                        }
+                    HorizontalDivider(Modifier.padding(vertical = 6.dp))
+                    Text("This device", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+                    // THE SHADE'S TILES, behind one row — ported from the phone.
+                    var quickOpen by remember { mutableStateOf(false) }
+                    NewWidgetRow(widgetKindIcon(WidgetKind.WIFI), "Quick settings", "Wi-Fi, Bluetooth, volume, brightness…", fold = quickOpen) { quickOpen = !quickOpen }
+                    if (quickOpen) WidgetKind.quickSettings.forEach { k ->
+                        NewWidgetRow(widgetKindIcon(k), k.title, k.blurb, sub = true) { onCreate(k.title, WidgetSpec(k)) }
                     }
-                    // POWER, behind one row (Jim: more power options; sleek until asked).
+                    WidgetKind.device.forEach { k ->
+                        NewWidgetRow(widgetKindIcon(k), k.title, k.blurb) { onCreate(k.title, WidgetSpec(k)) }
+                    }
+                    // POWER, behind one row (sleek until asked).
                     var powerOpen by remember { mutableStateOf(false) }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth().clickable { powerOpen = !powerOpen }.handCursor().padding(vertical = 10.dp),
-                    ) {
-                        Icon(widgetKindIcon(WidgetKind.POWER), contentDescription = null, tint = cs.primary, modifier = Modifier.size(22.dp))
-                        Spacer(Modifier.width(12.dp))
-                        Column {
-                            Text("Power", style = MaterialTheme.typography.bodyLarge, color = cs.primary)
-                            Text("Screen off, sleep, the power menu…", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
-                        }
-                    }
+                    NewWidgetRow(widgetKindIcon(WidgetKind.POWER), "Power", "Screen off, sleep, the power menu…", fold = powerOpen) { powerOpen = !powerOpen }
                     if (powerOpen) WidgetKind.power.forEach { k ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth().clickable { onCreate(k.title, WidgetSpec(k)) }.handCursor()
-                                .padding(start = 34.dp, top = 8.dp, bottom = 8.dp),
-                        ) {
-                            Icon(widgetKindIcon(k), contentDescription = null, tint = cs.primary, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(12.dp))
-                            Column {
-                                Text(k.title, style = MaterialTheme.typography.bodyMedium, color = cs.primary)
-                                Text(k.blurb, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
-                            }
-                        }
-                    }
-                    // A WORLD CLOCK is a clock with a place.
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth().clickable { worldClock = true }.handCursor().padding(vertical = 8.dp),
-                    ) {
-                        Icon(Icons.Outlined.Public, contentDescription = null, tint = cs.primary, modifier = Modifier.size(22.dp))
-                        Spacer(Modifier.width(12.dp))
-                        Column {
-                            Text("World clock", style = MaterialTheme.typography.bodyLarge, color = cs.primary)
-                            Text("The time in a city you choose", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
-                        }
+                        NewWidgetRow(widgetKindIcon(k), k.title, k.blurb, sub = true) { onCreate(k.title, WidgetSpec(k)) }
                     }
                 }
                 // AN APP, made here, is a program from this computer's menu (or
@@ -714,4 +841,113 @@ object UnlinkedApps {
     var show by androidx.compose.runtime.mutableStateOf(com.eumeter.desktop.store.Prefs.showUnlinkedApps())
         private set
     fun set(on: Boolean) { com.eumeter.desktop.store.Prefs.setShowUnlinkedApps(on); show = on }
+}
+
+/** Reads — and flips — the computer's own switches (see DesktopWidgetHost.switchOn
+ *  and run). A switch whose tool is missing or says nothing useful is left out. */
+internal object DesktopSwitches {
+    private val linux = System.getProperty("os.name", "").lowercase().contains("linux")
+
+    fun read(kinds: Set<WidgetKind>): Map<WidgetKind, Boolean> {
+        if (!linux) return emptyMap()
+        val out = HashMap<WidgetKind, Boolean>()
+        val rfkill by lazy { rfkill() }
+        for (kind in kinds) {
+            val v: Boolean? = when (kind) {
+                WidgetKind.WIFI -> run("nmcli", "radio", "wifi")?.trim()?.let { it == "enabled" }
+                WidgetKind.MOBILE_DATA -> run("nmcli", "radio", "wwan")?.trim()?.let { it == "enabled" }
+                // ON = an adapter neither blocked NOR powered down. rfkill
+                // alone lied: `bluetoothctl power off` leaves rfkill
+                // unblocked, so the tile stayed lit and the next click
+                // switched it "off" again (Jim, 2026-11-09). BlueZ's
+                // Powered is the state the shade shows; rfkill still rules
+                // where the radio is blocked (airplane mode, the hardware key).
+                WidgetKind.BLUETOOTH -> {
+                    val unblocked = rfkill?.filter { it.first == "bluetooth" }?.takeIf { it.isNotEmpty() }?.any { !it.second }
+                    val powered = bluetoothPowered()
+                    when {
+                        unblocked == false -> false
+                        powered != null -> powered
+                        else -> unblocked
+                    }
+                }
+                // GNOME's airplane mode soft-blocks every radio.
+                WidgetKind.AIRPLANE -> rfkill?.takeIf { it.isNotEmpty() }?.all { it.second }
+                WidgetKind.DND -> run("gsettings", "get", "org.gnome.desktop.notifications", "show-banners")?.trim()
+                    ?.let { if (it == "true" || it == "false") it == "false" else null }
+                WidgetKind.LOCATION -> run("gsettings", "get", "org.gnome.system.location", "enabled")?.trim()
+                    ?.let { if (it == "true" || it == "false") it == "true" else null }
+                WidgetKind.BATTERY -> run("powerprofilesctl", "get")?.trim()?.takeIf { it.isNotEmpty() }?.let { it == "power-saver" }
+                WidgetKind.SOUND -> run("wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@")?.takeIf { it.startsWith("Volume") }
+                    ?.let { !it.contains("MUTED") }
+                else -> null
+            }
+            if (v != null) out[kind] = v
+        }
+        return out
+    }
+
+    /** Can [set] flip this kind at all on this computer? (The state must also be known.) */
+    fun canSet(kind: WidgetKind): Boolean = linux && kind in setters
+
+    private val setters = setOf(
+        WidgetKind.WIFI, WidgetKind.MOBILE_DATA, WidgetKind.BLUETOOTH, WidgetKind.AIRPLANE,
+        WidgetKind.DND, WidgetKind.LOCATION, WidgetKind.BATTERY, WidgetKind.SOUND,
+    )
+
+    /** Flip [kind] to [on] with the same tools [read] consults; false when none took it. */
+    fun set(kind: WidgetKind, on: Boolean): Boolean {
+        if (!canSet(kind)) return false
+        val onOff = if (on) "on" else "off"
+        return when (kind) {
+            WidgetKind.WIFI -> ok("nmcli", "radio", "wifi", onOff)
+            WidgetKind.MOBILE_DATA -> ok("nmcli", "radio", "wwan", onOff)
+            // The same two sources [read] consults. ON: unblock first (a
+            // blocked adapter cannot be powered; failing that is fine when it
+            // was never blocked), then BlueZ powers it. OFF: BlueZ powers it
+            // down — which is what [read] watches — with rfkill as the
+            // fallback where bluetoothctl is missing.
+            WidgetKind.BLUETOOTH -> if (on) {
+                val unblocked = ok("rfkill", "unblock", "bluetooth")
+                ok("bluetoothctl", "power", "on") || (unblocked && bluetoothPowered() != false)
+            } else ok("bluetoothctl", "power", "off") || ok("rfkill", "block", "bluetooth")
+            // Airplane mode is every radio blocked, as GNOME does it.
+            WidgetKind.AIRPLANE -> ok("rfkill", if (on) "block" else "unblock", "all")
+            // Do not disturb ON = banners OFF.
+            WidgetKind.DND -> ok("gsettings", "set", "org.gnome.desktop.notifications", "show-banners", (!on).toString())
+            WidgetKind.LOCATION -> ok("gsettings", "set", "org.gnome.system.location", "enabled", on.toString())
+            WidgetKind.BATTERY -> ok("powerprofilesctl", "set", if (on) "power-saver" else "balanced")
+            // The Volume tile is lit while sound is on: on = unmuted.
+            WidgetKind.SOUND -> ok("wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", if (on) "0" else "1")
+            else -> false
+        }
+    }
+
+    /** Runs a setter: true when it exited 0 within a few seconds. */
+    private fun ok(vararg cmd: String): Boolean = runCatching {
+        val p = ProcessBuilder(*cmd).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start()
+        p.waitFor(5, java.util.concurrent.TimeUnit.SECONDS) && p.exitValue() == 0
+    }.getOrDefault(false)
+
+    /** BlueZ's Powered flag for the default adapter; null without bluetoothctl or an adapter. */
+    private fun bluetoothPowered(): Boolean? = run("bluetoothctl", "show")?.lineSequence()
+        ?.map { it.trim() }?.firstOrNull { it.startsWith("Powered:") }
+        ?.let { it.substringAfter(':').trim().let { v -> if (v == "yes") true else if (v == "no") false else null } }
+
+    /** (type, soft-blocked) for each radio rfkill knows; null without rfkill. */
+    private fun rfkill(): List<Pair<String, Boolean>>? = run("rfkill", "-J")?.let { text ->
+        runCatching {
+            val arr = org.json.JSONObject(text).optJSONArray("rfkilldevices") ?: return@runCatching null
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                o.optString("type") to (o.optString("soft") == "blocked" || o.optString("hard") == "blocked")
+            }
+        }.getOrNull()
+    }
+
+    private fun run(vararg cmd: String): String? = runCatching {
+        val p = ProcessBuilder(*cmd).redirectError(ProcessBuilder.Redirect.DISCARD).start()
+        val text = p.inputStream.bufferedReader().readText()
+        if (!p.waitFor(2, java.util.concurrent.TimeUnit.SECONDS) || p.exitValue() != 0) null else text
+    }.getOrNull()
 }

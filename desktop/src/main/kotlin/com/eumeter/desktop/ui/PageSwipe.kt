@@ -303,7 +303,8 @@ fun PageArrowKeys(enabled: Boolean, onFlip: (Int) -> Unit) {
         if (!enabled) return@DisposableEffect onDispose { }
         val previous = Hotkeys.handler
         Hotkeys.handler = handler@{ e ->
-            val handled = e.type == KeyEventType.KeyDown &&
+            // A text field with the keyboard keeps its arrows (Hotkeys.textInputActive).
+            val handled = e.type == KeyEventType.KeyDown && !Hotkeys.textInputActive &&
                 !e.isCtrlPressed && !e.isAltPressed && !e.isMetaPressed &&
                 when (e.key) {
                     Key.DirectionLeft -> { flip(-1); true }

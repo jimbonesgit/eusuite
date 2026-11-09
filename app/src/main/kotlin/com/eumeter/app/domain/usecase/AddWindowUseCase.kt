@@ -46,8 +46,13 @@ class AddWindowUseCase @Inject constructor(
     suspend fun destinations(metricId: Long): List<WindowDestination> {
         val metric = metricRepository.getMetricById(metricId) ?: return emptyList()
         val drawers = drawerDao.getLive()
+        // Rooms by name, case-blind (SQL order is not).
         val rooms = roomDao.getAllRoomsForBackup().filter { it.deletedAt == null && !it.isArchived }
+            .sortedBy { it.name.lowercase() }
         val ownRoomUid = recordRoomUidOf(metric, drawers)
+        // Nothing is marked "current": a SECOND window on a surface that
+        // already has one is a legitimate pick here (another window is
+        // another door), so no row is greyed.
         // The record's tree: its home, then its cabinets with their drawers
         // linked beneath (parentKey) — the picker folds them (§16).
         fun treeOf(recordRoomUid: String?, out: MutableList<WindowDestination>) {
@@ -66,7 +71,9 @@ class AddWindowUseCase @Inject constructor(
             out += WindowDestination("home", "Home", "the main home screen")
             treeOf(null, out)
             rooms.forEach { r ->
-                out += WindowDestination("room:${r.id}", r.name, "room — a window from the room; the note stays in your personal record")
+                out += WindowDestination(
+                    "room:${r.id}", r.name, "room — a window from the room; the note stays in your personal record",
+                )
             }
         } else {
             val room = rooms.firstOrNull { it.uid == ownRoomUid } ?: return out

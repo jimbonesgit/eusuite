@@ -12,11 +12,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -37,6 +37,11 @@ import com.eumeter.desktop.model.isLive
 import com.eumeter.desktop.model.timestampMs
 import com.eumeter.desktop.store.DesktopStore
 import com.eumeter.desktop.store.TapLog
+import com.eumeter.ui.cabinet.FoldGroup
+import com.eumeter.ui.cabinet.FoldRow
+import com.eumeter.ui.cabinet.FoldedGroups
+import com.eumeter.ui.cabinet.foldMatches
+import com.eumeter.ui.model.PanelInputType
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -68,7 +73,7 @@ internal fun BackfillDialog(
             row.isLive && !row.optBoolean("isArchived") &&
                 row.optString("inputType") !in
                 setOf("SPACER", "WIDGET", "SURVEY", "ROOM", "NOTE", "TODO")
-        }.sortedBy { TapLog.labelOf(it).lowercase() }
+        }
     }
 
     var metric by remember { mutableStateOf<JSONObject?>(null) }
@@ -139,37 +144,43 @@ internal fun BackfillDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                // ── Metric — type to search, as on the phone ─────────────
-                var metricMenu by remember { mutableStateOf(false) }
+                // ── Metric — as on the phone: the field searches; below it
+                // the metrics sit in their kinds, every kind folded until
+                // tapped. Typing opens whatever matches; nothing is capped.
+                var picking by remember { mutableStateOf(true) }
                 var metricQuery by remember { mutableStateOf("") }
-                Column {
-                    OutlinedTextField(
-                        value = if (metricMenu) metricQuery else (m?.let { TapLog.labelOf(it) } ?: ""),
-                        onValueChange = { metricQuery = it; metricMenu = true },
-                        label = { Text("Metric") },
-                        placeholder = { Text("Type to search…") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    DropdownMenu(
-                        expanded = metricMenu,
-                        onDismissRequest = { metricMenu = false },
-                    ) {
-                        metrics.filter {
-                            metricQuery.isBlank() ||
-                                TapLog.labelOf(it).contains(metricQuery, ignoreCase = true)
-                        }.take(12).forEach { candidate ->
-                            DropdownMenuItem(
-                                text = { Text(TapLog.labelOf(candidate)) },
-                                onClick = {
-                                    metric = candidate
-                                    metricQuery = ""
-                                    numberText = ""; textValue = ""; boolValue = null; choice = null
-                                    metricMenu = false
-                                },
-                                modifier = Modifier.handCursor(),
-                            )
+                OutlinedTextField(
+                    value = if (picking) metricQuery else (m?.let { TapLog.labelOf(it) } ?: ""),
+                    onValueChange = { metricQuery = it; picking = true },
+                    label = { Text("Metric") },
+                    placeholder = { Text("Type to search…") },
+                    singleLine = true,
+                    trailingIcon = {
+                        IconButton(onClick = { picking = !picking }, modifier = Modifier.handCursor()) {
+                            ExposedDropdownMenuDefaults.TrailingIcon(picking)
                         }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (picking) {
+                    val groups = remember(metrics, metricQuery) {
+                        metrics
+                            .filter { foldMatches(metricQuery, TapLog.labelOf(it)) }
+                            .groupBy { kindOf(it) }
+                            .entries
+                            .sortedBy { (kind, _) -> kind?.ordinal ?: PanelInputType.values().size }
+                            .map { (kind, rows) ->
+                                val title = kind?.displayName ?: rows.first().optString("inputType")
+                                FoldGroup(title, title, rows.sortedBy { TapLog.labelOf(it).lowercase() })
+                            }
+                    }
+                    FoldedGroups(groups, metricQuery, itemKey = { it.optString("uid") }, maxHeight = 320.dp) { candidate ->
+                        FoldRow(TapLog.labelOf(candidate), onClick = {
+                            metric = candidate
+                            metricQuery = ""
+                            numberText = ""; textValue = ""; boolValue = null; choice = null
+                            picking = false
+                        })
                     }
                 }
                 // ── When ─────────────────────────────────────────────────
@@ -321,3 +332,7 @@ internal fun BackfillDialog(
         )
     }
 }
+
+/** The row's input type as the shared kind, or null for a kind this build does not know. */
+private fun kindOf(row: JSONObject): PanelInputType? =
+    runCatching { PanelInputType.valueOf(row.optString("inputType").uppercase()) }.getOrNull()

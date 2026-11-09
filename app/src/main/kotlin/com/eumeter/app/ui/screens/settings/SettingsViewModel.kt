@@ -10,6 +10,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -28,6 +29,7 @@ class SettingsViewModel @Inject constructor(
     val voiceImporter: com.eumeter.app.domain.usecase.VoiceNoteImporter,
     private val tagRepository: com.eumeter.app.domain.repository.TagRepository,
     private val fileNote: com.eumeter.app.domain.usecase.FileNoteUseCase,
+    private val backgrounds: com.eumeter.app.data.appearance.BackgroundRepository,
 ) : ViewModel() {
 
     /** The managed tag list, for tagging voice notes as they are imported. */
@@ -75,8 +77,12 @@ class SettingsViewModel @Inject constructor(
     val isDarkTheme: StateFlow<Boolean> = settings.isDarkTheme
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
 
-    /** The home background picture's file on this device, or null for none. */
-    val homeBackgroundPath: StateFlow<String?> = settings.homeBackgroundPath
+    /** The main record's background picture as a readable file here, or null for none. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val homeBackgroundPath: StateFlow<String?> = kotlinx.coroutines.flow.combine(
+        backgrounds.tick, com.eumeter.app.domain.SyncEvents.filesTick, settings.homeBackgroundPath, settings.storageFolderUri,
+    ) { _, _, _, _ -> Unit }
+        .mapLatest { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { backgrounds.resolve(null) }.getOrNull() } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val homeSwipeDownNotifications: StateFlow<Boolean> = settings.homeSwipeDownNotifications
@@ -88,27 +94,12 @@ class SettingsViewModel @Inject constructor(
     fun setShowUnlinkedApps(on: Boolean) { viewModelScope.launch { settings.setShowUnlinkedApps(on) } }
 
     /**
-     * Set (or clear, with null) the home background. The picked image is
-     * COPIED into the app's own files: a picker's content URI is a loan
-     * that the provider can revoke, and the home screen must never find
-     * its picture gone on the next launch. The old copy is removed.
+     * Choose (or clear, with null) the main record's background picture. It
+     * becomes a file of the record (BackgroundFormat) and syncs; without a
+     * storage folder it stays a copy in this device's files, as before.
      */
     fun setHomeBackground(uri: android.net.Uri?) {
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            val dir = java.io.File(context.filesDir, "appearance").apply { mkdirs() }
-            val old = settings.homeBackgroundPath.first()
-            val path = uri?.let { u ->
-                runCatching {
-                    val out = java.io.File(dir, "home-background-${System.currentTimeMillis()}.img")
-                    context.contentResolver.openInputStream(u)?.use { input ->
-                        out.outputStream().use { input.copyTo(it) }
-                    } ?: return@runCatching null
-                    out.absolutePath
-                }.getOrNull()
-            }
-            settings.setHomeBackgroundPath(path)
-            old?.let { runCatching { java.io.File(it).delete() } }
-        }
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { backgrounds.set(null, uri) } }
     }
 
     val storageFolderUri: StateFlow<String?> = settings.storageFolderUri

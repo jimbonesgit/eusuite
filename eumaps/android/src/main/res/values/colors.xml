@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- eumeter's BackgroundDeep behind the launcher mark, as every sibling. -->
+    <color name="ic_launcher_background">#0D0A08</color>
+    <!-- The app's own ground: the web build's background colour, so there is no seam at start. -->
+    <color name="ground">#14110E</color>
+</resources>

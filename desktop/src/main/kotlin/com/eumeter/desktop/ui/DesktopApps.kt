@@ -3,7 +3,11 @@ package com.eumeter.desktop.ui
 import java.io.File
 
 /** One program this computer lists in its menus (a freedesktop .desktop entry). */
-data class DesktopApp(val id: String, val name: String, val exec: String, val icon: String? = null)
+data class DesktopApp(
+    val id: String, val name: String, val exec: String, val icon: String? = null,
+    /** StartupWMClass — the WM_CLASS its windows carry, when the entry says. */
+    val wmClass: String? = null,
+)
 
 /**
  * The programs in this computer's application menu — the .desktop files in
@@ -38,6 +42,7 @@ object DesktopApps {
         var icon: String? = null
         var hidden = false
         var type: String? = null
+        var wmClass: String? = null
         f.forEachLine { raw ->
             val line = raw.trim()
             if (line.startsWith("[")) { inEntry = line == "[Desktop Entry]"; return@forEachLine }
@@ -48,13 +53,14 @@ object DesktopApps {
                 "Name" -> if (name == null) name = v
                 "Exec" -> if (exec == null) exec = v
                 "Icon" -> if (icon == null) icon = v
+                "StartupWMClass" -> if (wmClass == null) wmClass = v
                 "Type" -> type = v
                 "NoDisplay", "Hidden" -> if (v.equals("true", true)) hidden = true
             }
         }
         if (hidden || type != "Application") return null
         val cmd = exec?.replace(Regex("%[a-zA-Z%]"), "")?.trim()?.takeIf { it.isNotBlank() } ?: return null
-        return DesktopApp(f.name.removeSuffix(".desktop"), name ?: return null, cmd, icon?.takeIf { it.isNotBlank() })
+        return DesktopApp(f.name.removeSuffix(".desktop"), name ?: return null, cmd, icon?.takeIf { it.isNotBlank() }, wmClass?.takeIf { it.isNotBlank() })
     }
 
     @Volatile private var cached: Pair<Long, List<DesktopApp>>? = null

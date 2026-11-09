@@ -125,6 +125,14 @@ fun CaptureBar(
      * show it — the capture still records, it just goes unremarked.
      */
     recent: com.eumeter.desktop.store.RecentActions? = null,
+    /**
+     * The place's picture is under the bar: it then shows through, so the
+     * picture runs on under the eumeter button instead of stopping dead
+     * above it (Jim, 2026-11-09: "the image extend behind the eumeter
+     * button"). The phone's buttons float on the picture with no bar at all;
+     * here the bar stays, washed, so the strip still reads as one row.
+     */
+    overPicture: Boolean = false,
 ) {
     var pulseOpen by remember { mutableStateOf(false) }
     var hueOpen by remember { mutableStateOf(false) }
@@ -143,8 +151,8 @@ fun CaptureBar(
     var pulseButtonCenter by remember { mutableStateOf(Offset.Zero) }
 
     Surface(
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 3.dp,
+        color = if (overPicture) MaterialTheme.colorScheme.surface.copy(alpha = 0.6f) else MaterialTheme.colorScheme.surface,
+        tonalElevation = if (overPicture) 0.dp else 3.dp,
         modifier = Modifier.fillMaxWidth(),
     ) {
         BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {

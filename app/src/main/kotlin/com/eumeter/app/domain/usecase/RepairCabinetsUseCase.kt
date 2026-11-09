@@ -112,7 +112,9 @@ class RepairCabinetsUseCase @Inject constructor(
         val surfacesOfMetric: Map<Long, Set<String?>> = joins
             .groupBy({ it.metricId }, { topOf(it.panelId)?.drawerUid })
             .mapValues { it.value.toSet() }
-        val filedNow = metricDao.getAllForBackup().filter { it.deletedAt == null && !it.isArchived }
+        // A panel taken off on purpose stays off (SettingsDataStore.unpanelledMetricIds).
+        val unpanelled = settings.unpanelledMetricIds.first()
+        val filedNow = metricDao.getAllForBackup().filter { it.deletedAt == null && !it.isArchived && it.id !in unpanelled }
         for (m in filedNow) {
             val d = Filing.drawerUidOf(m.config) ?: continue
             val cabinet = RoomSyncSupport.cabinetOf(d, drawers) ?: continue

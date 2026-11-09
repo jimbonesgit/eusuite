@@ -1367,19 +1367,13 @@ private fun StandingEditor(
         fun commitRename() {
             val trimmed = renameField.text.trim()
             if (trimmed.isNotEmpty() && trimmed != metric.metricLabel()) {
-                store.editRow(T.METRICS, metric.rowUid) {
-                    put("name", trimmed)
-                    // A display name set in config wins over the stored
-                    // name everywhere (metricLabel); leaving an old one
-                    // behind would make this rename change nothing on
-                    // screen. Move it along with the name.
-                    val cfg = runCatching { JSONObject(optString("config").ifBlank { "{}" }) }
-                        .getOrDefault(JSONObject())
-                    if (cfg.has("displayName")) {
-                        cfg.put("displayName", trimmed)
-                        put("config", cfg.toString())
-                    }
-                }
+                // THE one rename (CabinetOps.renameNote): name, displayName
+                // along with it, and the untitled/auto-name marks OFF. This
+                // used to write the name alone — so a compose-button note
+                // named here was still "untitled" on the way out, and
+                // finishUntitled renamed it from its first line (Jim,
+                // 2026-11-06).
+                com.eumeter.desktop.store.CabinetOps.renameNote(store, metric.rowUid, trimmed)
             }
             renaming = false
         }
@@ -1509,7 +1503,9 @@ private fun StandingEditor(
                         ))
                     }
                     if (!store.roomMode) {
-                        store.rows(T.ROOMS).filter { it.isLive && !it.optBoolean("isArchived") }.forEach { r ->
+                        // Rooms A–Z (case-insensitive), as the drawers above are.
+                        store.rows(T.ROOMS).filter { it.isLive && !it.optBoolean("isArchived") }
+                            .sortedBy { it.optString("name").lowercase() }.forEach { r ->
                             add(com.eumeter.ui.cabinet.WindowDestination(
                                 "room:" + r.optString("uid"), r.optString("name"),
                                 "room — a window from the room; the note stays in your personal record",

@@ -2,6 +2,7 @@
 
 package com.eumeter.desktop.ui
 
+import com.eumeter.ui.widget.inDrawer
 import kotlinx.coroutines.flow.first
 import com.eumeter.desktop.model.renderId
 
@@ -16,7 +17,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -40,6 +43,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Settings
@@ -55,6 +59,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -194,6 +199,14 @@ fun LayoutGridScreen(
     onGoHome: () -> Unit = {},
     /** MIDDLE-CLICK: open aside — in a new workspace tab, without leaving this one. */
     onOpenNoteAside: (metricUid: String, name: String) -> Unit = { _, _ -> },
+    /**
+     * THE PLACE'S PICTURE, HANDED UP (Jim, 2026-11-08: the background
+     * "should be covered but continued below the eumeter button bar"): the
+     * window shell draws it behind its greeting strip and tab strip as well
+     * as this grid, so the file to show (null = none) is reported here while
+     * this screen stands. Null means draw it here, under the grid alone.
+     */
+    onBackdrop: ((java.io.File?) -> Unit)? = null,
     onEnterDrawerAside: (drawerUid: String, name: String) -> Unit = { _, _ -> },
     /** The survey builder, for "+ Create new survey" / "+ New survey". */
     onCreateSurvey: () -> Unit = {},
@@ -219,23 +232,36 @@ fun LayoutGridScreen(
     var editMode by remember(inRoom) { mutableStateOf(false) }
     /** A drop on a door, awaiting the informed flow. */
     var roomDrop by remember { mutableStateOf<RoomDropAsk?>(null) }
+    /** A drop on a cabinet door: move in, or make a drawer of the two (asked, Jim 2026-11-06). */
+    var drawerDrop by remember { mutableStateOf<DrawerDropAsk?>(null) }
     /** A shared room's door about to be removed: (panelId, roomName). */
     var doorRemoveAsk by remember { mutableStateOf<Pair<Long, String>?>(null) }
     // THE ASK before a removal that would ARCHIVE something — the phone's
     // HomeViewModel.ArchiveAsk, here: (store, panel, the metric uids that
     // would then live nowhere on this grid). A pure window/door goes at once.
     var removeArchiveAsk by remember { mutableStateOf<Triple<DesktopStore, Long, List<String>>?>(null) }
+    /** The last door of an EMPTY cabinet: (store, panel, cabinet name) — the door alone, or the cabinet too? */
+    var removeCabinetDoorAsk by remember { mutableStateOf<Triple<DesktopStore, Long, String>?>(null) }
     fun removePanelAsking(s: DesktopStore, pid: Long) {
+        // THE LAST DOOR OF AN EMPTY CABINET ASKS (Jim, 2026-11-07): the same
+        // ✕ means "off my grid for now" or "I never wanted this cabinet".
+        com.eumeter.desktop.store.CabinetOps.emptyCabinetBehind(s, pid)?.let { (_, name) ->
+            removeCabinetDoorAsk = Triple(s, pid, name)
+            return
+        }
         val orphans = com.eumeter.desktop.store.PanelOps.orphansIfRemoved(s, pid)
         // Only real content is asked about (the phone's rule, 2026-10-30): an
         // app/widget is no metric — the program is still there — so its row
         // goes quietly with its panel.
         val rows = s.rows(com.eumeter.desktop.model.T.METRICS).filter { it.optString("uid") in orphans }
         val (widgets, real) = rows.partition { it.optString("inputType") == "WIDGET" }
-        if (real.isEmpty()) {
-            com.eumeter.desktop.store.PanelOps.removePanel(s, pid)
-            widgets.forEach { com.eumeter.desktop.store.Ops.setMetricArchived(s, it, true) }
-        } else removeArchiveAsk = Triple(s, pid, real.map { it.optString("uid") })
+        // REMOVING A PANEL NEVER ARCHIVES, NEVER ASKS (Jim, 2026-11-07; the
+        // phone's reviewOrphans): the thing stays housed where it is with no
+        // panel, listed under the gear's "No panel here" with Put here /
+        // Archive / Open. App tiles alone go quietly to the archive.
+        com.eumeter.desktop.store.Prefs.markUnpanelled(real.map { it.optString("uid") })
+        com.eumeter.desktop.store.PanelOps.removePanel(s, pid)
+        widgets.forEach { com.eumeter.desktop.store.Ops.setMetricArchived(s, it, true) }
     }
     /** Compound quick-access overlay — the phone's tap-a-compound view.
      *  A stack, because a child compound opens one level deeper. Saveable,
@@ -511,6 +537,88 @@ fun LayoutGridScreen(
     // The add chooser (the phone's Add dialog): every kind gets its own door.
     var addChooser by remember { mutableStateOf(false) }
     var addPickMetric by remember { mutableStateOf(false) }
+    /** Housed on this surface with no panel or door on it (the phone's HomeViewModel.noPanelHere). */
+    data class NoPanelItem(val key: String, val name: String, val kind: String, val metricUid: String? = null, val metricId: Long? = null, val drawerUid: String? = null, val roomUid: String? = null) {
+        val isNote get() = kind == "note" || kind == "to-do"
+        val isRoom get() = roomUid != null
+    }
+    val noPanelHere = remember(revision, surfacePanels, drawerRows) {
+        val recordRoomUid = contentStore.roomUid.takeIf { contentStore.roomMode && it.isNotBlank() }
+        val metricIdsHere = HashSet<Long>()
+        val cabinetDoorsHere = HashSet<String>()
+        val roomDoorsHere = HashSet<Long>()
+        fun walk(p: com.eumeter.ui.model.PanelWithContent) {
+            p.metrics.forEach { metricIdsHere += it.id }
+            runCatching { org.json.JSONObject(p.panel.displayConfig) }.getOrNull()?.let { o ->
+                o.optString("drawerDoorFor", "").takeIf { it.isNotBlank() }?.let { cabinetDoorsHere += it }
+                o.optLong("roomDoorFor", -1L).takeIf { it > 0 }?.let { roomDoorsHere += it }
+            }
+            p.childPanels.forEach { walk(it) }
+        }
+        surfacePanels.forEach { walk(it) }
+        val out = ArrayList<NoPanelItem>()
+        drawerRows
+            .filter { d -> d.strOrNull("parentUid") == drawerUid && (drawerUid != null || d.strOrNull("roomUid") == recordRoomUid) }
+            .filter { d -> d.optString("uid") !in cabinetDoorsHere && !com.eumeter.app.domain.sync.SyncStamp.isUnsortedUid(d.optString("uid"), d.strOrNull("roomUid")) }
+            .sortedBy { it.optString("name").lowercase() }
+            .forEach { d -> out += NoPanelItem("cabinet:" + d.optString("uid"), d.optString("name"), "cabinet", drawerUid = d.optString("uid")) }
+        if (drawerUid == null) {
+            val roomIdByUid = roomUidById.entries.associate { (id, uid) -> uid to id }
+            store.rows(com.eumeter.desktop.model.T.ROOMS)
+                .filter { r -> r.isLive && !r.optBoolean("isArchived") && (r.strOrNull("parentRoomUid") ?: "").ifBlank { null } == recordRoomUid }
+                .filter { r -> roomIdByUid[r.optString("uid")]?.let { it !in roomDoorsHere } ?: true }
+                .sortedBy { it.optString("name").lowercase() }
+                .forEach { r -> out += NoPanelItem("room:" + r.optString("uid"), r.optString("name"), "room", roomUid = r.optString("uid")) }
+        }
+        contentStore.rows(com.eumeter.desktop.model.T.METRICS)
+            .filter { m -> m.isLive && !m.optBoolean("isArchived") }
+            .filter { m -> m.optString("inputType") !in setOf("SPACER", "WIDGET", "ROOM") }
+            .filter { m -> m.lngOrNull("id")?.let { it !in metricIdsHere } ?: true }
+            .filter { m -> com.eumeter.desktop.store.CabinetOps.drawerUidOf(m) == drawerUid }
+            .sortedBy { com.eumeter.desktop.store.TapLog.labelOf(it).lowercase() }
+            .forEach { m ->
+                val isNote = com.eumeter.desktop.store.CabinetOps.isNote(m)
+                val type = runCatching { com.eumeter.ui.model.PanelInputType.valueOf(m.optString("inputType")) }.getOrNull()
+                val kind = if (isNote) (if (m.optString("inputType") == "TODO") "to-do" else "note") else (type?.let { typeLabel(it) } ?: m.optString("inputType"))
+                out += NoPanelItem("metric:" + m.optString("uid"), com.eumeter.desktop.store.TapLog.labelOf(m), kind, metricUid = m.optString("uid"), metricId = m.lngOrNull("id"))
+            }
+        out
+    }
+    var noPanelOpen by remember { mutableStateOf(false) }
+    /** ARCHIVE from a chooser, after its ask: the device mark lifts, every
+     *  panel of it goes, the row is archived (Jim, 2026-11-07). */
+    fun archiveMetric(uid: String) {
+        com.eumeter.desktop.store.Prefs.clearUnpanelled(listOf(uid))
+        contentStore.rows(com.eumeter.desktop.model.T.METRICS).firstOrNull { it.optString("uid") == uid }?.let { m ->
+            com.eumeter.desktop.store.Ops.removePanelsOf(contentStore, uid)
+            com.eumeter.desktop.store.Ops.setMetricArchived(contentStore, m, true)
+        }
+    }
+
+    /** DELETE from the "No panel here" list (Jim, 2026-11-08), after its
+     *  ask — the phone's HomeViewModel.deleteFromNoPanel. */
+    fun deleteFromNoPanel(item: NoPanelItem) {
+        item.metricUid?.let { uid ->
+            com.eumeter.desktop.store.Prefs.clearUnpanelled(listOf(uid))
+            contentStore.rows(com.eumeter.desktop.model.T.METRICS).firstOrNull { it.optString("uid") == uid }
+                ?.let { m -> com.eumeter.desktop.store.Ops.deleteMetricPermanently(contentStore, m) }
+            return
+        }
+        item.drawerUid?.let { com.eumeter.desktop.store.CabinetOps.deleteDrawer(contentStore, it) }
+    }
+
+    fun putHere(item: NoPanelItem) {
+        item.metricUid?.let { uid ->
+            com.eumeter.desktop.store.Prefs.clearUnpanelled(listOf(uid))
+            com.eumeter.desktop.store.PanelOps.addPanelForMetric(contentStore, uid, item.metricId, page = page, drawerUid = drawerUid)
+            return
+        }
+        item.drawerUid?.let { uid ->
+            com.eumeter.desktop.store.PanelOps.addDoorPanel(contentStore, com.eumeter.desktop.store.CabinetOps.doorConfig(uid, item.name), drawerUid)
+            return
+        }
+        item.roomUid?.let { uid -> com.eumeter.desktop.store.PanelOps.addDoorForRoom(contentStore, uid, item.name, drawerUid) }
+    }
     // Inside a cabinet the picker has two meanings (§17.5): PUT something
     // in this cabinet (the housing row moves) or JUST A WINDOW here.
     var addHouseHere by remember { mutableStateOf(false) }
@@ -523,9 +631,10 @@ fun LayoutGridScreen(
     // shows as one line under the breadcrumb until clicked away.
     var importNote by remember { mutableStateOf<String?>(null) }
     val importScope = rememberCoroutineScope()
-    // The classic view and its sort are device preferences (Prefs): the
-    // last view chosen is the one every drawer opens in until it is switched.
-    var listView by remember { mutableStateOf(com.eumeter.desktop.store.Prefs.cabinetListView()) }
+    // The classic view and its sort are device preferences (Prefs). Each
+    // cabinet remembers its OWN last view (Jim, 2026-11-06); one never
+    // toggled opens as the device-wide choice.
+    var listView by remember(drawerUid) { mutableStateOf(com.eumeter.desktop.store.Prefs.cabinetListViewFor(drawerUid)) }
     var cabinetSort by remember { mutableStateOf(com.eumeter.desktop.store.Prefs.cabinetSort()) }
     var openedTick by remember { mutableStateOf(0) }
     val cabinetOpened = remember(openedTick, drawerUid, revision) { com.eumeter.desktop.store.Prefs.cabinetOpened() }
@@ -822,6 +931,12 @@ fun LayoutGridScreen(
     // panels are shared with the phone, which has no middle button.
     // WIDGETS: phone-only ones ghosted here until linked (DesktopWidgets.kt).
     val widgetHost = remember(contentStore) { DesktopWidgetHost(contentStore) }
+    // The shade switches' lit state follows the computer: every few seconds,
+    // and at once when eumeter's window comes back to the front.
+    val windowFocused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(widgetHost, windowFocused) {
+        while (true) { widgetHost.refreshSwitches(); kotlinx.coroutines.delay(if (windowFocused) 5_000L else 20_000L) }
+    }
     DesktopWidgetDialogs(widgetHost)
     val widgetRev by store.revision.collectAsState()
     val widgetDefaults = remember(widgetRev) { com.eumeter.desktop.store.RecordSettings.widgetDefaults(store) }
@@ -847,6 +962,18 @@ fun LayoutGridScreen(
         },
     ) {
     Box(Modifier.fillMaxSize()) {
+    // THE PLACE'S PICTURE (Jim, 2026-11-06), the phone's HomeBackdrop: the
+    // store's own file — the record's, or this room's — under the grid, and
+    // under a cabinet's grid. Never under search results or a list view,
+    // whose words sit on the theme's colours (the phone's rule).
+    val backgroundFile by contentStore.backgroundFile.collectAsState()
+    val backdropShown = backgroundFile != null && !cabinetSearch && !listView
+    if (onBackdrop == null) backgroundFile?.let { HomeBackdrop(it, shown = backdropShown) }
+    else {
+        val shellFile = if (backdropShown) backgroundFile else null
+        LaunchedEffect(shellFile) { onBackdrop(shellFile) }
+        DisposableEffect(Unit) { onDispose { onBackdrop(null) } }
+    }
     Column(Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
         // Inside a drawer: where you are, and the way out.
         if (drawerUid != null) {
@@ -900,7 +1027,7 @@ fun LayoutGridScreen(
                         androidx.compose.material3.IconButton(
                             onClick = {
                                 listView = !listView
-                                com.eumeter.desktop.store.Prefs.setCabinetListView(listView)
+                                com.eumeter.desktop.store.Prefs.setCabinetListViewFor(drawerUid, listView)
                             },
                             modifier = Modifier.handCursor(),
                         ) {
@@ -1190,6 +1317,12 @@ fun LayoutGridScreen(
                         text = { Text("Recent notes") },
                         onClick = { layoutMenu = false; recentOpen = true },
                     )
+                    // WHAT IS HERE WITH NO PANEL (Jim, 2026-11-07), the
+                    // phone's entry: only while there is something to list.
+                    if (noPanelHere.isNotEmpty()) DropdownMenuItem(
+                        text = { Text("No panel here") },
+                        onClick = { layoutMenu = false; noPanelOpen = true },
+                    )
                     if (!inRoom) DropdownMenuItem(
                         text = { Text(if (homeListView) "View home as a grid" else "View home as a list") },
                         onClick = {
@@ -1238,7 +1371,7 @@ fun LayoutGridScreen(
         if (addChooser) {
             AlertDialog(
                 onDismissRequest = { addChooser = false },
-                title            = { Text(if (addPickMetric && addHouseHere) "Refile here — pick what" else if (addPickMetric) "New window — pick what it shows" else "Add") },
+                title            = { Text(if (addPickMetric && addHouseHere) "Refile here — pick what" else if (addPickMetric) "Something you have — pick what" else "Add") },
                 text             = {
                     // The picker scrolls itself; only the option list needs
                     // the outer scroll (two same-direction scrolls nest badly).
@@ -1318,8 +1451,10 @@ fun LayoutGridScreen(
                             // act as a window onto a metric, so the picker
                             // offers cabinets too; no separate "door" entry.
                             addOption(
-                                "New window",
-                                "The same data, one more place to use it — a metric, a note, or a door to a cabinet. It stays housed where it is.",
+                                "Something you have",
+                                "A door or window to a cabinet, room, metric or note you already have" +
+                                    (if (noPanelHere.isNotEmpty()) " — ${noPanelHere.size} here with no panel yet come first" else "") +
+                                    ". It stays housed where it is.",
                                 keepOpen = true,
                             ) { addHouseHere = false; addPickMetric = true }
                             addOption(
@@ -1423,6 +1558,7 @@ fun LayoutGridScreen(
                                 }
                             val srcDrawers = com.eumeter.desktop.store.CabinetOps.drawersLive(source)
                             val byKey = candidates.associateBy { it.optString("uid") }
+                            val noPanelKeys = noPanelHere.map { it.key }.toSet()
                             val pickItems = candidates.map { m ->
                                 val type = runCatching {
                                     com.eumeter.ui.model.PanelInputType.valueOf(m.optString("inputType"))
@@ -1437,6 +1573,7 @@ fun LayoutGridScreen(
                                         ?.let { du -> com.eumeter.desktop.store.CabinetOps.chain(du, srcDrawers).joinToString(" \u203a ") { it.optString("name") } }
                                         .orEmpty() else "",
                                     isNote = isNote,
+                                    noPanelHere = !addHouseHere && ("metric:" + m.optString("uid")) in noPanelKeys,
                                 )
                             }
                             // Cabinets of this record, for a WINDOW (a door):
@@ -1453,10 +1590,14 @@ fun LayoutGridScreen(
                                         where = com.eumeter.desktop.store.CabinetOps.chain(d.optString("uid"), drawerRows)
                                             .dropLast(1).joinToString(" \u203a ") { it.optString("name") },
                                         isCabinet = true,
+                                        noPanelHere = ("cabinet:" + d.optString("uid")) in noPanelKeys,
                                     )
                                 }
+                            val roomItems = if (addHouseHere || (inRoom && addSuperRoom)) emptyList() else noPanelHere
+                                .filter { it.isRoom }
+                                .map { r -> com.eumeter.ui.cabinet.PickItem(key = r.key, name = r.name, kind = "room", isRoom = true, noPanelHere = true) }
                             com.eumeter.ui.cabinet.ExistingItemPicker(
-                                choices = cabinetItems + pickItems,
+                                choices = cabinetItems + roomItems + pickItems,
                                 onPick = { item ->
                                     if (item.isCabinet) {
                                         val uid = item.key.removePrefix("cabinet:")
@@ -1468,18 +1609,28 @@ fun LayoutGridScreen(
                                         addChooser = false
                                         return@ExistingItemPicker
                                     }
+                                    if (item.isRoom) {
+                                        noPanelHere.firstOrNull { it.key == item.key }?.let { putHere(it) }
+                                        addChooser = false
+                                        return@ExistingItemPicker
+                                    }
                                     val m = byKey[item.key] ?: return@ExistingItemPicker
                                     if (addHouseHere) {
                                         // Null = this record's home (§16).
                                         com.eumeter.desktop.store.CabinetOps.moveNoteToDrawer(contentStore, m.optString("uid"), drawerUid)
-                                    } else com.eumeter.desktop.store.PanelOps.addPanelForMetric(
-                                        contentStore, m.optString("uid"), m.lngOrNull("id"),
-                                        page = page, drawerUid = drawerUid,
-                                        displayConfig = if (inRoom && addSuperRoom) "{\"superRoom\":true}" else "{}",
-                                    )
+                                    } else {
+                                        com.eumeter.desktop.store.Prefs.clearUnpanelled(listOf(m.optString("uid")))
+                                        com.eumeter.desktop.store.PanelOps.addPanelForMetric(
+                                            contentStore, m.optString("uid"), m.lngOrNull("id"),
+                                            page = page, drawerUid = drawerUid,
+                                            displayConfig = if (inRoom && addSuperRoom) "{\"superRoom\":true}" else "{}",
+                                        )
+                                    }
                                     addChooser = false
                                 },
                                 maxHeight = 400.dp,
+                                // Seen here something you meant to be rid of: archive it, after the ask.
+                                onArchive = { item -> byKey[item.key]?.let { archiveMetric(it.optString("uid")) } },
                             )
                         }
                     }
@@ -1729,6 +1880,8 @@ fun LayoutGridScreen(
                     .focusable()
                     .onPreviewKeyEvent { e ->
                         if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        // A text field with the keyboard keeps Home/End and the arrows.
+                        if (Hotkeys.textInputActive) return@onPreviewKeyEvent false
                         val step = 120f
                         val page = 600f
                         val by = when (e.key) {
@@ -1794,28 +1947,32 @@ fun LayoutGridScreen(
                             pwm.panel.id to (uid to (doorInfo[roomId]?.name ?: "room"))
                         }.toMap(),
                         doorDrawers = pagePanels.mapNotNull { pwm ->
-                            if (pwm.metrics.isNotEmpty() || pwm.childPanels.isNotEmpty()) return@mapNotNull null
-                            val uid = runCatching {
-                                org.json.JSONObject(pwm.panel.displayConfig).optString("drawerDoorFor", "")
-                            }.getOrDefault("").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                            // The panel's own cabinet door, or the first one nested
+                            // in it — a drawer holding a door offers its cabinet too
+                            // (the phone's doorDrawerUidOf).
+                            fun own(p: com.eumeter.ui.model.PanelWithContent): String? = runCatching {
+                                org.json.JSONObject(p.panel.displayConfig).optString("drawerDoorFor", "")
+                            }.getOrDefault("").takeIf { it.isNotBlank() }
+                            fun inside(p: com.eumeter.ui.model.PanelWithContent): String? =
+                                p.childPanels.firstNotNullOfOrNull { c -> own(c) ?: inside(c) }
+                            val uid = own(pwm) ?: inside(pwm) ?: return@mapNotNull null
                             pwm.panel.id to uid
                         }.toMap(),
-                        onDropOnDrawer = { pid, uid ->
-                            // §17.5: the THING moves in. A single metric of
-                            // any type is housed there; a drawer (compound),
-                            // spacer or room door slides onto the surface,
-                            // housing every metric it holds. Same record
-                            // always on the desktop (the store IS the record).
+                        onDropOnDrawer = { pid, uid, doorId ->
+                            // §17.5: the THING moves in — but ASKED first
+                            // (Jim, 2026-11-06): a note dropped on a window
+                            // onto a cabinet moved into a cabinet it could not
+                            // be seen from here. Move in, or make a drawer of
+                            // the door and the thing where the door stands.
                             val pwm = pagePanels.firstOrNull { it.panel.id == pid }
-                            val single = pwm?.liveMetrics()?.singleOrNull()?.takeIf { pwm.childPanels.isEmpty() }
-                            val metricUid = single?.let { metricUidById[it.id] }
-                            if (metricUid != null) {
-                                com.eumeter.desktop.store.CabinetOps.moveNoteToDrawer(contentStore, metricUid, uid)
-                            } else if (pwm != null) {
-                                com.eumeter.desktop.store.CabinetOps.housePanelInDrawer(
-                                    contentStore, pid, uid, pwm.liveMetrics().mapNotNull { metricUidById[it.id] },
-                                )
-                            }
+                            val target = pagePanels.firstOrNull { it.panel.id == doorId }
+                            val cabinet = drawerRows.firstOrNull { it.optString("uid") == uid }
+                            drawerDrop = DrawerDropAsk(
+                                panelId = pid, drawerUid = uid, doorPanelId = doorId,
+                                cabinetName = cabinet?.optString("name") ?: "the cabinet",
+                                thingName = pwm?.liveMetrics()?.singleOrNull()?.takeIf { pwm.childPanels.isEmpty() }?.label() ?: "this panel",
+                                doorInsideDrawer = target != null && !(target.metrics.isEmpty() && target.childPanels.isEmpty()),
+                            )
                         },
                         carriedFor = carriedFor@{ pid ->
                             val pwm = pagePanels.firstOrNull { it.panel.id == pid }
@@ -2145,6 +2302,10 @@ fun LayoutGridScreen(
                 ) { Text("Close") }
             },
         ) {
+            // Inside a drawer things are named (WidgetDefaults.inDrawer).
+            androidx.compose.runtime.CompositionLocalProvider(
+                com.eumeter.ui.widget.LocalWidgetDefaults provides com.eumeter.ui.widget.LocalWidgetDefaults.current.inDrawer(),
+            ) {
                 Column(
                     Modifier
                         .fillMaxWidth()
@@ -2167,7 +2328,8 @@ fun LayoutGridScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             rowItems.forEach { item ->
-                                Box(Modifier.weight(1f).height(88.dp)) {
+                                // Spread out of the drawer: each thing a folder, its tab on top.
+                                com.eumeter.ui.panel.FolderTabbed(Modifier.weight(1f).height(93.dp)) {
                                     when (item) {
                                         is com.eumeter.ui.model.PanelMetric -> HomePanel(
                                             store = contentStore,
@@ -2259,6 +2421,7 @@ fun LayoutGridScreen(
                         }
                     }
                 }
+            }
         }
     }
 
@@ -2318,6 +2481,120 @@ fun LayoutGridScreen(
             },
             dismissButton = {
                 androidx.compose.material3.TextButton(onClick = { removeArchiveAsk = null }, modifier = Modifier.handCursor()) { Text("Cancel") }
+            },
+        )
+    }
+
+    // NO PANEL HERE (Jim, 2026-11-07), the phone's dialog: a click opens
+    // it; + puts a panel or door back here; the archive box is the explicit
+    // act the removal no longer performs.
+    if (noPanelOpen) {
+        if (noPanelHere.isEmpty()) noPanelOpen = false
+        AlertDialog(
+            onDismissRequest = { noPanelOpen = false },
+            title = { Text("No panel here") },
+            text = {
+                val byKey = remember(noPanelHere) { noPanelHere.associateBy { it.key } }
+                com.eumeter.ui.cabinet.NoPanelList(
+                    items = noPanelHere.map {
+                        com.eumeter.ui.cabinet.PickItem(
+                            key = it.key, name = it.name, kind = it.kind, isNote = it.isNote,
+                            isCabinet = it.drawerUid != null, isRoom = it.isRoom,
+                        )
+                    },
+                    onOpen = { p ->
+                        val item = byKey[p.key] ?: return@NoPanelList
+                        val uid = item.metricUid
+                        when {
+                            uid != null && item.isNote -> { noPanelOpen = false; onOpenNote(uid) }
+                            uid != null -> { noPanelOpen = false; onViewMetric(uid) }
+                            else -> putHere(item)
+                        }
+                    },
+                    onPut = { p -> byKey[p.key]?.let { putHere(it) } },
+                    onArchive = { p -> byKey[p.key]?.metricUid?.let { archiveMetric(it) } },
+                    onDelete = { p -> byKey[p.key]?.let { deleteFromNoPanel(it) } },
+                )
+            },
+            confirmButton = { TextButton(onClick = { noPanelOpen = false }, modifier = Modifier.handCursor()) { Text("Done") } },
+        )
+    }
+
+    removeCabinetDoorAsk?.let { (s, pid, name) ->
+        AlertDialog(
+            onDismissRequest = { removeCabinetDoorAsk = null },
+            title = { Text("Remove the door to \u201C$name\u201D?") },
+            text = {
+                Text(
+                    "The cabinet is empty and this is its only door. Remove just the door and the cabinet stays " +
+                        "\u2014 out of view until you put a door or window to it out again. Delete the cabinet too and it " +
+                        "leaves every list.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    removeCabinetDoorAsk = null
+                    com.eumeter.desktop.store.PanelOps.removePanel(s, pid)
+                }, modifier = Modifier.handCursor()) { Text("Remove door") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { removeCabinetDoorAsk = null }, modifier = Modifier.handCursor()) { Text("Cancel") }
+                    TextButton(onClick = {
+                        removeCabinetDoorAsk = null
+                        com.eumeter.desktop.store.PanelOps.removePanel(s, pid, deleteEmptyCabinet = true)
+                    }, modifier = Modifier.handCursor()) { Text("Delete cabinet", color = MaterialTheme.colorScheme.error) }
+                }
+            },
+        )
+    }
+
+    drawerDrop?.let { ask ->
+        AlertDialog(
+            onDismissRequest = { drawerDrop = null },
+            title = { Text("Into \u201C${ask.cabinetName}\u201D?") },
+            text = {
+                Text(
+                    if (ask.doorInsideDrawer)
+                        "Move ${ask.thingName} into the cabinet \u2014 it will show there, not here \u2014 " +
+                            "or put it in this drawer beside the door, where it stays."
+                    else
+                        "Move ${ask.thingName} into the cabinet \u2014 it will show there, not here \u2014 " +
+                            "or make a drawer here holding the door and ${ask.thingName}, so both stay in view.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    drawerDrop = null
+                    // The drop as it always was: a single metric of any type
+                    // is housed there; a drawer (compound), spacer or room
+                    // door slides onto the surface, housing every metric it
+                    // holds. Same record always (the store IS the record).
+                    val pwm = allPanels.firstOrNull { it.panel.id == ask.panelId }
+                    val single = pwm?.liveMetrics()?.singleOrNull()?.takeIf { pwm.childPanels.isEmpty() }
+                    val metricUid = single?.let { metricUidById[it.id] }
+                    if (metricUid != null) {
+                        com.eumeter.desktop.store.CabinetOps.moveNoteToDrawer(contentStore, metricUid, ask.drawerUid)
+                    } else if (pwm != null) {
+                        com.eumeter.desktop.store.CabinetOps.housePanelInDrawer(
+                            contentStore, ask.panelId, ask.drawerUid, pwm.liveMetrics().mapNotNull { metricUidById[it.id] },
+                        )
+                    }
+                }) { Text("Move in") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { drawerDrop = null }) { Text("Cancel") }
+                    TextButton(onClick = {
+                        drawerDrop = null
+                        // The phone's answer: a drawer WHERE THE DOOR STOOD,
+                        // holding the door and the thing (newDrawerWith) — or,
+                        // when the door already sits in a drawer, the thing
+                        // joins that drawer.
+                        if (ask.doorInsideDrawer) com.eumeter.desktop.store.PanelOps.mergePanelInto(contentStore, ask.panelId, ask.doorPanelId)
+                        else com.eumeter.desktop.store.PanelOps.newDrawerWith(contentStore, listOf(ask.doorPanelId, ask.panelId))
+                    }) { Text(if (ask.doorInsideDrawer) "Into the drawer" else "Make a drawer") }
+                }
             },
         )
     }
@@ -3063,6 +3340,56 @@ private fun RecentEditDialog(
 }
 
 /** A panel dropped on a door (or a door-holding compound), pending the ask. */
+private data class DrawerDropAsk(
+    val panelId: Long,
+    val drawerUid: String,
+    val doorPanelId: Long,
+    val cabinetName: String,
+    val thingName: String,
+    /** The target is a drawer holding the door, not the bare door. */
+    val doorInsideDrawer: Boolean = false,
+)
+
+/**
+ * The phone's HomeBackdrop: the picture under the grid, cropped to fill,
+ * under a wash of the theme's background so the tiles still read. Decoded
+ * once per file (downsampled to 2400 px like the phone) and kept while
+ * composed; [shown] false draws nothing but keeps the bitmap.
+ */
+@Composable
+internal fun HomeBackdrop(file: java.io.File, shown: Boolean) {
+    val bitmap by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, file.absolutePath) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val src = javax.imageio.ImageIO.read(file) ?: return@runCatching null
+                val max = maxOf(src.width, src.height).coerceAtLeast(1)
+                val scaled = if (max > 2_400) {
+                    val k = 2_400f / max
+                    val w = (src.width * k).toInt().coerceAtLeast(1)
+                    val h = (src.height * k).toInt().coerceAtLeast(1)
+                    java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_ARGB).also { out ->
+                        val g = out.createGraphics()
+                        g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR)
+                        g.drawImage(src, 0, 0, w, h, null)
+                        g.dispose()
+                    }
+                } else src
+                scaled.toComposeImageBitmap()
+            }.getOrNull()
+        }
+    }
+    if (!shown) return
+    bitmap?.let { bmp ->
+        androidx.compose.foundation.Image(
+            bitmap = bmp,
+            contentDescription = null,
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background.copy(alpha = 0.45f)))
+    }
+}
+
 private data class RoomDropAsk(
     val carried: CarriedPanel,
     val doorPanelId: Long,

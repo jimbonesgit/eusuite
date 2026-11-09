@@ -321,6 +321,31 @@ class SyncManager {
                     transferMs += r.transferMs
                 }
             }
+        // THE PLACE'S PICTURE goes out with the quick pass as well
+        // (BackgroundFormat): a write-once file at the root of the record
+        // and of each room folder. Chosen here, it used to wait for the
+        // nightly walk. One that cannot be carried on its own is simply
+        // left for the walk — a picture is no reason to decline the pass.
+        (listOf("") + MirrorSync.journalDirs(local).map { it.removeSuffix(com.eumeter.app.domain.sync.Journal.DIR_NAME) })
+            .distinct()
+            .flatMap { dir ->
+                (File(room.localDir, dir).listFiles() ?: emptyArray())
+                    .filter { it.isFile && com.eumeter.app.domain.sync.BackgroundFormat.isBackgroundName(it.name) }
+                    .map { dir + it.name }
+            }
+            .forEach { rel ->
+                val known = state[rel]
+                if (known == null || known.localStat != (local.stat(rel) ?: "")) {
+                    mirror.syncOnePath(state, rel)?.let { r ->
+                        pushed += r.pushed
+                        pulledOwn += r.pulled
+                        pushedPaths += r.pushedPaths
+                        lists += r.listRequests
+                        listMs += r.listMs
+                        transferMs += r.transferMs
+                    }
+                }
+            }
         // THEIRS: whatever changed remotely in journal/, in one listing.
         val got = mirror.pullRecentChanges(state, eumeterWriterId()) ?: run {
             val why = "quick pass couldn't list recent changes — running a full check"

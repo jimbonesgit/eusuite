@@ -37,19 +37,23 @@
     <div class="tools">
       <button id="filters-btn" class="pill" type="button" aria-expanded="false" aria-controls="filters">Filters</button>
       <div class="sort" role="group" aria-label="Sort">
-        <button class="pill sort-btn is-on" data-sort="evidence" type="button">Strongest evidence</button>
+        <button class="pill sort-btn is-on" data-sort="evidence" type="button" hidden title="Strongest evidence first">Best match</button>
         <button class="pill sort-btn" data-sort="nearest" type="button">Nearest</button>
         <button class="pill sort-btn" data-sort="google" type="button" hidden>Google rank</button>
       </div>
       <span id="count" class="count"></span>
     </div>
 
-    <div id="filters" class="filters" hidden>
+    <aside id="filters" class="settings filters" hidden aria-label="Filters">
+      <div class="grab" aria-hidden="true"></div>
+      <div class="sheet-head"><h2>Filters</h2><button id="filters-close" class="icon-btn ghost" type="button" aria-label="Close">✕</button></div>
+      <div class="sheet-body filter-body">
       <label class="check"><input type="checkbox" data-filter="openNow"> Open now</label>
       <label class="check"><input type="checkbox" data-filter="localFood"> Local food</label>
       <label class="check"><input type="checkbox" data-filter="independent"> Independent</label>
       <label class="check"><input type="checkbox" data-filter="outdoor"> Outdoor seating</label>
       <label class="check"><input type="checkbox" data-filter="takeaway"> Takeaway</label>
+      <label class="check"><input type="checkbox" data-filter="delivery"> Delivery</label>
       <div class="filter-row">
         <span class="filter-label">Diet</span>
         <label class="check"><input type="checkbox" data-diet="vegetarian"> Vegetarian</label>
@@ -58,17 +62,16 @@
         <label class="check"><input type="checkbox" data-diet="kosher"> Kosher</label>
         <label class="check"><input type="checkbox" data-diet="gluten_free"> Gluten-free</label>
       </div>
-      <div class="filter-row" id="kind-filters">
-        <span class="filter-label">Type</span>
+      <div id="kind-filters"></div>
       </div>
-    </div>
+    </aside>
 
     <main class="main">
       <section id="map-wrap" class="map-wrap">
         <div id="map" class="map" role="region" aria-label="Map"></div>
-        <button id="map-toggle" class="map-toggle" type="button" aria-label="Expand or collapse map">▾</button>
         <div id="status" class="status" aria-live="polite"></div>
       </section>
+      <div id="divider" class="divider" role="separator" aria-orientation="horizontal" aria-label="Map size: drag, or tap to hide and show the map"><span class="grab"></span></div>
       <section id="list-wrap" class="list-wrap">
         <ol id="list" class="list" aria-label="Places"></ol>
         <div id="empty" class="empty" hidden></div>

@@ -30,7 +30,7 @@ class RecordingService : Service() {
             ).apply { description = "Shown while a recording is in progress" },
         )
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setSmallIcon(com.eumeter.app.R.drawable.ic_stat_eumeter).setColor(0xFFF6B73C.toInt())
             .setContentTitle("Recording")
             .setContentText("eumeter is capturing audio — it keeps going with the screen off")
             .setOngoing(true)

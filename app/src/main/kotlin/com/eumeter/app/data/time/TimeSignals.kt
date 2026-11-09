@@ -283,7 +283,7 @@ fun postCountdownDoneNotification(context: Context, metricId: Long, metricName: 
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
     val notification = NotificationCompat.Builder(context, TIME_CHANNEL_ID)
-        .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+        .setSmallIcon(com.eumeter.app.R.drawable.ic_stat_eumeter).setColor(0xFFF6B73C.toInt())
         .setContentTitle(metricName)
         .setContentText("Timer done — ${formatDurationSecs(loggedSecs)} logged")
         .setContentIntent(open)
@@ -319,7 +319,7 @@ fun buildAlarmNotification(
     val ringScreen = alarmScreenIntent(context, metricId)
     val off = alarmOffIntent(context, metricId)
     val builder = NotificationCompat.Builder(context, ALARM_CHANNEL_ID)
-        .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+        .setSmallIcon(com.eumeter.app.R.drawable.ic_stat_eumeter).setColor(0xFFF6B73C.toInt())
         .setContentTitle(metricName)
         .setContentText(message?.takeIf { it.isNotBlank() } ?: "Alarm $timeLabel")
         .setContentIntent(ringScreen)
@@ -389,7 +389,7 @@ fun postSnoozedNotification(
 ) {
     ensureTimeChannel(context)
     val builder = NotificationCompat.Builder(context, ALARM_SNOOZED_CHANNEL_ID)
-        .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+        .setSmallIcon(com.eumeter.app.R.drawable.ic_stat_eumeter).setColor(0xFFF6B73C.toInt())
         .setContentTitle(metricName)
         .setContentText("Snoozed until $untilLabel")
         .setContentIntent(alarmScreenIntent(context, metricId))
@@ -418,8 +418,17 @@ fun cancelAlarmNotification(context: Context, metricId: Long) {
 private fun reminderNotificationId(fireUid: String): Int =
     fireUid.hashCode() or 0x40000000
 
+/** eumeter's own notifications changed (a reminder posted or answered):
+ *  the home re-reads which reminder panels wear a dot. */
+object OwnNotifications {
+    val changed = kotlinx.coroutines.flow.MutableStateFlow(0L)
+    /** The extra naming the reminder metric a notification belongs to. */
+    const val EXTRA_METRIC = "com.eumeter.reminder.METRIC"
+}
+
 fun postReminderNotification(
     context: Context,
+    metricId: Long,
     metricName: String,
     itemText: String,
     fireUid: String,
@@ -443,7 +452,7 @@ fun postReminderNotification(
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
     val notification = NotificationCompat.Builder(context, REMINDER_CHANNEL_ID)
-        .setSmallIcon(android.R.drawable.ic_popup_reminder)
+        .setSmallIcon(com.eumeter.app.R.drawable.ic_stat_eumeter).setColor(0xFFF6B73C.toInt())
         .setContentTitle(itemText)
         .setContentText("$metricName · $timeLabel")
         .setContentIntent(open)
@@ -453,12 +462,16 @@ fun postReminderNotification(
         // Pre-channel Android reads this instead of the channel's importance.
         .setPriority(NotificationCompat.PRIORITY_HIGH)
         .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+        // Which reminder it is: its dot goes on that reminder's panels.
+        .addExtras(android.os.Bundle().apply { putLong(OwnNotifications.EXTRA_METRIC, metricId) })
         .build()
     runCatching { NotificationManagerCompat.from(context).notify(id, notification) }
+    OwnNotifications.changed.value = System.currentTimeMillis()
 }
 
 fun cancelReminderNotification(context: Context, fireUid: String) {
     NotificationManagerCompat.from(context).cancel(reminderNotificationId(fireUid))
+    OwnNotifications.changed.value = System.currentTimeMillis()
 }
 
 /** "02:03", "1:02:03" — the one duration format used across panels and data views. */

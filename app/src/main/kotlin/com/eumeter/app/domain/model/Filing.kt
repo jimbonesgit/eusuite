@@ -25,6 +25,21 @@ object Filing {
      */
     const val UNTITLED_KEY = "untitled"
     const val UNTITLED_NAME = "Untitled note"
+    /**
+     * THE NAME THE NOTE GAVE ITSELF (Jim, 2026-11-06): once an untitled
+     * note is named from its text, that name is remembered here. While the
+     * stored name still equals it, nobody has named the note by hand, so a
+     * TITLE set on a later version becomes the note's name "in all ways
+     * including panels". The moment the stored name differs (rename in
+     * place, File-in, settings — any path), the name is the person's and
+     * this mark comes off. Set only by the finish on leaving the editor.
+     */
+    const val AUTO_NAME_KEY = "autoName"
+
+    /** Still auto-named: untitled, or carrying the name it gave itself. */
+    fun isAutoNamed(config: String?): Boolean =
+        runCatching { JSONObject(config ?: return false).let { it.optBoolean(UNTITLED_KEY, false) || it.optString(AUTO_NAME_KEY, "").isNotBlank() } }
+            .getOrDefault(false)
 
     fun drawerUidOf(config: String?): String? =
         runCatching { JSONObject(config ?: return null).optString(KEY, "") }

@@ -30,6 +30,7 @@ object Euhome {
     const val ACTION_LOCK = "com.eumeter.euhome.action.LOCK"
     const val ACTION_POWER = "com.eumeter.euhome.action.POWER"
     const val ACTION_NOTIFICATIONS = "com.eumeter.euhome.action.NOTIFICATIONS"
+    const val ACTION_CLOSE_SHADE = "com.eumeter.euhome.action.CLOSE_SHADE"
 
     fun installed(context: Context): Boolean = runCatching {
         context.packageManager.getPackageInfo(PACKAGE, 0); true
@@ -54,6 +55,19 @@ object Euhome {
         context.packageManager.getComponentEnabledSetting(
             android.content.ComponentName(context, "com.eumeter.app.HomeLauncher"),
         ) == android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+    }.getOrDefault(false)
+
+    /**
+     * Is eumeter the home screen RIGHT NOW — the one the Home key opens?
+     * The alias being on only says it is offered in the chooser; a person
+     * who switched it on and kept their old launcher still leaves eumeter
+     * with Back. The home-screen behaviours (Back does nothing on the bare
+     * home, double-tap locks) want this, not [launcherMode].
+     */
+    fun isDefaultHome(context: Context): Boolean = runCatching {
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        context.packageManager.resolveActivity(home, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)
+            ?.activityInfo?.packageName == context.packageName
     }.getOrDefault(false)
     fun power(context: Context): Boolean = ask(context, ACTION_POWER)
 
@@ -88,6 +102,51 @@ object Euhome {
         val b = context.contentResolver.call(NOTIFS_URI, "refresh", null, null) ?: return null
         NotifState(b.getBoolean("enabled"), b.getBoolean("connected"), b.getInt("count"))
     }.getOrNull()
+
+    // ── THE SHADE'S SWITCHES (James, 2026-11-03) — the ones that take a
+    // permission to read (Wi-Fi, Bluetooth, NFC, mobile data) are read by
+    // euhome, which holds it; eumeter holds none.
+    val QUICK_URI: android.net.Uri = android.net.Uri.parse("content://$AUTHORITY_BASE.quick")
+
+    /** What euhome could read, keyed "wifi", "bluetooth", "nfc", "data";
+     *  empty when euhome is absent or unreachable. Never throws. */
+    fun quickState(context: Context): Map<String, Boolean> = runCatching {
+        val b = context.contentResolver.call(QUICK_URI, "state", null, null) ?: return emptyMap()
+        b.keySet().associateWith { b.getBoolean(it) }
+    }.getOrDefault(emptyMap())
+
+    /** A switch flipped through euhome: [done], or the grant it still
+     *  [need]s ("bluetooth" | "dnd" | "settings" | "service"). */
+    class QuickResult(val done: Boolean, val need: String?)
+
+    /** Flip "bluetooth" or "dnd" through euhome (James, 2026-11-07: "tap to
+     *  turn on off"). Null = euhome absent, or too old to know how. */
+    fun quickSwitch(context: Context, key: String): QuickResult? = quickCall(context, "switch", key, null)
+
+    /** The screen brightness, 0..255, set through euhome; adaptive brightness is left as it was. Null as above. */
+    fun setBrightness(context: Context, value: Int): QuickResult? =
+        quickCall(context, "brightness", null, android.os.Bundle().apply { putInt("value", value) })
+
+    /** Which quick-settings grants euhome holds: "bluetooth", "dnd", "settings", "service". */
+    fun quickGrants(context: Context): Map<String, Boolean> = runCatching {
+        val b = context.contentResolver.call(QUICK_URI, "grants", null, null) ?: return emptyMap()
+        b.keySet().associateWith { b.getBoolean(it) }
+    }.getOrDefault(emptyMap())
+
+    private fun quickCall(context: Context, method: String, arg: String?, extras: android.os.Bundle?): QuickResult? = runCatching {
+        if (!installed(context)) return null
+        val b = context.contentResolver.call(QUICK_URI, method, arg, extras) ?: return null
+        QuickResult(b.getBoolean("done", false), b.getString("need"))
+    }.getOrNull()
+
+    /** Send the person to euhome for ONE grant: its screen jumps to that switch. */
+    fun askQuickGrant(context: Context, need: String): Boolean = runCatching {
+        context.startActivity(
+            Intent().setClassName(PACKAGE, "com.eumeter.euhome.MainActivity")
+                .putExtra("com.eumeter.euhome.ASK", need).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+        true
+    }.getOrDefault(false)
 
     // ── PHONE USE (James, 2026-10-29) — Android's usage access lives in
     // euhome; eumeter asks its provider for closed stretches and unlocks.
@@ -140,12 +199,32 @@ object Euhome {
         runCatching { context.contentResolver.call(WIDGETS_URI, "resize", null, android.os.Bundle().apply { putInt("id", id); putInt("width", w); putInt("height", h) }) }
     }
 
+    /** Touches go out one at a time, in order, never on the main thread. */
+    private val touchLane = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+    /** A touch on a live widget, handed to euhome to feed it (its surface
+     *  sits under eumeter's window, so Android gives eumeter every touch). */
+    fun touchWidget(context: Context, id: Int, action: Int, x: Float, y: Float, downTime: Long, eventTime: Long) {
+        val app = context.applicationContext
+        touchLane.execute {
+            runCatching {
+                app.contentResolver.call(WIDGETS_URI, "touch", null, android.os.Bundle().apply {
+                    putInt("id", id); putInt("action", action); putFloat("x", x); putFloat("y", y)
+                    putLong("downTime", downTime); putLong("eventTime", eventTime)
+                })
+            }
+        }
+    }
+
     fun detachWidget(context: Context, id: Int) {
         runCatching { context.contentResolver.call(WIDGETS_URI, "detach", null, android.os.Bundle().apply { putInt("id", id) }) }
     }
 
     /** The notification shade — a launcher's swipe-down (James, 2026-10-28). */
     fun notifications(context: Context): Boolean = ask(context, ACTION_NOTIFICATIONS)
+
+    /** The shade back up — a pull taken back within the same press. */
+    fun closeShade(context: Context): Boolean = ask(context, ACTION_CLOSE_SHADE)
 
     private fun ask(context: Context, action: String): Boolean {
         if (!installed(context)) {

@@ -41,22 +41,6 @@ private fun localDayIndex(ts: Long, dayOffsetMs: Long, zone: java.util.TimeZone)
     return Math.floorDiv(shifted + zone.getOffset(shifted), 86_400_000L)
 }
 
-private fun PanelInputType.displayName(): String = when (this) {
-    PanelInputType.BOOLEAN -> "Yes / No"
-    PanelInputType.NUMERIC, PanelInputType.INTEGER -> "Number"
-    PanelInputType.STRING -> "Text Entry"
-    PanelInputType.MULTIPLE_CHOICE -> "Multiple Choice"
-    PanelInputType.SURVEY -> "Survey"
-    PanelInputType.SPACER -> "Spacer"
-    PanelInputType.WIDGET -> "Widget"
-    PanelInputType.NOTE -> "Standing Note"
-    PanelInputType.TODO -> "To-do list"
-    PanelInputType.ROOM -> "Room"
-    PanelInputType.REMINDER -> "Reminder"
-    PanelInputType.DURATION -> "Duration"
-    PanelInputType.ALARM -> "Alarm"
-}
-
 private fun tagsOf(raw: String?): List<String> = com.eumeter.ui.model.parseTags(raw)
 
 /** Text a search query is matched against, per entry kind. */
@@ -308,7 +292,7 @@ fun buildLogState(
             BrowseMetric(
                 id = m.id,
                 label = m.label(),
-                typeName = m.inputType.displayName(),
+                typeName = m.inputType.displayName,
                 count = rows.size,
                 latestTs = rows.maxOfOrNull { it.timestamp },
             )

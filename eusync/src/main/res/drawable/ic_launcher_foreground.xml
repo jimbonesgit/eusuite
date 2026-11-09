@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The eusync mark: eumeter's paper plane — same brand gradient
+     (LogoOrange → LogoAmber), same deep background, and the dot motif from
+     the eumeter dial as a takeoff trail. Preview: eusync/art/family-preview.png -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:pathData="M46.8,64.96 L73.67,44.57 L40.38,39.18 L42.88,49.21 L65.07,46.72 L44.3,54.94 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="40.38" android:startY="51"
+                android:endX="73.67" android:endY="51"
+                android:startColor="#FD5F3A"
+                android:endColor="#FBB82E" />
+        </aapt:attr>
+    </path>
+    <!-- Trail dots: centred ON the same circular flight path as the plane's
+         central axis (circle tangent to the heading at the plane's centroid;
+         R=60, geometry from eusync/art render loop). -->
+    <path
+        android:fillColor="#FD5F3A"
+        android:pathData="M35.13,58.35 a2.6,2.6 0 1,0 5.2,0 a2.6,2.6 0 1,0 -5.2,0" />
+    <path
+        android:fillColor="#FD5F3A"
+        android:pathData="M29.93,63.39 a2.2,2.2 0 1,0 4.4,0 a2.2,2.2 0 1,0 -4.4,0" />
+    <path
+        android:fillColor="#FD5F3A"
+        android:pathData="M25.49,69.16 a1.8,1.8 0 1,0 3.6,0 a1.8,1.8 0 1,0 -3.6,0" />
+</vector>

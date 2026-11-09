@@ -103,6 +103,62 @@ object CabinetOps {
         }
     }
 
+    /**
+     * AN EMPTY CABINET WITH NO DOOR LEFT IS A TRACE, NOT A CABINET (Jim,
+     * 2026-11-06: an accidental cabinet, door removed at once, "leaves a
+     * disproportional trace on the record and search"). Called after a door
+     * comes off: if the cabinet holds nothing — no live metric filed in it
+     * or below, no child cabinet — and no door to it stands anywhere in this
+     * layout, the row goes, as the row menu's Delete does for an empty one.
+     * Unsorted never goes.
+     */
+    fun dropTrace(store: DesktopStore, uid: String) {
+        if (!isEmptyTrace(store, uid)) return
+        val doorsLeft = PanelOps.panelsOf(store.ownLayoutOrRoom()).any { p ->
+            runCatching { JSONObject(p.optString("displayConfig", "{}")).optString("drawerDoorFor", "") }.getOrDefault("") == uid
+        }
+        if (doorsLeft) return
+        deleteDrawer(store, uid)
+    }
+
+    /**
+     * Nothing at all in the cabinet (the phone's DrawerAdminUseCase.isEmptyTrace):
+     * not Unsorted, no child cabinet, no metric filed there — ARCHIVED
+     * included, since "bring back" needs its cabinet — and no panel on its
+     * surface at all (a widget, an app tile, a room door, a drawer count).
+     */
+    fun isEmptyTrace(store: DesktopStore, uid: String): Boolean {
+        val drawers = drawersLive(store)
+        val row = drawers.firstOrNull { it.optString("uid") == uid } ?: return false
+        if (SyncStamp.isUnsortedUid(uid, row.strOrNull("roomUid"))) return false
+        if (drawers.any { it.strOrNull("parentUid") == uid }) return false
+        if (store.rows(T.METRICS).any { it.isLive && drawerUidOf(it) == uid }) return false
+        return PanelOps.panelsOf(store.ownLayoutOrRoom()).none { it.optString("drawerUid", "") == uid }
+    }
+
+    /**
+     * Is [panelId] the ONLY door to an EMPTY cabinet? Then removing it is
+     * ambiguous — off the grid, or gone for good — and the UI asks (Jim,
+     * 2026-11-07). Returns (cabinet uid, name), or null.
+     */
+    fun emptyCabinetBehind(store: DesktopStore, panelId: Long): Pair<String, String>? {
+        val panels = PanelOps.panelsOf(store.ownLayoutOrRoom())
+        val p = panels.firstOrNull { it.optLong("id") == panelId } ?: return null
+        val uid = runCatching { JSONObject(p.optString("displayConfig", "{}")).optString("drawerDoorFor", "") }.getOrDefault("")
+            .takeIf { it.isNotBlank() } ?: return null
+        // A bare door: no metrics, nothing nested.
+        val links = store.ownLayoutOrRoom()?.optJSONArray("panelMetrics")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
+        if (links.any { it.optLong("panelId") == panelId }) return null
+        if (panels.any { (it.opt("parentPanelId") as? Number)?.toLong() == panelId }) return null
+        val otherDoors = panels.any { q ->
+            q.optLong("id") != panelId &&
+                runCatching { JSONObject(q.optString("displayConfig", "{}")).optString("drawerDoorFor", "") }.getOrDefault("") == uid
+        }
+        if (otherDoors || !isEmptyTrace(store, uid)) return null
+        val name = drawersLive(store).firstOrNull { it.optString("uid") == uid }?.optString("name") ?: "cabinet"
+        return uid to name
+    }
+
     /** Delete a drawer: notes archived (history kept), children go too, doors and interiors removed. */
     fun deleteDrawer(store: DesktopStore, uid: String) {
         val drawers = drawersLive(store)
@@ -328,6 +384,7 @@ object CabinetOps {
             put("name", t)
             val cfg = runCatching { JSONObject(optString("config", "{}")) }.getOrDefault(JSONObject())
             cfg.remove("untitled")
+            cfg.remove(AUTO_NAME_KEY)
             if (cfg.has("displayName")) cfg.put("displayName", t)
             put("config", cfg.toString())
         }
@@ -438,9 +495,16 @@ object CabinetOps {
     // ── Loose notes and filing from the editor (§16) ──────────────────────
 
     private const val UNTITLED_NAME = "Untitled note"
+    /** The name the note gave itself (phone: Filing.AUTO_NAME_KEY) — while
+     *  the stored name still equals it, a title set later becomes the name;
+     *  a hand rename anywhere makes the name the person's and drops it. */
+    private const val AUTO_NAME_KEY = "autoName"
 
     private fun isUntitled(metricRow: JSONObject): Boolean =
         runCatching { JSONObject(metricRow.strOrNull("config") ?: "{}").optBoolean("untitled", false) }.getOrDefault(false)
+
+    private fun isAutoNamed(metricRow: JSONObject): Boolean = isUntitled(metricRow) ||
+        runCatching { JSONObject(metricRow.strOrNull("config") ?: "{}").optString(AUTO_NAME_KEY, "").isNotBlank() }.getOrDefault(false)
 
     /** Resolve a FilingKeys key to a drawer uid (null = home), minting Unsorted on demand. */
     fun resolveDestination(store: DesktopStore, key: String): String? = when {
@@ -487,28 +551,83 @@ object CabinetOps {
      */
     fun finishUntitled(store: DesktopStore, metricUid: String) {
         val metric = store.rows(T.METRICS).firstOrNull { it.optString("uid") == metricUid && it.isLive } ?: return
-        if (!isUntitled(metric)) return
+        val cfg0 = runCatching { JSONObject(metric.strOrNull("config") ?: "{}") }.getOrDefault(JSONObject())
+        val untitled = cfg0.optBoolean("untitled", false)
+        val autoName = cfg0.optString(AUTO_NAME_KEY, "")
+        val displayName = cfg0.optString("displayName", "")
+        val current = metric.optString("name")
         val latest = store.entriesOf(metricUid)
             .filter { it.isLive && !it.optBoolean("isReset") && !it.optBoolean("isSummary") }
             .maxByOrNull { it.optLong("timestamp") }
         val text = latest?.optString("valueText").orEmpty()
+        val title = com.eumeter.ui.cabinet.NoteNaming.fromText(latest?.strOrNull("note"), "")
+        fun dedupe(base: String): String {
+            val taken = store.rows(T.METRICS).filter { it.isLive && it.optString("uid") != metricUid }
+                .map { it.optString("name").lowercase() }.toSet()
+            var name = base
+            var n = 2
+            while (name.lowercase() in taken) name = "$base ·${n++}"
+            return name
+        }
+        fun rename(name: String) {
+            store.editRow(T.METRICS, metricUid) {
+                put("name", name)
+                val cfg = runCatching { JSONObject(optString("config", "{}")) }.getOrDefault(JSONObject())
+                cfg.remove("untitled")
+                cfg.put(AUTO_NAME_KEY, name)
+                if (cfg.has("displayName")) cfg.put("displayName", name)
+                put("config", cfg.toString())
+            }
+        }
+        if (!isAutoNamed(metric)) {
+            // NAMED BEFORE NAMES WERE REMEMBERED (no autoName mark). The name
+            // still being the text's own first line says the note named
+            // itself; a title set since is its name (Jim, 2026-11-06). A
+            // display name of its own says a person named it.
+            val t = title ?: return
+            val firstLine = com.eumeter.ui.cabinet.NoteNaming.fromText(null, text) ?: return
+            if (current != firstLine || t == current) return
+            if (displayName.isNotBlank() && displayName != current) return
+            val deduped = dedupe(t)
+            if (deduped != current) rename(deduped)
+            return
+        }
+        // NAMED BY HAND IN THE MEANTIME (the name plate, the settings form —
+        // any path that writes the name without clearing the flag): the
+        // name is the person's. Until 2026-11-06 the flag alone decided,
+        // and a note named by hand was renamed AGAIN from its first line on
+        // the way out (Jim: "named notes explicitly then later found them
+        // named just by their first line"). A display name that differs
+        // from the name is a hand name too.
+        val renamedByHand = (untitled && !current.startsWith(UNTITLED_NAME)) ||
+            (!untitled && autoName.isNotBlank() && current != autoName) ||
+            (displayName.isNotBlank() && displayName != current)
+        if (renamedByHand) {
+            store.editRow(T.METRICS, metricUid) {
+                val cfg = runCatching { JSONObject(optString("config", "{}")) }.getOrDefault(JSONObject())
+                cfg.remove("untitled"); cfg.remove(AUTO_NAME_KEY)
+                put("config", cfg.toString())
+            }
+            return
+        }
+        if (!untitled) {
+            // Auto-named and never renamed: a TITLE on the latest version is
+            // the name now, panels included (Jim). The first line is not
+            // followed again. Compared AFTER dedup — a colliding title is
+            // "Title ·2" already, and rewriting it on every leave would bump
+            // updatedAt for nothing and could beat a peer's real rename.
+            val t = title ?: return
+            val deduped = dedupe(t)
+            if (deduped == current) return
+            rename(deduped)
+            return
+        }
         if (text.isBlank()) {
             Ops.deleteMetricPermanently(store, metric)
             return
         }
         val base = com.eumeter.ui.cabinet.NoteNaming.fromText(latest?.strOrNull("note"), text) ?: return
-        val taken = store.rows(T.METRICS).filter { it.isLive && it.optString("uid") != metricUid }
-            .map { it.optString("name").lowercase() }.toSet()
-        var name = base
-        var n = 2
-        while (name.lowercase() in taken) name = "$base ·${n++}"
-        store.editRow(T.METRICS, metricUid) {
-            put("name", name)
-            val cfg = runCatching { JSONObject(optString("config", "{}")) }.getOrDefault(JSONObject())
-            cfg.remove("untitled")
-            if (cfg.has("displayName")) cfg.put("displayName", name)
-            put("config", cfg.toString())
-        }
+        rename(dedupe(base))
     }
 
     data class FilingLabel(val text: String, val loose: Boolean)
@@ -805,9 +924,13 @@ object CabinetOps {
         // Filing panels for everything housed (§17: any metric type), each
         // surface's first one starting a new row so the doors above keep a
         // band of their own. This only ever ADDS inside a cabinet (§17.3).
+        // A panel taken off on purpose stays off (Prefs.unpanelledUids); a
+        // mark whose metric has a panel again has done its job.
+        val unpanelled = Prefs.unpanelledUids()
+        if (unpanelled.isNotEmpty()) Prefs.clearUnpanelled(unpanelled.filter { surfacesOf.containsKey(it) })
         val startedRow = mutableSetOf<String>()
         store.rows(T.METRICS)
-            .filter { it.isLive && !it.optBoolean("isArchived") }
+            .filter { it.isLive && !it.optBoolean("isArchived") && it.optString("uid") !in unpanelled }
             .sortedBy { it.metricLabel().lowercase() }
             .forEach { m ->
                 val d = drawerUidOf(m) ?: return@forEach

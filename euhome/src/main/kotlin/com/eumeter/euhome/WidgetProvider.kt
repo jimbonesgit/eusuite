@@ -32,6 +32,10 @@ import java.util.concurrent.TimeUnit
  *  - "resize"  (id, width, height px)
  *  - "detach"  (id) — eumeter stopped showing it
  *  - "delete"  (id) — the panel is gone; the binding is released
+ *  - "touch"   (id, action, x, y, downTime, eventTime) — a touch on the
+ *    widget, fed to it here. The embedded surface sits under eumeter's own
+ *    window, so Android hands every touch to eumeter; without this the
+ *    widget never heard one (2026-10-31: "taps don't seem to access them").
  */
 class WidgetProvider : ContentProvider() {
     override fun onCreate(): Boolean = true
@@ -41,6 +45,14 @@ class WidgetProvider : ContentProvider() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return Bundle().apply { putString(KEY_ERROR, "Needs Android 11") }
         val id = extras?.getInt(KEY_ID, 0) ?: 0
         if (id == 0) return null
+        // Touches don't wait for an answer: posted in order, returned at once.
+        if (method == METHOD_TOUCH) {
+            val e = extras!!
+            Handler(Looper.getMainLooper()).post {
+                Hosted.touch(id, e.getInt(KEY_ACTION), e.getFloat(KEY_X), e.getFloat(KEY_Y), e.getLong(KEY_DOWN_TIME), e.getLong(KEY_EVENT_TIME))
+            }
+            return Bundle()
+        }
         // The view work belongs on the main thread; the binder thread waits.
         return onMain {
             when (method) {
@@ -82,6 +94,12 @@ class WidgetProvider : ContentProvider() {
         const val METHOD_RESIZE = "resize"
         const val METHOD_DETACH = "detach"
         const val METHOD_DELETE = "delete"
+        const val METHOD_TOUCH = "touch"
+        const val KEY_ACTION = "action"
+        const val KEY_X = "x"
+        const val KEY_Y = "y"
+        const val KEY_DOWN_TIME = "downTime"
+        const val KEY_EVENT_TIME = "eventTime"
         const val KEY_ID = "id"
         const val KEY_WIDTH = "width"
         const val KEY_HEIGHT = "height"
@@ -128,7 +146,18 @@ internal object Hosted {
         scvh.relayout(w.coerceAtLeast(1), h.coerceAtLeast(1))
         (scvh.view as? android.appwidget.AppWidgetHostView)?.let { v ->
             sizeOptions(v, id, w, h, v.resources.displayMetrics.density)
+            v.requestLayout()
         }
+    }
+
+    /** A touch eumeter saw on the widget, in the widget's own pixels. */
+    fun touch(id: Int, action: Int, x: Float, y: Float, downTime: Long, eventTime: Long) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        val view = shown[id]?.view ?: return
+        val ev = android.view.MotionEvent.obtain(downTime, eventTime, action, x, y, 0)
+        ev.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+        runCatching { view.dispatchTouchEvent(ev) }
+        ev.recycle()
     }
 
     fun detach(id: Int) {
@@ -136,10 +165,22 @@ internal object Hosted {
         shown.remove(id)?.release()
     }
 
-    /** The size the widget lays itself out for, in dp, as a launcher reports it. */
+    /**
+     * The size the widget lays itself out for, in dp, as a launcher reports
+     * it — min/max AND the sizes list, all filled in. An empty options
+     * bundle left providers reading 0×0 for min/max, choosing a layout for
+     * the wrong size, which the host then stretched (2026-10-31: "resizing
+     * them gets hella distorted").
+     */
     private fun sizeOptions(view: android.appwidget.AppWidgetHostView, id: Int, w: Int, h: Int, density: Float) {
-        val wd = (w / density).toInt(); val hd = (h / density).toInt()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) view.updateAppWidgetSize(Bundle(), listOf(SizeF(wd.toFloat(), hd.toFloat())))
-        else @Suppress("DEPRECATION") view.updateAppWidgetSize(null, wd, hd, wd, hd)
+        val wd = (w / density).toInt().coerceAtLeast(1); val hd = (h / density).toInt().coerceAtLeast(1)
+        val opts = Bundle().apply {
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, wd)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, hd)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, wd)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, hd)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) view.updateAppWidgetSize(opts, listOf(SizeF(wd.toFloat(), hd.toFloat())))
+        else @Suppress("DEPRECATION") view.updateAppWidgetSize(opts, wd, hd, wd, hd)
     }
 }

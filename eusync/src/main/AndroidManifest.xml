@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- The whole point of this app existing separately: the network
+         permission lives HERE, never in eumeter itself. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Reading ConnectivityManager: pick a network that actually reaches
+         the internet, and name the real blocker (Data Saver, dead Wi-Fi)
+         instead of surfacing raw "unable to resolve host" errors. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <!-- A sync the user asked for by hand must not die when the screen goes
+         off. Below Android 12 WorkManager implements "expedited" as a short
+         foreground service, so carrying a large record to completion needs
+         these. eusync starts no service of its own — WorkManager owns it,
+         and it lasts only as long as the carry. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- Only so that short-lived "carrying…" line can appear while it runs;
+         eusync never notifies otherwise. Absence just hides the line. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- The seam permission — same definition as eumeter's; signature
+         protection so only same-key apps can speak on the seam. -->
+    <permission
+        android:name="com.eumeter.permission.SYNC_SEAM"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="com.eumeter.permission.SYNC_SEAM" />
+
+    <!-- Android 11+ package visibility: the "Open eumeter" button. -->
+    <queries>
+        <package android:name="com.eumeter.app" />
+    </queries>
+
+    <application
+        android:label="eusync"
+        android:icon="@mipmap/ic_launcher"
+        android:theme="@android:style/Theme.Material.NoActionBar"
+        android:allowBackup="false">
+
+        <!-- WorkManager runs expedited carries inside ITS OWN foreground
+             service; Android 14+ refuses to start it unless the manifest
+             names the type. This override stamps dataSync onto the service
+             WorkManager already declares — release lint fails without it. -->
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
+
+        <receiver
+            android:name=".SyncRequestReceiver"
+            android:exported="true"
+            android:permission="com.eumeter.permission.SYNC_SEAM">
+            <intent-filter>
+                <action android:name="com.eumeter.eusync.action.SYNC_NOW" />
+            </intent-filter>
+        </receiver>
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- eumeter://join#<invite> — what the join page's "Open in
+                 eusync" button sends (an intent:// link Chrome resolves to
+                 this). The invite rides in the fragment. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="eumeter" android:host="join" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

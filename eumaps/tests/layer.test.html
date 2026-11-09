@@ -1,0 +1,34 @@
+<!doctype html><meta charset="utf-8"><title>RUNNING</title><pre id="out"></pre>
+<script type="module">
+import { OverpassClient, tilesForBounds } from '/web/src/overpass.js';
+import { FoodLayer } from '/web/src/foodlayer.js';
+const out = []; let pass = 0, fail = 0;
+const ok = (c, m) => { c ? pass++ : fail++; out.push(`${c ? ' ok ' : 'FAIL'} ${m}`); };
+try {
+  const layer = new FoodLayer({ baseUrl: '/bake/out/food/' });
+  const idx = await layer.load();
+  ok(idx && idx.tiles.length > 100, `index loaded: ${idx?.tiles.length} bundles baked ${idx?.baked}`);
+  const b = { south: 51.33, west: 12.36, north: 51.35, east: 12.39 };
+  const tiles = tilesForBounds(b);
+  ok(tiles.every((t) => layer.covers(t) === 'yes'), `Leipzig tiles covered: ${tiles.map((t) => layer.covers(t)).join(',')}`);
+  ok(layer.covers({ x: 100, y: 100, z: 14 }) === 'no', 'far away tile → no coverage');
+  let mirrorsAsked = 0;
+  const ov = new OverpassClient({ layer, fetchImpl: async () => { mirrorsAsked++; throw new TypeError('no network in test'); } });
+  const partials = [];
+  const res = await ov.loadBounds(b, { onPartial: (p) => partials.push(p) });
+  ok(mirrorsAsked === 0, `Overpass never asked (${mirrorsAsked})`);
+  ok(res.elements.length > 300, `${res.elements.length} places from the layer for central Leipzig`);
+  ok(res.baked === idx.baked, `result carries the bake date ${res.baked}`);
+  const kinds = new Set(res.elements.map((e) => e.tags.amenity || e.tags.shop));
+  ok(kinds.has('convenience') && kinds.has('kiosk'), `Spätis included: ${[...kinds].join(' ')}`);
+  // Second load: from the IndexedDB cache, no bundle fetch.
+  const layer2 = new FoodLayer({ baseUrl: '/bake/out/food/' }); await layer2.load();
+  let bundleFetches = 0; const origBundle = layer2.bundle.bind(layer2); layer2.bundle = (k) => { bundleFetches++; return origBundle(k); };
+  const ov2 = new OverpassClient({ layer: layer2, fetchImpl: async () => { throw new TypeError('no'); } });
+  const res2 = await ov2.loadBounds(b);
+  ok(res2.elements.length === res.elements.length && bundleFetches === 0, `cached: ${res2.elements.length} places, ${bundleFetches} bundle fetches`);
+} catch (e) { fail++; out.push('CRASH ' + (e.stack || e)); }
+out.push(`${pass} passed, ${fail} failed`);
+document.getElementById('out').textContent = out.join('\n');
+document.title = `${fail ? 'FAIL' : 'PASS'} ${pass} passed, ${fail} failed`;
+</script>

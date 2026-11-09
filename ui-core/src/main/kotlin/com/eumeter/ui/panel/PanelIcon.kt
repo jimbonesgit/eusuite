@@ -239,6 +239,7 @@ fun widgetKindIcon(kind: WidgetKind?, on: Boolean = false): ImageVector = when (
     WidgetKind.PROGRAM -> Icons.Outlined.Computer
     // A CLOUD, not a sun (Jim, 2026-10-28: "I literally said weather as cloud").
     WidgetKind.WEATHER -> Icons.Outlined.Cloud
+    WidgetKind.QR_SCANNER -> Icons.Outlined.QrCodeScanner
     WidgetKind.SCREEN_OFF -> Icons.Outlined.ScreenLockPortrait
     WidgetKind.POWER -> Icons.Outlined.PowerSettingsNew
     WidgetKind.SLEEP -> Icons.Outlined.Bedtime
@@ -246,6 +247,17 @@ fun widgetKindIcon(kind: WidgetKind?, on: Boolean = false): ImageVector = when (
     WidgetKind.SHUTDOWN -> Icons.Outlined.PowerOff
     WidgetKind.NOTIFICATIONS -> Icons.Outlined.Notifications
     WidgetKind.HOSTED -> Icons.Outlined.Widgets
+    WidgetKind.WIFI -> Icons.Outlined.Wifi
+    WidgetKind.BLUETOOTH -> Icons.Outlined.Bluetooth
+    WidgetKind.MOBILE_DATA -> Icons.Outlined.SignalCellularAlt
+    WidgetKind.AIRPLANE -> Icons.Outlined.AirplanemodeActive
+    WidgetKind.LOCATION -> Icons.Outlined.LocationOn
+    WidgetKind.HOTSPOT -> Icons.Outlined.WifiTethering
+    WidgetKind.DND -> Icons.Outlined.DoNotDisturbOn
+    WidgetKind.SOUND -> Icons.Outlined.VolumeUp
+    WidgetKind.DISPLAY -> Icons.Outlined.BrightnessMedium
+    WidgetKind.BATTERY -> Icons.Outlined.BatterySaver
+    WidgetKind.NFC -> Icons.Outlined.Nfc
     WidgetKind.APP, null -> Icons.Outlined.OpenInNew
 }
 

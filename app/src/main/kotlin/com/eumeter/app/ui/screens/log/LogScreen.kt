@@ -67,9 +67,7 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -80,7 +78,6 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -128,6 +125,10 @@ import com.eumeter.app.ui.incompleteColor
 import com.eumeter.app.ui.label
 import com.eumeter.ui.util.completeColor
 import com.eumeter.ui.util.label
+import com.eumeter.ui.cabinet.FoldGroup
+import com.eumeter.ui.cabinet.FoldRow
+import com.eumeter.ui.cabinet.FoldedGroups
+import com.eumeter.ui.cabinet.foldMatches
 import com.eumeter.ui.model.PanelEntry
 import com.eumeter.ui.model.PanelInputType
 import com.eumeter.ui.model.PanelMetric
@@ -544,6 +545,7 @@ private fun AnnotationDialog(
                     availableTags = availableTags,
                     onTagsChanged = { tags = it },
                     onCreateTag   = onCreateTag,
+                    startFolded   = true,
                 )
             }
         },
@@ -1189,6 +1191,7 @@ private fun NoteRow(
                     availableTags = availableTags,
                     onTagsChanged = { viewModel.saveNoteTags(note.id, it) },
                     onCreateTag   = { viewModel.addTag(it) },
+                    startFolded   = true,
                     modifier      = Modifier.padding(start = 44.dp, end = 8.dp, bottom = 4.dp),
                 )
             }
@@ -1264,6 +1267,7 @@ private fun AudioRow(
                 availableTags = availableTags,
                 onTagsChanged = { viewModel.saveAudioTags(audio.id, it) },
                 onCreateTag   = { viewModel.addTag(it) },
+                startFolded   = true,
                 modifier      = Modifier.padding(start = 44.dp, end = 8.dp, bottom = 4.dp),
             )
         }
@@ -2599,33 +2603,38 @@ private fun BackfillEntrySheet(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
-            // ── Metric — type to search, no scrolling through a long list ──
-            var metricMenu  by remember { mutableStateOf(false) }
+            // ── Metric — the field searches; below it the metrics sit in
+            // their kinds, every kind folded until tapped (a big library is
+            // never one endless run). Typing opens whatever matches.
+            var picking     by remember { mutableStateOf(true) }
             var metricQuery by remember { mutableStateOf("") }
-            ExposedDropdownMenuBox(expanded = metricMenu, onExpandedChange = { metricMenu = it }) {
-                OutlinedTextField(
-                    value         = if (metricMenu) metricQuery else (m?.label() ?: ""),
-                    onValueChange = { metricQuery = it; metricMenu = true },
-                    label         = { Text("Metric") },
-                    placeholder   = { Text("Type to search…") },
-                    singleLine    = true,
-                    trailingIcon  = { ExposedDropdownMenuDefaults.TrailingIcon(metricMenu) },
-                    modifier      = Modifier.menuAnchor(MenuAnchorType.PrimaryEditable).fillMaxWidth(),
-                )
-                ExposedDropdownMenu(expanded = metricMenu, onDismissRequest = { metricMenu = false }) {
+            OutlinedTextField(
+                value         = if (picking) metricQuery else (m?.label() ?: ""),
+                onValueChange = { metricQuery = it; picking = true },
+                label         = { Text("Metric") },
+                placeholder   = { Text("Type to search…") },
+                singleLine    = true,
+                trailingIcon  = {
+                    IconButton(onClick = { picking = !picking }) { ExposedDropdownMenuDefaults.TrailingIcon(picking) }
+                },
+                modifier      = Modifier.fillMaxWidth(),
+            )
+            if (picking) {
+                val groups = remember(metrics, metricQuery) {
                     metrics
-                        .filter { metricQuery.isBlank() || it.label().contains(metricQuery, ignoreCase = true) }
-                        .forEach { candidate ->
-                            DropdownMenuItem(
-                                text    = { Text(candidate.label()) },
-                                onClick = {
-                                    metric = candidate
-                                    metricQuery = ""
-                                    numberText = ""; textValue = ""; boolValue = null; choice = null
-                                    metricMenu = false
-                                },
-                            )
-                        }
+                        .filter { foldMatches(metricQuery, it.label()) }
+                        .groupBy { it.inputType.displayName }
+                        .entries
+                        .sortedBy { (_, rows) -> rows.minOf { it.inputType.ordinal } }
+                        .map { (kind, rows) -> FoldGroup(kind, kind, rows.sortedBy { it.label().lowercase() }) }
+                }
+                FoldedGroups(groups, metricQuery, itemKey = { it.id.toString() }, maxHeight = 320.dp) { candidate ->
+                    FoldRow(candidate.label(), onClick = {
+                        metric = candidate
+                        metricQuery = ""
+                        numberText = ""; textValue = ""; boolValue = null; choice = null
+                        picking = false
+                    })
                 }
             }
 

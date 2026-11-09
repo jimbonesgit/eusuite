@@ -144,7 +144,7 @@ class QuickNotesViewModel @Inject constructor(
     val state: StateFlow<State> = combine(sourceNotes, _filters) { notes, f ->
         fun tagsOf(n: NoteEntity): List<String> =
             n.tags.orEmpty().split(',', ' ').map { it.trim() }.filter { it.isNotBlank() }
-        val allTags = notes.flatMap { tagsOf(it) }.distinct().sorted()
+        val allTags = notes.flatMap { tagsOf(it) }.distinct().sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it })
         val cutoff  = f.window.ms?.let { System.currentTimeMillis() - it }
         val q       = f.query.trim()
         val filtered = notes
@@ -274,15 +274,35 @@ fun QuickNotesScreen(
             }
         }
         if (state.allTags.isNotEmpty()) {
+            // The first few plus "+ n more" (TagPickerSection's shape); a
+            // chosen tag is never among the hidden ones.
+            var tagsExpanded by remember { mutableStateOf(false) }
+            val head = state.allTags.take(TAGS_COLLAPSE_AT)
+            val shownTags = if (tagsExpanded) state.allTags else state.allTags.filter { it in head || it in filters.tags }
+            val overflow = state.allTags.size - shownTags.size
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
             ) {
-                state.allTags.forEach { tag ->
+                shownTags.forEach { tag ->
                     FilterChip(
                         selected = tag in filters.tags,
                         onClick  = { viewModel.toggleTag(tag) },
                         label    = { Text("#$tag") },
+                    )
+                }
+                if (!tagsExpanded && overflow > 0) {
+                    FilterChip(
+                        selected = false,
+                        onClick  = { tagsExpanded = true },
+                        label    = { Text("+ $overflow more", style = MaterialTheme.typography.labelMedium) },
+                    )
+                }
+                if (tagsExpanded) {
+                    FilterChip(
+                        selected = false,
+                        onClick  = { tagsExpanded = false },
+                        label    = { Text("less", style = MaterialTheme.typography.labelMedium) },
                     )
                 }
             }
@@ -424,6 +444,7 @@ private fun QuickNoteDialog(
                         availableTags = availableTags,
                         onTagsChanged = { tags = it },
                         onCreateTag   = onCreateTag,
+                        startFolded   = true,
                     )
                 } else {
                     Text(
@@ -471,3 +492,6 @@ private fun QuickNoteDialog(
         },
     )
 }
+
+/** Tag chips beyond this collapse behind "+ n more". */
+private const val TAGS_COLLAPSE_AT = 12

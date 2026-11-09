@@ -53,7 +53,29 @@ const KIND_ALIASES = {
   bakery: ['bakery', 'bakeries', 'bäckerei', 'boulangerie', 'panadería', 'panificio', 'padaria', 'piekarnia'],
   pastry: ['pastry', 'patisserie', 'pâtisserie', 'konditorei', 'pastelería', 'pasticceria'],
   deli: ['deli', 'delicatessen', 'feinkost'],
-  confectionery: ['confectionery', 'sweets', 'candy', 'chocolate', 'chocolatier', 'süßwaren'],
+  confectionery: ['confectionery', 'sweets', 'candy', 'süßwaren'],
+  chocolate: ['chocolate', 'chocolatier', 'schokolade'],
+  nightclub: ['club', 'nightclub', 'night club', 'disco', 'discoteca'],
+  marketplace: ['market', 'markt', 'marché', 'mercado', 'wochenmarkt', 'street market'],
+  convenience: ['späti', 'spaeti', 'spätkauf', 'convenience', 'convenience store', 'corner shop', 'konbini', 'コンビニ', '便利店', '편의점', 'minimarket', 'mini market', 'sari-sari', 'dépanneur', 'bodega'],
+  kiosk: ['kiosk', 'kiosko', 'büdchen', 'trinkhalle', 'tabac'],
+  supermarket: ['supermarket', 'supermarkt', 'supermercado', 'supermarché', 'grocery', 'grocery store', 'lebensmittel'],
+  greengrocer: ['greengrocer', 'gemüseladen', 'obst und gemüse', 'frutería', 'verdulería', 'fruit shop'],
+  butcher: ['butcher', 'metzger', 'metzgerei', 'fleischerei', 'boucherie', 'carnicería', 'macelleria'],
+  cheese: ['cheese shop', 'käserei', 'fromagerie', 'quesería'],
+  seafood: ['fishmonger', 'fish shop', 'fischhändler', 'poissonnerie', 'pescadería', 'seafood shop'],
+  wine: ['wine shop', 'weinhandlung', 'vinothek', 'enoteca', 'bodega de vinos', 'cave à vin'],
+  alcohol: ['liquor store', 'off licence', 'off-licence', 'bottle shop', 'spirituosen', 'drinks shop'],
+  beverages: ['getränkemarkt', 'getränke', 'beverage store', 'drinks market'],
+  coffee: ['coffee roaster', 'rösterei', 'kaffeerösterei', 'torrefazione', 'coffee beans'],
+  tea: ['tea shop', 'teeladen', 'tea house', 'teehaus', 'salon de thé'],
+  health_food: ['health food', 'bioladen', 'reformhaus', 'organic shop', 'naturkost'],
+  frozen_food: ['frozen food', 'tiefkühl'],
+  food: ['food shop', 'food store', 'épicerie', 'alimentari', 'tienda de alimentación'],
+  farm: ['farm shop', 'hofladen', 'ferme'],
+  spices: ['spice shop', 'gewürze', 'épices', 'spices'],
+  dairy: ['dairy', 'milchladen', 'latteria'],
+  nuts: ['nuts', 'dried fruit', 'nüsse', 'trockenfrüchte'],
 };
 
 const DESCRIPTIVE_ATTRS = new Set(['noodle', 'soup', 'dumpling', 'grilled', 'spicy', 'seafood', 'sweet', 'dessert', 'breakfast', 'street', 'rice', 'bread', 'pancake', 'sandwich', 'fried', 'raw', 'vegetarian_friendly', 'cold', 'drink', 'coffee', 'tea', 'curry', 'stew', 'pastry', 'cheap', 'late', 'skewer', 'sharing', 'roast', 'pie']);
@@ -431,7 +453,7 @@ function chipEvidence(chip, place, a, knowledge, ctx) {
   return out;
 }
 
-export const DEFAULT_FILTERS = { openNow: false, diets: [], independent: false, outdoor: false, takeaway: false, localFood: false, kinds: [] };
+export const DEFAULT_FILTERS = { openNow: false, diets: [], independent: false, outdoor: false, takeaway: false, delivery: false, localFood: false, kinds: [] };
 
 function passesFilters(place, a, f, ctx) {
   if (place.google?.businessStatus === 'CLOSED_PERMANENTLY') return false;
@@ -445,6 +467,8 @@ function passesFilters(place, a, f, ctx) {
   if (f.independent && (place.brand || place.brandWikidata)) return false;
   if (f.outdoor && !(place.tags?.outdoor_seating && place.tags.outdoor_seating !== 'no') && place.kind !== 'biergarten') return false;
   if (f.takeaway && !(place.tags?.takeaway === 'yes' || place.tags?.takeaway === 'only')) return false;
+  // OSM's delivery tag (free). Google's delivery flag sits in its paid tier and is not read.
+  if (f.delivery && !(place.tags?.delivery === 'yes' || place.tags?.delivery === 'only')) return false;
   if (f.localFood) {
     const local = [...a.cuisineIds].some((id) => ctx.localCuisines.has(id)) || place.cuisines.includes('regional');
     if (!local) return false;

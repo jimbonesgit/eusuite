@@ -28,9 +28,9 @@ google-services.json
 *.class
 *.kotlin_module
 
-# Test results
+# Test results (test-results/ covers the JUnit xml; a bare *.xml also swallowed every
+# AndroidManifest.xml and res/ file in the repo, so no app's manifest was ever committed)
 test-results/
-*.xml
 
 # IDE
 .idea/

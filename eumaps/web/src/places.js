@@ -3,12 +3,9 @@
 
 import { elementPoint } from './overpass.js';
 import { parseOpeningHours } from './hours.js';
+import { KINDS, SHOP_KINDS } from './kinds.js';
 
-export const KINDS = {
-  restaurant: 'Restaurant', cafe: 'Café', fast_food: 'Fast food', bar: 'Bar', pub: 'Pub',
-  biergarten: 'Beer garden', food_court: 'Food court', ice_cream: 'Ice cream',
-  bakery: 'Bakery', pastry: 'Pastry shop', deli: 'Deli', confectionery: 'Confectionery',
-};
+export { KINDS, KIND_GROUPS } from './kinds.js';
 
 /** Diet tags we read: key → label. */
 export const DIETS = {
@@ -56,12 +53,8 @@ export function placeFromOsm(e) {
 // They arrive with the map itself, so the list never waits on Overpass; when Overpass
 // answers, the full OSM place replaces the thin one under the same key (the tile id is
 // the OSM id × 10 + 1 node / 2 way / 3 relation).
-const TILE_KINDS = {
-  restaurant: 'restaurant', cafe: 'cafe', fast_food: 'fast_food', bar: 'bar', pub: 'pub', biergarten: 'biergarten',
-  food_court: 'food_court', ice_cream: 'ice_cream', bakery: 'bakery', pastry: 'pastry', deli: 'deli',
-  confectionery: 'confectionery', chocolate: 'confectionery',
-};
-const TILE_SHOPS = new Set(['bakery', 'pastry', 'deli', 'confectionery']);
+// The tile's subclass is the raw amenity= / shop= value; every kind we know is one.
+const TILE_KINDS = Object.fromEntries(Object.keys(KINDS).map((k) => [k, k]));
 const TILE_TYPES = { 1: 'node', 2: 'way', 3: 'relation' };
 
 /** Build a thin Place from a map-tile POI feature, or null when it is not a named food place. */
@@ -72,7 +65,7 @@ export function placeFromTile(f) {
   const type = TILE_TYPES[id % 10];
   if (!kind || !p.name || !Number.isFinite(id) || !type || f.geometry?.type !== 'Point') return null;
   const [lon, lat] = f.geometry.coordinates;
-  const tags = { name: p.name, [TILE_SHOPS.has(kind) ? 'shop' : 'amenity']: kind };
+  const tags = { name: p.name, [SHOP_KINDS.has(kind) ? 'shop' : 'amenity']: kind };
   for (const [k, v] of Object.entries(p)) if (k.startsWith('name:') && v && v !== p.name) tags[k] = v;
   const place = placeFromOsm({ type, id: Math.floor(id / 10), lat, lon, tags });
   if (place) place.thin = true;
@@ -191,11 +184,19 @@ export function fmtDistance(m, units = 'metric') {
   return m < 10000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m / 1000)} km`;
 }
 
-/** Google Maps hand-off link (free, no key). */
+/**
+ * Google Maps hand-off link (free, no key). With a Google id the place itself opens. Without
+ * one it is Google's own "search here" link: the name (and street, when OSM has it) looked
+ * for around this spot — not a bare pin with nothing to tap, and not a name plus coordinates
+ * in one query, which Google read as a text search and sent to a namesake elsewhere.
+ */
 export function googleMapsUrl(place) {
-  const q = encodeURIComponent(place.name || `${place.lat},${place.lon}`);
-  if (place.google?.id) return `https://www.google.com/maps/search/?api=1&query=${q}&query_place_id=${encodeURIComponent(place.google.id)}`;
-  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${place.name || ''} ${place.lat},${place.lon}`.trim())}`;
+  if (place.google?.id) return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place.name || `${place.lat},${place.lon}`)}&query_place_id=${encodeURIComponent(place.google.id)}`;
+  const t = place.tags || {};
+  const street = [t['addr:street'], t['addr:housenumber']].filter(Boolean).join(' ');
+  const label = [place.name, street, t['addr:city'] || t['addr:suburb']].filter(Boolean).join(', ');
+  if (!label) return `https://www.google.com/maps/search/?api=1&query=${place.lat.toFixed(6)},${place.lon.toFixed(6)}`;
+  return `https://www.google.com/maps/search/${encodeURIComponent(label).replace(/%20/g, '+')}/@${place.lat.toFixed(6)},${place.lon.toFixed(6)},18z`;
 }
 
 export function osmUrl(place) {

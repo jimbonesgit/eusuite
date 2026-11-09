@@ -491,6 +491,28 @@ fun SettingsScreen(store: DesktopStore, onRelink: () -> Unit) {
             selectedHex = ThemeAccent.hex,
             onSelectHex = { hex -> Prefs.setThemeColorHex(hex) },
         )
+        // ── Home background image (Jim, 2026-11-06): the phone's row. A
+        // picture of your own behind the home grid and its cabinets, a file
+        // of the record, carried to every device. Rooms have their own.
+        Spacer(Modifier.height(8.dp))
+        val backgroundFile by store.backgroundFile.collectAsState()
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.weight(1f)) {
+                Text("Home background image", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    if (backgroundFile == null) "None — the theme's plain background."
+                    else "A picture of yours, behind home and its cabinets, on every device.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (backgroundFile != null) {
+                TextButton(onClick = { com.eumeter.desktop.store.BackgroundFiles.set(store, null) }) { Text("Remove") }
+            }
+            TextButton(onClick = {
+                pickPictureFile()?.let { com.eumeter.desktop.store.BackgroundFiles.set(store, it) }
+            }) { Text(if (backgroundFile == null) "Choose\u2026" else "Change\u2026") }
+        }
         Spacer(Modifier.height(12.dp))
         var followLayouts by remember { mutableStateOf(Prefs.followLayouts()) }
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {

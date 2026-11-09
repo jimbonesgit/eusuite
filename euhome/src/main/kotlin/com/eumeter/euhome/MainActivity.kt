@@ -31,6 +31,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import android.app.NotificationManager
+import android.content.Context
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
 
 /** One screen: is the switch on, and the way to Android's switch. */
 class MainActivity : ComponentActivity() {
@@ -39,6 +44,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        askFrom(intent)
         setContent {
             MaterialTheme(
                 colorScheme = darkColorScheme(
@@ -58,6 +64,41 @@ class MainActivity : ComponentActivity() {
         notifCount = NotifService.packages(this).size
         notifBound = NotifService.connected
         usageOn = UsageProvider.hasAccess(this)
+        bluetoothOn = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+        dndOn = (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).isNotificationPolicyAccessGranted
+        settingsOn = Settings.System.canWrite(this)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        askFrom(intent)
+    }
+
+    /** eumeter sent the person here for ONE grant (a quick-settings tile
+     *  that needs it): go straight to that switch. */
+    private fun askFrom(intent: Intent?) {
+        when (intent?.getStringExtra(EXTRA_ASK)) {
+            "bluetooth" -> askBluetooth()
+            "dnd" -> runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
+            "settings" -> askWriteSettings()
+            "service" -> runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+        }
+    }
+    private fun askBluetooth() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) requestPermissions(arrayOf(android.Manifest.permission.BLUETOOTH_CONNECT), 7)
+    }
+    private fun askWriteSettings() {
+        runCatching { startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName"))) }
+            .onFailure { runCatching { startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS)) } }
+    }
+    private var bluetoothOn by mutableStateOf(false)
+    private var dndOn by mutableStateOf(false)
+    private var settingsOn by mutableStateOf(false)
+
+    companion object {
+        /** Extra naming the one grant to go to: "bluetooth" | "dnd" | "settings" | "service". */
+        const val EXTRA_ASK = "com.eumeter.euhome.ASK"
     }
     private var notifCount by mutableStateOf(0)
     private var notifBound by mutableStateOf(false)
@@ -148,6 +189,41 @@ class MainActivity : ComponentActivity() {
             OutlinedButton(onClick = {
                 runCatching { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
             }) { Text(if (usageOn) "Usage access settings" else "Allow…") }
+            // QUICK-SETTINGS SWITCHES (Jim, 2026-11-07): the few Android
+            // lets any app flip, each behind its own grant.
+            Spacer(Modifier.height(32.dp))
+            Text("Quick-settings switches", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Lets a tap on eumeter's quick-settings panels switch the few things Android lets an app switch. " +
+                    "Wi-Fi, mobile data, airplane mode, location, hotspot, battery saver and NFC have no such switch for any app; " +
+                    "eumeter opens the phone's own sheet for those.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Spacer(Modifier.height(16.dp))
+            Grant("Brightness slider", "Modify system settings", settingsOn) { askWriteSettings() }
+            Spacer(Modifier.height(12.dp))
+            Grant("Do not disturb", "Do not disturb access", dndOn) {
+                runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                Spacer(Modifier.height(12.dp))
+                Grant(
+                    "Bluetooth", "Nearby devices",
+                    bluetoothOn,
+                ) { askBluetooth() }
+            }
         }
+    }
+
+    @Composable
+    private fun Grant(title: String, grant: String, granted: Boolean, ask: () -> Unit) {
+        Text(
+            if (granted) "$title — allowed." else "$title — allow “euhome” under $grant.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (granted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(Modifier.height(6.dp))
+        OutlinedButton(onClick = ask) { Text(if (granted) "Settings" else "Allow…") }
     }
 }

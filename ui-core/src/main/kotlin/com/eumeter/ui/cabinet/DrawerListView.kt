@@ -80,8 +80,22 @@ enum class DrawerSort(val label: String) {
  * whole point (cabinet, drawer, note, panel, file), so the folders-first
  * pin steps aside and flipping the direction really does put notes above
  * drawers — pinned, the arrow changed nothing anyone could see.
+ *
+ * [keepOrder]: the host's order IS the name order. A host that hands over a
+ * flattened tree (the Cabinets screen: parents before children, each level
+ * A–Z, depth in the indent) has already sorted by name in the only sense
+ * that keeps the tree readable — re-sorting those names flat floated deep
+ * drawers up between cabinets. With it set, the Name column leaves the
+ * given order alone (reversed when descending); every other column sorts
+ * as usual.
  */
-fun sortDrawerItems(items: List<DrawerListItem>, sort: DrawerSort, ascending: Boolean): List<DrawerListItem> {
+fun sortDrawerItems(
+    items: List<DrawerListItem>,
+    sort: DrawerSort,
+    ascending: Boolean,
+    keepOrder: Boolean = false,
+): List<DrawerListItem> {
+    if (keepOrder && sort == DrawerSort.NAME) return if (ascending) items else items.reversed()
     val kindOrder = listOf(
         DrawerListItem.Kind.CABINET, DrawerListItem.Kind.DRAWER, DrawerListItem.Kind.NOTE,
         DrawerListItem.Kind.PANEL, DrawerListItem.Kind.FILE,
@@ -134,8 +148,10 @@ fun DrawerListView(
     actionsFor: ((DrawerListItem) -> List<RowAction>)? = null,
     /** Middle-click: open aside (a new tab on the desktop). Null = nothing. */
     onAltOpen: ((DrawerListItem) -> Unit)? = null,
+    /** The given order stands for the Name column (see [sortDrawerItems]). */
+    keepOrder: Boolean = false,
 ) {
-    val sorted = remember(items, sort, ascending) { sortDrawerItems(items, sort, ascending) }
+    val sorted = remember(items, sort, ascending, keepOrder) { sortDrawerItems(items, sort, ascending, keepOrder) }
     var menuFor by remember { mutableStateOf<String?>(null) }
     fun pick(column: DrawerSort) {
         // Clicking the active column flips its direction; a new column

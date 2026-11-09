@@ -1,6 +1,6 @@
 // Service worker: the app shell and knowledge files work offline; map tiles,
 // Overpass and the proxy always go to the network. Bump VERSION when files change.
-const VERSION = 'eumaps-v4';
+const VERSION = 'eumaps-v6';
 const SHELL = [
   './', './index.html', './styles.css', './manifest.webmanifest',
   './src/main.js', './src/knowledge.js', './src/hours.js', './src/overpass.js', './src/places.js',

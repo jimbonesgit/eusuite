@@ -34,6 +34,18 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.clip
 
 /**
  * Choosing another app's widget for eumeter (Jim, 2026-10-30). eumeter
@@ -56,32 +68,142 @@ class WidgetPickActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         savedInstanceState?.let { pendingId = it.getInt("id") }
         val mgr = AppWidgetManager.getInstance(this)
-        val providers = mgr.installedProviders
+        // BY APP, each app's widgets side by side (Jim, 2026-10-31: "just a
+        // big thick list and not clear what it would look like"). Apps in the
+        // phone's own A–Z, as any app list.
+        val byApp = mgr.installedProviders
             .filter { it.provider.packageName != packageName }
-            .sortedWith(compareBy({ appLabel(it).lowercase() }, { it.loadLabel(packageManager).lowercase() }))
+            .groupBy { it.provider.packageName }
+            .entries.sortedBy { appLabel(it.value.first()).lowercase() }
+            .map { it.value.first() to it.value }
         setContent {
             MaterialTheme(
                 colorScheme = darkColorScheme(
-                    primary = Color(0xFFF6B73C), background = Color(0xFF0D0A08), surface = Color(0xFF0D0A08),
+                    primary = Color(0xFFF6B73C), background = Color(0xFF0D0A08), surface = Color(0xFF17120E),
                 ),
             ) {
-                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 20.dp, vertical = 24.dp)) {
-                        Text("Add a widget", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
-                        Text(
-                            "It shows live on your eumeter home. Android asks once to let euhome host widgets.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFFB8AC9C),
-                            modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
-                        )
-                        if (providers.isEmpty()) Text("No widgets on this phone.", color = Color(0xFFE4DACD))
-                        LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            items(providers, key = { it.provider.flattenToString() }) { info -> ProviderRow(info) { pick(info) } }
+                // A SHEET OVER YOUR EUMETER HOME (the window is see-through):
+                // the home stays in view behind it, dimmed; a tap above closes.
+                var query by remember { mutableStateOf("") }
+                Box(
+                    Modifier.fillMaxSize().clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null,
+                    ) { cancel() },
+                ) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+                        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.86f)
+                            .clickable(
+                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                indication = null,
+                            ) {},
+                    ) {
+                        Column(Modifier.fillMaxSize().navigationBarsPadding().padding(top = 18.dp)) {
+                            Text(
+                                "Add a widget", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(horizontal = 20.dp),
+                            )
+                            Text(
+                                "It shows live on your eumeter home. Android asks once to let euhome host widgets.",
+                                style = MaterialTheme.typography.bodySmall, color = Color(0xFFB8AC9C),
+                                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 10.dp),
+                            )
+                            OutlinedTextField(
+                                value = query, onValueChange = { query = it }, singleLine = true,
+                                placeholder = { Text("Search") },
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                            )
+                            val q = query.trim()
+                            val shown = if (q.isEmpty()) byApp else byApp.mapNotNull { (first, list) ->
+                                if (appLabel(first).contains(q, true)) first to list
+                                else list.filter { it.loadLabel(packageManager).contains(q, true) }.takeIf { it.isNotEmpty() }?.let { first to it }
+                            }
+                            if (shown.isEmpty()) Text(
+                                if (byApp.isEmpty()) "No widgets on this phone." else "Nothing matches.",
+                                color = Color(0xFFE4DACD), modifier = Modifier.padding(20.dp),
+                            )
+                            LazyColumn(Modifier.fillMaxSize().padding(top = 8.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+                                items(shown, key = { it.first.provider.packageName }) { (first, list) ->
+                                    AppGroup(first, list)
+                                }
+                            }
                         }
                     }
                 }
             }
         }
+    }
+
+    /** One app: its name, then its widgets as preview cards in a row. */
+    @Composable
+    private fun AppGroup(first: AppWidgetProviderInfo, list: List<AppWidgetProviderInfo>) {
+        val icon = remember(first) { runCatching { first.loadIcon(this, resources.displayMetrics.densityDpi) }.getOrNull()?.toBitmapOrNull(64) }
+        Column(Modifier.fillMaxWidth().padding(top = 14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 20.dp)) {
+                if (icon != null) Image(icon.asImageBitmap(), contentDescription = null, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(appLabel(first), style = MaterialTheme.typography.titleSmall, color = Color(0xFFE4DACD))
+            }
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(horizontal = 20.dp),
+                modifier = Modifier.padding(top = 8.dp),
+            ) {
+                items(list, key = { it.provider.flattenToString() }) { info -> PreviewCard(info) { pick(info) } }
+            }
+        }
+    }
+
+    /**
+     * What the widget will look like: the app's own preview picture, framed
+     * at the widget's shape, with its name and its size in home cells.
+     */
+    @Composable
+    private fun PreviewCard(info: AppWidgetProviderInfo, onClick: () -> Unit) {
+        val preview = remember(info) {
+            runCatching { info.loadPreviewImage(this, resources.displayMetrics.densityDpi) }.getOrNull()?.toBitmapOrNull(720)
+        }
+        val fallback = remember(info) { runCatching { info.loadIcon(this, resources.displayMetrics.densityDpi) }.getOrNull()?.toBitmapOrNull(96) }
+        val (cw, ch) = cellsOf(info)
+        // Framed in the widget's own proportions, at most 220×150.
+        val ratio = cw.toFloat() / ch
+        val boxW = if (ratio >= 1.47f) 220.dp else (150 * ratio).dp
+        val boxH = if (ratio >= 1.47f) (220 / ratio).dp else 150.dp
+        Column(
+            Modifier.width(maxOf(boxW, 96.dp)).clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(4.dp),
+        ) {
+            Box(
+                Modifier.size(boxW, boxH).clip(RoundedCornerShape(12.dp)).background(Color(0xFF2A221C)),
+                contentAlignment = Alignment.Center,
+            ) {
+                when {
+                    preview != null -> Image(
+                        preview.asImageBitmap(), contentDescription = null,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize().padding(6.dp),
+                    )
+                    fallback != null -> Image(fallback.asImageBitmap(), contentDescription = null, modifier = Modifier.size(44.dp))
+                }
+            }
+            Text(
+                info.loadLabel(packageManager), style = MaterialTheme.typography.labelLarge, color = Color(0xFFE4DACD),
+                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+            Text("$cw × $ch", style = MaterialTheme.typography.labelSmall, color = Color(0xFFB8AC9C))
+        }
+    }
+
+    /** The widget's size in home cells: its own target where it states one,
+     *  else worked out from its minimum size the way launchers do. */
+    private fun cellsOf(info: AppWidgetProviderInfo): Pair<Int, Int> {
+        if (android.os.Build.VERSION.SDK_INT >= 31 && info.targetCellWidth > 0 && info.targetCellHeight > 0)
+            return info.targetCellWidth to info.targetCellHeight
+        val d = resources.displayMetrics.density
+        fun cells(px: Int) = (((px / d) + 30f) / 70f).toInt().coerceIn(1, 4)
+        return cells(info.minWidth) to cells(info.minHeight)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -92,27 +214,6 @@ class WidgetPickActivity : ComponentActivity() {
     private fun appLabel(info: AppWidgetProviderInfo): String = runCatching {
         packageManager.getApplicationLabel(packageManager.getApplicationInfo(info.provider.packageName, 0)).toString()
     }.getOrDefault(info.provider.packageName)
-
-    @Composable
-    private fun ProviderRow(info: AppWidgetProviderInfo, onClick: () -> Unit) {
-        val icon = remember(info) { runCatching { info.loadIcon(this, resources.displayMetrics.densityDpi) }.getOrNull()?.toBitmapOrNull() }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 10.dp),
-        ) {
-            if (icon != null) Image(icon.asImageBitmap(), contentDescription = null, modifier = Modifier.size(36.dp))
-            else Spacer(Modifier.size(36.dp))
-            Spacer(Modifier.width(14.dp))
-            Column {
-                Text(info.loadLabel(packageManager), style = MaterialTheme.typography.bodyLarge, color = Color(0xFFE4DACD))
-                Text(
-                    appLabel(info),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFFB8AC9C),
-                )
-            }
-        }
-    }
 
     private fun pick(info: AppWidgetProviderInfo) {
         val host = Hosted.host(this)
@@ -171,8 +272,11 @@ class WidgetPickActivity : ComponentActivity() {
     }
 }
 
-private fun Drawable.toBitmapOrNull(): android.graphics.Bitmap? = runCatching {
-    val w = intrinsicWidth.coerceIn(1, 256); val h = intrinsicHeight.coerceIn(1, 256)
+private fun Drawable.toBitmapOrNull(max: Int = 256): android.graphics.Bitmap? = runCatching {
+    // Scaled to fit [max] on its long side, never stretched.
+    val iw = intrinsicWidth.coerceAtLeast(1); val ih = intrinsicHeight.coerceAtLeast(1)
+    val k = minOf(1f, max.toFloat() / maxOf(iw, ih))
+    val w = (iw * k).toInt().coerceAtLeast(1); val h = (ih * k).toInt().coerceAtLeast(1)
     val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
     val c = android.graphics.Canvas(bmp)
     setBounds(0, 0, w, h); draw(c); bmp

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The eumaps mark, in the family's parts: a pin in the brand gradient
+     (LogoOrange → LogoAmber) with a trail of the dial's dots leading into its
+     tip, eusync's trail grammar. Built by
+     eumaps/art/build_icon.py — also the launcher mark of eumaps for Android. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:fillColor="#FD5F3A"
+        android:pathData="M34.11,76.07 a2.40,2.40 0 1,0 4.80,0 a2.40,2.40 0 1,0 -4.80,0 Z" />
+    <path android:fillColor="#FC7D36"
+        android:pathData="M40.99,74.22 a2.40,2.40 0 1,0 4.80,0 a2.40,2.40 0 1,0 -4.80,0 Z" />
+    <path android:fillColor="#FC9A32"
+        android:pathData="M47.31,70.77 a2.40,2.40 0 1,0 4.80,0 a2.40,2.40 0 1,0 -4.80,0 Z" />
+    <path android:fillColor="#FBB82E"
+        android:pathData="M53.67,67.41 a2.40,2.40 0 1,0 4.80,0 a2.40,2.40 0 1,0 -4.80,0 Z" />
+    <path android:pathData="M51.66,47.79 L51.15,46.87 L50.72,45.90 L50.38,44.89 L50.12,43.86 L49.97,42.82 L49.90,41.76 L49.92,40.70 L50.04,39.65 L50.26,38.61 L50.56,37.59 L50.95,36.61 L51.43,35.66 L51.99,34.76 L52.62,33.92 L53.33,33.13 L54.11,32.40 L54.94,31.75 L55.83,31.18 L56.77,30.68 L57.74,30.27 L58.75,29.95 L59.79,29.72 L60.84,29.58 L61.90,29.53 L62.95,29.58 L64.00,29.72 L65.04,29.95 L66.05,30.27 L67.02,30.68 L67.96,31.18 L68.85,31.75 L69.69,32.40 L70.46,33.13 L71.17,33.92 L71.81,34.76 L72.36,35.66 L72.84,36.61 L73.23,37.59 L73.53,38.61 L73.75,39.65 L73.87,40.70 L73.89,41.76 L73.83,42.82 L73.67,43.86 L73.42,44.89 L73.07,45.90 L72.65,46.87 L72.13,47.79 L61.90,64.53 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear"
+                android:startX="34.11" android:startY="54" android:endX="73.89" android:endY="54"
+                android:startColor="#FD5F3A" android:endColor="#FBB82E" />
+        </aapt:attr>
+    </path>
+    <path android:fillColor="#0D0A08"
+        android:pathData="M56.86,41.53 a5.04,5.04 0 1,0 10.08,0 a5.04,5.04 0 1,0 -10.08,0 Z" />
+</vector>

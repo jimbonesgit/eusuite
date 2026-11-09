@@ -60,7 +60,7 @@ class EusyncWorker(
         val note = Notification.Builder(applicationContext, CHANNEL)
             .setContentTitle("eusync")
             .setContentText(RoomSync.currentOp.ifBlank { "carrying your record" })
-            .setSmallIcon(R.drawable.ic_plane)
+            .setSmallIcon(R.drawable.ic_plane).setColor(0xFFFD5F3A.toInt())
             // Since when this run has been going — a carrying line with
             // no time on it cannot be told from one that is stuck.
             .setWhen(RoomSync.runningSince.takeIf { it > 0L } ?: System.currentTimeMillis())
@@ -645,7 +645,7 @@ class EusyncWorker(
             .setContentTitle(title)
             .setContentText(body + sinceText)
             .setStyle(Notification.BigTextStyle().bigText(body + sinceText))
-            .setSmallIcon(R.drawable.ic_plane)
+            .setSmallIcon(R.drawable.ic_plane).setColor(0xFFFD5F3A.toInt())
             // The time it was posted, shown — so the shade says from when.
             .setWhen(System.currentTimeMillis())
             .setShowWhen(true)

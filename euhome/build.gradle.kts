@@ -31,7 +31,20 @@ android {
     defaultConfig {
         applicationId = "com.eumeter.eulock"   // unchanged on purpose — see above
         minSdk        = 28   // GLOBAL_ACTION_LOCK_SCREEN
-        targetSdk     = libs.versions.targetSdk.get().toInt()
+        // TARGET 32 ON PURPOSE (Jim, 2026-11-07: "every time I use a
+        // toggle it says 'euhome is asking to turn off bluetooth, allow?'
+        // — can't we make it so it has the general permission"). Android
+        // 13 took BluetoothAdapter.enable()/disable() away from apps that
+        // TARGET 13 or newer (compat change RESTRICT_ENABLE_DISABLE, keyed
+        // on the target level, not the phone's version); such an app can
+        // only raise Android's own one-tap "turn Bluetooth on/off?" dialog
+        // every single time. An app targeting 32 keeps switching outright
+        // with the one "Nearby devices" grant, on every Android so far.
+        // euhome posts no notifications and runs no foreground service,
+        // so nothing above 32 is lost; it is sideloaded beside eumeter,
+        // never shipped through Play, so Play's target floor does not
+        // apply (the matching lint check is switched off below).
+        targetSdk     = 32
         versionCode   = 2
         versionName   = "0.2.0"
     }
@@ -63,6 +76,8 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
+    // Play's target floor is not ours (see targetSdk above).
+    lint { disable += setOf("ExpiredTargetSdkVersion", "ExpiringTargetSdkVersion") }
 }
 
 dependencies {

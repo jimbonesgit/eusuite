@@ -92,13 +92,35 @@ The web app is plain ES modules; any static server works:
 
 Zoom into a city (or tap ◎). Overpass's public mirrors are sometimes at
 capacity; the app rotates mirrors with backoff and shows what it has cached.
+Places and the location dot are map layers (not DOM markers). The bar between
+map and list drags to size the map and taps to hide it; place, Filters and
+Settings sheets swipe down to close. The list covers "around here" — the view
+widened to at least ~900 m each way — so street zoom still finds the pizzeria
+a block past the edge.
 
 ### Tests
 
     python3 tests/validate_data.py        # knowledge files: shapes, ranges, every reference resolves
-    tests/run_browser_tests.sh            # 117 engine tests in headless Chrome (needs google-chrome or chromium)
-    tests/run_app_test.sh                 # UI smoke test (32 checks) driving the real app on the Leipzig fixture
+    tests/run_browser_tests.sh            # 186 engine tests in headless Chrome (needs google-chrome or chromium)
+    tests/run_app_test.sh                 # UI smoke test (33 checks) driving the real app on the Leipzig fixture
     # tests/live.html?q=pizza&v=51.34,12.375,15.5 — loads the real app against live Overpass and waits for places
+
+### The baked food layer (recommended)
+
+Overpass's public servers rate-limit and hang; the app can instead load places
+from a folder you bake once from OpenStreetMap extracts:
+
+    python3 -m venv bake/.venv && bake/.venv/bin/pip install osmium
+    curl -LO https://download.geofabrik.de/europe/germany/sachsen-latest.osm.pbf   # or a country
+    bake/.venv/bin/python bake/bake.py sachsen-latest.osm.pbf -o bake/out
+    # → bake/out/food/index.json + 12/<x>/<y>.json  (Saxony: 18,765 places, 9 MB, about a minute)
+
+Host `bake/out/food/` on any static server and put its address in eumaps →
+Settings → "Food layer address", or leave it empty: the Android build carries
+`bake/out` as `./food/` whenever it has been baked. Where the layer covers,
+a whole district loads in one download and Overpass is never asked; outside
+it, Overpass works as before. Re-bake monthly; `index.json` carries the date
+the app shows ("places baked 2026-11-07").
 
 ### Android
 

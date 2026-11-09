@@ -146,6 +146,7 @@ class ReminderEngine @Inject constructor(
             if (existing?.valueInt == null) {
                 postReminderNotification(
                     context,
+                    metricId   = metric.id,
                     metricName = metric.name,
                     itemText   = item.text,
                     fireUid    = fireUid,

@@ -445,10 +445,13 @@ fun SettingsScreen(
             selectedHex = themeColorHex,
             onSelectHex = { hex -> viewModel.setThemeColorHex(hex) },
         )
-        // ── Home background image (Jim, 2026-10-25): a picture of your
-        // own behind the home grid, on this device. Rooms keep their colour.
+        // ── Home background image (Jim, 2026-10-25; synced 2026-11-06): a
+        // picture of your own behind the home grid and its cabinets, carried
+        // with the record to every device. Rooms have their own, in their
+        // settings — a room is separate.
         Spacer(Modifier.height(8.dp))
         val homeBackgroundPath by viewModel.homeBackgroundPath.collectAsStateWithLifecycle()
+        val backgroundFolder by viewModel.storageFolderUri.collectAsStateWithLifecycle()
         val pickBackground = rememberLauncherForActivityResult(
             ActivityResultContracts.PickVisualMedia(),
         ) { uri -> if (uri != null) viewModel.setHomeBackground(uri) }
@@ -459,8 +462,11 @@ fun SettingsScreen(
             Column(Modifier.weight(1f)) {
                 Text("Home background image", style = MaterialTheme.typography.bodyMedium)
                 Text(
-                    if (homeBackgroundPath == null) "None — the theme's plain background."
-                    else "A picture of yours, on this device only.",
+                    when {
+                        homeBackgroundPath == null -> "None — the theme's plain background."
+                        backgroundFolder == null -> "A picture of yours, behind home and its cabinets, on this device."
+                        else -> "A picture of yours, behind home and its cabinets, on every device."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

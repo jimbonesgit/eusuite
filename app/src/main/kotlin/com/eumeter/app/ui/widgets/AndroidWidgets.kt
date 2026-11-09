@@ -49,6 +49,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.BrightnessHigh
+import androidx.compose.material.icons.outlined.BrightnessLow
 import androidx.compose.foundation.border
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -85,6 +87,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.platform.LocalContext
@@ -145,6 +148,8 @@ class AndroidWidgetHost(private val context: Context) : WidgetHost {
     var hereEgg by mutableStateOf(0)
     /** The widget whose settings are open: (metric id, name, spec). */
     var settings by mutableStateOf<Triple<Long, String, WidgetSpec>?>(null)
+    /** The brightness slider is up (a tap on the Brightness tile). */
+    var brightness by mutableStateOf(false)
     /** Set by the home screen while it shows: the drawer's "Put on home" —
      *  one app or several picked at once, each with the name its panel shows. */
     var putOnHome by mutableStateOf<((List<Pair<String, WidgetSpec>>) -> Unit)?>(null)
@@ -185,6 +190,7 @@ class AndroidWidgetHost(private val context: Context) : WidgetHost {
             notifLock.withLock {
                 val now = com.eumeter.app.data.launcher.Euhome.notifPackages(context, ask)
                 if (now != notifPackages) notifPackages = now
+                refreshOwnNotifs()
             }
         }
     }
@@ -200,11 +206,44 @@ class AndroidWidgetHost(private val context: Context) : WidgetHost {
     override fun HostedWidget(spec: WidgetSpec, modifier: Modifier) {
         if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) return
         var problem by remember(spec.hostedId) { mutableStateOf<String?>(null) }
+        val ctx = androidx.compose.ui.platform.LocalContext.current
         Box(modifier) {
             key(spec.hostedId) {
                 androidx.compose.ui.viewinterop.AndroidView(
-                    factory  = { ctx -> HostedWidgetView(ctx, spec.hostedId) { problem = it } },
-                    modifier = Modifier.fillMaxSize(),
+                    factory  = { c -> HostedWidgetView(c, spec.hostedId) { problem = it } },
+                    modifier = Modifier.fillMaxSize()
+                        // TOUCHES REACH THE WIDGET (2026-10-31: "taps don't
+                        // seem to access them"): watched after everyone else
+                        // has had them, never consumed, handed to euhome. A
+                        // press the page or a pager takes (a scroll) or that
+                        // becomes a hold (edit mode) is cancelled for the
+                        // widget instead.
+                        .pointerInput(spec.hostedId) {
+                            val holdMs = com.eumeter.ui.gesture.GestureSpec.HOLD_EDIT_MS
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
+                                val downTime = android.os.SystemClock.uptimeMillis()
+                                fun send(action: Int, p: androidx.compose.ui.geometry.Offset) =
+                                    com.eumeter.app.data.launcher.Euhome.touchWidget(ctx, spec.hostedId, action, p.x, p.y, downTime, android.os.SystemClock.uptimeMillis())
+                                send(android.view.MotionEvent.ACTION_DOWN, down.position)
+                                while (true) {
+                                    val ev = awaitPointerEvent(PointerEventPass.Final)
+                                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                    val held = android.os.SystemClock.uptimeMillis() - downTime >= holdMs
+                                    if (!ch.pressed) {
+                                        send(if (held) android.view.MotionEvent.ACTION_CANCEL else android.view.MotionEvent.ACTION_UP, ch.position)
+                                        break
+                                    }
+                                    if (ch.isConsumed || held || ev.changes.count { it.pressed } > 1) {
+                                        send(android.view.MotionEvent.ACTION_CANCEL, ch.position)
+                                        // Sit out the rest of this press.
+                                        while (awaitPointerEvent(PointerEventPass.Final).changes.any { it.pressed }) Unit
+                                        break
+                                    }
+                                    send(android.view.MotionEvent.ACTION_MOVE, ch.position)
+                                }
+                            }
+                        },
                 )
             }
             problem?.let {
@@ -223,23 +262,146 @@ class AndroidWidgetHost(private val context: Context) : WidgetHost {
      *  set up to be gmail, no notif on that"). */
     override fun hasNotification(spec: WidgetSpec): Boolean {
         val pkg = packageOf(spec) ?: return false
+        // eumeter's own notifications belong on the panels they are about
+        // (metricHasNotification), never on the eumeter app's icon.
+        if (pkg == context.packageName) return false
         return pkg in notifPackages
     }
+
+    /** THE SHADE'S SWITCHES (Jim, 2026-11-03), lit when on. The ones a
+     *  phone shows anyone (airplane, location, do not disturb, battery
+     *  saver, sound) are read here; the ones that take a permission to read
+     *  (Wi-Fi, Bluetooth, NFC, mobile data) come from euhome, which holds
+     *  it. Absent = can't tell; the panel is a plain shortcut then. */
+    private var switches by mutableStateOf<Map<WidgetKind, Boolean>>(emptyMap())
+    /** WHAT A TAP SAID IT WOULD BE, shown at once (Jim, 2026-11-09: the
+     *  phone's face "does change eventually but slow" — Bluetooth takes a
+     *  second or more to come up, and euhome's answer is a process away).
+     *  The face wears this until the real read agrees, the flip fails, or
+     *  [SETTLE_MS] pass — then the truth shows, whatever it is. */
+    private var expected by mutableStateOf<Map<WidgetKind, Boolean>>(emptyMap())
+    override fun switchOn(kind: WidgetKind): Boolean? = expected[kind] ?: switches[kind]
+    private val switchLock = kotlinx.coroutines.sync.Mutex()
+    private val expectedLock = Any()
+    private fun expect(kind: WidgetKind, on: Boolean?) = synchronized(expectedLock) {
+        expected = if (on == null) expected - kind else expected + (kind to on)
+    }
+    /** Re-reads every switch: on start, back in front, the shade closing
+     *  (the window regains focus), and the system's own change broadcasts
+     *  where it sends them to an app without permissions. */
+    fun refreshSwitches() {
+        preload.launch { readSwitchesLocked() }
+    }
+    /** The read itself; a truth that matches what a tap promised retires the promise. */
+    private suspend fun readSwitchesLocked() = switchLock.withLock {
+        val now = readSwitches()
+        if (now != switches) switches = now
+        synchronized(expectedLock) {
+            val settled = expected.filter { (k, v) -> now[k] == v }.keys
+            if (settled.isNotEmpty()) expected = expected - settled
+        }
+    }
+    /** After a flip: re-read until the truth catches up, then let it rule. */
+    private fun settleSwitch(kind: WidgetKind) {
+        preload.launch {
+            val until = System.currentTimeMillis() + SETTLE_MS
+            while (System.currentTimeMillis() < until) {
+                readSwitchesLocked()
+                if (expected[kind] == null) return@launch
+                kotlinx.coroutines.delay(400)
+            }
+            expect(kind, null)
+            readSwitchesLocked()
+        }
+    }
+    private companion object {
+        /** How long a tap's promised state may stand before the real reading takes over. */
+        const val SETTLE_MS = 8_000L
+    }
+    private fun readSwitches(): Map<WidgetKind, Boolean> {
+        val out = HashMap<WidgetKind, Boolean>()
+        fun put(kind: WidgetKind, read: () -> Boolean) { runCatching(read).onSuccess { out[kind] = it } }
+        val cr = context.contentResolver
+        put(WidgetKind.AIRPLANE) { android.provider.Settings.Global.getInt(cr, android.provider.Settings.Global.AIRPLANE_MODE_ON, 0) == 1 }
+        put(WidgetKind.LOCATION) {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P)
+                (context.getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager).isLocationEnabled
+            else @Suppress("DEPRECATION") android.provider.Settings.Secure.getInt(cr, android.provider.Settings.Secure.LOCATION_MODE, 0) != 0
+        }
+        put(WidgetKind.DND) {
+            val f = (context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager).currentInterruptionFilter
+            f != android.app.NotificationManager.INTERRUPTION_FILTER_ALL && f != android.app.NotificationManager.INTERRUPTION_FILTER_UNKNOWN
+        }
+        put(WidgetKind.BATTERY) { (context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isPowerSaveMode }
+        put(WidgetKind.SOUND) {
+            (context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager).ringerMode == android.media.AudioManager.RINGER_MODE_NORMAL
+        }
+        val euhome = com.eumeter.app.data.launcher.Euhome.quickState(context)
+        euhome["wifi"]?.let { out[WidgetKind.WIFI] = it }
+        euhome["bluetooth"]?.let { out[WidgetKind.BLUETOOTH] = it }
+        euhome["nfc"]?.let { out[WidgetKind.NFC] = it }
+        euhome["data"]?.let { out[WidgetKind.MOBILE_DATA] = it }
+        return out
+    }
+    private val switchReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: Context?, i: Intent?) { refreshSwitches() }
+    }
+
+    /** The reminder metrics with a notification of eumeter's own showing —
+     *  read from the app's own active notifications (no access needed). */
+    private var ownNotifMetrics by mutableStateOf<Set<Long>>(emptySet())
+    override fun metricHasNotification(metricId: Long): Boolean = metricId in ownNotifMetrics
+    private fun refreshOwnNotifs() {
+        val now = runCatching {
+            (context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager)
+                .activeNotifications
+                .mapNotNull { sbn -> sbn.notification.extras.getLong(com.eumeter.app.data.time.OwnNotifications.EXTRA_METRIC, -1L).takeIf { it > 0 } }
+                .toSet()
+        }.getOrDefault(emptySet())
+        if (now != ownNotifMetrics) ownNotifMetrics = now
+    }
     private val basicPackages = java.util.concurrent.ConcurrentHashMap<WidgetKind, Pair<Long, String>>()
+    /** Bumped when a basic's package lands, so the tiles that asked re-read. */
+    private var basicPackagesRev by mutableStateOf(0)
+    private val basicRefreshing = java.util.concurrent.ConcurrentHashMap.newKeySet<WidgetKind>()
+    /** NEVER A BINDER CALL IN COMPOSITION. This is read while a tile draws
+     *  (its notification dot asks which app it stands for). Until 2026-11-06
+     *  a 60 s cache meant every basic tile resolved its intent on the main
+     *  thread in the first frame back from another app — one PackageManager
+     *  round trip each, right when the screen is trying to come back
+     *  (Jim: "going home from gmaps everything froze, glitchy for a few
+     *  seconds"). Now the answer is whatever is cached — stale for a while
+     *  is fine, the default app for a kind seldom changes — and a refresh
+     *  runs off the main thread, nudging the tiles when it lands. */
     private fun packageOf(spec: WidgetSpec): String? {
         if (spec.packageName.isNotBlank()) return spec.packageName
         if (!spec.kind.basic) return null
+        basicPackagesRev // subscribe: a refresh landing re-reads this
         val now = System.currentTimeMillis()
-        basicPackages[spec.kind]?.let { (at, pkg) -> if (now - at < 60_000L) return pkg.ifBlank { null } }
-        val pkg = runCatching {
-            val pm = context.packageManager
-            basicIntents(spec.kind).firstNotNullOfOrNull { intent ->
-                pm.resolveActivity(intent, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)
-                    ?.activityInfo?.packageName?.takeIf { it != "android" }
-            }
-        }.getOrNull() ?: ""
-        basicPackages[spec.kind] = now to pkg
-        return pkg.ifBlank { null }
+        val cached = basicPackages[spec.kind]
+        if (cached == null || now - cached.first >= 10 * 60_000L) refreshBasicPackage(spec.kind)
+        return cached?.second?.ifBlank { null }
+    }
+    private fun refreshBasicPackage(kind: WidgetKind) {
+        if (!basicRefreshing.add(kind)) return
+        preload.launch {
+            try {
+                val pkg = runCatching {
+                    val pm = context.packageManager
+                    basicIntents(kind).firstNotNullOfOrNull { intent ->
+                        pm.resolveActivity(intent, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)
+                            ?.activityInfo?.packageName
+                            // Not the platform, and not Play services (the Scan QR
+                            // basic resolves there): neither is an app whose face
+                            // the tile should wear — the themed glyph stays.
+                            ?.takeIf { it != "android" && it != "com.google.android.gms" }
+                    }
+                }.getOrNull() ?: ""
+                val before = basicPackages[kind]?.second
+                basicPackages[kind] = System.currentTimeMillis() to pkg
+                if (before != pkg) basicPackagesRev++
+            } finally { basicRefreshing.remove(kind) }
+        }
     }
 
     fun start() {
@@ -248,6 +410,27 @@ class AndroidWidgetHost(private val context: Context) : WidgetHost {
             context.contentResolver.registerContentObserver(com.eumeter.app.data.launcher.Euhome.NOTIFS_URI, true, notifObserver)
         }
         refreshNotifs()
+        runCatching {
+            val filter = android.content.IntentFilter().apply {
+                addAction(Intent.ACTION_AIRPLANE_MODE_CHANGED)
+                addAction(android.location.LocationManager.MODE_CHANGED_ACTION)
+                addAction(android.app.NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
+                addAction(android.os.PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+                addAction(android.media.AudioManager.RINGER_MODE_CHANGED_ACTION)
+                addAction(android.net.wifi.WifiManager.WIFI_STATE_CHANGED_ACTION)
+                addAction(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED)
+                addAction("android.nfc.action.ADAPTER_STATE_CHANGED")
+            }
+            androidx.core.content.ContextCompat.registerReceiver(
+                context, switchReceiver, filter, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+        }
+        refreshSwitches()
+        // A reminder posted or answered in this process: its panels' dots follow.
+        ownNotifsJob?.cancel()
+        ownNotifsJob = preload.launch {
+            com.eumeter.app.data.time.OwnNotifications.changed.collect { kotlinx.coroutines.delay(150); refreshOwnNotifs() }
+        }
         // THE DRAWER IS READY BEFORE IT IS ASKED FOR: last time's list from
         // disk in a few ms, then the real query behind it, then the first
         // screenful of icons warmed.
@@ -257,9 +440,12 @@ class AndroidWidgetHost(private val context: Context) : WidgetHost {
             live.take(40).forEach { iconOf(it.packageName) }
         }
     }
+    private var ownNotifsJob: kotlinx.coroutines.Job? = null
     fun stop() {
+        ownNotifsJob?.cancel()
         runCatching { cameras?.unregisterTorchCallback(torchCallback) }
         runCatching { context.contentResolver.unregisterContentObserver(notifObserver) }
+        runCatching { context.unregisterReceiver(switchReceiver) }
     }
 
     private fun readCachedApps(): List<LaunchableApp>? = runCatching {
@@ -279,6 +465,8 @@ class AndroidWidgetHost(private val context: Context) : WidgetHost {
         kind.basic -> true
         kind == WidgetKind.FLASHLIGHT -> torchCamera != null
         kind == WidgetKind.APPS -> true
+        // The shade's switches open Android's own panels — every phone has them.
+        kind in WidgetKind.quickSettings -> true
         // Power kinds act through euhome when it is there (Euhome.kt);
         // a restart or shutdown is not a thing a phone app can do at all.
         kind == WidgetKind.SCREEN_OFF || kind == WidgetKind.SLEEP || kind == WidgetKind.POWER ||
@@ -388,6 +576,19 @@ class AndroidWidgetHost(private val context: Context) : WidgetHost {
                 Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS),
             )
             WidgetKind.SETTINGS -> listOf(Intent(android.provider.Settings.ACTION_SETTINGS))
+            // THE PHONE'S OWN SCANNER FIRST: Android 13+ records the activity
+            // its quick-settings tile and lock-screen shortcut open (the
+            // show_qr_code_scanner_setting string, a component name). Then
+            // any scanner app that answers the ZXing action, then the camera
+            // — every recent one reads a code in its viewfinder.
+            WidgetKind.QR_SCANNER -> listOfNotNull(
+                runCatching {
+                    android.provider.Settings.Secure.getString(context.contentResolver, "show_qr_code_scanner_setting")
+                }.getOrNull()?.let { android.content.ComponentName.unflattenFromString(it) }
+                    ?.let { Intent().setComponent(it) },
+                Intent("com.google.zxing.client.android.SCAN"),
+                Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA),
+            )
             // No system category for weather: the makers' own apps, then the
             // common ones; none installed → "choose an app", like any basic.
             WidgetKind.WEATHER -> listOf(
@@ -443,9 +644,118 @@ class AndroidWidgetHost(private val context: Context) : WidgetHost {
         if (expressive && runCatching { intent.resolveActivity(context.packageManager) != null }.getOrDefault(false)) {
             com.eumeter.app.ui.motion.MotionAnchor.take()?.let { (r, c) -> zoom = Triple(r, c, intent); return true }
         }
+        return startPlain(intent)
+    }
+
+    /** Start without the zoom: a switch's sheet or page is not an app opening. */
+    private fun startPlain(intent: Intent?): Boolean {
+        if (intent == null) return false
         return try {
             context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true
         } catch (_: ActivityNotFoundException) { false } catch (_: SecurityException) { false } catch (_: Exception) { false }
+    }
+
+    /**
+     * Where each of the shade's tiles goes: Android's one-tap panel where
+     * there is one (Wi-Fi, internet, NFC, volume — Android 10+), else the
+     * settings page; the first that opens wins. No permission is needed for
+     * any of them, and eumeter never switches a radio itself.
+     */
+    private fun quickSettingsIntents(kind: WidgetKind): List<Intent> {
+        val panel = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q
+        fun a(action: String) = Intent(action)
+        return when (kind) {
+            WidgetKind.WIFI -> listOfNotNull(if (panel) a(android.provider.Settings.Panel.ACTION_WIFI) else null, a(android.provider.Settings.ACTION_WIFI_SETTINGS))
+            WidgetKind.BLUETOOTH -> listOf(a(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS))
+            WidgetKind.MOBILE_DATA -> listOfNotNull(
+                if (panel) a(android.provider.Settings.Panel.ACTION_INTERNET_CONNECTIVITY) else null,
+                a(android.provider.Settings.ACTION_DATA_ROAMING_SETTINGS), a(android.provider.Settings.ACTION_WIRELESS_SETTINGS),
+            )
+            WidgetKind.AIRPLANE -> listOf(a(android.provider.Settings.ACTION_AIRPLANE_MODE_SETTINGS), a(android.provider.Settings.ACTION_WIRELESS_SETTINGS))
+            WidgetKind.LOCATION -> listOf(a(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+            WidgetKind.HOTSPOT -> listOf(
+                Intent().setClassName("com.android.settings", "com.android.settings.TetherSettings"),
+                Intent().setClassName("com.android.settings", "com.android.settings.Settings\$TetherSettingsActivity"),
+                a(android.provider.Settings.ACTION_WIRELESS_SETTINGS),
+            )
+            WidgetKind.DND -> listOf(a("android.settings.ZEN_MODE_SETTINGS"), a(android.provider.Settings.ACTION_SOUND_SETTINGS))
+            WidgetKind.SOUND -> listOfNotNull(if (panel) a(android.provider.Settings.Panel.ACTION_VOLUME) else null, a(android.provider.Settings.ACTION_SOUND_SETTINGS))
+            WidgetKind.DISPLAY -> listOf(a(android.provider.Settings.ACTION_DISPLAY_SETTINGS))
+            WidgetKind.BATTERY -> listOf(a(android.provider.Settings.ACTION_BATTERY_SAVER_SETTINGS), a(Intent.ACTION_POWER_USAGE_SUMMARY))
+            WidgetKind.NFC -> listOfNotNull(if (panel) a(android.provider.Settings.Panel.ACTION_NFC) else null, a(android.provider.Settings.ACTION_NFC_SETTINGS))
+            else -> emptyList()
+        }
+    }
+
+    /**
+     * ONE TAP IS THE SWITCH, TWO TAPS THE PAGE BEHIND IT, NEVER THE ZOOM
+     * (Jim, 2026-11-07: "should be like tap to turn on off … double tap to
+     * access the settings (but no need for full animation when a small panel
+     * is all that's needed) … brightness … could just bring up a slider").
+     * Android lets an app flip only Bluetooth (outright — euhome targets 12L
+     * so Android 13+'s per-tap "allow?" dialog never comes; see its
+     * build.gradle.kts) and Do not disturb, and set the brightness — all
+     * through euhome, which
+     * holds the grants; a missing grant sends the person to euhome's switch
+     * for it, once. Every other tile opens the phone's SMALL sheet where it
+     * has one (Wi-Fi, internet, volume, NFC), else its page, plainly.
+     */
+    private fun quickTap(kind: WidgetKind, name: String) {
+        val euhome = com.eumeter.app.data.launcher.Euhome
+        when (kind) {
+            WidgetKind.BLUETOOTH, WidgetKind.DND -> {
+                // THE FACE FLIPS NOW, off the state it shows; euhome's
+                // answer and the radio itself catch up behind it, and a
+                // refusal puts the face straight back.
+                val shown = switchOn(kind)
+                if (shown != null) expect(kind, !shown)
+                // The call is a process away (a cold euhome takes most of a
+                // second): never on the main thread, where it held the face
+                // still for exactly that long.
+                preload.launch {
+                    val r = euhome.quickSwitch(context, if (kind == WidgetKind.BLUETOOTH) "bluetooth" else "dnd")
+                    if (r?.done == true) { settleSwitch(kind); return@launch }
+                    expect(kind, null)
+                    Handler(Looper.getMainLooper()).post {
+                        when {
+                            r == null -> quickSheet(kind, name)   // no euhome, or an old one: the phone's own page
+                            r.need != null -> {
+                                Toast.makeText(context, grantText(r.need), Toast.LENGTH_LONG).show()
+                                euhome.askQuickGrant(context, r.need)
+                            }
+                            else -> quickSheet(kind, name)
+                        }
+                    }
+                }
+            }
+            WidgetKind.DISPLAY -> brightness = true
+            else -> quickSheet(kind, name)
+        }
+    }
+
+    private fun grantText(need: String): String = when (need) {
+        "bluetooth" -> "Allow euhome “Nearby devices”, and Bluetooth switches from here"
+        "dnd" -> "Allow euhome “Do not disturb access”, and it switches from here"
+        "settings" -> "Allow euhome to modify system settings, and the slider works from here"
+        "service" -> "This phone wants Android's own Bluetooth dialog; switch euhome on under Accessibility so it may appear"
+        else -> "euhome needs a grant for this"
+    }
+
+    /** The phone's own sheet (or page) for [kind], plainly. */
+    private fun quickSheet(kind: WidgetKind, name: String) {
+        if (!quickSettingsIntents(kind).any { startPlain(it) })
+            Toast.makeText(context, "This phone has no $name page to open", Toast.LENGTH_SHORT).show()
+    }
+
+    /** The settings PAGE behind a tile — the intents minus the one-tap sheets. */
+    private fun quickSettingsPage(kind: WidgetKind): List<Intent> =
+        quickSettingsIntents(kind).filter { it.action?.startsWith("android.settings.panel.") != true }
+
+    override fun open(metricId: Long, name: String, spec: WidgetSpec) {
+        if (spec.kind in WidgetKind.quickSettings) {
+            if (!quickSettingsPage(spec.kind).any { startPlain(it) })
+                Toast.makeText(context, "This phone has no $name page to open", Toast.LENGTH_SHORT).show()
+        } else run(metricId, name, spec)
     }
 
     override fun run(metricId: Long, name: String, spec: WidgetSpec) {
@@ -462,6 +772,8 @@ class AndroidWidgetHost(private val context: Context) : WidgetHost {
                 com.eumeter.app.data.launcher.Euhome.lock(context)
             spec.kind == WidgetKind.POWER -> com.eumeter.app.data.launcher.Euhome.power(context)
             spec.kind == WidgetKind.NOTIFICATIONS -> com.eumeter.app.data.launcher.Euhome.notifications(context)
+            // THE SHADE'S TILES: one tap is the switch.
+            spec.kind in WidgetKind.quickSettings -> quickTap(spec.kind, name)
             // EUMETER, FROM INSIDE EUMETER: nothing to open — you're here
             // (Jim, 2026-10-30: "a little eumeter style and theme Easter egg").
             spec.packageName == context.packageName -> hereEgg++
@@ -508,6 +820,10 @@ fun ProvideAndroidWidgets(content: @Composable () -> Unit) {
     }
     val scope = rememberCoroutineScope()
     DisposableEffect(host) { host.start(); onDispose { host.stop() } }
+    // The shade closing gives the window its focus back: a switch flipped
+    // there shows at once (most of those flips send no broadcast we hear).
+    val windowFocused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(windowFocused) { if (windowFocused) host.refreshSwitches() }
     // Back in the foreground: the presence set may have moved while we were
     // away (the observer only delivers to a live process).
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -515,6 +831,7 @@ fun ProvideAndroidWidgets(content: @Composable () -> Unit) {
         val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
             if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
                 host.refreshNotifs()
+                host.refreshSwitches()
                 // Back from the app that zoomed out of a panel: back into it.
                 host.zoomedAway?.let { (r, c, at) ->
                     if (host.expressive && System.currentTimeMillis() - at < 30 * 60_000L) host.zoomBack = r to c
@@ -584,6 +901,7 @@ fun ProvideAndroidWidgets(content: @Composable () -> Unit) {
         }
     }
     if (host.hereEgg > 0) key(host.hereEgg) { YoureHere() }
+    if (host.brightness) BrightnessSheet(onDismiss = { host.brightness = false })
     host.drawer?.let { drawerSpec ->
         AppDrawerSheet(
             host = host,
@@ -658,6 +976,33 @@ private fun PhoneLinkSection(host: AndroidWidgetHost, spec: WidgetSpec, onChange
             "The time, live. A tap does nothing — eumeter's own alarms and timers are here.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        spec.kind in WidgetKind.quickSettings -> {
+            // Lit while on, where it can be read — the permission-held reads
+            // need euhome, and that is said only where it is the missing piece.
+            val viaEuhome = spec.kind == WidgetKind.WIFI || spec.kind == WidgetKind.BLUETOOTH ||
+                spec.kind == WidgetKind.NFC || spec.kind == WidgetKind.MOBILE_DATA
+            val lit = when {
+                host.switchOn(spec.kind) != null -> " Lights up while it's on."
+                viaEuhome && !com.eumeter.app.data.launcher.Euhome.installed(context) ->
+                    " With euhome installed, it lights up while it's on."
+                else -> ""
+            }
+            val installed = com.eumeter.app.data.launcher.Euhome.installed(context)
+            val how = when (spec.kind) {
+                WidgetKind.BLUETOOTH ->
+                    if (installed) "A tap switches Bluetooth, through euhome. Two taps open the Bluetooth page."
+                    else "A tap opens the Bluetooth page. With euhome installed, a tap switches it and two taps open the page."
+                WidgetKind.DND ->
+                    if (installed) "A tap switches Do not disturb (through euhome). Two taps open its settings."
+                    else "A tap opens the Do not disturb settings. With euhome installed, a tap switches it and two taps open them."
+                WidgetKind.DISPLAY ->
+                    "A tap brings up a brightness slider" + (if (installed) " (set through euhome)" else " (moving it needs euhome)") + ". Two taps open the display settings."
+                WidgetKind.WIFI, WidgetKind.MOBILE_DATA, WidgetKind.SOUND, WidgetKind.NFC ->
+                    "A tap opens the phone's small ${spec.kind.title} sheet — Android lets no app switch this itself. Two taps open its settings page."
+                else -> "A tap opens the phone's ${spec.kind.title} settings — Android lets no app switch this itself."
+            }
+            Text(how + lit, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         spec.kind in WidgetKind.power || spec.kind == WidgetKind.NOTIFICATIONS -> {
             val euhome = com.eumeter.app.data.launcher.Euhome
             val installed = euhome.installed(context)
@@ -1116,44 +1461,29 @@ fun NewWidgetDialog(
                 when {
                     worldClock -> com.eumeter.ui.widget.WorldClockPicker(onPick = { z -> onCreate(z.city, WidgetSpec(WidgetKind.CLOCK, zone = z.id)) })
                     kind == null -> {
-                        Text("Basics", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+                        // GROUPED BY WHAT THEY ARE FOR, NOT WHEN THEY WERE ADDED
+                        // (Jim, 2026-11-07: "order of options in new widget is
+                        // wack, order of being added instead of sensible").
+                        // APPS first — the basics as tiles (people, everyday,
+                        // time, tools), then any app, the drawer, a web address,
+                        // another app's live widget. Then THIS DEVICE — its
+                        // switches, the torch, the shade, power.
+                        Text("Apps", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp),
+                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp),
                         ) {
                             WidgetKind.basics.forEach { k ->
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier.width(66.dp).clip(MaterialTheme.shapes.medium)
-                                        .clickable { onCreate(k.title, WidgetSpec(k)) }.padding(vertical = 6.dp),
-                                ) {
-                                    Box(
-                                        Modifier.size(46.dp).clip(CircleShape).background(cs.surfaceVariant.copy(alpha = 0.7f)),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Icon(widgetKindIcon(k), contentDescription = k.title, tint = cs.primary, modifier = Modifier.size(24.dp))
-                                    }
-                                    Spacer(Modifier.height(4.dp))
-                                    Text(k.title, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
+                                NewWidgetTile(widgetKindIcon(k), k.title) { onCreate(k.title, WidgetSpec(k)) }
+                                // A WORLD CLOCK is a clock with a place (Jim, 2026-10-27) — beside the clock.
+                                if (k == WidgetKind.CLOCK) NewWidgetTile(Icons.Outlined.Public, "World clock") { worldClock = true }
                             }
                         }
-                        androidx.compose.material3.HorizontalDivider()
-                        WidgetKind.others.forEach { k ->
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth().clickable {
-                                    when (k) {
-                                        WidgetKind.APP, WidgetKind.WEB -> kind = k
-                                        else -> onCreate(k.title, WidgetSpec(k))
-                                    }
-                                }.padding(vertical = 10.dp),
-                            ) {
-                                Icon(widgetKindIcon(k), contentDescription = null, tint = cs.primary, modifier = Modifier.size(22.dp))
-                                Spacer(Modifier.width(12.dp))
-                                Column {
-                                    Text(k.title, style = MaterialTheme.typography.bodyLarge, color = cs.primary)
-                                    Text(k.blurb, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                        WidgetKind.appWays.forEach { k ->
+                            NewWidgetRow(widgetKindIcon(k), k.title, k.blurb) {
+                                when (k) {
+                                    WidgetKind.APP, WidgetKind.WEB -> kind = k
+                                    else -> onCreate(k.title, WidgetSpec(k))
                                 }
                             }
                         }
@@ -1175,64 +1505,32 @@ fun NewWidgetDialog(
                                 ),
                             )
                         }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth().clickable {
-                                when {
-                                    android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R ->
-                                        Toast.makeText(ctx, "App widgets need Android 11 or newer", Toast.LENGTH_SHORT).show()
-                                    !com.eumeter.app.data.launcher.Euhome.installed(ctx) ->
-                                        Toast.makeText(ctx, "This needs euhome — the small separate app that holds the home-screen accesses", Toast.LENGTH_LONG).show()
-                                    else -> runCatching { pickWidget.launch(com.eumeter.app.data.launcher.Euhome.widgetPickIntent()) }
-                                        .onFailure { Toast.makeText(ctx, "euhome needs updating for widgets", Toast.LENGTH_SHORT).show() }
-                                }
-                            }.padding(vertical = 10.dp),
-                        ) {
-                            Icon(widgetKindIcon(WidgetKind.HOSTED), contentDescription = null, tint = cs.primary, modifier = Modifier.size(22.dp))
-                            Spacer(Modifier.width(12.dp))
-                            Column {
-                                Text(WidgetKind.HOSTED.title, style = MaterialTheme.typography.bodyLarge, color = cs.primary)
-                                Text(WidgetKind.HOSTED.blurb, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                        NewWidgetRow(widgetKindIcon(WidgetKind.HOSTED), WidgetKind.HOSTED.title, WidgetKind.HOSTED.blurb) {
+                            when {
+                                android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R ->
+                                    Toast.makeText(ctx, "App widgets need Android 11 or newer", Toast.LENGTH_SHORT).show()
+                                !com.eumeter.app.data.launcher.Euhome.installed(ctx) ->
+                                    Toast.makeText(ctx, "This needs euhome — the small separate app that holds the home-screen accesses", Toast.LENGTH_LONG).show()
+                                else -> runCatching { pickWidget.launch(com.eumeter.app.data.launcher.Euhome.widgetPickIntent()) }
+                                    .onFailure { Toast.makeText(ctx, "euhome needs updating for widgets", Toast.LENGTH_SHORT).show() }
                             }
+                        }
+                        androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 6.dp))
+                        Text("This device", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+                        // THE SHADE'S TILES, behind one row (sleek until asked).
+                        var quickOpen by remember { mutableStateOf(false) }
+                        NewWidgetRow(widgetKindIcon(WidgetKind.WIFI), "Quick settings", "Wi-Fi, Bluetooth, volume, brightness…", fold = quickOpen) { quickOpen = !quickOpen }
+                        if (quickOpen) WidgetKind.quickSettings.forEach { k ->
+                            NewWidgetRow(widgetKindIcon(k), k.title, k.blurb, sub = true) { onCreate(k.title, WidgetSpec(k)) }
+                        }
+                        WidgetKind.device.forEach { k ->
+                            NewWidgetRow(widgetKindIcon(k), k.title, k.blurb) { onCreate(k.title, WidgetSpec(k)) }
                         }
                         // POWER, behind one row (Jim: more power options; sleek until asked).
                         var powerOpen by remember { mutableStateOf(false) }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth().clickable { powerOpen = !powerOpen }.padding(vertical = 10.dp),
-                        ) {
-                            Icon(widgetKindIcon(WidgetKind.POWER), contentDescription = null, tint = cs.primary, modifier = Modifier.size(22.dp))
-                            Spacer(Modifier.width(12.dp))
-                            Column {
-                                Text("Power", style = MaterialTheme.typography.bodyLarge, color = cs.primary)
-                                Text("Screen off, sleep, the power menu…", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
-                            }
-                        }
+                        NewWidgetRow(widgetKindIcon(WidgetKind.POWER), "Power", "Screen off, sleep, the power menu…", fold = powerOpen) { powerOpen = !powerOpen }
                         if (powerOpen) WidgetKind.power.forEach { k ->
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth().clickable { onCreate(k.title, WidgetSpec(k)) }
-                                    .padding(start = 34.dp, top = 8.dp, bottom = 8.dp),
-                            ) {
-                                Icon(widgetKindIcon(k), contentDescription = null, tint = cs.primary, modifier = Modifier.size(20.dp))
-                                Spacer(Modifier.width(12.dp))
-                                Column {
-                                    Text(k.title, style = MaterialTheme.typography.bodyMedium, color = cs.primary)
-                                    Text(k.blurb, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
-                                }
-                            }
-                        }
-                        // A WORLD CLOCK is a clock with a place (Jim, 2026-10-27).
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth().clickable { worldClock = true }.padding(vertical = 10.dp),
-                        ) {
-                            Icon(androidx.compose.material.icons.Icons.Outlined.Public, contentDescription = null, tint = cs.primary, modifier = Modifier.size(22.dp))
-                            Spacer(Modifier.width(12.dp))
-                            Column {
-                                Text("World clock", style = MaterialTheme.typography.bodyLarge, color = cs.primary)
-                                Text("The time in a city you choose", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
-                            }
+                            NewWidgetRow(widgetKindIcon(k), k.title, k.blurb, sub = true) { onCreate(k.title, WidgetSpec(k)) }
                         }
                     }
                     kind == WidgetKind.APP -> Column {
@@ -1292,6 +1590,107 @@ fun NewWidgetDialog(
     )
 }
 
+
+/** A basic's tile in the New widget chooser: a themed glyph in a disc, its name under. */
+@Composable
+private fun NewWidgetTile(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.width(66.dp).clip(MaterialTheme.shapes.medium).clickable(onClick = onClick).padding(vertical = 6.dp),
+    ) {
+        Box(
+            Modifier.size(46.dp).clip(CircleShape).background(cs.surfaceVariant.copy(alpha = 0.7f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = title, tint = cs.primary, modifier = Modifier.size(24.dp))
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(title, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** A row in the New widget chooser; [sub] = one of a fold's children, indented; [fold] = a fold's own row, with its state glyph. */
+@Composable
+private fun NewWidgetRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, blurb: String,
+    sub: Boolean = false, fold: Boolean? = null, onClick: () -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
+            .padding(start = if (sub) 34.dp else 0.dp, top = if (sub) 8.dp else 10.dp, bottom = if (sub) 8.dp else 10.dp),
+    ) {
+        Icon(icon, contentDescription = null, tint = cs.primary, modifier = Modifier.size(if (sub) 20.dp else 22.dp))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = if (sub) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge, color = cs.primary)
+            Text(blurb, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+        }
+        if (fold != null) Text(if (fold) "▾" else "▸", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+    }
+}
+
+
+/**
+ * BRIGHTNESS, A SLIDER AND NOTHING ELSE (Jim, 2026-11-07: "could just
+ * bring up a slider no?"): the screen's level, read here (no permission)
+ * and set through euhome, which holds Modify system settings. Two taps on
+ * the panel open the display page instead.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun BrightnessSheet(onDismiss: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val euhome = com.eumeter.app.data.launcher.Euhome
+    var level by remember {
+        mutableStateOf(
+            runCatching { android.provider.Settings.System.getInt(ctx.contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS) }
+                .getOrDefault(128).coerceIn(0, 255) / 255f,
+        )
+    }
+    // Null = fine; "euhome" = not installed; else the grant euhome still needs.
+    var need by remember { mutableStateOf<String?>(if (euhome.installed(ctx)) null else "euhome") }
+    var lastSent by remember { mutableStateOf(0L) }
+    fun send(v: Float, force: Boolean) {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (!force && now - lastSent < 50) return
+        lastSent = now
+        val r = euhome.setBrightness(ctx, (v * 255).toInt().coerceIn(0, 255))
+        need = when { r == null -> "euhome"; r.need != null -> r.need; else -> null }
+    }
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(androidx.compose.material.icons.Icons.Outlined.BrightnessLow, contentDescription = null, tint = muted)
+                androidx.compose.material3.Slider(
+                    value = level,
+                    onValueChange = { level = it; send(it, force = false) },
+                    onValueChangeFinished = { send(level, force = true) },
+                    enabled = need == null || need == "settings",
+                    modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
+                )
+                Icon(androidx.compose.material.icons.Icons.Outlined.BrightnessHigh, contentDescription = null, tint = muted)
+            }
+            when (val n = need) {
+                null -> Unit
+                "euhome" -> Text(
+                    "Moving this needs euhome — the small separate app that holds the home-screen accesses.",
+                    style = MaterialTheme.typography.bodySmall, color = muted, modifier = Modifier.padding(top = 4.dp),
+                )
+                else -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                    Text(
+                        "Allow euhome to modify system settings, and the slider works.",
+                        style = MaterialTheme.typography.bodySmall, color = muted, modifier = Modifier.weight(1f),
+                    )
+                    androidx.compose.material3.TextButton(onClick = { euhome.askQuickGrant(ctx, n); onDismiss() }) { Text("Allow…") }
+                }
+            }
+        }
+    }
+}
 
 /**
  * "BE HERE NOW": eumeter opened from inside eumeter (Jim, 2026-10-30). Its
@@ -1413,12 +1812,20 @@ private class HostedWidgetView(
 
     override fun onAttachedToWindow() { super.onAttachedToWindow(); fetch() }
 
+    private var resizeJob: kotlinx.coroutines.Job? = null
+
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         if (surface == null) fetch()
         else if (w > 0 && h > 0 && (w != sentW || h != sentH)) {
-            sentW = w; sentH = h
-            scope.launch(Dispatchers.IO) { com.eumeter.app.data.launcher.Euhome.resizeWidget(context, widgetId, w, h) }
+            // Once the size settles, not every frame of a resize: each send
+            // makes the widget lay itself out anew.
+            resizeJob?.cancel()
+            resizeJob = scope.launch {
+                kotlinx.coroutines.delay(120)
+                sentW = w; sentH = h
+                withContext(Dispatchers.IO) { com.eumeter.app.data.launcher.Euhome.resizeWidget(context, widgetId, w, h) }
+            }
         }
     }
 

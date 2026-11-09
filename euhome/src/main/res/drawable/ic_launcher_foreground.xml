@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The euhome mark, in the family's parts: a flat house silhouette in the
+     brand gradient (LogoOrange → LogoAmber), the dial's arc as an
+     off-centre doorway (the stroke of the dial's "e") CUT OUT of the
+     silhouette — transparent, so it is the ground behind it on any
+     launcher and nothing at all inside eumeter — and the dial's dots in a
+     full ring round the house (2026-10-30; was an arc over the roof), the
+     same dots eumeter and eusync carry. Flat, no shading;
+     chosen 2026-10-29 from a round of previews. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- THE WHOLE MARK INSIDE THE SAFE ZONE (Jim, 2026-10-30: "on a 1x1
+         panel … the dot circle extends outside the frame"): the ring is drawn
+         about the house's centre (54,60), so its bottom dots reached 38.4 from
+         the icon's centre, past the adaptive mask's 33. Moved up to the true
+         centre and scaled 0.92 — the ring's outer edge now sits at ~29.8. -->
+    <group android:pivotX="54" android:pivotY="60" android:scaleX="0.92" android:scaleY="0.92" android:translateY="-6">
+    <!-- Roof and body, one silhouette, with the doorway as a hole (even-odd) -->
+    <path android:fillType="evenOdd" android:pathData="M54.0,42.5 L71.5,60.0 L66.9,60.0 L66.9,77.5 L41.1,77.5 L41.1,60.0 L36.5,60.0 Z M55.8,77.5 L55.8,69.2 A4.14,4.14 0 0 1 64.1,69.2 L64.1,77.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="36.5" android:startY="60"
+                android:endX="71.5" android:endY="60"
+                android:startColor="#FD5F3A"
+                android:endColor="#FBB82E" />
+        </aapt:attr>
+    </path>
+    <!-- The dial's dots in a full ring round the house (Jim, 2026-10-30):
+         18 dots, r=30 about the house's centre (54,60), spaced like the old
+         arc over the roof; orange → amber left to right -->
+    <path android:fillColor="#FC8C34" android:pathData="M51.60,30.00 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0" />
+    <path android:fillColor="#FC9B32" android:pathData="M61.86,31.81 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0" />
+    <path android:fillColor="#FBA830" android:pathData="M70.88,37.02 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0" />
+    <path android:fillColor="#FBB22F" android:pathData="M77.58,45.00 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0" />
+    <path android:fillColor="#FBB72E" android:pathData="M81.14,54.79 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0" />
+    <path android:fillColor="#FBB72E" android:pathData="M81.14,65.21 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0" />
+    <path android:fillColor="#FBB22F" android:pathData="M77.58,75.00 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0" />
+    <path android:fillColor="#FBA830" android:pathData="M70.88,82.98 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0" />
+    <path android:fillColor="#FC9B32" android:pathData="M61.86,88.19 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0" />
+    <path android:fillColor="#FC8C34" android:pathData="M51.60,90.00 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0" />
+    <path android:fillColor="#FC7C36" android:pathData="M41.34,88.19 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0" />
+    <path android:fillColor="#FD6F38" android:pathData="M32.32,82.98 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0" />
+    <path android:fillColor="#FD6539" android:pathData="M25.62,75.00 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0" />
+    <path android:fillColor="#FD603A" android:pathData="M22.06,65.21 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0" />
+    <path android:fillColor="#FD603A" android:pathData="M22.06,54.79 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0" />
+    <path android:fillColor="#FD6539" android:pathData="M25.62,45.00 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0" />
+    <path android:fillColor="#FD6F38" android:pathData="M32.32,37.02 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0" />
+    <path android:fillColor="#FC7C36" android:pathData="M41.34,31.81 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0" />
+    </group>
+</vector>

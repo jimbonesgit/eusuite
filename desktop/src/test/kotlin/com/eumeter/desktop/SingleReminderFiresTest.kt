@@ -26,7 +26,7 @@ class SingleReminderFiresTest {
             reminderItems = listOf(ReminderEditItem(text = text, schedule = AlarmEditItem(type = "once", time = hhmm(at)))),
         ))
         val shown = mutableListOf<String>()
-        val fired = ReminderTicker(s) { title, _, _ -> shown += title }.tick(at - 30_000L, at + 30_000L)
+        val fired = ReminderTicker(s, notifier = { title, _, _ -> shown += title }, onShown = { _, _ -> }).tick(at - 30_000L, at + 30_000L)
         assertEquals(1, s.entriesOf(m.optString("uid")).size)
         assertEquals(listOf(text.ifBlank { "Reminder " + hhmm(at) }), shown)
         return fired

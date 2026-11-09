@@ -71,6 +71,27 @@ class QuickPullTest {
     }
 
     @Test
+    fun `a place's background picture rides along, main and room`() {
+        // The write-once picture beside data.json (BackgroundFormat): a
+        // listing the quick pull already holds, so it arrives in the same
+        // pass as the journals — not on the nightly walk.
+        remote.inner.files["background-1700000000000-aaaa.jpg"] = "main picture".toByteArray()
+        remote.inner.files["rooms/Gym/background-1700000000001-bbbb.png"] = "room picture".toByteArray()
+        remote.inner.files["rooms/Gym/journal/other.jsonl"] = "j".toByteArray()
+        val state = mutableMapOf<String, FileState>()
+
+        val r = MirrorSync(tree(), remote).pullRecentChanges(state, "me")!!
+        assertEquals(3, r.pulled)
+        assertEquals("main picture", File(dir, "background-1700000000000-aaaa.jpg").readText())
+        assertEquals("room picture", File(dir, "rooms/Gym/background-1700000000001-bbbb.png").readText())
+        // Settled: the next pass downloads nothing for them.
+        remote.downloads = 0
+        val again = MirrorSync(tree(), remote).pullRecentChanges(state, "me")!!
+        assertEquals(0, again.pulled)
+        assertEquals(0, remote.downloads)
+    }
+
+    @Test
     fun `a room's journal arrives on the quick pull`() {
         remote.inner.files["rooms/Gym/journal/other.jsonl"] = "in-room changes".toByteArray()
         val state = mutableMapOf<String, FileState>()

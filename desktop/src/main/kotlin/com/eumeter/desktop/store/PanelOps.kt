@@ -2,6 +2,7 @@ package com.eumeter.desktop.store
 
 import org.json.JSONArray
 import com.eumeter.desktop.model.renderId
+import com.eumeter.desktop.model.strOrNull
 import org.json.JSONObject
 
 /**
@@ -252,7 +253,22 @@ object PanelOps {
             .keys.toList()
     }
 
-    fun removePanel(store: DesktopStore, panelId: Long): Boolean = store.editOwnLayout {
+    /**
+     * Remove a panel. [deleteEmptyCabinet] is the person's answer to the
+     * last-door ask (CabinetOps.emptyCabinetBehind): true deletes the empty
+     * cabinet with its door; false — the default, and the silent paths —
+     * leaves the cabinet in the record, out of view. Never decided here.
+     */
+    fun removePanel(store: DesktopStore, panelId: Long, deleteEmptyCabinet: Boolean = false): Boolean {
+        val doorUid = panelsOf(store.ownLayoutOrRoom()).firstOrNull { it.optLong("id") == panelId }?.let { p ->
+            runCatching { JSONObject(p.optString("displayConfig", "{}")).optString("drawerDoorFor", "") }.getOrDefault("")
+        }?.takeIf { it.isNotBlank() }
+        val ok = removePanelRows(store, panelId)
+        if (deleteEmptyCabinet && doorUid != null) CabinetOps.dropTrace(store, doorUid)
+        return ok
+    }
+
+    private fun removePanelRows(store: DesktopStore, panelId: Long): Boolean = store.editOwnLayout {
         val all = panelsOf(this)
         val doomed = mutableSetOf(panelId)
         // Compound panels nest, so collect descendants before removing.
@@ -503,6 +519,39 @@ object PanelOps {
                 }.toArray(),
             )
         }
+    }
+
+    /**
+     * The phone's newDrawerWith: a new drawer panel where the FIRST of [ids]
+     * stands (its cell, size, page and surface), and each of [ids] merged
+     * into it — a door nests, a plain note flat-merges, a compound nests.
+     * Returns the drawer panel's id, or null when nothing could be made.
+     */
+    fun newDrawerWith(store: DesktopStore, ids: List<Long>): Long? {
+        var drawerId: Long? = null
+        store.editOwnLayout {
+            val all = panelsOf(this)
+            val first = ids.firstNotNullOfOrNull { id -> all.firstOrNull { it.optLong("id") == id } } ?: return@editOwnLayout
+            val id = nextPanelId(this)
+            val drawer = JSONObject()
+                .put("id", id)
+                .put("gridCol", first.optInt("gridCol"))
+                .put("gridRow", first.optInt("gridRow"))
+                .put("gridColSpan", first.optInt("gridColSpan", 2))
+                .put("gridRowSpan", first.optInt("gridRowSpan", 2))
+                .put("gridPage", first.optInt("gridPage", 0))
+                .put("displayConfig", com.eumeter.ui.model.DrawerPanel.config("Drawer"))
+                .put("sortOrder", all.size)
+                .apply {
+                    first.strOrNull("drawerUid")?.let { put("drawerUid", it) }
+                    first.strOrNull("doorRoomUid")?.let { put("doorRoomUid", it) }
+                }
+            put("panels", (all + drawer).toArray())
+            drawerId = id
+        }
+        val d = drawerId ?: return null
+        ids.forEach { mergePanelInto(store, it, d) }
+        return d
     }
 
     /** The phone's centre-drop merge: the moving panel's metrics join the

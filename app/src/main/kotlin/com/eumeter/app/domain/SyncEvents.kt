@@ -22,4 +22,16 @@ object SyncEvents {
     fun bumpIngest() {
         _ingestTick.value++
     }
+
+    private val _filesTick = MutableStateFlow(0L)
+
+    /** Bumped when eusync reports files pulled into the folder — rows or
+     *  not. A pulled background picture changes no row, so [ingestTick]
+     *  never moves for it; the home screen re-reads the place's picture on
+     *  this one. */
+    val filesTick: StateFlow<Long> = _filesTick
+
+    fun bumpFiles() {
+        _filesTick.value++
+    }
 }

@@ -150,6 +150,7 @@ fun EntryEditSheet(
                     availableTags = availableTags,
                     onTagsChanged = { tags = it },
                     onCreateTag   = onCreateTag,
+                    startFolded   = true,
                 )
                 com.eumeter.ui.time.EntryTimeField(
                     timestamp   = pendingTimestamp,

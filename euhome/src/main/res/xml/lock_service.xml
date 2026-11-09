@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- euhome: no events, no content, no FEEDBACK TYPE — on purpose. Android
+     lists a service in getEnabledAccessibilityServiceList only when its
+     feedback type is set, and Compose switches every app on the phone onto
+     its full semantics-tree path the moment that list is non-empty: with
+     euhome on, eumeter's home stalled for over a second in
+     checkForSemanticsChanges (2026-10-28). A service that only performs
+     global actions needs no feedback type at all. -->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/lock_service_description"
+    android:accessibilityFlags="flagDefault"
+    android:canRetrieveWindowContent="false"
+    android:notificationTimeout="1000" />

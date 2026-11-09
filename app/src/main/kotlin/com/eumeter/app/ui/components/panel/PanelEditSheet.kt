@@ -303,7 +303,17 @@ fun PanelEditSheet(
             onDisplayConfigChange(out.toString())
             return
         }
-        val out = JSONObject()
+        // ONLY THIS SHEET'S OWN KEYS are rewritten; everything else the
+        // panel carries rides through (2026-10-31: "the number of columns i
+        // keep setting … keeps getting reset" — a fresh JSONObject here threw
+        // away the drawer's inner grid, its drawer flag, door targets, every
+        // key another screen owns). The desktop dialog already worked so.
+        val out = runCatching { JSONObject(cfg.toString()) }.getOrDefault(JSONObject())
+        listOf(
+            "colorHex", "valueMode", "resetMode", "periodHours", "periodResetAnchor", "periodMode",
+            "timerSound", "satisfactionMode", "satisfactionRule", "panelName", "showFrontPage",
+            "frontNumericMode", com.eumeter.ui.panel.FRONT_STYLE_KEY, "partialIllumination", "textStyle", "icon",
+        ).forEach { out.remove(it) }
         colorHex?.let { out.put("colorHex", it) }
         out.put("valueMode", valueMode)
         // Period — new schema (resetMode = "rolling"/"fixed"/"none")

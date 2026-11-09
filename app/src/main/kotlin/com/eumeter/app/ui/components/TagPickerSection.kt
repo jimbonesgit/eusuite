@@ -52,6 +52,11 @@ fun TagPickerSection(
     /** Persist a newly typed tag to the managed tag list (optional — the tag
      *  is applied to this entity either way). */
     onCreateTag   : ((String) -> Unit)? = null,
+    /** FOLDED AT FIRST (Jim, 2026-11-06, editing an entry: "tags should be
+     *  closed at first with just a +tag option, so it's tidier"): only the
+     *  tags already on the entry and "+ tag" show; the vocabulary unfolds
+     *  when "+ tag" is tapped, with the adder. */
+    startFolded   : Boolean = false,
     modifier      : Modifier = Modifier,
 ) {
     val selected = remember(currentTags) {
@@ -73,8 +78,10 @@ fun TagPickerSection(
 
     var expanded by remember { mutableStateOf(false) }
     var query    by remember { mutableStateOf("") }
+    var browsing by remember { mutableStateOf(!startFolded) }
     val overflow = unselectedTags.size - COLLAPSE_AT
     val shownUnselected = when {
+        !browsing -> emptyList()
         expanded -> {
             val q = query.trim()
             if (q.isEmpty()) unselectedTags
@@ -150,7 +157,7 @@ fun TagPickerSection(
                     } else null,
                 )
             }
-            if (!expanded && overflow > 0) {
+            if (browsing && !expanded && overflow > 0) {
                 FilterChip(
                     selected = false,
                     onClick  = { expanded = true },
@@ -167,7 +174,7 @@ fun TagPickerSection(
             if (!adding) {
                 FilterChip(
                     selected = false,
-                    onClick  = { adding = true },
+                    onClick  = { browsing = true; adding = true },
                     label    = { Text("+ tag", style = MaterialTheme.typography.labelMedium) },
                 )
             }

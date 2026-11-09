@@ -70,17 +70,39 @@ class GridEditTest {
 
     @Test
     fun `a one-cell tile set on a one-cell tile joins it even when the finger is off it`() {
-        // Target b at (1,0); mover a (1x1) lands on its cell; the finger sits
-        // just outside b's box (grabbed by a corner): the footprint's centre
-        // decides, and that is b's centre.
+        // Target b at (1,0); mover a (1x1) is held by its corner, so the
+        // FINGER sits just outside b's box — but the TILE sits on b. The
+        // drop reads the tile's centre (Jim, 2026-11-06), and that is b's.
         val boxes = listOf(
             GridEdit.Box(1L, 0, 0, 1, 1),
             GridEdit.Box(2L, 1, 0, 1, 1),
         )
         val cw = 100f; val ch = 100f; val gap = 10f; val cs = cw + gap; val rs = ch + gap
-        val gs = GridEdit.ghostStateFor(1L, 1, 0, 1, 1, boxes, pointerX = cs * 1 - 5f, pointerY = 50f, colStride = cs, rowStride = rs, cellWidthPx = cw, cellHeightPx = ch, gapPx = gap)
+        // Grabbed 3 px in from the top-left; the finger is 3 px into the tile.
+        val (px, py) = GridEdit.tileCentre(fingerX = cs * 1 + 3f, fingerY = 3f, grabX = 3f, grabY = 3f, colSpan = 1, rowSpan = 1, cellWidthPx = cw, cellHeightPx = ch, gapPx = gap)
+        assertEquals(cs + cw / 2f, px)
+        assertEquals(ch / 2f, py)
+        val gs = GridEdit.ghostStateFor(1L, 1, 0, 1, 1, boxes, pointerX = px, pointerY = py, colStride = cs, rowStride = rs, cellWidthPx = cw, cellHeightPx = ch, gapPx = gap)
         assertEquals(GridEdit.GhostState.COMPOUND, gs)
-        assertEquals(2L, GridEdit.dropTargetFor(1L, 1, 0, 1, 1, boxes, cs * 1 - 5f, 50f, cs, rs, cw, ch, gap))
+        assertEquals(2L, GridEdit.dropTargetFor(1L, 1, 0, 1, 1, boxes, px, py, cs, rs, cw, ch, gap))
+    }
+
+    @Test
+    fun `a finger on the target does not join when the tile's centre is off it`() {
+        // The reverse: a 2x1 tile grabbed by its far-right edge is dragged
+        // until the FINGER is over b, yet the tile's centre is left of b,
+        // over free space — a brush past, not a drop on. It displaces.
+        val boxes = listOf(
+            GridEdit.Box(1L, 0, 2, 2, 1),
+            GridEdit.Box(2L, 2, 0, 1, 1),
+        )
+        val cw = 100f; val ch = 100f; val gap = 10f; val cs = cw + gap; val rs = ch + gap
+        val tileW = 2 * cw + gap
+        // Finger at b's centre, holding the tile 5 px from its right edge.
+        val (px, py) = GridEdit.tileCentre(fingerX = 2 * cs + cw / 2f, fingerY = ch / 2f, grabX = tileW - 5f, grabY = ch / 2f, colSpan = 2, rowSpan = 1, cellWidthPx = cw, cellHeightPx = ch, gapPx = gap)
+        // The snapped landing footprint (cols 1-2) still overlaps b.
+        val gs = GridEdit.ghostStateFor(1L, 1, 0, 2, 1, boxes, pointerX = px, pointerY = py, colStride = cs, rowStride = rs, cellWidthPx = cw, cellHeightPx = ch, gapPx = gap)
+        assertEquals(GridEdit.GhostState.DISPLACE, gs)
     }
 
     @Test
@@ -106,9 +128,9 @@ class GridEditTest {
     }
 
     @Test
-    fun `a big panel dropped with its pointer on a small drawer joins it`() {
-        // The footprint covers b AND a 1x1 beside it; what the pointer is
-        // on decides (Jim, 2026-10-29: "can't drop to drawer if not same
+    fun `a big panel dropped with its centre on a small drawer joins it`() {
+        // The footprint covers b AND a 1x1 beside it; what the tile's
+        // centre (the probe point) is on decides (Jim, 2026-10-29: "can't drop to drawer if not same
         // size already").
         val small = Box(4, col = 3, row = 0, colSpan = 1, rowSpan = 1)
         val mover = Box(9, col = 0, row = 4, colSpan = 4, rowSpan = 2)

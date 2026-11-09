@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Bridge theme used by the Activity window before Compose draws its first frame.
+         NoActionBar ensures there is no system action bar visible. -->
+    <style name="Theme.Eumeter" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:statusBarColor">#0D0A08</item>
+        <item name="android:navigationBarColor">#0D0A08</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

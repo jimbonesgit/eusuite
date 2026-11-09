@@ -25,7 +25,9 @@ android {
         versionName   = "0.1.0"
     }
 
-    sourceSets["main"].assets.srcDirs("../web", "vendor-assets")
+    // The baked food layer (bake/out/food, from bake/bake.py) rides along when it has been baked:
+    // the page finds it at ./food/ and loads whole cities from it without asking Overpass.
+    sourceSets["main"].assets.srcDirs("../web", "vendor-assets", "../bake/out")
 
     buildTypes {
         release { isMinifyEnabled = false }

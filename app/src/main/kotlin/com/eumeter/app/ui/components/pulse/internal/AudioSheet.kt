@@ -82,6 +82,8 @@ fun AudioSheet(
     initialDurationMs: Long = 0L,
     initialNoteText: String = "",
     initialTags: String? = null,
+    /** Editing an existing recording: tags closed at first, "+ tag" only (Jim, 2026-11-06). */
+    tagsFolded: Boolean = false,
     availableTags: List<String> = emptyList(),
     recoveredAudioPath: String = "",
     recoveredDurationMs: Long = 0L,
@@ -374,6 +376,7 @@ fun AudioSheet(
                         availableTags = availableTags,
                         onTagsChanged = { tags = it },
                         onCreateTag   = onCreateTag,
+                        startFolded   = tagsFolded,
                         modifier      = Modifier.fillMaxWidth(),
                     )
 

@@ -29,7 +29,7 @@ export function el(tag, attrs = {}, ...children) {
  * Several terms ("pizza, late night"): an All / Any switch leads the row and each
  * term's chips sit after the term's name. One term looks exactly as before.
  */
-export function renderChips(container, chips, overrides, onChange, { terms = [], match = 'all', onMatch } = {}) {
+export function renderChips(container, chips, overrides, onChange, { terms = [], match = 'all', onMatch, counts = new Map() } = {}) {
   container.replaceChildren();
   if (!chips.length) { container.hidden = true; return; }
   container.hidden = false;
@@ -40,21 +40,26 @@ export function renderChips(container, chips, overrides, onChange, { terms = [],
     const eff = (x) => (overrides[x.key] !== undefined ? overrides[x.key] : x.weight);
     const w = Math.max(...group.map(eff));
     const removed = w <= 0;
+    const n = countOf(group);
     return el('button', {
       type: 'button',
-      class: `chip${group.every((x) => x.origin === 'graph' || x.origin === 'lexicon') ? ' is-graph' : ''}${removed ? ' is-removed' : ''}`,
-      title: chipTitle(c),
+      class: `chip${group.every((x) => x.origin === 'graph' || x.origin === 'lexicon') ? ' is-graph' : ''}${removed ? ' is-removed' : ''}${n === 0 ? ' is-empty' : ''}`,
+      title: `${chipTitle(c)} ${n === 0 ? 'Nothing here matches it.' : `${n} place${n === 1 ? '' : 's'} here.`}`,
       onClick: () => {
         const dots = weightToDots(w);
         const next = removed ? 3 : dots - 1;
         onChange(group.map((x) => x.key), dotsToWeight(next));
       },
-    }, el('span', { class: 'label' }, c.label), el('span', { class: 'dots', 'aria-hidden': 'true' }, removed ? '○○○' : weightDots(w)));
+    }, el('span', { class: 'label' }, c.label), el('span', { class: 'dots', 'aria-hidden': 'true' }, removed ? '○○○' : weightDots(w)), el('span', { class: 'n' }, String(n)));
   };
+  // How many places a chip brings here (the same label may stand for several chips).
+  const countOf = (group) => Math.max(0, ...group.map((x) => counts.get(x.key) || 0));
+  // Typed words first, then whatever brings the most places; chips that bring nothing go last, ghosted.
   const groups = (list) => {
     const by = new Map();
     for (const c of list) { const k = c.label.toLowerCase(); if (!by.has(k)) by.set(k, []); by.get(k).push(c); }
-    return [...by.values()];
+    const typed = (g) => g.some((x) => x.origin === 'typed');
+    return [...by.values()].sort((a, b) => (typed(b) - typed(a)) || (countOf(b) - countOf(a)));
   };
   const tunable = chips.filter((c) => c.type !== 'text'); // the raw text always applies; not a thing to tune
   if (terms.length > 1) {
@@ -83,9 +88,10 @@ function chipTitle(c) {
 export function hoursLabel(result, now = new Date()) {
   const h = result.hours;
   if (!h || h.state === 'unknown') return result.place.hoursRaw ? el('span', { class: 'stale', title: result.place.hoursRaw }, 'hours?') : null;
-  const stale = result.stale?.stale ? ' ·' : '';
-  if (h.state === 'open') return el('span', { class: 'open', title: result.place.hoursRaw || '' }, `open${h.until ? ` until ${fmtMinutes(h.until)}` : ''}${h.uncertain ? '+' : ''}${stale}`);
-  return el('span', { class: 'closed', title: result.place.hoursRaw || '' }, `closed${stale}`);
+  // Hours OSM last checked years ago: say so in words, not with a stray dot.
+  const stale = result.stale?.stale ? el('span', { class: 'stale', title: `Hours in OpenStreetMap last checked ${result.stale.ageMonths != null ? `${Math.round(result.stale.ageMonths / 12)}+ years ago` : 'long ago'}` }, 'hours may be old') : null;
+  if (h.state === 'open') return el('span', {}, el('span', { class: 'open', title: result.place.hoursRaw || '' }, `open${h.until ? ` until ${fmtMinutes(h.until)}` : ''}${h.uncertain ? '+' : ''}`), stale ? ' ' : null, stale);
+  return el('span', {}, el('span', { class: 'closed', title: result.place.hoursRaw || '' }, 'closed'), stale ? ' ' : null, stale);
 }
 
 export function evidenceBadge(e) {
@@ -106,6 +112,7 @@ export function renderRow(result, { units, active, onOpen, maxBadges = 3, termCo
       el('span', {}, [KINDS[p.kind] || p.kind, ...p.cuisines.slice(0, 3).map((c) => c.replace(/_/g, ' '))].join(' · ')),
       hoursLabel(result),
       result.local ? el('span', { class: 'local' }, 'local') : null,
+      p.tags?.delivery === 'yes' || p.tags?.delivery === 'only' ? el('span', {}, p.tags.delivery === 'only' ? 'delivery only' : 'delivery') : null,
       g.rating ? el('span', { class: 'rating' }, `★ ${g.rating}${g.userRatingCount ? ` (${g.userRatingCount})` : ''}`) : null,
       g.priceLevel ? el('span', { class: 'rating' }, '€'.repeat(Math.max(1, { PRICE_LEVEL_INEXPENSIVE: 1, PRICE_LEVEL_MODERATE: 2, PRICE_LEVEL_EXPENSIVE: 3, PRICE_LEVEL_VERY_EXPENSIVE: 4 }[g.priceLevel] || 1))) : null,
       p.source === 'google' ? el('span', { class: 'rating' }, 'Google only') : null,
@@ -148,6 +155,7 @@ export function renderSheet(container, result, { query, units, areaName, onClose
   const g = p.google || {};
   const stale = result.stale;
   container.replaceChildren(
+    el('div', { class: 'grab', 'aria-hidden': 'true' }),
     el('div', { class: 'sheet-head' },
       el('h2', {}, primary || 'unnamed', secondary ? el('span', { class: 'alt' }, secondary) : null),
       el('button', { type: 'button', class: 'icon-btn ghost', 'aria-label': 'Close', onClick: onClose }, '✕'),
@@ -160,6 +168,8 @@ export function renderSheet(container, result, { query, units, areaName, onClose
       g.rating ? el('div', { class: 'line' }, el('b', {}, `★ ${g.rating}`), g.userRatingCount ? ` · ${g.userRatingCount} Google ratings` : '', g.currentOpeningHours?.openNow !== undefined ? ` · Google says ${g.currentOpeningHours.openNow ? 'open now' : 'closed now'}` : '') : null,
       g.businessStatus && g.businessStatus !== 'OPERATIONAL' ? el('div', { class: 'line' }, el('b', {}, g.businessStatus.replace(/_/g, ' ').toLowerCase())) : null,
       Object.keys(p.diet).length ? el('div', { class: 'line' }, Object.entries(p.diet).map(([k, v]) => `${DIETS[k] || k}: ${v}`).join(' · ')) : null,
+      [p.tags?.takeaway === 'yes' || p.tags?.takeaway === 'only' ? `takeaway${p.tags.takeaway === 'only' ? ' only' : ''}` : null, p.tags?.delivery === 'yes' || p.tags?.delivery === 'only' ? `delivery${p.tags.delivery === 'only' ? ' only' : ''}` : null, p.tags?.outdoor_seating === 'yes' ? 'outdoor seating' : null].some(Boolean)
+        ? el('div', { class: 'line' }, [p.tags?.takeaway === 'yes' || p.tags?.takeaway === 'only' ? `takeaway${p.tags.takeaway === 'only' ? ' only' : ''}` : null, p.tags?.delivery === 'yes' || p.tags?.delivery === 'only' ? `delivery${p.tags.delivery === 'only' ? ' only' : ''}` : null, p.tags?.outdoor_seating === 'yes' ? 'outdoor seating' : null].filter(Boolean).join(' · ')) : null,
       p.description ? el('div', { class: 'line' }, p.description) : null,
       p.thin ? el('div', { class: 'line' }, 'From the map so far — its cuisine, hours and diet come from OpenStreetMap once it answers.') : null,
       (p.website || g.websiteUri) ? el('div', { class: 'line' }, el('a', { href: p.website || g.websiteUri, target: '_blank', rel: 'noopener' }, (p.website || g.websiteUri).replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''))) : null,
@@ -189,6 +199,7 @@ export function renderSheet(container, result, { query, units, areaName, onClose
 export function renderSettings(container, { prefs, usage, usageError, cacheInfo, proxyConfigured, onChange, onClose, onClearCache, onRefreshUsage, onTeach, unknownTerms }) {
   const field = (label, input) => el('div', {}, el('label', {}, label), input);
   container.replaceChildren(
+    el('div', { class: 'grab', 'aria-hidden': 'true' }),
     el('div', { class: 'sheet-head' }, el('h2', {}, 'eumaps'), el('button', { type: 'button', class: 'icon-btn ghost', 'aria-label': 'Close', onClick: onClose }, '✕')),
     el('div', { class: 'sheet-body' },
       field('Map style', (() => {
@@ -201,12 +212,18 @@ export function renderSettings(container, { prefs, usage, usageError, cacheInfo,
         for (const [v, l] of [['auto', 'Follow my locale'], ['metric', 'Kilometres'], ['imperial', 'Miles']]) s.append(el('option', { value: v, selected: prefs.units === v }, l));
         return s;
       })()),
-      el('h3', {}, 'Google (through the group proxy)'),
-      el('p', { class: 'note' }, 'Optional. The proxy holds the Google key and the shared cache; nothing Google-related happens without it. Everything from OpenStreetMap works either way.'),
-      field('Proxy address', el('input', { type: 'url', value: prefs.proxyUrl || '', placeholder: 'https://eumaps-proxy.example.workers.dev', onChange: (e) => onChange('proxyUrl', e.target.value.trim()) })),
-      field('Group key', el('input', { type: 'password', value: prefs.proxyKey || '', autocomplete: 'off', onChange: (e) => onChange('proxyKey', e.target.value.trim()) })),
-      el('label', { class: 'check', style: 'margin-top:10px' }, el('input', { type: 'checkbox', checked: prefs.googleSearch !== false, disabled: !proxyConfigured, onChange: (e) => onChange('googleSearch', e.target.checked) }), ' Ask Google too (free IDs-only search, ranks shown as evidence)'),
-      el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: prefs.lazyRatings !== false, disabled: !proxyConfigured, onChange: (e) => onChange('lazyRatings', e.target.checked) }), ' Load ratings and hours as results scroll into view (1,000 free a month for the whole group)'),
+      el('h3', {}, 'Places'),
+      el('p', { class: 'note' }, 'A baked food layer (bake/bake.py) is a folder of OpenStreetMap food places served as plain files: where it covers, a whole city loads in one quick download and Overpass is left alone. Leave empty for the layer bundled with the app, if any.'),
+      field('Food layer address', el('input', { type: 'url', value: prefs.foodLayerUrl || '', placeholder: 'https://example.org/food/', onChange: (e) => onChange('foodLayerUrl', e.target.value.trim()) })),
+      // The Google proxy is optional and usually unset: it waits behind "More" until someone has one.
+      el('details', { class: 'more', open: proxyConfigured ? true : null },
+        el('summary', {}, 'Google, through a group proxy'),
+        el('p', { class: 'note' }, 'Optional. The proxy holds the Google key and the shared cache; nothing Google-related happens without it. Everything from OpenStreetMap works either way.'),
+        field('Proxy address', el('input', { type: 'url', value: prefs.proxyUrl || '', placeholder: 'https://eumaps-proxy.example.workers.dev', onChange: (e) => onChange('proxyUrl', e.target.value.trim()) })),
+        field('Group key', el('input', { type: 'password', value: prefs.proxyKey || '', autocomplete: 'off', onChange: (e) => onChange('proxyKey', e.target.value.trim()) })),
+        el('label', { class: 'check', style: 'margin-top:10px' }, el('input', { type: 'checkbox', checked: prefs.googleSearch !== false, disabled: !proxyConfigured, onChange: (e) => onChange('googleSearch', e.target.checked) }), ' Ask Google too (free IDs-only search, ranks shown as evidence)'),
+        el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: prefs.lazyRatings !== false, disabled: !proxyConfigured, onChange: (e) => onChange('lazyRatings', e.target.checked) }), ' Load ratings and hours as results scroll into view (1,000 free a month for the whole group)'),
+      ),
       proxyConfigured ? el('h3', {}, 'Usage this month') : null,
       proxyConfigured ? renderUsage(usage, usageError, onRefreshUsage) : null,
       unknownTerms?.length && proxyConfigured && usage?.features?.learning ? el('div', {}, el('h3', {}, 'Teach eumaps'), el('p', { class: 'note' }, `“${unknownTerms.join('”, “')}” isn’t in the knowledge files yet.`), el('button', { type: 'button', class: 'btn small', onClick: () => onTeach(unknownTerms) }, 'Ask Claude what it means')) : null,

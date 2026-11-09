@@ -7,7 +7,7 @@
 
 import { weightToDots, dotsToWeight } from './search.js';
 
-const FILTER_FLAGS = { open: 'openNow', indie: 'independent', outdoor: 'outdoor', takeaway: 'takeaway', local: 'localFood' };
+const FILTER_FLAGS = { open: 'openNow', indie: 'independent', outdoor: 'outdoor', takeaway: 'takeaway', delivery: 'delivery', local: 'localFood' };
 const DIET_FLAGS = { veg: 'vegetarian', vegan: 'vegan', halal: 'halal', kosher: 'kosher', gf: 'gluten_free' };
 
 export function readState() {
@@ -17,7 +17,7 @@ export function readState() {
     query: p.get('q') || '',
     chipOverrides: {},
     view: null,
-    filters: { openNow: false, diets: [], independent: false, outdoor: false, takeaway: false, localFood: false, kinds: [] },
+    filters: { openNow: false, diets: [], independent: false, outdoor: false, takeaway: false, delivery: false, localFood: false, kinds: [] },
     match: p.get('m') === 'any' ? 'any' : 'all',
     sort: p.get('s') || 'evidence',
     place: p.get('p') || null,

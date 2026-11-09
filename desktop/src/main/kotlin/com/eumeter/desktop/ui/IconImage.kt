@@ -15,6 +15,16 @@ fun pickTinyIconFile(): File? {
     return if (chooser.showOpenDialog(null) == javax.swing.JFileChooser.APPROVE_OPTION) chooser.selectedFile else null
 }
 
+/** Pick a picture file for a place's background (the phone's photo picker, here). */
+fun pickPictureFile(title: String = "Choose a background picture"): File? {
+    val chooser = javax.swing.JFileChooser().apply {
+        dialogTitle = title
+        fileFilter = javax.swing.filechooser.FileNameExtensionFilter("Pictures", "png", "jpg", "jpeg", "gif", "bmp", "webp")
+        preferredSize = java.awt.Dimension(820, 540)
+    }
+    return if (chooser.showOpenDialog(null) == javax.swing.JFileChooser.APPROVE_OPTION) chooser.selectedFile else null
+}
+
 fun encodeTinyIcon(file: File, maxPx: Int = 80): String? = runCatching {
     val src = ImageIO.read(file) ?: return@runCatching null
     val scale = maxPx.toFloat() / maxOf(src.width, src.height).coerceAtLeast(1)

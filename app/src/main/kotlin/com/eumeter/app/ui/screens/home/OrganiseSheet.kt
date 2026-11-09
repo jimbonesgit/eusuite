@@ -63,6 +63,11 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.eumeter.ui.cabinet.FoldGroup
+import com.eumeter.ui.cabinet.FoldRow
+import com.eumeter.ui.cabinet.FoldSearchField
+import com.eumeter.ui.cabinet.FoldedGroups
+import com.eumeter.ui.cabinet.foldMatches
 
 /** Which slice of the layer is shown. */
 private sealed interface OrgFilter {
@@ -330,10 +335,14 @@ private fun TargetButton(
     onTarget: (OrgTarget) -> Unit, onNewDrawer: () -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
+    // A few drawers: one menu. A big layer: a chooser folded by page (reading
+    // order within, nested ones indented), with a search — never one endless
+    // run (Jim, 2026-11-07). Loose and New drawer stay at either end.
+    val folded = drawers.size > MENU_UP_TO
     Box(modifier) {
         if (primary) Button(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) { Text(label, maxLines = 1) }
         else OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) { Text(label, maxLines = 1) }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        if (!folded) DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(text = { Text("Loose on $surfaceName") }, onClick = { open = false; onTarget(OrgTarget.Loose) })
             drawers.forEach { d ->
                 DropdownMenuItem(
@@ -344,7 +353,49 @@ private fun TargetButton(
             DropdownMenuItem(text = { Text("New drawer…") }, onClick = { open = false; onNewDrawer() })
         }
     }
+    if (folded && open) {
+        var query by remember { mutableStateOf("") }
+        val q = query.trim()
+        // "Work › Invoices": the chain above each drawer, from the depth walk.
+        val paths = remember(drawers) {
+            val stack = ArrayList<String>()
+            drawers.map { d ->
+                while (stack.size > d.depth) stack.removeAt(stack.size - 1)
+                val path = stack.joinToString(" › ")
+                stack += d.name
+                path
+            }
+        }
+        val groups = remember(drawers, q) {
+            drawers.withIndex()
+                .filter { (i, d) -> foldMatches(q, d.name, paths[i]) }
+                .groupBy { (_, d) -> d.page }
+                .toSortedMap()
+                .map { (page, rows) -> FoldGroup("p:$page", "Page ${page + 1}", rows) }
+        }
+        AlertDialog(
+            onDismissRequest = { open = false },
+            title = { Text(label) },
+            text = {
+                Column(Modifier.fillMaxWidth()) {
+                    FoldSearchField(query, { query = it }, placeholder = "Find a drawer")
+                    FoldRow("Loose on $surfaceName", onClick = { open = false; onTarget(OrgTarget.Loose) })
+                    FoldedGroups(groups, q, itemKey = { (_, d) -> d.id.toString() }, maxHeight = 300.dp) { (i, d) ->
+                        Box(Modifier.padding(start = (d.depth * 14).dp)) {
+                            FoldRow(d.name, detail = if (q.isNotBlank()) paths[i] else "", onClick = { open = false; onTarget(OrgTarget.Drawer(d.id)) })
+                        }
+                    }
+                    FoldRow("New drawer…", onClick = { open = false; onNewDrawer() })
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { open = false }) { Text("Cancel") } },
+        )
+    }
 }
+
+/** Up to this many drawers the target chooser is a plain menu. */
+private const val MENU_UP_TO = 8
 
 @Composable
 private fun OrgIcon(item: OrgItem) {

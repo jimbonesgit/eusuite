@@ -213,9 +213,14 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         readSurveyExtra(intent)
         // THE HOME KEY while eumeter is the home screen: Android re-delivers
-        // the HOME intent to the showing launcher. Back to the main page.
+        // the HOME intent to the launcher. Coming BACK to eumeter (from an
+        // app opened off the home, or a screen inside eumeter) lands where
+        // you were, like Back (Jim, 2026-10-31: "bring you back to general
+        // view where you were at before"). Only a press while the home is
+        // already in front goes on to the main page, as launchers do.
         if (intent.hasCategory(Intent.CATEGORY_HOME)) {
-            com.eumeter.app.ui.screens.home.HomeNudge.goHome.value = System.currentTimeMillis()
+            val alreadyInFront = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+            if (alreadyInFront) com.eumeter.app.ui.screens.home.HomeNudge.goHome.value = System.currentTimeMillis()
             pendingHome.value = System.currentTimeMillis()
         }
     }

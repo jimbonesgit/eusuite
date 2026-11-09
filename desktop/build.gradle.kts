@@ -34,6 +34,16 @@ dependencies {
     implementation(libs.coroutines.swing)
     // Lets javax.sound.sampled open the phone's .m4a recordings.
     implementation(libs.jaad)
+    // DESKTOP NOTIFICATIONS posted by eumeter itself over the session bus
+    // (Jim, 2026-11-03), so a dismissal comes back to it — GNOME tells
+    // only the connection that posted. Pure Java, Unix-socket transport.
+    implementation(libs.dbus.java.core)
+    implementation(libs.dbus.java.unixsocket)
+    // X11 WINDOW FOCUS (Jim, 2026-11-07: an app tile brings the app's
+    // open window to the front instead of starting another). Xlib through
+    // JNA — _NET_CLIENT_LIST_STACKING to find it, _NET_ACTIVE_WINDOW to
+    // raise it; no external tool needed.
+    implementation(libs.jna)
 
     testImplementation(libs.junit)
 }
@@ -125,6 +135,9 @@ compose.desktop {
         javaHome = packagingJdk.get().metadata.installationPath.asFile.absolutePath
         nativeDistributions {
             targetFormats(TargetFormat.Deb)
+            // dbus-java signs in to the session bus with the user's uid
+            // (com.sun.security.auth.module.UnixSystem) — not in the default runtime.
+            modules("jdk.security.auth")
             packageName = "eumeter"
             packageVersion = "1.5.30"
             description = "eumeter — know thyself"

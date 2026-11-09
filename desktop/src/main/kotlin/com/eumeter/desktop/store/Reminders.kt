@@ -34,6 +34,9 @@ class ReminderTicker(
      *  own notifications in the app; tests pass a recorder, so a test run
      *  never pops notifications on the machine it runs on. */
     private val notifier: (String, String, String) -> Unit = ::systemNotify,
+    /** A reminder is about to notify: (metric id, firing uid) — its panels'
+     *  dot (DesktopNotifs). */
+    private val onShown: (Long, String) -> Unit = DesktopNotifs::fired,
 ) {
 
     private companion object {
@@ -99,6 +102,7 @@ class ReminderTicker(
                         // handled on the phone hours ago. Unanswered ones
                         // still nudge (both devices notifying is chosen).
                         if (existing == null || existing.isNull("valueInt")) {
+                            onShown(metric.optLong("id"), fireUid)
                             notify(item.text, "${metric.optString("name")} · ${fmt.format(Date(occurrence))}")
                         }
                         fired++
@@ -188,20 +192,11 @@ class ReminderTicker(
     }
 
     /** The system's own notification — native chrome, native sound rules.
-     *  Quietly a no-op where notify-send isn't installed; the entry is
+     *  Quietly a no-op where nothing can post one; the entry is
      *  recorded either way, and the phone notified regardless. */
     private fun notify(title: String, body: String, icon: String = "appointment-soon") =
         notifier(title, body, icon)
 }
 
-private fun systemNotify(title: String, body: String, icon: String) {
-    runCatching {
-        ProcessBuilder(
-            "notify-send", "--app-name=eumeter",
-            "--icon=$icon", title, body,
-        )
-            .redirectOutput(ProcessBuilder.Redirect.DISCARD)
-            .redirectError(ProcessBuilder.Redirect.DISCARD)
-            .start()
-    }
-}
+/** Through DesktopNotifs: named eumeter, dismissals heard where possible. */
+private fun systemNotify(title: String, body: String, icon: String) = DesktopNotifs.post(title, body, icon)

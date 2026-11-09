@@ -91,6 +91,7 @@ class EusyncStatusReceiver : BroadcastReceiver() {
         // queued follow-up (which the old comment promised) was never
         // asked for. The runner collapses a burst to ONE follow-up run
         // itself (queueIfBusy + pending), which is the debounce this needs.
+        if (intent.getIntExtra("pulled", 0) > 0) com.eumeter.app.domain.SyncEvents.bumpFiles()
         if (!running && intent.getIntExtra("pulled", 0) > 0) {
             runCatching {
                 EntryPointAccessors.fromApplication(

@@ -61,6 +61,11 @@ enum class WidgetKind(val key: String, val title: String, val blurb: String, val
     // A loud themed icon that opens the phone's weather app (Jim,
     // 2026-10-27). eumeter fetches nothing: it has no internet permission.
     WEATHER("weather", "Weather", "The phone's weather app", basic = true),
+    // A QR READER (Jim, 2026-11-09: "just bringing up system reader is
+    // enough"): the phone's own scanner where it names one (Android 13+
+    // keeps the component the shade's tile opens), else any scanner app,
+    // else the camera, which reads codes itself on every recent phone.
+    QR_SCANNER("qrscan", "Scan QR", "Reads a QR code — the phone's scanner, or its camera", basic = true),
     // ONE "APP" FOR EVERY DEVICE (Jim, 2026-10-26: "app vs program
     // distinction not needed, just do whatever makes sense locally"): on
     // the phone it is an installed app, on a computer a program from the
@@ -75,15 +80,46 @@ enum class WidgetKind(val key: String, val title: String, val blurb: String, val
     // ANOTHER APP'S OWN WIDGET, live (Jim, 2026-10-30: "actual home screen
     // widgets from other apps … at least currently playing music"). A phone
     // hosts it through euhome; anywhere else it is that app's plain face.
-    HOSTED("hosted", "App widget", "Another app's live widget — music playing, weather… (through euhome)");
+    HOSTED("hosted", "App widget", "Another app's live widget — music playing, weather… (through euhome)"),
+    // THE SHADE'S TILES (Jim, 2026-11-01: "widgets for things in the top
+    // bar … like Bluetooth on off and to settings, same for WiFi"). Android
+    // lets no app switch these itself; a tap opens the phone's own panel for
+    // each (Wi-Fi, internet, NFC and volume are one-tap sheets), or its page.
+    // LIT WHEN ON where the device can tell (WidgetHost.switchOn): the
+    // reads that take a permission are euhome's on the phone (2026-11-03).
+    WIFI("wifi", "Wi-Fi", "Wi-Fi on or off, and which network"),
+    BLUETOOTH("bluetooth", "Bluetooth", "Bluetooth and its devices"),
+    MOBILE_DATA("mobiledata", "Internet", "Mobile data, Wi-Fi and airplane mode in one panel"),
+    AIRPLANE("airplane", "Airplane mode", "Every radio off at once"),
+    LOCATION("location", "Location", "Location on or off"),
+    HOTSPOT("hotspot", "Hotspot", "Share this phone's connection"),
+    DND("dnd", "Do not disturb", "Quiet notifications"),
+    SOUND("sound", "Volume", "Ring, media and alarm volume"),
+    DISPLAY("display", "Brightness", "Brightness and the display"),
+    BATTERY("battery", "Battery saver", "Battery and power saving"),
+    NFC("nfc", "NFC", "Tap-to-pay and NFC");
 
     companion object {
         fun of(key: String?): WidgetKind? = entries.firstOrNull { it.key == key }
-        val basics: List<WidgetKind> get() = entries.filter { it.basic }
-        /** The kinds that are not basics, in chooser order. */
-        val others: List<WidgetKind> get() = listOf(FLASHLIGHT, APP, WEB, APPS, NOTIFICATIONS)
+        /** The basics in CHOOSER ORDER — by what they are for, never by when
+         *  they were added (Jim, 2026-11-07): people, then everyday things,
+         *  then time, then tools. */
+        val basics: List<WidgetKind> get() = listOf(
+            PHONE, MESSAGES, CONTACTS, EMAIL,
+            CAMERA, GALLERY, MUSIC, BROWSER, MAPS, WEATHER,
+            CLOCK, CALENDAR,
+            CALCULATOR, QR_SCANNER, FILES, SETTINGS,
+        )
+        /** The other ways to put an app here, under the basics: any app, the
+         *  drawer of all of them, a web address. */
+        val appWays: List<WidgetKind> get() = listOf(APP, APPS, WEB)
+        /** This device's own buttons, beside its switches ([quickSettings]) and [power]. */
+        val device: List<WidgetKind> get() = listOf(FLASHLIGHT, NOTIFICATIONS)
         /** The power kinds, behind one "Power" row in the chooser. */
         val power: List<WidgetKind> get() = listOf(SCREEN_OFF, SLEEP, POWER, RESTART, SHUTDOWN)
+        /** The shade's tiles, behind one "Quick settings" row in the chooser. */
+        val quickSettings: List<WidgetKind> get() =
+            listOf(WIFI, BLUETOOTH, MOBILE_DATA, AIRPLANE, LOCATION, HOTSPOT, DND, SOUND, DISPLAY, BATTERY, NFC)
     }
 }
 
@@ -221,8 +257,15 @@ interface WidgetHost {
     fun run(metricId: Long, name: String, spec: WidgetSpec)
     /** A tap on a ghosted widget: its settings, to link it here. */
     fun configure(metricId: Long, name: String, spec: WidgetSpec) {}
+    /** TWO TAPS: what is BEHIND a switch — its settings page (Jim,
+     *  2026-11-07: "single tap for on off … double tap to access the
+     *  settings"). Any other widget simply runs. */
+    fun open(metricId: Long, name: String, spec: WidgetSpec) = run(metricId, name, spec)
     /** Flashlight state, observable (snapshot state behind it). */
     fun torchOn(): Boolean = false
+    /** A quick-settings switch (Wi-Fi, Bluetooth…): on, off, or null where
+     *  this device can't tell — a plain shortcut then. Snapshot state. */
+    fun switchOn(kind: WidgetKind): Boolean? = null
     /** The launched app's own icon, when the device has one for it. */
     fun iconFor(spec: WidgetSpec): ImageBitmap? = null
     /** [iconFor] only when it is already in memory — never loads. The panel
@@ -232,6 +275,9 @@ interface WidgetHost {
     /** Does the app this widget opens have a notification right now?
      *  Presence only (snapshot state behind it); a quiet dot follows. */
     fun hasNotification(spec: WidgetSpec): Boolean = false
+    /** eumeter's OWN notification for this metric is showing (a reminder
+     *  waiting to be answered) — its dot goes on the metric's own panels. */
+    fun metricHasNotification(metricId: Long): Boolean = false
     /** Can this device know that at all? (A phone with euhome can; a
      *  computer has no source.) The per-panel switch shows only where it
      *  means something. */
@@ -309,4 +355,13 @@ fun WidgetHost?.isUnlinkedApp(config: String?): Boolean {
 }
 
 fun WidgetSpec.displayOr(d: WidgetDefaults) = display ?: d.display
+
+/**
+ * INSIDE A DRAWER THINGS ARE NAMED (Jim, 2026-10-31: "even when home
+ * settings are only icons, within drawers i think should have names too"):
+ * the record's "icon only" becomes icon and name in an open drawer. A widget
+ * that chose "icon only" for itself keeps its choice.
+ */
+fun WidgetDefaults.inDrawer(): WidgetDefaults =
+    if (display == WidgetDisplay.ICON) copy(display = WidgetDisplay.BOTH) else this
 fun WidgetSpec.iconModeOr(d: WidgetDefaults) = iconMode ?: d.look.iconMode

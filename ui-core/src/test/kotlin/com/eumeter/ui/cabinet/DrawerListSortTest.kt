@@ -36,4 +36,25 @@ class DrawerListSortTest {
         // The two directions must differ: a pinned folders-first order made the arrow a no-op.
         assert(names(DrawerSort.KIND, true) != names(DrawerSort.KIND, false))
     }
+
+    @Test fun `keepOrder leaves a flattened tree alone for the name column only`() {
+        // The Cabinets screen's shape: parents before children, depth in the indent.
+        val tree = listOf(
+            item("Work", DrawerListItem.Kind.CABINET, modified = 10L),
+            item(" zebra project", DrawerListItem.Kind.DRAWER, modified = 40L),
+            item(" alpha project", DrawerListItem.Kind.DRAWER, modified = 20L),
+            item("Home", DrawerListItem.Kind.CABINET, modified = 30L),
+            item(" bills", DrawerListItem.Kind.DRAWER, modified = 50L),
+        )
+        val given = tree.map { it.name }
+        assertEquals(given, sortDrawerItems(tree, DrawerSort.NAME, true, keepOrder = true).map { it.name })
+        assertEquals(given.reversed(), sortDrawerItems(tree, DrawerSort.NAME, false, keepOrder = true).map { it.name })
+        // Without it the deep drawers float up — the bug this guards against.
+        assert(sortDrawerItems(tree, DrawerSort.NAME, true).map { it.name } != given)
+        // Any other column still sorts, keepOrder or not.
+        assertEquals(
+            sortDrawerItems(tree, DrawerSort.MODIFIED, true).map { it.name },
+            sortDrawerItems(tree, DrawerSort.MODIFIED, true, keepOrder = true).map { it.name },
+        )
+    }
 }

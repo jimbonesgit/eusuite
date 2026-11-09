@@ -71,7 +71,7 @@ class MainActivity : Activity() {
                 javaScriptEnabled = true
                 domStorageEnabled = true          // IndexedDB: the tile cache and settings
                 setGeolocationEnabled(true)       // the page still asks; Android still prompts
-                setSupportMultipleWindows(false)  // window.open lands in shouldOverrideUrlLoading
+                setSupportMultipleWindows(false)  // the page opens outside links through the bridge (open)
                 allowFileAccess = false
                 allowContentAccess = false
                 mediaPlaybackRequiresUserGesture = true
@@ -183,8 +183,15 @@ class MainActivity : Activity() {
     }
 
     private fun openOutside(uri: Uri) {
+        val view = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        // A Google Maps link goes to the Google Maps app when it is installed (the place card,
+        // its reviews and hours), never to whichever browser the system picks for google.com.
+        val host = uri.host ?: ""
+        if ((host.endsWith("google.com") && (uri.path ?: "").startsWith("/maps")) || host == "maps.app.goo.gl") {
+            try { startActivity(Intent(view).setPackage(GOOGLE_MAPS)); return } catch (_: ActivityNotFoundException) { }
+        }
         try {
-            startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            startActivity(view)
         } catch (_: ActivityNotFoundException) {
             // Nothing on the phone opens it; the page stays as it is.
         }
@@ -219,6 +226,13 @@ class MainActivity : Activity() {
             if (url.startsWith(ORIGIN)) getPreferences(MODE_PRIVATE).edit().putString(KEY_URL, url).apply()
         }
 
+        /** An outside link (Google Maps, a website, a phone number): the phone's apps open it. */
+        @JavascriptInterface
+        fun open(url: String) {
+            val uri = Uri.parse(url)
+            if (uri.scheme == "https" || uri.scheme == "http" || uri.scheme == "tel" || uri.scheme == "geo") runOnUiThread { openOutside(uri) }
+        }
+
         /** Copy, the phone's way (the web clipboard needs focus a WebView may not have). */
         @JavascriptInterface
         fun copy(text: String) {
@@ -231,6 +245,7 @@ class MainActivity : Activity() {
     private object BuildInfo { const val VERSION = "1" }
 
     companion object {
+        private const val GOOGLE_MAPS = "com.google.android.apps.maps"
         private const val HOST = "appassets.androidplatform.net"
         private const val ORIGIN = "https://$HOST"
         private const val KEY_URL = "last_url"

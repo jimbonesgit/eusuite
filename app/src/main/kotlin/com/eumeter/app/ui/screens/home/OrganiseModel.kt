@@ -56,7 +56,8 @@ val OrgItem.nowhere: Boolean get() = places.isEmpty() && elsewhere.isEmpty()
 
 fun orgKeyOf(m: Metric): String = appPackageOf(m)?.let { "a:$it" } ?: "m:${m.id}"
 
-data class OrgDrawer(val id: Long, val name: String, val depth: Int)
+/** A drawer on the layer; [page] is the home page its top-level drawer sits on. */
+data class OrgDrawer(val id: Long, val name: String, val depth: Int, val page: Int = 0)
 
 fun drawerNameOf(pwm: PanelWithMetrics): String =
     runCatching { JSONObject(pwm.panel.displayConfig.ifBlank { "{}" }).optString("panelName", "") }.getOrDefault("")
@@ -88,14 +89,14 @@ private fun kindOf(m: Metric): OrgKind = when {
 
 /** The drawers on this layer, in reading order, nested ones after their parent. */
 fun orgDrawers(panels: List<PanelWithMetrics>): List<OrgDrawer> = buildList {
-    fun walk(p: PanelWithMetrics, depth: Int) {
+    fun walk(p: PanelWithMetrics, depth: Int, page: Int) {
         if (!isDrawerLike(p)) return
-        add(OrgDrawer(p.panel.id, drawerNameOf(p), depth))
-        p.childPanels.sortedBy { it.panel.positionInParent }.forEach { walk(it, depth + 1) }
+        add(OrgDrawer(p.panel.id, drawerNameOf(p), depth, page))
+        p.childPanels.sortedBy { it.panel.positionInParent }.forEach { walk(it, depth + 1, page) }
     }
     panels.filter { it.panel.parentPanelId == null }
         .sortedWith(compareBy({ it.panel.gridPage }, { it.panel.gridRow }, { it.panel.gridCol }))
-        .forEach { walk(it, 0) }
+        .forEach { walk(it, 0, it.panel.gridPage) }
 }
 
 fun buildOrgItems(

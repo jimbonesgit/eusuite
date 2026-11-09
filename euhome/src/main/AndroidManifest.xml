@@ -1,0 +1,147 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- PHONE USE (Jim, 2026-10-29): usage access lives HERE, never in
+         eumeter. A special access the person grants in Android's settings;
+         never requested at install. -->
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
+
+    <!-- THE SHADE'S SWITCHES (Jim, 2026-11-03): whether Wi-Fi, Bluetooth,
+         NFC and mobile data are on, for eumeter's quick-settings panels.
+         All install-time permissions — no prompt — and READ only; nothing
+         here switches a radio. Never in eumeter. -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.NFC" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH"
+        android:maxSdkVersion="30" />
+
+    <!-- THE SWITCHES THEMSELVES (Jim, 2026-11-07: "tap to turn on off"),
+         where Android lets any app at all — each granted by the person on
+         euhome's screen, never at install, never in eumeter:
+         Bluetooth (its one-tap dialog needs Nearby devices on Android 12+),
+         Do not disturb (notification policy access), the brightness slider
+         (modify system settings). -->
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+    <uses-permission
+        android:name="android.permission.WRITE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
+
+    <!-- The seam eumeter speaks over — signature-level, our own apps only.
+         Same definition as eumeter's; co-installation is fine.
+         NOTE the two services below keep their com.eumeter.eulock class
+         names on purpose: Android's grants store them (see build.gradle.kts). -->
+    <permission
+        android:name="com.eumeter.permission.HOME_SEAM"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="com.eumeter.permission.HOME_SEAM" />
+
+    <!-- Widget providers must be visible to list them (package visibility). -->
+    <queries>
+        <intent>
+            <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+        </intent>
+    </queries>
+
+    <application
+        android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher"
+        android:theme="@android:style/Theme.Material.NoActionBar"
+        android:allowBackup="false">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- eumeter's asks: lock, or the power menu. Only a package signed
+             with our key may send them. -->
+        <receiver
+            android:name=".ActionReceiver"
+            android:exported="true"
+            android:permission="com.eumeter.permission.HOME_SEAM">
+            <intent-filter>
+                <action android:name="com.eumeter.euhome.action.LOCK" />
+                <action android:name="com.eumeter.euhome.action.POWER" />
+                <action android:name="com.eumeter.euhome.action.NOTIFICATIONS" />
+                <action android:name="com.eumeter.euhome.action.CLOSE_SHADE" />
+            </intent-filter>
+        </receiver>
+
+        <!-- The one access this app exists for. Reads no events, no
+             content; performs three global actions (lock, power menu,
+             notification shade). Off until the person switches it on in
+             Android's Accessibility settings. -->
+        <service
+            android:name="com.eumeter.eulock.LockService"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/lock_service" />
+        </service>
+
+        <!-- NOTIFICATION PRESENCE (Jim, 2026-10-29): which apps have a
+             notification right now — never what it says. Off until the
+             person grants euhome notification access. -->
+        <service
+            android:name="com.eumeter.eulock.NotifService"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <!-- eumeter reads the presence set here — signature seam only. -->
+        <provider
+            android:name=".NotifProvider"
+            android:authorities="com.eumeter.euhome.notifs"
+            android:exported="true"
+            android:permission="com.eumeter.permission.HOME_SEAM" />
+
+        <!-- OTHER APPS' WIDGETS (Jim, 2026-10-30): euhome hosts them and
+             hands eumeter a live surface; the binding and Android's consent
+             for it live here, never in eumeter. Signature seam only. -->
+        <provider
+            android:name=".WidgetProvider"
+            android:authorities="com.eumeter.euhome.widgets"
+            android:exported="true"
+            android:permission="com.eumeter.permission.HOME_SEAM" />
+        <activity
+            android:name=".WidgetPickActivity"
+            android:theme="@style/Theme.Euhome.Sheet"
+            android:exported="true"
+            android:permission="com.eumeter.permission.HOME_SEAM"
+            android:excludeFromRecents="true" />
+
+        <!-- eumeter reads the shade's switches here — signature seam only. -->
+        <provider
+            android:name=".QuickProvider"
+            android:authorities="com.eumeter.euhome.quick"
+            android:exported="true"
+            android:permission="com.eumeter.permission.HOME_SEAM" />
+
+        <!-- eumeter reads phone-use stretches here — signature seam only. -->
+        <provider
+            android:name=".UsageProvider"
+            android:authorities="com.eumeter.euhome.usage"
+            android:exported="true"
+            android:permission="com.eumeter.permission.HOME_SEAM" />
+    </application>
+</manifest>

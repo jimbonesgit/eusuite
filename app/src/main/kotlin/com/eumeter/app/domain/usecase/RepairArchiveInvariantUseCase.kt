@@ -28,13 +28,20 @@ class RepairArchiveInvariantUseCase @Inject constructor(
     private val panelDao: PanelDao,
     private val drawerDao: DrawerDao,
     private val roomDao: RoomDao,
+    private val settings: com.eumeter.app.data.local.SettingsDataStore,
 ) {
     suspend operator fun invoke() {
         val activeMetrics = metricRepository.observeActive().first()
         if (activeMetrics.isEmpty()) return
         val panels = panelRepository.observePanelsWithMetrics().first()
         val onHome = panels.allMetricIds()
-        val orphans = activeMetrics.filter { it.id !in onHome }
+        // LEFT WITHOUT A PANEL ON PURPOSE (Jim, 2026-11-07): a panel the
+        // person took off stays off — "no panel" is a state now, listed
+        // under the gear's "No panel here", not a hole for this to fill.
+        // A mark whose metric has a panel again has done its job.
+        val unpanelled = settings.unpanelledMetricIds.first()
+        settings.clearUnpanelled(unpanelled.filter { it in onHome })
+        val orphans = activeMetrics.filter { it.id !in onHome && it.id !in unpanelled }
         if (orphans.isEmpty()) return
 
         val drawers = drawerDao.getLive()

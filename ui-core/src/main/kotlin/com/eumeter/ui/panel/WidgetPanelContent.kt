@@ -80,10 +80,17 @@ fun WidgetPanelContent(
     val defaults = LocalWidgetDefaults.current
     val spec = WidgetSpec.parse(metric.config)
     val available = spec != null && host?.available(spec) == true
-    val on = spec?.kind == WidgetKind.FLASHLIGHT && host?.torchOn() == true
+    // LIT = ON: a burning flashlight, or a shade switch (Wi-Fi, Bluetooth…)
+    // that is on, where the device can tell (Jim, 2026-11-03).
+    val on = when {
+        spec == null -> false
+        spec.kind == WidgetKind.FLASHLIGHT -> host?.torchOn() == true
+        spec.kind in WidgetKind.quickSettings -> host?.switchOn(spec.kind) == true
+        else -> false
+    }
     // THE PANEL'S COLOUR, from its settings (eumeter's swatches or the
     // wheel), when one is chosen; otherwise the widget's ONE colour. A lit
-    // flashlight always shows lit.
+    // flashlight or switch always shows lit.
     val chosen = remember(displayConfig) {
         runCatching { org.json.JSONObject(displayConfig).optString("colorHex", "") }.getOrDefault("")
             .let { com.eumeter.ui.util.parseColorOrNull(it) }
@@ -101,6 +108,10 @@ fun WidgetPanelContent(
     var pressed by remember { mutableStateOf(false) }
     // The dot sits OUTSIDE the clipped face, so it may lean a little past
     // the panel's corner (Jim, 2026-10-29: "can, but doesn't have to").
+    // A LIVE WIDGET takes its own taps (they are handed to it); the panel's
+    // tap must not ALSO open its app on top of whatever the widget did.
+    val liveHosted = spec?.kind == WidgetKind.HOSTED && spec.hostedId != 0 && host?.hostsWidgets == true &&
+        !com.eumeter.ui.widget.LocalPanelInert.current
     Box(modifier.fillMaxSize()) {
     Surface(
         shape = MaterialTheme.shapes.medium,
@@ -110,9 +121,15 @@ fun WidgetPanelContent(
             .panelGestures(key = metric.id to "widget") { event ->
                 if (pressCue) pressed = event is PanelGestureEvent.Down
                 when (event) {
-                    is PanelGestureEvent.Tap -> if (spec != null) {
+                    is PanelGestureEvent.Tap -> if (spec != null && !liveHosted) {
                         // A ghosted widget's tap is the way to wake it.
                         if (available) host?.run(metric.id, metric.name, spec)
+                        else host?.configure(metric.id, metric.name, spec)
+                    }
+                    // Two taps: a switch's settings page; anything else runs
+                    // once (a fast double tap used to be swallowed whole).
+                    is PanelGestureEvent.DoubleTap -> if (spec != null && !liveHosted) {
+                        if (available) host?.open(metric.id, metric.name, spec)
                         else host?.configure(metric.id, metric.name, spec)
                     }
                     is PanelGestureEvent.EditMode -> onLongPress()
@@ -136,7 +153,10 @@ fun WidgetPanelContent(
         val display = spec?.display ?: defaults.display
         val iconMode = spec?.iconMode ?: defaults.look.iconMode
         // A themed glyph in eumeter tone wears the core amber too.
-        val glyphInk = glyphModeInk(iconMode, content)
+        // A LIT flashlight's (or switch's) face is the amber itself, so a glyph in the
+        // eumeter tone vanished into it (Jim, 2026-11-01: "when illuminated
+        // see nothing but the illumination"); lit, it takes the contrast ink.
+        val glyphInk = if (on) content else glyphModeInk(iconMode, content)
         val ghost = if (available) 1f else 0.38f
         // THE GLYPH: a chosen icon or picture (PanelIcon) first; then the
         // linked app's or program's own icon when one has been picked —
@@ -289,7 +309,7 @@ fun WidgetPanelContent(
     }
 }
 
-private val DOT_SIZE = 45.dp
+internal val DOT_SIZE = 45.dp
 
 /**
  * THE DOT, in the family's parts: a glowing orb in eumeter's amber — a

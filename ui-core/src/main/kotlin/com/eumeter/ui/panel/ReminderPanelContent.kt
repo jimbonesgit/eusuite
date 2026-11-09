@@ -99,10 +99,12 @@ fun ReminderPanelContent(
     val contentColor = contrastingContentColor(bgColor)
     val accent = metric.completeColor()
 
+    val notifHost = com.eumeter.ui.widget.LocalWidgetHost.current
+    androidx.compose.foundation.layout.Box(modifier.fillMaxSize()) {
     Surface(
         shape    = MaterialTheme.shapes.medium,
         color    = bgColor,
-        modifier = modifier
+        modifier = Modifier
             .fillMaxSize()
             .trackPanelOrigin(panelOrigin)
             .panelGestures(key = metric.id) { event ->
@@ -241,6 +243,20 @@ fun ReminderPanelContent(
                 }
             }
         }
+    }
+    // THE REMINDER'S OWN DOT (Jim, 2026-11-01: "when eumeter has a
+    // notification from a reminder, should show that on the reminder's own
+    // panel(s), not on the icon for the eumeter app"): while one of its
+    // firings waits in the shade, the orb sits on this panel's corner, as an
+    // app's does on its panel.
+    if (notifHost?.metricHasNotification(metric.id) == true) {
+        val corner = MaterialTheme.shapes.medium.topEnd
+        androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
+            val r = corner.toPx(this.size, this)
+            val inset = r * (1f - 1f / kotlin.math.sqrt(2f))
+            drawNotificationOrb(androidx.compose.ui.geometry.Offset(this.size.width - inset, inset), DOT_SIZE.toPx() / 2f)
+        }
+    }
     }
 }
 

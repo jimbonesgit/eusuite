@@ -1,0 +1,281 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Recording runs inside a microphone foreground service so the mic
+         stays alive when the screen locks — without it Android silently cuts
+         audio capture for backgrounded apps. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- The ringing alarm plays in a foreground service (AlarmRingService). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- eumeter has NO internet permission, ever. Nothing in this app goes
+         online; eusync is the separate, networked part. (A weather widget
+         briefly added INTERNET on 2026-10-27 and was reverted the same
+         hour — the weather widget is an icon that opens the phone's
+         weather app, nothing more.) -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- SCHEDULE_EXACT_ALARM is user-grantable on 12+; the app asks when
+         something wanting exactness is armed. USE_EXACT_ALARM below was
+         once left out for Play posture ("alarms are a feature, not the
+         core"); the silent alarm of 2026-10-27 settled it the other way
+         (see docs/SWEEP_2026-10-25.md §20). It is policy-reviewed on Play
+         (alarm-clock apps) — Jim's call if that ever bites. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <!-- eumeter IS an alarm clock (Jim, 2026-10-27). On Android 13+ this
+         is granted to alarm apps outright and cannot be switched off, so an
+         alarm is always scheduled EXACTLY — and an exact alarm's delivery is
+         what lets the ring service start from the background. Without it an
+         inexact ring fell back to one short tone in a dying process: an
+         alarm screen with no sound. -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+
+    <!-- THE SEAM PERMISSION. The eumeter↔eusync broadcasts were exported
+         with no protection — on a public store any app could spoof sync
+         status or trigger carries. signature protection means only apps
+         signed with the SAME key can speak on the seam; both apps declare
+         it (same definition, so co-installation is fine) and both hold it.
+         NOTE FOR RELEASE: this requires both apps to ship with the same
+         signing key — see the Play launch runbook. -->
+    <permission
+        android:name="com.eumeter.permission.SYNC_SEAM"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="com.eumeter.permission.SYNC_SEAM" />
+    <!-- The same seam towards euhome (screen lock / power menu, notification
+         presence, phone use): signature-level, our own apps only, nothing
+         a person is ever asked for. -->
+    <permission
+        android:name="com.eumeter.permission.HOME_SEAM"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="com.eumeter.permission.HOME_SEAM" />
+
+    <!-- PHONE USE (opt-in, Settings → Phone use) is read by euhome, which
+         holds Android's usage access; eumeter asks it over the seam and
+         holds no such access itself (Jim, 2026-10-29). -->
+
+    <queries>
+        <package android:name="com.eumeter.eusync" />
+        <package android:name="com.eumeter.eulock" /> <!-- euhome: its applicationId never changed -->
+        <!-- Widgets: the app-shortcut chooser and the app drawer list the
+             apps that have a launcher entry — nothing broader. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <!-- The basics widgets: the phone's default app for each kind. -->
+        <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.APP_GALLERY" /></intent>
+        <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.APP_MESSAGING" /></intent>
+        <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.APP_BROWSER" /></intent>
+        <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.APP_CALENDAR" /></intent>
+        <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.APP_CONTACTS" /></intent>
+        <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.APP_EMAIL" /></intent>
+        <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.APP_MAPS" /></intent>
+        <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.APP_MUSIC" /></intent>
+        <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.APP_CALCULATOR" /></intent>
+        <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.APP_FILES" /></intent>
+        <intent><action android:name="android.media.action.STILL_IMAGE_CAMERA" /></intent>
+        <intent><action android:name="com.google.zxing.client.android.SCAN" /></intent>
+        <!-- The Scan QR basic: Android 13+'s own scanner lives in Play services. -->
+        <package android:name="com.google.android.gms" />
+        <intent><action android:name="android.intent.action.DIAL" /></intent>
+        <intent><action android:name="android.intent.action.SHOW_ALARMS" /></intent>
+    </queries>
+
+    <application
+        android:name=".EumeterApplication"
+        android:allowBackup="true"
+        android:backupAgent=".EumeterBackupAgent"
+        android:fullBackupOnly="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Eumeter">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.Eumeter"
+            android:windowSoftInputMode="adjustNothing">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="com.eumeter.app.action.EUSYNC" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <!-- EUMETER AS A HOME SCREEN (Jim, 2026-10-26). Off until the
+             person switches it on in Settings → Appearance; then Android
+             lists eumeter among the home apps to choose from. The alias
+             opens the same MainActivity — the home grid, the app drawer
+             widget for everything else. -->
+        <activity-alias
+            android:name=".HomeLauncher"
+            android:targetActivity=".MainActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Home-screen Panel widget (Glance) -->
+        <receiver
+            android:name=".widget.PanelWidgetReceiver"
+            android:exported="true"
+            android:label="@string/panel_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/panel_widget_info" />
+        </receiver>
+
+        <!-- eusync asks, before a periodic carry, whether there is anything
+             new to carry. eumeter keeps no scheduler of its own, so without
+             this a phone left untouched for days would be carried faithfully
+             and carried stale. Explicit intent from one package; no network. -->
+        <receiver
+            android:name=".EusyncFlushReceiver"
+            android:exported="true"
+            android:permission="com.eumeter.permission.SYNC_SEAM">
+            <intent-filter>
+                <action android:name="com.eumeter.app.action.EUSYNC_FLUSH" />
+            </intent-filter>
+        </receiver>
+
+        <!-- eusync reports each record carry back here (display-only). -->
+        <receiver
+            android:name=".EusyncStatusReceiver"
+            android:exported="true"
+            android:permission="com.eumeter.permission.SYNC_SEAM">
+            <intent-filter>
+                <action android:name="com.eumeter.app.action.EUSYNC_STATUS" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Names come from eusync: default person/device names and the
+             per-room "you in this room" choices. -->
+        <receiver
+            android:name=".EusyncIdentityReceiver"
+            android:exported="true"
+            android:permission="com.eumeter.permission.SYNC_SEAM">
+            <intent-filter>
+                <action android:name="com.eumeter.app.action.EUSYNC_IDENTITY" />
+            </intent-filter>
+        </receiver>
+
+        <activity
+            android:name=".widget.PanelWidgetConfigActivity"
+            android:exported="true"
+            android:theme="@style/Theme.Eumeter">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <!-- Home-screen Metric widget (Glance): one metric, 1×1 up -->
+        <receiver
+            android:name=".widget.MetricWidgetReceiver"
+            android:exported="true"
+            android:label="@string/metric_widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/metric_widget_info" />
+        </receiver>
+
+        <activity
+            android:name=".widget.MetricWidgetConfigActivity"
+            android:exported="true"
+            android:theme="@style/Theme.Eumeter">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <!-- Time signals: countdown completions + metric alarm rings.
+             Not exported — only our own AlarmManager PendingIntents target it. -->
+        <!-- The ringing alarm, full screen over the lock screen. Its own
+             task, never in recents: answering it drops back to whatever
+             was on screen, not into eumeter. -->
+        <!-- The animation playground (Settings, bottom): pretend panels only. -->
+        <activity
+            android:name=".ui.playground.AnimationPlaygroundActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Eumeter" />
+        <activity
+            android:name=".ui.playground.AnimationPlaygroundAppActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Eumeter" />
+
+        <activity
+            android:name=".AlarmRingActivity"
+            android:exported="false"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:launchMode="singleInstance"
+            android:taskAffinity="com.eumeter.app.alarm"
+            android:excludeFromRecents="true"
+            android:theme="@style/Theme.Eumeter" />
+
+        <receiver
+            android:name=".data.time.TimeSignalReceiver"
+            android:exported="false" />
+
+        <!-- Keeps the microphone alive for the whole recording session. -->
+        <!-- The ringing alarm's sound + notification: keeps the process
+             alive while it rings, so Off can always stop it. -->
+        <service
+            android:name=".data.time.AlarmRingService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
+        <service
+            android:name=".data.audio.RecordingService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+
+        <!-- NO ACCESSIBILITY SERVICE, NO DEVICE ADMIN — ever (Jim,
+             2026-10-28: "absolutely not, never even request this"). Locking
+             the screen from a widget is the job of euhome, a separate app
+             that holds that one access; eumeter only taps it on the
+             shoulder (data/launcher/Euhome.kt). -->
+
+        <!-- Re-arm persisted timer runs and alarm schedules after a reboot.
+             BOOT_COMPLETED is a protected broadcast: only the system sends it. -->
+        <receiver
+            android:name=".data.time.BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Zone changes, noted as they happen, so data read later (phone
+             use) is filed under the clock where it happened. -->
+        <receiver
+            android:name=".domain.ZoneChangeReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+    </application>
+
+</manifest>

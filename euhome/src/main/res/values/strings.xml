@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- euhome (was eulock — "sounds like encryption", Jim 2026-10-29):
+         the small transparent app that holds the home-screen accesses
+         eumeter never will. -->
+    <string name="app_name">euhome</string>
+    <string name="lock_service_description">Lets eumeter lock the screen, open the power menu and pull down notifications from its home screen. euhome reads nothing on screen and does nothing else.</string>
+</resources>

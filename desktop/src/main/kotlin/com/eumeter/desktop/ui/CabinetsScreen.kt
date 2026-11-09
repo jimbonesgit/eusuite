@@ -104,6 +104,9 @@ fun CabinetsScreen(
                 onOpen = { onEnterDrawer(uidOf(it)) },
                 actionsFor = ::actions,
                 onAltOpen = { onEnterDrawerAside(uidOf(it), it.name.trim()) },
+                // The items ARE the tree, parents before children; a flat
+                // re-sort by name floated deep drawers up between cabinets.
+                keepOrder = true,
                 modifier = Modifier.fillMaxWidth(),
             )
         }

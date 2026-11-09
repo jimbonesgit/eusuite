@@ -53,6 +53,13 @@ object DesktopCounterparts {
     private fun macApp(name: String, obvious: Boolean = false) = Counterpart(name, "open -a \"$name\"", obvious)
     private fun winStart(label: String, target: String, obvious: Boolean = false) = Counterpart(label, target, obvious)
 
+    /** A settings page: GNOME's panel on Linux, ms-settings on Windows. */
+    private fun settingsPage(label: String, gnomePanel: String, msSettings: String): Counterpart? = when {
+        linux -> if (onPath("gnome-control-center")) Counterpart(label, "gnome-control-center $gnomePanel", obvious = true) else null
+        windows -> winStart(label, msSettings, obvious = true)
+        else -> null
+    }
+
     /** THE BROWSER, with no page: on Linux the program the desktop names as
      *  its default (xdg-settings → the menu entry's own command), or the
      *  first browser on the PATH — "about:blank" through the desktop's URI
@@ -131,10 +138,30 @@ object DesktopCounterparts {
             windows -> winStart("Settings", "ms-settings:", obvious = true)
             else -> null
         }
+        // THE SHADE'S TILES: the computer's own settings page for each.
+        WidgetKind.WIFI -> settingsPage("Wi-Fi settings", "wifi", "ms-settings:network-wifi")
+        WidgetKind.BLUETOOTH -> settingsPage("Bluetooth settings", "bluetooth", "ms-settings:bluetooth")
+        WidgetKind.MOBILE_DATA -> settingsPage("network settings", "network", "ms-settings:network-status")
+        WidgetKind.AIRPLANE -> settingsPage("network settings", "network", "ms-settings:network-airplanemode")
+        WidgetKind.LOCATION -> settingsPage("location settings", "location", "ms-settings:privacy-location")
+        WidgetKind.HOTSPOT -> settingsPage("hotspot settings", "wifi", "ms-settings:network-mobilehotspot")
+        WidgetKind.DND -> settingsPage("notification settings", "notifications", "ms-settings:quiethours")
+        WidgetKind.SOUND -> settingsPage("sound settings", "sound", "ms-settings:sound")
+        WidgetKind.DISPLAY -> settingsPage("display settings", "display", "ms-settings:display")
+        WidgetKind.BATTERY -> settingsPage("power settings", "power", "ms-settings:batterysaver")
+        WidgetKind.NFC -> null
         WidgetKind.CAMERA -> when {
             linux -> program(true, "cheese", "kamoso", "guvcview", "snapshot", "webcamoid")
             mac -> macApp("Photo Booth", obvious = true)
             windows -> winStart("Camera", "microsoft.windows.camera:", obvious = true)
+            else -> null
+        }
+        // A code reader on a computer: a webcam scanner where one is
+        // installed; Windows's Camera app reads codes itself. Faded until
+        // linked otherwise, like any basic with nothing to open.
+        WidgetKind.QR_SCANNER -> when {
+            linux -> program(false, "cobang", "qtqr", "zbarcam")
+            windows -> winStart("Camera", "microsoft.windows.camera:")
             else -> null
         }
         WidgetKind.EMAIL -> mail()

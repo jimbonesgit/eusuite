@@ -30,5 +30,10 @@ class LockService : AccessibilityService() {
         fun lock(): Boolean = instance?.let { runCatching { it.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN) }.getOrDefault(false) } ?: false
         fun power(): Boolean = instance?.let { runCatching { it.performGlobalAction(GLOBAL_ACTION_POWER_DIALOG) }.getOrDefault(false) } ?: false
         fun notifications(): Boolean = instance?.let { runCatching { it.performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS) }.getOrDefault(false) } ?: false
+        /** The pull taken back in the same press: the shade goes up again (Android 12+). */
+        fun closeShade(): Boolean = instance?.let {
+            if (android.os.Build.VERSION.SDK_INT < 31) false
+            else runCatching { it.performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE) }.getOrDefault(false)
+        } ?: false
     }
 }

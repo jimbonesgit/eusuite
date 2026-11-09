@@ -910,6 +910,8 @@ private fun MetricTypeFields(
             val surveys = remember(rev) {
                 store.rows(com.eumeter.desktop.model.T.SURVEYS).filter { it.isLive }
                     .map { it.optLong("id") to it.optString("title").ifBlank { "Survey" } }
+                    // A–Z by title, case-insensitive — not the store's write order.
+                    .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.second })
             }
             if (onCreateSurvey != null) {
                 // Create mode: pick an existing survey, or jump into the builder.

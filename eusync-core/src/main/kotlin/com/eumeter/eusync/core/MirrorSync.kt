@@ -740,6 +740,13 @@ class MirrorSync(
         // current; the next run's check then honours it.
         root.firstOrNull { !it.isDir && it.name == Revocations.FILE_NAME }
             ?.let { pullIfMoved(it, Revocations.FILE_NAME) }
+        // THE PLACE'S PICTURE RIDES ALONG TOO (BackgroundFormat): a
+        // write-once file beside data.json, in the listing this pass
+        // already holds — so a picture chosen on one device is behind
+        // the grid of the others in the next quick pass, not the next
+        // night's walk. The same below, for each room's own picture.
+        root.filter { !it.isDir && com.eumeter.app.domain.sync.BackgroundFormat.isBackgroundName(it.name) }
+            .forEach { pullIfMoved(it, it.name) }
         // EVERY ROOM FOLDER IS A SYNC SURFACE — including here. The quick
         // pass looked only at the record's own journal/, so a capture made
         // inside a room (rooms/<r>/journal/<writer>.jsonl) crossed only on
@@ -765,6 +772,8 @@ class MirrorSync(
                         listed { runCatching { endpoint.list(jd.ref) }.getOrNull() }
                             ?.let { pullJournalDir(rp, it) }
                     }
+                inside.filter { !it.isDir && com.eumeter.app.domain.sync.BackgroundFormat.isBackgroundName(it.name) }
+                    .forEach { pullIfMoved(it, rp + it.name) }
                 inside.firstOrNull { it.isDir && it.name == ROOMS_DIR }
                     ?.let { pullRooms(it.ref, rp, depth + 1) }
             }

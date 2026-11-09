@@ -181,6 +181,22 @@ fun WindowDestinationDialog(
                         },
                     )
                 }
+                // SEARCH (a big library's tree): only once there is enough to
+                // search; typing keeps the rows whose name matches plus the
+                // chain above each, opened so the match is in view. Clearing
+                // gives the folded tree back exactly as it was.
+                var query by remember(destinations) { mutableStateOf("") }
+                val q = query.trim()
+                val visible: Set<String>? = remember(tree, q) {
+                    if (q.isBlank()) null
+                    else buildSet {
+                        tree.filter { foldMatches(q, it.label) }.forEach { add(it.key); addAll(destinations.ancestorKeys(it.key)) }
+                    }
+                }
+                var searchOpen by remember(visible) { mutableStateOf(visible.orEmpty()) }
+                if (destinations.size > SEARCH_FROM) {
+                    FoldSearchField(query, { query = it }, Modifier.padding(top = 6.dp, bottom = 2.dp), placeholder = "Find by name")
+                }
                 fun choose(d: WindowDestination) {
                     renameState.value.trim().takeIf { it.isNotEmpty() }?.let { onRename?.invoke(it) }
                     if (making) onPickNewDrawer!!(d, newName.trim()) else onPick(d)
@@ -203,7 +219,10 @@ fun WindowDestinationDialog(
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier
-                                    .clickable { expanded = if (open) expanded - d.key else expanded + d.key }
+                                    .clickable {
+                                        if (visible != null) searchOpen = if (open) searchOpen - d.key else searchOpen + d.key
+                                        else expanded = if (open) expanded - d.key else expanded + d.key
+                                    }
                                     .padding(horizontal = 6.dp),
                             )
                         } else {
@@ -235,8 +254,9 @@ fun WindowDestinationDialog(
 
                 @Composable
                 fun Node(d: WindowDestination, depth: Int) {
-                    val kids = children[d.key].orEmpty()
-                    val open = d.key in expanded
+                    if (visible != null && d.key !in visible) return
+                    val kids = children[d.key].orEmpty().filter { visible == null || it.key in visible }
+                    val open = if (visible != null) d.key in searchOpen else d.key in expanded
                     DestinationRow(
                         d, depth, kids.size + d.contents.size, open,
                         subtitle = if (d.current) listOf("here now", d.detail).filter { it.isNotBlank() }.joinToString(" · ")
@@ -258,7 +278,7 @@ fun WindowDestinationDialog(
                     }
                 }
 
-                if (recents.isNotEmpty()) {
+                if (recents.isNotEmpty() && visible == null) {
                     Text(
                         "Recent",
                         style = MaterialTheme.typography.labelSmall,
@@ -278,6 +298,14 @@ fun WindowDestinationDialog(
                 }
                 Box(Modifier.fillMaxWidth()) {
                     Column(Modifier.fillMaxWidth()) {
+                        if (visible != null && visible.isEmpty()) {
+                            Text(
+                                "Nothing matches.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(8.dp),
+                            )
+                        }
                         roots.forEach { Node(it, depth = 0) }
                     }
                 }
@@ -287,3 +315,6 @@ fun WindowDestinationDialog(
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
+
+/** A destination tree with more rows than this gets a search field. */
+private const val SEARCH_FROM = 8

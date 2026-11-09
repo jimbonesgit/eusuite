@@ -79,10 +79,11 @@ object GridEdit {
      * The drop state for a panel dragged to (col, row) at the given span —
      * the phone's rules verbatim:
      *  VALID     — unoccupied and in-bounds;
-     *  COMPOUND  — the POINTER sits on a panel's face centre (the deliberate
-     *              "merge us" drop) — whatever else the footprint covers,
-     *              and whatever the two sizes are;
-     *  ROOM_DROP — the pointer sits on a door's face;
+     *  COMPOUND  — the dragged TILE'S CENTRE (pointerX/Y, see [tileCentre])
+     *              sits on a panel's face centre (the deliberate "merge us"
+     *              drop) — whatever else the footprint covers, and whatever
+     *              the two sizes are;
+     *  ROOM_DROP — the tile's centre sits on a door's face;
      *  DISPLACE  — otherwise, every panel the footprint covers is bumped
      *              aside ([displacementsFor]);
      *  INVALID   — out of bounds.
@@ -111,11 +112,8 @@ object GridEdit {
         if (over.isEmpty()) return GhostState.VALID
         val moving = boxes.firstOrNull { it.id == movingId }
         val movingIsSpacer = moving?.isSpacer ?: false
-        // Meaning lives under the POINTER; the footprint only bumps. When
-        // the finger is on no covered panel (a tile grabbed by its corner,
-        // a small tile), the footprint's CENTRE stands in for it — so a
-        // one-cell tile set on a one-cell tile joins it (Jim,
-        // 2026-10-29). Without any point the safe reading is DISPLACE.
+        // Meaning lives under the TILE'S CENTRE; the footprint only bumps.
+        // Without geometry the safe reading is DISPLACE.
         val probe = probePoint(pointerX, pointerY, col, row, colSpan, rowSpan, over, colStride, rowStride, cellWidthPx, cellHeightPx, gapPx)
             ?: return GhostState.DISPLACE
         val (probeX, probeY) = probe
@@ -157,7 +155,7 @@ object GridEdit {
     }
 
     /** The panel a COMPOUND / ROOM_DROP drop means: the one under the
-     *  pointer; with no pointer, the single overlapped panel. */
+     *  tile's centre; with no point, the single overlapped panel. */
     fun dropTargetFor(
         movingId: Long,
         col: Int, row: Int,
@@ -173,20 +171,38 @@ object GridEdit {
             ?: over.singleOrNull()?.id
     }
 
-    /** The point a drop's meaning is read at: the pointer when it is on a
-     *  covered panel, else the moving footprint's centre; null without
-     *  geometry. */
+    /** The point a drop's meaning is read at: the DRAGGED TILE'S CENTRE
+     *  ([tileCentre]) when the caller has it, else the snapped footprint's
+     *  centre; null without geometry. Until 2026-11-06 the finger decided
+     *  where it sat on a covered panel — but the finger holds the tile
+     *  wherever it was grabbed, so a tile plainly set on another missed, and
+     *  one brushing past joined (Jim: "harder for users"). What the eye
+     *  judges is where the tile is, so that is what the drop reads. */
     private fun probePoint(
         pointerX: Float, pointerY: Float,
         col: Int, row: Int, colSpan: Int, rowSpan: Int,
-        over: List<Box>,
+        @Suppress("UNUSED_PARAMETER") over: List<Box>,
         colStride: Float, rowStride: Float, cellWidthPx: Float, cellHeightPx: Float, gapPx: Float,
     ): Pair<Float, Float>? {
         if (colStride <= 0f || rowStride <= 0f) return null
-        if (boxAt(pointerX, pointerY, over, colStride, rowStride, cellWidthPx, cellHeightPx, gapPx) != null) return pointerX to pointerY
+        if (pointerX >= 0f && pointerY >= 0f) return pointerX to pointerY
         val cx = col * colStride + (colSpan * cellWidthPx + (colSpan - 1) * gapPx) / 2f
         val cy = row * rowStride + (rowSpan * cellHeightPx + (rowSpan - 1) * gapPx) / 2f
         return cx to cy
+    }
+
+    /** The live centre of a tile held at ([fingerX], [fingerY]) by the point
+     *  ([grabX], [grabY]) from its top-left — the probe point every drop
+     *  rule reads ([ghostStateFor], [dropTargetFor]). */
+    fun tileCentre(
+        fingerX: Float, fingerY: Float,
+        grabX: Float, grabY: Float,
+        colSpan: Int, rowSpan: Int,
+        cellWidthPx: Float, cellHeightPx: Float, gapPx: Float,
+    ): Pair<Float, Float> {
+        val w = colSpan * cellWidthPx + (colSpan - 1) * gapPx
+        val h = rowSpan * cellHeightPx + (rowSpan - 1) * gapPx
+        return (fingerX - grabX + w / 2f) to (fingerY - grabY + h / 2f)
     }
 
     /**

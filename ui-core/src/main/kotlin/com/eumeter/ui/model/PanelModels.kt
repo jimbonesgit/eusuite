@@ -18,6 +18,23 @@ enum class PanelInputType {
     BOOLEAN, NUMERIC, INTEGER, STRING, MULTIPLE_CHOICE, SURVEY,
     SPACER, NOTE, ROOM, DURATION, ALARM, TODO, REMINDER, WIDGET;
 
+    /** The kind's name as the user sees it (the phone's Metric.InputType.displayName). */
+    val displayName: String get() = when (this) {
+        BOOLEAN -> "Yes / No"
+        NUMERIC, INTEGER -> "Number"
+        STRING -> "Text Entry"
+        MULTIPLE_CHOICE -> "Multiple Choice"
+        SURVEY -> "Survey"
+        SPACER -> "Spacer"
+        WIDGET -> "Widget"
+        NOTE -> "Standing Note"
+        TODO -> "To-do list"
+        ROOM -> "Room"
+        DURATION -> "Duration"
+        ALARM -> "Alarm"
+        REMINDER -> "Reminder"
+    }
+
     /** NOTE-like: markdown documents whose entries are text versions.
      *  Standing notes and to-do lists share storage, editor, resets,
      *  projections and always-editability; TODO adds carry-over resets

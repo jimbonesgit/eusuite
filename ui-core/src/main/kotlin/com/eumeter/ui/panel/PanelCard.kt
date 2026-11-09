@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -190,13 +191,17 @@ fun PanelCard(
     // its front face, never nothing, never the lone metric's own face.
     val isDrawer = com.eumeter.ui.model.DrawerPanel.isDrawer(panelWithMetrics.panel.displayConfig)
     if (metrics.isEmpty() && isDrawer && panelWithMetrics.childPanels.isEmpty()) {
-        CompoundFrontFace(
-            panelWithMetrics = panelWithMetrics,
-            displayConfig    = panelWithMetrics.panel.displayConfig,
-            onLongPress      = onLongPress,
-            onTap            = onCompoundTap,
-            modifier         = modifier,
-        )
+        androidx.compose.foundation.layout.BoxWithConstraints(modifier) {
+            val top = drawerStackTop(maxHeight); val side = drawerStackSide(maxWidth)
+            DrawerStack(top, side)
+            CompoundFrontFace(
+                panelWithMetrics = panelWithMetrics,
+                displayConfig    = panelWithMetrics.panel.displayConfig,
+                onLongPress      = onLongPress,
+                onTap            = onCompoundTap,
+                modifier         = Modifier.fillMaxSize().padding(top = top, end = side),
+            )
+        }
         return
     }
     if (metrics.isEmpty() && !isDrawer) return
@@ -425,7 +430,7 @@ private fun CompoundSlidingPanel(
     val mouseDialect = LocalPointerDialect.current == PointerDialect.Mouse
     var pagerHovered by remember { mutableStateOf(false) }
     val pagerScope = rememberCoroutineScope()
-    Box(
+    androidx.compose.foundation.layout.BoxWithConstraints(
         modifier = modifier.then(
             if (mouseDialect) {
                 Modifier.pointerInput(totalItems) {
@@ -457,10 +462,14 @@ private fun CompoundSlidingPanel(
             } else Modifier,
         ),
     ) {
+        // The folders filed in it, standing out above and beside (DrawerStack).
+        val stackTop = drawerStackTop(maxHeight); val stackSide = drawerStackSide(maxWidth)
+        DrawerStack(stackTop, stackSide)
         Surface(
             shape    = MaterialTheme.shapes.medium,
             color    = bgColor,
-            modifier = Modifier.fillMaxSize().panelGestures(key = panelWithMetrics.panel.id) { event ->
+            modifier = Modifier.fillMaxSize().padding(top = stackTop, end = stackSide)
+                .panelGestures(key = panelWithMetrics.panel.id) { event ->
                 // Compound sliding panel: only edit-mode is meaningful at the
                 // outer surface. Horizontal drift is consumed by the inner
                 // HorizontalPager, which the state machine sees as Cancel.
@@ -842,7 +851,84 @@ private fun MiniContentTile(metric: PanelMetric?, child: PanelWithContent?, lit:
 }
 
 /** The smallest a drawer front's mark is drawn; below it, fewer marks. */
-private fun miniMinCell(maxCell: Dp): Dp = if (maxCell > 16.dp) 12.dp else 7.dp
+private fun miniMinCell(maxCell: Dp): Dp = if (maxCell >= 40.dp) 12.dp else 5.dp   // Icons page / tiny face
+
+/** How far the folders behind a drawer stand out above and beside it —
+ *  less on a small drawer, so a 1×1 keeps room for what it shows. */
+internal fun drawerStackTop(h: Dp): Dp = minOf(7.dp, h * 0.11f)
+internal fun drawerStackSide(w: Dp): Dp = minOf(5.dp, w * 0.08f)
+
+/**
+ * THE DRAWER AS A DRAWER (Jim, 2026-10-31: "like the tabs of a real file
+ * folder sticking out the sides and tops, indicating like a stack of things
+ * inside … make the drawer analogy really visually stick the way cabinets
+ * and rooms already do"). Behind the drawer's body — inset by
+ * [DRAWER_STACK_TOP] / [DRAWER_STACK_SIDE] — two file folders stand a
+ * little higher and further right, each with its tab on its top edge at a
+ * different place: a stack of folders, filed. Drawn in the furniture tones
+ * of the cabinet door, so it reads the same lit or unlit, at any size.
+ */
+@Composable
+internal fun DrawerStack(top: Dp, side: Dp, modifier: Modifier = Modifier) {
+    val base = MaterialTheme.colorScheme.surfaceVariant
+    val ink = MaterialTheme.colorScheme.onSurface
+    val topDp = top; val sideDp = side
+    androidx.compose.foundation.Canvas(modifier.fillMaxSize()) {
+        val top = topDp.toPx(); val side = sideDp.toPx()
+        val r = 10.dp.toPx()
+        val tabH = minOf(top * 0.6f, 5.dp.toPx())
+        // A WELL-KEPT STACK (Jim, 2026-10-31: "folder tabs are multiple,
+        // not one tab per drawer, as a well organized stack would"): four
+        // folders, their tabs stepping across the top like index tabs.
+        val n = 4
+        val tabW = minOf(size.width * 0.19f, 26.dp.toPx())
+        val span = (size.width - side - tabW - r).coerceAtLeast(0f)
+        // Back to front: each folder a little lower and further left.
+        for (i in 0 until n) {
+            val lift = 1f - i / n.toFloat()                 // 1, .75, .5, .25
+            val dy = top * lift; val dx = side * lift
+            val folder = androidx.compose.ui.graphics.lerp(base, ink, 0.32f - 0.05f * i)
+            drawRoundRect(
+                color = folder,
+                topLeft = androidx.compose.ui.geometry.Offset(dx + side * 0.2f, top - dy + tabH * 0.4f),
+                size = androidx.compose.ui.geometry.Size(size.width - side - dx * 0.2f, size.height - top),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(r, r),
+            )
+            // Index-tab order: the back folder's tab furthest right.
+            val tabX = r * 0.6f + span * (n - 1 - i) / (n - 1).toFloat()
+            drawRoundRect(
+                color = folder,
+                // Never above the panel's own top: the page dots live there.
+                topLeft = androidx.compose.ui.geometry.Offset(tabX, (top - dy - tabH * 0.6f).coerceAtLeast(0f)),
+                size = androidx.compose.ui.geometry.Size(tabW, tabH + r),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(tabH * 0.7f, tabH * 0.7f),
+            )
+        }
+    }
+}
+
+/**
+ * A THING TAKEN OUT OF A DRAWER is a folder (Jim, 2026-10-31: "panels in
+ * that grid should be like folder shaped with a little tab, for visual
+ * language of things within a drawer spread out in front of you"): a small
+ * tab on its top edge, the tile beneath it.
+ */
+@Composable
+fun FolderTabbed(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val tab = androidx.compose.ui.graphics.lerp(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurface, 0.22f)
+    Box(modifier) {
+        androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(10.dp)) {
+            val w = minOf(size.width * 0.34f, 44.dp.toPx())
+            drawRoundRect(
+                color = tab,
+                topLeft = androidx.compose.ui.geometry.Offset(10.dp.toPx(), 0f),
+                size = androidx.compose.ui.geometry.Size(w, size.height),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+            )
+        }
+        Box(Modifier.fillMaxSize().padding(top = 5.dp)) { content() }
+    }
+}
 
 /** A drawer's front page: its contents by name (List, the original) or as
  *  tiny tiles (Icons). Stored in the panel's displayConfig. */
@@ -949,11 +1035,28 @@ internal fun CompoundFrontFace(
         // THE DRAWER'S OWN ICON, when one is picked, is its front (Jim,
         // 2026-10-31: the front panel showing the picked icon is the intent).
         val frontIcon = remember(displayConfig) { PanelIcon.of(displayConfig) }
-        if (panelWithMetrics.panel.gridColSpan == 1 || panelWithMetrics.panel.gridRowSpan == 1) {
-            if (frontIcon.hasGlyph) androidx.compose.foundation.layout.BoxWithConstraints(
+        // ONLY REALLY SMALL IN BOTH DIRECTIONS (Jim, 2026-11-08: a drawer
+        // "set to names … still wide, even if one tall, can show its name
+        // and scrollable like normal"): a List drawer keeps its name and
+        // rows down to 1×1, where nothing fits and it shows a list mark
+        // instead of the mini grid. An Icons drawer still drops its name on
+        // any one-row or one-column face — the tiny tiles are its point.
+        val span1 = panelWithMetrics.panel.gridColSpan == 1 && panelWithMetrics.panel.gridRowSpan == 1
+        val oneLine = panelWithMetrics.panel.gridColSpan == 1 || panelWithMetrics.panel.gridRowSpan == 1
+        if (span1 || (oneLine && frontStyle == FRONT_STYLE_ICONS)) {
+            androidx.compose.foundation.layout.BoxWithConstraints(
                 Modifier.fillMaxSize().padding(4.dp), contentAlignment = Alignment.Center,
-            ) { PanelGlyph(frontIcon, size = minOf(maxWidth, maxHeight) * 0.7f, tint = contentColor) }
-            else MiniContentsGrid(panelWithMetrics, contentColor, Modifier.fillMaxSize().padding(4.dp))
+            ) {
+                when {
+                    frontIcon.hasGlyph -> PanelGlyph(frontIcon, size = minOf(maxWidth, maxHeight) * 0.7f, tint = contentColor)
+                    frontStyle == FRONT_STYLE_LIST -> androidx.compose.material3.Icon(
+                        androidx.compose.material.icons.Icons.AutoMirrored.Outlined.ViewList,
+                        contentDescription = null, tint = contentColor,
+                        modifier = Modifier.size(minOf(maxWidth, maxHeight) * 0.6f),
+                    )
+                    else -> MiniContentsGrid(panelWithMetrics, contentColor, Modifier.fillMaxSize())
+                }
+            }
             return@Surface
         }
         // THE ICONS PAGE (Jim, 2026-10-30: the front page as a "name list

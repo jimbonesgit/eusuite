@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.foundation.layout.Arrangement
@@ -187,7 +189,10 @@ enum class Tab(val label: String, val icon: ImageVector) {
 }
 
 @Composable
-fun Root() {
+fun Root() = TextFocusTracker { RootContent() }
+
+@Composable
+private fun RootContent() {
     var folderPath by remember { mutableStateOf(Prefs.folderPath) }
     val folder = folderPath?.let(::File)
     if (folder == null || !folder.isDirectory) {
@@ -643,7 +648,7 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
         com.eumeter.desktop.store.DesktopTimeKeeper(store, scope)
     }
     LaunchedEffect(timeKeeper) { timeKeeper.restore() }
-    // Reminders fire natively (notify-send) while the app runs; the phone
+    // Reminders fire natively (DesktopNotifs) while the app runs; the phone
     // covers every other hour. Firings converge by derived uid, so both
     // devices notifying is one row, never two.
     val reminderTicker = remember(store) { com.eumeter.desktop.store.ReminderTicker(store) }
@@ -655,6 +660,8 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
             runCatching { reminderTicker.tick(lastCheck, now) }
             // Alarms: one quiet notification each; the phone does the ringing.
             runCatching { reminderTicker.tickAlarms(lastCheck, now) }
+            // Reminder dots an hour old go out, notification or not.
+            com.eumeter.desktop.store.DesktopNotifs.expire(now)
             lastCheck = now
         }
     }
@@ -967,6 +974,12 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
         }
         onDispose { Hotkeys.handler = null }
     }
+    // THE PLACE'S PICTURE BEHIND THE WHOLE COLUMN (Jim, 2026-11-08): the
+    // home grid reports its backdrop while it stands (LayoutGridScreen's
+    // onBackdrop) and the shell draws it under the greeting strip, the tab
+    // strip and the grid alike, so the picture no longer stops dead at the
+    // tabs. Null while any other tab is up, or the grid is a list or a search.
+    var shellBackdrop by remember { mutableStateOf<java.io.File?>(null) }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Row(Modifier.fillMaxSize()) {
             // Hidden means HIDDEN. An icon-only rail is barely narrower
@@ -1002,6 +1015,8 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                     Spacer(Modifier.padding(bottom = 6.dp))
                 }
             }
+            Box(Modifier.fillMaxSize()) {
+            shellBackdrop?.let { HomeBackdrop(it, shown = true) }
             Column(Modifier.fillMaxSize()) {
                 // A LIGHT top strip. It carries the greeting — the app's
                 // gentle way in belongs at the very top, not wedged above
@@ -1138,6 +1153,21 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                     // was recorded (Jim: too in-your-face, covering
                     // valuable stuff). Same lines, same Edit/Undo/clear —
                     // they just open on click now.
+                    //
+                    // ON A PICTURE THE ICONS SIT ON A WELL — the phone's
+                    // HomeHeader pill, verbatim (CircleShape, surface at
+                    // 0.78): the strip has no surface of its own, so over a
+                    // backdrop the buttons need their own quiet ground to
+                    // stay visible (Jim, 2026-11-09: "buttons at top need
+                    // the pill to still be visible").
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = if (shellBackdrop != null) Modifier
+                            .clip(androidx.compose.foundation.shape.CircleShape)
+                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.78f))
+                            .padding(horizontal = 2.dp)
+                        else Modifier,
+                    ) {
                     if (tab == Tab.HOME) {
                         var recentOpen by remember { mutableStateOf(false) }
                         Box {
@@ -1285,6 +1315,7 @@ IconButton(
                         }
 }
                     }
+                    }
                 }
                 // REAL TABS (Jim): each one its own workspace. "+"
                 // opens a fresh tab at Home; open a note there and switch
@@ -1322,8 +1353,23 @@ IconButton(
                 // the page's own colour continuing up into it, so it reads
                 // as attached to what it shows. Room tabs still wear the
                 // room's colour on top of the band.
+                // OVER THE PICTURE (Jim, 2026-11-08: the tabs' hard edge on
+                // the picture "feels a bit rough"; 2026-11-09: "other tabs
+                // grey/black as now but the home tab has background image
+                // colour"): the band keeps its plain colour, and the active
+                // tab is CUT OUT of it (Offscreen layer + Clear), so the
+                // washed picture — the page's own ground — shows through
+                // that one tab and the page visibly continues up into the
+                // strip, as it does in plain colours. Room tabs still wear
+                // the room's colour on top.
+                val overPicture = shellBackdrop != null
                 Row(
                     Modifier.fillMaxWidth()
+                        .then(
+                            if (overPicture) Modifier.graphicsLayer {
+                                compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+                            } else Modifier,
+                        )
                         .background(MaterialTheme.colorScheme.surface)
                         // THE WHEEL SCROLLS THE STRIP. horizontalScroll only
                         // answers a horizontal wheel, which most mice do not
@@ -1410,6 +1456,8 @@ IconButton(
                             sel -> MaterialTheme.colorScheme.background
                             else -> androidx.compose.ui.graphics.Color.Transparent
                         }
+                        // The cutout: the plain active tab over a picture.
+                        val cutout = overPicture && sel && roomColour == null && wsTab != Tab.STANDING
                         val tabFg = when {
                             roomColour != null && sel -> com.eumeter.ui.util.contrastingContentColor(roomColour)
                             sel -> MaterialTheme.colorScheme.onSurface
@@ -1426,7 +1474,22 @@ IconButton(
                                 // offset is corrected by the same amount, so
                                 // on screen it never jumps.
                                 .offset { IntOffset(if (dragging) dragDx.roundToInt() else 0, 0) }
-                                .background(tabBg, RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
+                                .then(
+                                    if (cutout) Modifier.drawBehind {
+                                        val r = androidx.compose.ui.geometry.CornerRadius(8.dp.toPx())
+                                        val hole = androidx.compose.ui.graphics.Path().apply {
+                                            addRoundRect(
+                                                androidx.compose.ui.geometry.RoundRect(
+                                                    0f, 0f, size.width, size.height,
+                                                    topLeftCornerRadius = r, topRightCornerRadius = r,
+                                                    bottomLeftCornerRadius = androidx.compose.ui.geometry.CornerRadius.Zero,
+                                                    bottomRightCornerRadius = androidx.compose.ui.geometry.CornerRadius.Zero,
+                                                ),
+                                            )
+                                        }
+                                        drawPath(hole, androidx.compose.ui.graphics.Color.Black, blendMode = androidx.compose.ui.graphics.BlendMode.Clear)
+                                    } else Modifier.background(tabBg, RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)),
+                                )
                                 .handCursor()
                                 .clickable { switchWorkspace(id) }
                                 // DRAG TO REARRANGE (Jim). Past the middle
@@ -1638,6 +1701,7 @@ Text(
                             store,
                             roomStore = if (inRoom) room!!.store else null,
                             drawerUid = openDrawer,
+                            onBackdrop = { shellBackdrop = it },
                             // Entering a drawer or opening a note is an OPEN for
                             // the classic view's Opened column (device-local).
                             onEnterDrawer = { uid ->
@@ -1911,6 +1975,7 @@ Text(
                 CaptureBar(
                     contentStore,
                     roomName = if (inRoom) room?.name else null,
+                    overPicture = shellBackdrop != null,
                     // HOME means the record's home, not the room's. Inside
                     // a room OR a drawer the logo leaves it as well as
                     // returning to the grid — "take me home" should not
@@ -1923,6 +1988,7 @@ Text(
                     } else null,
                     recent = recent,
                 )
+            }
             }
         }
     }

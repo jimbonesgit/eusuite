@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The eusync mark, in-app size: the plane alone (the trail dots vanish at
+     small sizes). Same brand gradient as the eumeter logo. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path android:pathData="M4.2,19.4 L21.8,6.05 L0,2.5 L1.63,9.06 L16.18,7.44 L2.57,12.83 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="0" android:startY="11"
+                android:endX="21.8" android:endY="11"
+                android:startColor="#FD5F3A"
+                android:endColor="#FBB82E" />
+        </aapt:attr>
+    </path>
+</vector>

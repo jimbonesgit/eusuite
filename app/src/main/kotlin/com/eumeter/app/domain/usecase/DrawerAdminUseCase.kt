@@ -62,10 +62,38 @@ class DrawerAdminUseCase @Inject constructor(
         }
         panelRepository.observePanelsWithMetrics().first().forEach { top ->
             val door = runCatching { JSONObject(top.panel.displayConfig).optString("drawerDoorFor", "") }.getOrDefault("")
-            if (top.panel.drawerUid in doomedUids || door in doomedUids) panelRepository.deletePanel(top.panel)
+            if (top.panel.drawerUid in doomedUids || door in doomedUids) { panelRepository.deletePanel(top.panel); return@forEach }
+            // A door tucked inside a drawer went on pointing at a cabinet that
+            // was gone ("leads to a cabinet that is no longer…"): walk them.
+            suspend fun walk(p: PanelWithMetrics) {
+                p.childPanels.forEach { c ->
+                    val d = runCatching { JSONObject(c.panel.displayConfig).optString("drawerDoorFor", "") }.getOrDefault("")
+                    if (d in doomedUids) panelRepository.deletePanel(c.panel) else walk(c)
+                }
+            }
+            walk(top)
         }
         doomed.forEach { drawerDao.softDelete(it.id) }
         return doomedUids
+    }
+
+    /**
+     * Nothing at all in the cabinet or below — the test for dropping its
+     * row when its last door goes (HomeViewModel.removePanel). Stricter
+     * than [contents]: an ARCHIVED note filed here can still be brought
+     * back and needs its cabinet, and a panel on the cabinet's own surface
+     * with no filing (a widget, an app tile, a room door, a drawer) is
+     * something in it too.
+     */
+    suspend fun isEmptyTrace(drawerUid: String): Boolean {
+        val all = drawerDao.getLive()
+        val byParent = all.groupBy { it.parentUid }
+        val uids = mutableSetOf(drawerUid)
+        fun collect(uid: String) { byParent[uid].orEmpty().forEach { uids += it.uid; collect(it.uid) } }
+        collect(drawerUid)
+        if (uids.size > 1) return false
+        if (metricRepository.observeAll().first().any { Filing.drawerUidOf(it.config) in uids }) return false
+        return panelRepository.observePanelsWithMetrics().first().none { it.panel.drawerUid in uids }
     }
 
     /** How much a drawer holds: notes and metrics filed in it or below, plus its child drawers. */

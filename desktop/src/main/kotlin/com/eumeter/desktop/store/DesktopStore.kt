@@ -97,6 +97,13 @@ class DesktopStore(
     private val _revision = MutableStateFlow(0L)
     val revision: StateFlow<Long> get() = _revision
 
+    /** The background picture of this place (BackgroundFiles): the ruling
+     *  file in [folder], or null. Not part of the record's rows — a file
+     *  beside them — so it has its own state and its own refresh. */
+    private val _backgroundFile = MutableStateFlow<File?>(null)
+    val backgroundFile: StateFlow<File?> get() = _backgroundFile
+    fun refreshBackground() { _backgroundFile.value = runCatching { BackgroundFiles.current(folder) }.getOrNull() }
+
     /** table → (uid → row): the LWW winners, tombstones included. Includes
      *  the per-device "layouts" rows (uid = writerId) alongside the data
      *  tables — same LWW, same journaling, same snapshot write. */
@@ -242,6 +249,7 @@ class DesktopStore(
         // and must count as a change next time the watcher asks.
         val startedAt = System.currentTimeMillis()
         pruneCaches()
+        refreshBackground()
         val copies = parseDiskCopies()
         val diskSnapshot = copies.firstOrNull { it.first.name == "data.json" }?.second
             ?: copies.maxByOrNull { it.first.lastModified() }?.second
@@ -1068,7 +1076,14 @@ class DesktopStore(
                     // means events were dropped — treat it as relevant.
                     runCatching {
                         var overflow = false
-                        val relevant = key.pollEvents().any { ev ->
+                        val events = key.pollEvents()
+                        // A picture landing (eusync, or another participant's
+                        // choice) is not a record change: no load, just the
+                        // backdrop.
+                        if (events.any { (it.context()?.toString() ?: "").startsWith(com.eumeter.app.domain.sync.BackgroundFormat.PREFIX) }) {
+                            refreshBackground()
+                        }
+                        val relevant = events.any { ev ->
                             if (ev.kind() == StandardWatchEventKinds.OVERFLOW) { overflow = true; return@any true }
                             val name = ev.context()?.toString() ?: ""
                             name.startsWith("data") && name.endsWith(".json") || name.endsWith(".jsonl")

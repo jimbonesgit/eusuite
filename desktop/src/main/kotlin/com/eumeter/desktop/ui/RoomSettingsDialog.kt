@@ -205,9 +205,13 @@ internal fun RoomSettingsDialog(
     }
     val rev by store.revision.collectAsState()
     val availableSurveys = remember(rev, roomStore) {
-        ((roomStore?.rows(T.SURVEYS).orEmpty()) + store.rows(T.SURVEYS))
+        // THIS ROOM'S OWN SURVEYS FIRST, then the main record's — each group
+        // A–Z by title (case-insensitive), never the store's write order.
+        fun titled(rows: List<JSONObject>) = rows
             .filter { it.isLive }
             .map { it.optLong("id") to it.optString("title").ifBlank { "Survey" } }
+            .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.second })
+        (titled(roomStore?.rows(T.SURVEYS).orEmpty()) + titled(store.rows(T.SURVEYS)))
             .distinctBy { it.first }
     }
 
@@ -276,6 +280,27 @@ internal fun RoomSettingsDialog(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+                // THE ROOM'S BACKGROUND PICTURE (Jim, 2026-11-06): its own,
+                // a file in the room's folder, synced; its cabinets show it.
+                if (room != null && roomStore != null) {
+                    val roomPicture by roomStore.backgroundFile.collectAsState()
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Background image", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                if (roomPicture == null) "None \u2014 the room's colour." else "Behind this room and its cabinets, on every device.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (roomPicture != null) {
+                            TextButton(onClick = { com.eumeter.desktop.store.BackgroundFiles.set(roomStore, null) }) { Text("Remove") }
+                        }
+                        TextButton(onClick = {
+                            pickPictureFile()?.let { com.eumeter.desktop.store.BackgroundFiles.set(roomStore, it) }
+                        }) { Text(if (roomPicture == null) "Choose\u2026" else "Change\u2026") }
+                    }
                 }
                 // HOW THIS ROOM IS ARRANGED — the phone's section, same
                 // strings. Follow switch ON (default): the newest arrangement

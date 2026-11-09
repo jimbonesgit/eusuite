@@ -924,6 +924,55 @@ unasked. Metrics of other types made on a floor simply live on the floor.
   panel reads "drawer" (Drawer, "Make a drawer of them"). Row names in
   code (`drawers`, `drawerUid`, `DrawerListView`) are unchanged on purpose.
 
+### 17.9a As built (2026-11-06) — doors here, the drop asks, traces
+
+- **"Something you have"** in the add chooser (was New window): cabinets,
+  rooms, metrics and notes you already have; those housed here with no
+  panel or door yet come first, the rest below as another window. One pick,
+  a real door or panel (`addDoor` / `addRoomDoor` / `PanelOps.addDoorPanel`
+  / `addDoorForRoom`). §17.5's "no separate door entry" stands: a window
+  onto a cabinet IS its door.
+- **Drop on a cabinet door ASKS** — Move in (the drop as it was; it says the
+  thing will show there, not here) or Make a drawer (door and thing in one
+  drawer where the door stood). A drawer holding a cabinet door offers
+  "Into the drawer". Supersedes "same record: silent" above
+  (`HomeViewModel.DrawerDropAsk`, desktop `DrawerDropAsk`).
+- **The last door off an EMPTY cabinet ASKS** — "Remove door" (the cabinet
+  stays in the record, out of view) or "Delete cabinet" (the row goes, as
+  the row menu does). Empty means NOTHING in it or below: no metric filed
+  there (archived included — "bring back" needs its cabinet), no child
+  cabinet, no panel on its surfaces at all (a widget, an app tile, a room
+  door, a drawer count); and no door anywhere else — otherwise the door
+  simply goes and nothing is asked (`DrawerAdminUseCase.isEmptyTrace`,
+  `CabinetOps.emptyCabinetBehind`). The removal's undo revives a deleted
+  cabinet with its door. Unsorted never. Never silent: a deletion always
+  confirms (Jim, 2026-11-07).
+- **"Something you have"** is the add chooser's one entry for what exists
+  (a door or window to a cabinet, room, metric or note); its picker opens on
+  **"Here, no panel yet"** — whatever is housed on this surface with no
+  panel or door on it — then "Another window" by place and kind, folding
+  past 14 rows (`ExistingItemPicker`). Never one option per item.
+- **Removing a panel never archives and never asks** (Jim, 2026-11-07):
+  the thing stays housed where it is with NO PANEL — a state of its own,
+  listed under the gear's **"No panel here"** (tap opens, + puts it back,
+  the box archives). A device-local mark keeps the two repairs
+  (RepairArchiveInvariant, the filing-panel supply) from putting a panel
+  back; it lifts when a panel for the thing exists again. App tiles alone
+  are archived quietly on removal.
+- **List view is remembered per cabinet** (§8's "one toggle" is now the
+  fallback for a cabinet never toggled).
+- The cabinet bar carries only cabinet-level things (name chain, search
+  here, grid ⇄ list, ⋮), styled as the record-wide header's icon group
+  (same size, tint, nudge and pill over a picture); no Back, no Home.
+- **A cabinet shows the background picture of the place it is housed in**
+  — the main record's or its room's (`BackgroundFormat`: a write-once
+  `background-<stamp>-<writer>.<ext>` at the root of that place's folder,
+  synced; rooms are separate and never show home's). Cabinets have no
+  picture of their own: no folder, no file.
+- **Unsorted is reached, never made, from the gear** ("Unsorted notes" on
+  home; the room header's ⋮ for a room's) — the entry exists only while
+  the cabinet does.
+
 ### 17.10 Rejected along the way (do not re-propose)
 
 Sweeping cabinet/drawer → "folder"; softening rooms into folders; the

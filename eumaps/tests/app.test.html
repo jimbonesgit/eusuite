@@ -36,6 +36,8 @@
       const ov = w.__eumaps.app.overpass;
       ov.loadBounds = async (_b, { onPartial } = {}) => { onPartial?.({ elements: fx.elements, pending: 0, oldest: null }); return { elements: fx.elements, tiles: 4, truncated: false, fromCache: 0, fetched: 4, oldest: null }; };
       ov.areaCodes = async () => ({ country: 'DE', subdivision: 'DE-SN', countryName: 'Germany', subdivisionName: 'Sachsen' });
+      // The live map tiles would add their own places as they draw (this harness has network): the fixture is the only data.
+      w.__eumaps.app.map.querySourceFeatures = () => [];
       w.__eumaps.app.map.jumpTo({ center: [12.375, 51.34], zoom: 15.5 });
       for (let i = 0; i < 100 && !d.querySelector('#list .row'); i++) await sleep(50);
       const rows = [...d.querySelectorAll('#list .row')];
@@ -46,8 +48,9 @@
       ok(badges.length >= 1, `first row shows ${badges.length} evidence badges`);
       ok(badges.some((b) => b.classList.contains('src-OSM')), 'first row has an OSM-sourced badge');
       const answers = d.querySelectorAll('#list .row').length - (d.querySelector('#list .related-head') ? [...d.querySelector('#list .related-head').parentNode.children].slice([...d.querySelector('#list .related-head').parentNode.children].indexOf(d.querySelector('#list .related-head')) + 1).filter((n) => n.classList.contains('row')).length : 0);
-      ok(d.querySelector('#count').textContent.trim() === String(answers) || rows.length === 300, `count shows the ${d.querySelector('#count').textContent} answers (related places listed after)`);
-      ok(d.querySelectorAll('.marker').length === rows.length, `${d.querySelectorAll('.marker').length} markers for ${rows.length} rows`);
+      ok(parseInt(d.querySelector('#count').textContent, 10) === answers || rows.length === 300, `count reads “${d.querySelector('#count').textContent}” for ${answers} answers (related places listed after)`);
+      ok(w.__eumaps.app.placeFeatures.length === rows.length, `${w.__eumaps.app.placeFeatures.length} map dots for ${rows.length} rows`);
+      ok(w.__eumaps.app.placeFeatures.every((f) => isFinite(f.geometry.coordinates[0]) && isFinite(f.geometry.coordinates[1])), 'every dot has coordinates');
       // Tap a chip: Italian ●○○ → removed → results change.
       const findItalian = () => [...d.querySelectorAll('#chips .chip')].find((c) => c.querySelector('.label')?.textContent === 'Italian');
       const before = rows.length;
@@ -63,7 +66,7 @@
       await sleep(30);
       const sheet = d.querySelector('#sheet');
       ok(!sheet.hidden, 'place sheet opens on tap');
-      ok(sheet.querySelector('.btn.primary')?.href.startsWith('https://www.google.com/maps/search/?api=1'), 'Google Maps hand-off link present');
+      ok(/^https:\/\/www\.google\.com\/maps\/search\/.+\/@-?\d+\.\d+,-?\d+\.\d+,18z$/.test(sheet.querySelector('.btn.primary')?.href || ''), `Google Maps hand-off searches the name around the spot: ${sheet.querySelector('.btn.primary')?.href}`);
       ok(!!sheet.querySelector('details.more'), 'details sit behind More');
       ok(sheet.textContent.includes('Check reviews for'), 'review-term copy button present when a query is set');
       ok(w.location.hash.includes('p=osm:'), 'open place recorded in the URL');
@@ -75,8 +78,10 @@
       ok(w.location.hash.includes('f=open'), 'filter in URL');
       openNow.click(); await sleep(30);
       // Settings opens from the brand mark.
-      d.querySelector('#brand').click(); await sleep(50);
-      ok(!d.querySelector('#settings').hidden && d.querySelector('#settings').textContent.includes('Proxy address'), 'settings open from the mark and show the proxy fields');
+      d.querySelector('#brand').click();
+      const t0 = performance.now();
+      for (let i = 0; i < 80 && d.querySelector('#settings').hidden; i++) await sleep(50); // IndexedDB in headless Chrome can take its 2.5 s timeout
+      ok(!d.querySelector('#settings').hidden && d.querySelector('#settings').textContent.includes('Proxy address'), `settings open from the mark and show the proxy fields (${Math.round(performance.now() - t0)} ms)`);
       ok(d.querySelector('#settings').textContent.includes('eumaps'), 'lowercase eumaps in settings');
       d.querySelector('#scrim').click(); await sleep(20);
       ok(d.querySelector('#settings').hidden, 'scrim closes settings');

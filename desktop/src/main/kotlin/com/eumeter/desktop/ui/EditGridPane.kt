@@ -78,7 +78,7 @@ internal fun EditGridPane(
     /** panelId → drawerUid for drawer/cabinet door panels. */
     doorDrawers: Map<Long, String> = emptyMap(),
     /** A single note dropped on a drawer door is FILED there. */
-    onDropOnDrawer: (panelId: Long, drawerUid: String) -> Unit = { _, _ -> },
+    onDropOnDrawer: (panelId: Long, drawerUid: String, doorPanelId: Long) -> Unit = { _, _, _ -> },
     /** panelId → what a room-drop would carry. */
     carriedFor: (Long) -> CarriedPanel?,
     onDropOnDoor: (CarriedPanel, doorPanelId: Long, roomUid: String, roomName: String) -> Unit,
@@ -144,7 +144,7 @@ internal fun EditGridPane(
                 pwm.metrics.isEmpty() && pwm.childPanels.isEmpty(),
             // A compound holding a nested door: doorRooms maps it to the
             // nested door's room, and its centre drop offers that room too.
-            doorInside = pwm.panel.id in doorRooms &&
+            doorInside = (pwm.panel.id in doorRooms || pwm.panel.id in doorDrawers) &&
                 !(pwm.metrics.isEmpty() && pwm.childPanels.isEmpty()),
         )
     }
@@ -329,17 +329,20 @@ internal fun EditGridPane(
                                                     wx, wy, colStride, rowStride, dragColSpan,
                                                 )
                                                 val boxes = boxesNow()
+                                                // The drop reads where the TILE is, not where
+                                                // the pointer holds it (Jim, 2026-11-06).
+                                                val (px, py) = GridEdit.tileCentre(pointerX, pointerY, dragGrabX, dragGrabY, dragColSpan, dragRowSpan, cellWidthPx, cellHeightPx, gapPx)
                                                 val gs = GridEdit.ghostStateFor(
                                                     p.id, landCol, landRow, dragColSpan, dragRowSpan,
-                                                    boxes, pointerX, pointerY,
+                                                    boxes, px, py,
                                                     colStride, rowStride, cellWidthPx, cellHeightPx, gapPx,
                                                 )
                                                 // The panel a merge / door drop means: the
-                                                // one under the POINTER (any size, whatever
-                                                // else the footprint covers).
+                                                // one under the tile's CENTRE (any size,
+                                                // whatever else the footprint covers).
                                                 val tgt = GridEdit.dropTargetFor(
                                                     p.id, landCol, landRow, dragColSpan, dragRowSpan, boxes,
-                                                    pointerX, pointerY, colStride, rowStride, cellWidthPx, cellHeightPx, gapPx,
+                                                    px, py, colStride, rowStride, cellWidthPx, cellHeightPx, gapPx,
                                                 )
                                                 when (gs) {
                                                     GridEdit.GhostState.VALID ->
@@ -361,7 +364,7 @@ internal fun EditGridPane(
                                                         if (room != null && carried != null) {
                                                             tgt?.let { d -> onDropOnDoor(carried, d, room.first, room.second) }
                                                         } else if (room == null) {
-                                                            tgt?.let { doorDrawers[it] }?.let { onDropOnDrawer(p.id, it) }
+                                                            tgt?.let { d -> doorDrawers[d]?.let { onDropOnDrawer(p.id, it, d) } }
                                                         }
                                                     }
                                                     GridEdit.GhostState.INVALID -> Unit // snap back
@@ -396,11 +399,12 @@ internal fun EditGridPane(
                         pointerX - dragGrabX, pointerY - dragGrabY,
                         colStride, rowStride, dragColSpan,
                     )
+                    val (px, py) = GridEdit.tileCentre(pointerX, pointerY, dragGrabX, dragGrabY, dragColSpan, dragRowSpan, cellWidthPx, cellHeightPx, gapPx)
                     Triple(
                         gc, gr,
                         GridEdit.ghostStateFor(
                             dragNow, gc, gr, dragColSpan, dragRowSpan, boxesNow(),
-                            pointerX, pointerY, colStride, rowStride, cellWidthPx, cellHeightPx, gapPx,
+                            px, py, colStride, rowStride, cellWidthPx, cellHeightPx, gapPx,
                         ),
                     )
                 }
