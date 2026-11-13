@@ -60,6 +60,13 @@ be made in the layer needs Jim's sign-off before anything else.
   the next `apply.py` wipes it.
 - Keep the two in step where a change makes sense on both: they are a pair.
 
+## Building and installing
+
+- Desktop: `desktop/install.sh` (also run by the repo's `install-desktop.sh`).
+- Android: `android/build.sh` → `android/out/eubrowser.apk` (~20 min; signed
+  with the family key from `keystore.properties`). The repo's
+  `install-phone.sh` installs that last build and never rebuilds it.
+
 ## State
 
 See the "eubrowser" memory for what is built and verified so far.

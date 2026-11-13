@@ -110,9 +110,9 @@ built-in ad blocker, workspaces, web apps on Linux.
 ## Android
 
 Only defaults in Firefox's Android app layer can change (edits in
-`android/apply.py`). Not applied yet.
+`android/apply.py`).
 
-Invisible, same spirit as desktop (ready to apply once the app builds):
+APPLIED in `android/apply.py` — invisible, same spirit as desktop (experiments/rollouts deliberately left as in Firefox, pending the same decision as desktop):
 - Usage data off by default (`pref_key_telemetry`; daily-usage ping and experiments follow it).
 - Sponsored shortcuts off (`pref_key_enable_contile`).
 - Sponsored stories off (`pref_key_pocket_sponsored_stories`).
