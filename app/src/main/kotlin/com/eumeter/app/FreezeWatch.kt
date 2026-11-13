@@ -69,6 +69,15 @@ object FreezeWatch {
     }
 
     @Volatile private var started = false
+    @Volatile private var logFile: File? = null
+
+    /** A line of its own in the log (and the mirror) — for an event that is
+     *  not a stall but explains one: the display nudge (DisplayWake). */
+    fun event(what: String) {
+        note(what)
+        val log = logFile ?: return
+        Thread({ runCatching { append(log, "=== ${dayStamp()} $what\n") } }, "eumeter-freeze-event").apply { isDaemon = true; start() }
+    }
 
     fun start(context: Context) {
         if (started) return
@@ -77,6 +86,7 @@ object FreezeWatch {
         val main = Handler(Looper.getMainLooper())
         val mainThread = Looper.getMainLooper().thread
         val log = File(app.filesDir, LOG_NAME)
+        logFile = log
         Thread({
             startMirror(app, log)
             runCatching {

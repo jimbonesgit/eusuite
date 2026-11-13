@@ -36,6 +36,13 @@ pkill -9 -f '^/opt/(eumeter|eusync)/bin/' 2>/dev/null || true
 sudo dpkg -i "$EUMETER_DEB" "$EUSYNC_DEB"
 
 echo "installed: $(basename "$EUMETER_DEB") + $(basename "$EUSYNC_DEB")"
+
+# eubrowser is not a Gradle module (see eubrowser/CLAUDE.md): its own
+# installer lays the layer, launcher and icon under ~/.local, no sudo. It
+# downloads the engine only if there is none; a running eubrowser is left
+# running and picks the layer up at its next start. Its failure must not
+# undo the installs above.
+eubrowser/desktop/install.sh || echo "eubrowser NOT installed — see the message above" >&2
 # eusync is NOT relaunched by the installer (Jim, 2026-09-15): a carrier
 # that starts itself on install is one surprise too many. Start it from
 # the menu when you are ready; it was stopped above only so the jars

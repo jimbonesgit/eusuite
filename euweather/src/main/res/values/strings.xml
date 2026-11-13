@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">euweather</string>
+    <string name="widget_description">The temperature, what is coming, and the next day as a graph.</string>
+</resources>

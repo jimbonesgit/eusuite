@@ -122,9 +122,9 @@ fun ManageCabinetsScreen(onBack: () -> Unit, viewModel: ManageCabinetsViewModel 
                 Text(
                     when (count) {
                         null -> "Checking what it holds\u2026"
-                        0 -> "It is empty. Its door leaves the home."
+                        0 -> "It is empty. Its cabinet door leaves the home."
                         else -> "It holds $count item" + (if (count == 1) "" else "s") + ". Notes inside are archived (their history is kept); " +
-                            "cabinets inside go with it, and every door to it leaves the home."
+                            "cabinets inside go with it, and every cabinet door to it leaves the home."
                     },
                 )
             },

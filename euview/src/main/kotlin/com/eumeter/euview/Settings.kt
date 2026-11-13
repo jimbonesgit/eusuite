@@ -1,0 +1,189 @@
+package com.eumeter.euview
+
+import android.content.Context
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.eumeter.ui.files.FileViewerPrefs
+
+/**
+ * EUVIEW'S SETTINGS (FILES_ROADMAP §5, "Customisation"): theme, accent,
+ * text size, wrap for code and data, markdown reading width. Kept in
+ * SharedPreferences on this device only. The viewer-facing part reaches the
+ * shared viewers as [FileViewerPrefs]; theme and accent colour euview itself.
+ */
+enum class ThemeMode(val label: String) { SYSTEM("System"), LIGHT("Light"), DARK("Dark") }
+
+/** An accent: its tone on the dark ground and on the light one. */
+enum class Accent(val label: String, val dark: Color, val light: Color) {
+    ORANGE("Orange", Color(0xFFFD5F3A), Color(0xFFC8431F)),
+    AMBER("Amber", Color(0xFFFBB82E), Color(0xFFA06F06)),
+    ROSE("Rose", Color(0xFFFF6B9A), Color(0xFFB8336A)),
+    VIOLET("Violet", Color(0xFFB48CFF), Color(0xFF6E44C2)),
+    BLUE("Blue", Color(0xFF6FA8FF), Color(0xFF2F5FB3)),
+    TEAL("Teal", Color(0xFF3CCFC0), Color(0xFF0E7C72)),
+    GREEN("Green", Color(0xFF86D98F), Color(0xFF2E7D32)),
+}
+
+enum class TextSize(val label: String, val scale: Float) { SMALL("Small", 0.88f), NORMAL("Normal", 1f), LARGE("Large", 1.2f) }
+
+enum class ReadingWidth(val label: String, val width: Dp) { NARROW("Narrow", 560.dp), NORMAL("Normal", 720.dp), WIDE("Wide", 960.dp) }
+
+data class EuviewSettings(
+    val theme: ThemeMode = ThemeMode.SYSTEM,
+    val accent: Accent = Accent.ORANGE,
+    val textSize: TextSize = TextSize.NORMAL,
+    val wrapCode: Boolean = false,
+    val readingWidth: ReadingWidth = ReadingWidth.NORMAL,
+) {
+    fun viewerPrefs() = FileViewerPrefs(textScale = textSize.scale, wrapCode = wrapCode, readingWidth = readingWidth.width)
+}
+
+/** The settings as Compose state, written through to SharedPreferences on every change. */
+class SettingsStore(ctx: Context) {
+    private val sp = ctx.getSharedPreferences("euview_settings", Context.MODE_PRIVATE)
+
+    var current by mutableStateOf(load())
+        private set
+
+    fun update(change: (EuviewSettings) -> EuviewSettings) {
+        val next = change(current)
+        if (next == current) return
+        current = next
+        sp.edit()
+            .putString(K_THEME, next.theme.name)
+            .putString(K_ACCENT, next.accent.name)
+            .putString(K_TEXT, next.textSize.name)
+            .putBoolean(K_WRAP, next.wrapCode)
+            .putString(K_WIDTH, next.readingWidth.name)
+            .apply()
+    }
+
+    private fun load(): EuviewSettings {
+        val d = EuviewSettings()
+        return EuviewSettings(
+            theme = enumOr(sp.getString(K_THEME, null), d.theme),
+            accent = enumOr(sp.getString(K_ACCENT, null), d.accent),
+            textSize = enumOr(sp.getString(K_TEXT, null), d.textSize),
+            wrapCode = sp.getBoolean(K_WRAP, d.wrapCode),
+            readingWidth = enumOr(sp.getString(K_WIDTH, null), d.readingWidth),
+        )
+    }
+
+    private inline fun <reified E : Enum<E>> enumOr(name: String?, fallback: E): E =
+        name?.let { n -> enumValues<E>().firstOrNull { it.name == n } } ?: fallback
+
+    private companion object {
+        const val K_THEME = "theme"
+        const val K_ACCENT = "accent"
+        const val K_TEXT = "text_size"
+        const val K_WRAP = "wrap_code"
+        const val K_WIDTH = "reading_width"
+    }
+}
+
+@Composable
+fun SettingsScreen(store: SettingsStore, dark: Boolean, onBack: () -> Unit, modifier: Modifier = Modifier) {
+    val s = store.current
+    Column(modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBack) { Text("←", style = MaterialTheme.typography.titleMedium) }
+            Text("Settings", style = MaterialTheme.typography.titleMedium)
+        }
+        HorizontalDivider()
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            Section("Theme") {
+                Chips(ThemeMode.entries, s.theme, { it.label }) { v -> store.update { it.copy(theme = v) } }
+            }
+            Section("Accent") {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Accent.entries.forEach { a ->
+                        val chosen = a == s.accent
+                        Box(
+                            Modifier.size(36.dp)
+                                .then(if (chosen) Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier)
+                                .padding(4.dp)
+                                .background(if (dark) a.dark else a.light, CircleShape)
+                                .clickable { store.update { it.copy(accent = a) } }
+                                .semantics { contentDescription = a.label + if (chosen) ", chosen" else "" },
+                        )
+                    }
+                }
+            }
+            Section("Text size") {
+                Chips(TextSize.entries, s.textSize, { it.label }) { v -> store.update { it.copy(textSize = v) } }
+                Text(
+                    "Know thyself.",
+                    style = MaterialTheme.typography.bodyLarge.let { st -> st.copy(fontSize = st.fontSize * s.textSize.scale) },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+            Row(
+                Modifier.fillMaxWidth().clickable { store.update { it.copy(wrapCode = !it.wrapCode) } },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Wrap long lines in code and data", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "Plain text always opens wrapped.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = s.wrapCode, onCheckedChange = { v -> store.update { it.copy(wrapCode = v) } })
+            }
+            Section("Reading width (markdown)") {
+                Chips(ReadingWidth.entries, s.readingWidth, { it.label }) { v -> store.update { it.copy(readingWidth = v) } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Section(title: String, content: @Composable () -> Unit) {
+    Column(Modifier.widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        content()
+    }
+}
+
+@Composable
+private fun <T> Chips(options: List<T>, chosen: T, label: (T) -> String, pick: (T) -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { o -> FilterChip(selected = o == chosen, onClick = { pick(o) }, label = { Text(label(o)) }) }
+    }
+}

@@ -88,6 +88,10 @@ object MergeCore {
         // its current values back stamped with when the person last chose
         // them, so an old copy can never outvote a newer choice.
         "settings"             to listOf("key"),
+        // REMOVED PANELS (LayoutDiff, 2026-11-09): one row per panel that
+        // left a grid with content, snapshot included, LWW by uid so a
+        // restore on one device retires it everywhere. Main record only.
+        LayoutDiff.TABLE       to listOf("uid"),
     )
 
     /** A row's sync identity, when it carries one (stage-1+ rows). */

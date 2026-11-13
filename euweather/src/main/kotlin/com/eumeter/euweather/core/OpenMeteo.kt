@@ -1,0 +1,79 @@
+package com.eumeter.euweather.core
+
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.util.Locale
+import kotlin.math.roundToInt
+
+/** A saved place. [lat]/[lon] are already rounded ([roundCoord]).
+ *  [here] marks the one place that follows "Use my location". */
+data class Place(val name: String, val detail: String, val lat: Double, val lon: Double, val here: Boolean = false) {
+    /** Identity: two places at the same rounded spot are the same place. */
+    val key: String get() = String.format(Locale.ROOT, "%.2f_%.2f", lat, lon)
+}
+
+/**
+ * ALL that leaves the phone is a coordinate, and only this coarse: two
+ * decimals ≈ 1 km, about the finest model grid there is — a sharper fix
+ * would buy no better forecast, only a sharper record of where someone is.
+ */
+fun roundCoord(v: Double): Double = (v * 100).roundToInt() / 100.0
+
+/**
+ * Open-Meteo (open-meteo.com): open model data from the national weather
+ * services behind one keyless JSON API, CC BY 4.0. No account, no key, no
+ * identifying header — the User-Agent names the app and nothing else.
+ */
+object OpenMeteo {
+    private const val HOURLY = "temperature_2m,apparent_temperature,precipitation,precipitation_probability," +
+        "weather_code,wind_speed_10m,wind_gusts_10m,wind_direction_10m,cloud_cover,pressure_msl," +
+        "relative_humidity_2m,dew_point_2m,uv_index,is_day"
+    private const val DAILY = "weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum," +
+        "precipitation_probability_max,sunrise,sunset,wind_speed_10m_max"
+
+    const val ATTRIBUTION = "Weather data by Open-Meteo.com"
+
+    /** [source] null = the service's best match for the place; otherwise that one model. */
+    fun forecastUrl(place: Place, source: Model? = null): String = String.format(
+        Locale.ROOT,
+        "https://api.open-meteo.com/v1/forecast?latitude=%.2f&longitude=%.2f&hourly=%s&daily=%s&timezone=auto&forecast_days=8",
+        place.lat, place.lon, HOURLY, DAILY,
+    ) + (source?.let { "&models=${it.id}" } ?: "")
+
+    fun searchUrl(name: String, language: String): String =
+        "https://geocoding-api.open-meteo.com/v1/search?name=" + URLEncoder.encode(name.trim(), "UTF-8") +
+            "&count=10&format=json&language=" + URLEncoder.encode(language, "UTF-8")
+
+    /** Blocking GET; call off the main thread. Throws on any failure. */
+    fun get(url: String): String {
+        val c = URL(url).openConnection() as HttpURLConnection
+        try {
+            c.connectTimeout = 10_000
+            c.readTimeout = 15_000
+            c.setRequestProperty("User-Agent", "euweather")
+            c.setRequestProperty("Accept", "application/json")
+            val code = c.responseCode
+            val body = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) {
+                val reason = runCatching { JSONObject(body).optString("reason") }.getOrNull().orEmpty()
+                throw IllegalStateException(reason.ifBlank { "The weather service answered $code" })
+            }
+            return body
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    /** The geocoder's answer as places; an unknown name is an empty list. */
+    fun parsePlaces(json: String): List<Place> {
+        val results = JSONObject(json).optJSONArray("results") ?: return emptyList()
+        return (0 until results.length()).mapNotNull { i ->
+            val o = results.optJSONObject(i) ?: return@mapNotNull null
+            if (!o.has("latitude") || !o.has("longitude")) return@mapNotNull null
+            val detail = listOf(o.optString("admin1"), o.optString("country")).filter { it.isNotBlank() }.distinct().joinToString(", ")
+            Place(o.optString("name").ifBlank { "Place" }, detail, roundCoord(o.getDouble("latitude")), roundCoord(o.getDouble("longitude")))
+        }
+    }
+}

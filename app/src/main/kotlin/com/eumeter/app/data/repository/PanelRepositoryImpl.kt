@@ -9,7 +9,10 @@ import com.eumeter.app.domain.model.Panel
 import com.eumeter.app.domain.model.PanelWithMetrics
 import com.eumeter.app.domain.repository.PanelRepository
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.combine
+import androidx.room.withTransaction
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
@@ -17,14 +20,33 @@ import javax.inject.Inject
 class PanelRepositoryImpl @Inject constructor(
     private val panelDao: PanelDao,
     private val metricDao: MetricDao,
+    private val db: com.eumeter.app.data.local.EumeterDatabase,
 ) : PanelRepository {
 
+    // ONE CONSISTENT PICTURE, ALWAYS (James, 2026-11-09). This used to be a
+    // `combine` of three table flows, and each table reported its change on
+    // its own: after a transaction that rewrote every panel (a layout
+    // adopted from another device) one emission carried the NEW panels with
+    // the OLD links, so every nested panel looked empty for a frame — and a
+    // rule that trusted the view deleted his "documents" drawer with its
+    // twelve apps. Now the three flows are only the TRIGGER; on any change
+    // the three tables are read together inside one transaction, so a
+    // reader can never see a state the database never held.
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     override fun observePanelsWithMetrics(): Flow<List<PanelWithMetrics>> =
-        combine(
-            panelDao.observeAll(),
-            panelDao.observeAllPanelMetrics(),
-            metricDao.observeAll(),
-        ) { panels, joins, metrics ->
+        kotlinx.coroutines.flow.merge(
+            panelDao.observeAll().map { },
+            panelDao.observeAllPanelMetrics().map { },
+            metricDao.observeAll().map { },
+        )
+            .conflate()
+            .mapLatest {
+                db.withTransaction {
+                    Triple(panelDao.getAllPanelsSuspend(), panelDao.getAllPanelMetricsSuspend(), metricDao.getAllLiveSuspend())
+                }
+            }
+            .distinctUntilChanged()
+            .map { (panels, joins, metrics) ->
             val metricMap = metrics.associate { entity ->
                 entity.id to Metric(
                     id = entity.id,
@@ -117,6 +139,12 @@ class PanelRepositoryImpl @Inject constructor(
 
     override suspend fun deletePanel(panel: Panel) =
         panelDao.deletePanel(panel.toEntity())
+
+    override suspend fun childIsEmptyNow(childId: Long): Boolean = db.withTransaction {
+        val live = metricDao.getAllLiveSuspend().filter { !it.isArchived }.map { it.id }.toSet()
+        panelDao.getAllPanelMetricsSuspend().none { it.panelId == childId && it.metricId in live } &&
+            panelDao.getAllPanelsSuspend().none { it.parentPanelId == childId }
+    }
 
     override suspend fun nestPanelInside(childId: Long, parentId: Long) {
         val allPanels = panelDao.getAllPanelsSuspend()

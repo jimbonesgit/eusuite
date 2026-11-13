@@ -1,0 +1,6 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+<path android:fillType="evenOdd" android:pathData="M 39.37,36.03 L 68.05,36.03 Q 78.80,36.03 78.80,46.78 L 78.80,59.33 Q 78.80,70.08 68.05,70.08 L 47.44,70.08 L 34.89,79.04 L 37.58,70.08 L 39.37,70.08 Q 28.62,70.08 28.62,59.33 L 28.62,46.78 Q 28.62,36.03 39.37,36.03 Z M 39.37,40.33 L 68.05,40.33 Q 74.50,40.33 74.50,46.78 L 74.50,59.33 Q 74.50,65.78 68.05,65.78 L 39.37,65.78 Q 32.92,65.78 32.92,59.33 L 32.92,46.78 Q 32.92,40.33 39.37,40.33 Z"><aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="28.62" android:startY="57.54" android:endX="78.80" android:endY="57.54" android:startColor="#FD5F3A" android:endColor="#FBB82E" /></aapt:attr></path>
+<path android:fillColor="#FD5F3A" android:pathData="M 38.57,53.06 a 3.49,3.49 0 1,0 6.99,0.00 a 3.49,3.49 0 1,0 -6.99,0.00 Z" />
+<path android:fillColor="#FC8C34" android:pathData="M 50.22,53.06 a 3.49,3.49 0 1,0 6.99,0.00 a 3.49,3.49 0 1,0 -6.99,0.00 Z" />
+<path android:fillColor="#FBB82E" android:pathData="M 61.87,53.06 a 3.49,3.49 0 1,0 6.99,0.00 a 3.49,3.49 0 1,0 -6.99,0.00 Z" />
+</vector>

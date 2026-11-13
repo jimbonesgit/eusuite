@@ -1,0 +1,13 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+<path android:fillType="evenOdd" android:pathData="M 69.47,52.40 Q 69.47,56.16 67.59,59.41 Q 65.71,62.67 62.46,64.54 Q 59.20,66.42 55.45,66.42 Q 51.70,66.42 48.44,64.54 Q 45.19,62.67 43.32,59.41 Q 41.44,56.16 41.44,52.40 Q 41.44,48.65 43.32,45.40 Q 45.19,42.14 48.44,40.27 Q 51.70,38.39 55.45,38.39 Q 59.20,38.39 62.46,40.27 Q 65.71,42.14 67.59,45.40 Q 69.47,48.65 69.47,52.40 Z"><aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="41.44" android:startY="52.40" android:endX="69.47" android:endY="52.40" android:startColor="#FD5F3A" android:endColor="#FBB82E" /></aapt:attr></path>
+<path android:fillColor="#FBB52E" android:pathData="M 78.37,44.16 a 2.44,2.44 0 1,0 4.88,0.00 a 2.44,2.44 0 1,0 -4.88,0.00 Z" />
+<path android:fillColor="#FBB12F" android:pathData="M 75.90,48.84 a 2.44,2.44 0 1,0 4.88,0.00 a 2.44,2.44 0 1,0 -4.88,0.00 Z" />
+<path android:fillColor="#FD6C38" android:pathData="M 34.08,65.74 a 2.44,2.44 0 1,0 4.88,0.00 a 2.44,2.44 0 1,0 -4.88,0.00 Z" />
+<path android:fillColor="#FD6439" android:pathData="M 29.04,64.09 a 2.44,2.44 0 1,0 4.88,0.00 a 2.44,2.44 0 1,0 -4.88,0.00 Z" />
+<path android:fillColor="#FD623A" android:pathData="M 28.55,60.65 a 1.54,1.54 0 1,0 3.07,0.00 a 1.54,1.54 0 1,0 -3.07,0.00 Z" />
+<path android:fillColor="#FD6639" android:pathData="M 31.03,55.97 a 1.54,1.54 0 1,0 3.07,0.00 a 1.54,1.54 0 1,0 -3.07,0.00 Z" />
+<path android:fillColor="#FD7038" android:pathData="M 36.99,50.73 a 1.54,1.54 0 1,0 3.07,0.00 a 1.54,1.54 0 1,0 -3.07,0.00 Z" />
+<path android:fillColor="#FC9E32" android:pathData="M 64.93,39.44 a 1.54,1.54 0 1,0 3.07,0.00 a 1.54,1.54 0 1,0 -3.07,0.00 Z" />
+<path android:fillColor="#FBAB30" android:pathData="M 72.85,39.07 a 1.54,1.54 0 1,0 3.07,0.00 a 1.54,1.54 0 1,0 -3.07,0.00 Z" />
+<path android:fillColor="#FBB32F" android:pathData="M 77.88,40.72 a 1.54,1.54 0 1,0 3.07,0.00 a 1.54,1.54 0 1,0 -3.07,0.00 Z" />
+</vector>

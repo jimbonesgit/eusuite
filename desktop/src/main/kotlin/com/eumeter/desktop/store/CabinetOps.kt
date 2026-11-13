@@ -543,13 +543,19 @@ object CabinetOps {
         return store.rows(T.METRICS).first { it.optString("uid") == metric.optString("uid") }
     }
 
+    /** The naming rule of [finishUntitled] over every live note; never deletes. */
+    fun settleNames(store: DesktopStore) {
+        store.rows(T.METRICS).filter { it.isLive && isNote(it) && !it.optBoolean("isArchived") }
+            .forEach { m -> runCatching { finishUntitled(store, m.optString("uid"), deleteEmpty = false) } }
+    }
+
     /**
      * Settle an untitled note on leaving its editor: empty is deleted
      * outright (metric, versions, lone panels — tombstoned, so it travels);
      * written is named from its text — title line, else first line —
      * once, and the flag comes off.
      */
-    fun finishUntitled(store: DesktopStore, metricUid: String) {
+    fun finishUntitled(store: DesktopStore, metricUid: String, deleteEmpty: Boolean = true) {
         val metric = store.rows(T.METRICS).firstOrNull { it.optString("uid") == metricUid && it.isLive } ?: return
         val cfg0 = runCatching { JSONObject(metric.strOrNull("config") ?: "{}") }.getOrDefault(JSONObject())
         val untitled = cfg0.optBoolean("untitled", false)
@@ -623,6 +629,8 @@ object CabinetOps {
             return
         }
         if (text.isBlank()) {
+            // Only the editor's own leave deletes an empty untitled note (see settleNames).
+            if (!deleteEmpty) return
             Ops.deleteMetricPermanently(store, metric)
             return
         }
@@ -875,6 +883,11 @@ object CabinetOps {
         val last = ensuredAgainst[store]
         if (last != null && last.indices.all { last[it] === inputs[it] }) return
         ensuredAgainst[store] = inputs
+        // EVERY NOTE'S NAME SETTLED (Jim, 2026-11-09; the phone's
+        // settleAllNames): a title line written since — here or on another
+        // device — names the note now, whether or not it is opened again.
+        // Only when the metrics table itself moved: a layout edit is not a title.
+        if (last == null || last[0] !== inputs[0]) runCatching { settleNames(store) }
         runCatching { liftLegacyDefaults(store) }
         runCatching { closeDrawerGaps(store) }
         val drawers = drawersLive(store)

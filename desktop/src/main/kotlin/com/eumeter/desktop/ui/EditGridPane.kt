@@ -614,7 +614,7 @@ internal fun EditGridPane(
                                     .optString("panelName", "")
                             }.getOrDefault("").ifBlank {
                                 c.metrics.firstOrNull()?.label()
-                                    ?: if (isDoor) "Room" else "Panel"
+                                    ?: if (isDoor) "Room door" else "Panel"
                             }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -678,7 +678,7 @@ internal fun EditGridBanner(onExit: () -> Unit, modifier: Modifier = Modifier) {
         ) {
             Text(
                 "Editing — drag to move · centre-drop makes a compound · " +
-                    "drop on a door adds to that room · corner handle resizes",
+                    "drop on a room door adds to that room · corner handle resizes",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,

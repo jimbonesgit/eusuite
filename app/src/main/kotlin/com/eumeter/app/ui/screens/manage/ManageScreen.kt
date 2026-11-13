@@ -2342,7 +2342,7 @@ internal fun MetricTypeFields(
         )
         Spacer(Modifier.height(4.dp))
         Text(
-            text  = "The room's colour everywhere — its door and its banner.",
+            text  = "The room's colour everywhere — its room door and its banner.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

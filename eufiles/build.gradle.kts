@@ -1,0 +1,78 @@
+import java.util.Properties
+
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.compose)
+}
+
+// EUFILES — the eu family's file MANAGER (Jim, 2026-11-13: "a eu app that
+// really does act as umbrella and manage them all together, easy to find and
+// view and move or copy files between … even when the files are not backed
+// up the other devices can see the organization and which files are there
+// … if a phone gets bricked, see what was on it where").
+//
+// - Links folders on this device (whatever keeps them in sync: Dropbox, the
+//   Drive app, a server mount, nothing) through the system folder picker.
+// - Writes a small INVENTORY of each (names, sizes, times — never contents)
+//   into the eumeter folder, which eusync already carries, so every device
+//   sees every device's folders. Files open in euview.
+// - NO INTERNET, like eumeter: providers reach it as folders; anything that
+//   needs the network belongs to eusync. docs/FILES_ROADMAP.md §5.1.
+//
+// Source sharing like euview's: the engine and viewers compile straight from
+// ui-core/src/main/kotlin/com/eumeter/ui/files (self-contained by design).
+android {
+    namespace  = "com.eumeter.eufiles"
+    compileSdk = libs.versions.compileSdk.get().toInt()
+
+    defaultConfig {
+        applicationId = "com.eumeter.eufiles"
+        minSdk        = libs.versions.minSdk.get().toInt()
+        targetSdk     = libs.versions.targetSdk.get().toInt()
+        versionCode   = 1
+        versionName   = "0.1.0"
+    }
+
+    val keystoreProps = Properties().apply {
+        val f = rootProject.file("keystore.properties")
+        if (f.exists()) f.inputStream().use { load(it) }
+    }
+    val haveKeystore = keystoreProps.getProperty("storeFile") != null
+    signingConfigs {
+        if (haveKeystore) {
+            create("release") {
+                storeFile = rootProject.file(keystoreProps.getProperty("storeFile"))
+                storePassword = keystoreProps.getProperty("storePassword")
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                keyPassword = keystoreProps.getProperty("keyPassword")
+            }
+        }
+    }
+    buildTypes {
+        release {
+            if (haveKeystore) signingConfig = signingConfigs.getByName("release")
+            isMinifyEnabled = false
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = "17" }
+    buildFeatures { compose = true }
+    sourceSets["main"].kotlin.srcDir("../ui-core/src/main/kotlin/com/eumeter/ui/files")
+    // the shared eufiles screens (FilesManager over FilesHost) — the same files the desktop app compiles
+    sourceSets["main"].kotlin.srcDir("../ui-core/src/main/kotlin/com/eumeter/ui/filesmanager")
+}
+
+dependencies {
+    implementation(libs.core.ktx)
+    implementation(libs.activity.compose)
+    implementation(platform(libs.compose.bom))
+    implementation(libs.compose.ui)
+    implementation(libs.compose.material3)
+    implementation(libs.compose.foundation)
+    implementation(libs.compose.material.icons.ext)
+    implementation(libs.coroutines.android)
+}

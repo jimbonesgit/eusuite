@@ -107,7 +107,7 @@ private val PAGES = listOf(
             "eumeter records; eusync carries. Your record lives in a folder on this phone, and ALL backup and sync — your record between devices, shared rooms between people — go through the eusync companion app. eumeter itself never touches the internet.",
             "Bringing an existing record to this phone? Open eusync, choose “My record is on another device”, and point it at the Drive/server folder your record lives in — it flows down into eumeter’s folder here.",
             "Starting here and adding a computer later? Install eumeter + eusync there, tap \u201CI already use eumeter\u201D, and your record follows you.",
-            "Shared rooms — spaces you share with other people — travel through eusync too: one invite code and the room appears, as its own door on your home screen.",
+            "Shared rooms — spaces you share with other people — travel through eusync too: one invite code and the room appears, as its own room door on your home screen.",
         ),
     ),
     TutorialPage(

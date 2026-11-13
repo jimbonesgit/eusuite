@@ -74,7 +74,11 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @AndroidEntryPoint
-class MainActivity : ComponentActivity() {
+open class MainActivity : ComponentActivity() {
+
+    /** True for [WorkTaskActivity] — the Recents-visible task that holds
+     *  whatever was opened from the home grid while eumeter is home. */
+    protected open val isWorkTask: Boolean get() = false
 
     @Inject lateinit var settings: SettingsDataStore
     @Inject lateinit var backupRunner: com.eumeter.app.domain.usecase.BackupRunner
@@ -116,6 +120,10 @@ class MainActivity : ComponentActivity() {
         intent?.getLongExtra(EXTRA_OPEN_NOTE_METRIC_ID, -1L)?.takeIf { it > 0 }?.let {
             intent.removeExtra(EXTRA_OPEN_NOTE_METRIC_ID)
             pendingRoute.value = com.eumeter.app.ui.navigation.Screen.NoteEditor.route(it)
+        }
+        intent?.getStringExtra(WorkTask.EXTRA_ROUTE)?.takeIf { it.isNotBlank() }?.let {
+            intent.removeExtra(WorkTask.EXTRA_ROUTE)
+            pendingRoute.value = it
         }
         intent?.getLongExtra(EXTRA_OPEN_REMINDERS_METRIC_ID, -1L)?.takeIf { it > 0 }?.let {
             intent.removeExtra(EXTRA_OPEN_REMINDERS_METRIC_ID)
@@ -349,7 +357,13 @@ class MainActivity : ComponentActivity() {
                     pendingHome      = pendingHome,
                     pendingOpenMove  = pendingOpenMove,
                     onMoveConsumed   = { pendingOpenMove.value = false },
-                    showTutorial     = !tutorialSeen,
+                    showTutorial     = !tutorialSeen && !isWorkTask,
+                    workTask         = isWorkTask,
+                    onLeaveWorkTask  = {
+                        finishAndRemoveTask()
+                        @Suppress("DEPRECATION")
+                        overridePendingTransition(0, android.R.anim.fade_out)
+                    },
                 )
                 // FIRST-USE CONSENT for Android's cloud backup (Jim):
                 // most people want it included; nobody gets it silently.
@@ -370,7 +384,7 @@ class MainActivity : ComponentActivity() {
                         .apply()
                     backupAsked.value = true
                 }
-                if (tutorialSeen && !backupAsked.value) {
+                if (tutorialSeen && !backupAsked.value && !isWorkTask) {
                     androidx.compose.material3.AlertDialog(
                         onDismissRequest = { answerBackupAsk(false) },
                         title = { androidx.compose.material3.Text("Back up with Android?") },
@@ -400,6 +414,14 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // A window that still thinks the screen is off draws nothing on
+        // return — see DisplayWake (Jim, 2026-11-09: "fully frozen on
+        // returning home").
+        DisplayWake.onResume(this)
     }
 
     override fun onStop() {
@@ -466,6 +488,8 @@ private fun EumeterRoot(
     pendingOpenMove: StateFlow<Boolean>,
     onMoveConsumed: () -> Unit,
     showTutorial: Boolean = false,
+    workTask: Boolean = false,
+    onLeaveWorkTask: () -> Unit = {},
 ) {
     val navController = rememberNavController()
 
@@ -502,8 +526,29 @@ private fun EumeterRoot(
     val routeToOpen by pendingRoute.collectAsStateWithLifecycle()
     LaunchedEffect(routeToOpen) {
         routeToOpen?.let { route ->
-            navController.navigate(route)
+            if (workTask) {
+                // The work task shows ONE thing: what was last opened from
+                // home replaces what it held, and arrives without its own
+                // in-app entrance (the window's launch animation is it).
+                WorkTask.skipEnterAt = System.currentTimeMillis()
+                navController.navigate(route) {
+                    popUpTo(Screen.Home.route) { inclusive = false }
+                }
+            } else {
+                navController.navigate(route)
+            }
             onRouteConsumed()
+        }
+    }
+    // Backing out of the work task to the home destination ends it: the real
+    // home is the task underneath, never a second copy here.
+    if (workTask) {
+        var leftHome by remember { mutableStateOf(false) }
+        val entry by navController.currentBackStackEntryAsState()
+        val onHomeNow = entry?.destination?.route == Screen.Home.route
+        LaunchedEffect(onHomeNow) {
+            if (!onHomeNow && entry != null) leftHome = true
+            else if (onHomeNow && leftHome) onLeaveWorkTask()
         }
     }
     // The Home key: whatever screen is open closes, back to home.
@@ -537,8 +582,23 @@ private fun EumeterRoot(
             }
         }
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = scrimAlpha)))
-        if (!onTutorial) PulseOverlay(
-            onNavigateToLog   = { navController.navigate(Screen.Log.route) },
+        // The work task's home destination is only ever a stepping stone
+        // (before the route lands, or on the way out): never show it.
+        if (workTask && isOnHome) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background)
+                    .pointerInput(Unit) { awaitEachGesture { awaitFirstDown().consume() } },
+            )
+        }
+        val pulseCtx = androidx.compose.ui.platform.LocalContext.current
+        if (!onTutorial && !(workTask && isOnHome)) PulseOverlay(
+            onNavigateToLog   = {
+                if (!(isOnHome && WorkTask.openFromHome(pulseCtx, Screen.Log.baseRoute))) {
+                    navController.navigate(Screen.Log.route)
+                }
+            },
             onNavigateToHome  = { navController.navigate(Screen.Home.route) },
             onArcAlphaChanged = { rawArcAlpha = it },
             isOnHome          = isOnHome,

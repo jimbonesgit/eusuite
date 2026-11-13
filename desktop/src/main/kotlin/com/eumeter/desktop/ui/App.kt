@@ -10,6 +10,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.DropdownMenu
@@ -79,6 +81,7 @@ import androidx.compose.runtime.key
 import kotlin.math.roundToInt
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -980,6 +983,14 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
     // strip and the grid alike, so the picture no longer stops dead at the
     // tabs. Null while any other tab is up, or the grid is a list or a search.
     var shellBackdrop by remember { mutableStateOf<java.io.File?>(null) }
+    // THE TOP CHROME KEEPS THE PICTURE ON EVERY TAB (Jim, 2026-11-09: the
+    // strip going "from background image toned on home to black elsewhere"
+    // was jarring): home's picture stays behind the greeting and the tab
+    // strip whichever tab is up — the same top section, never re-rendered
+    // — and the page area below it is each tab's own. On Home the grid's
+    // report still paints the whole column.
+    val chromeBackdrop by store.backgroundFile.collectAsState()
+    var chromeBottomPx by remember { mutableStateOf(0f) }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Row(Modifier.fillMaxSize()) {
             // Hidden means HIDDEN. An icon-only rail is barely narrower
@@ -1016,7 +1027,20 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                 }
             }
             Box(Modifier.fillMaxSize()) {
-            shellBackdrop?.let { HomeBackdrop(it, shown = true) }
+            // ONE IMAGE, NEVER SWAPPED (Jim, 2026-11-09: the bar was
+            // "regenerating every tab change and flashing black"): the same
+            // HomeBackdrop stays in the tree across tabs — the bitmap is
+            // decoded once — and only the CLIP moves, read at draw time: the
+            // whole column while Home's grid reports its backdrop, the top
+            // chrome otherwise.
+            (shellBackdrop ?: chromeBackdrop)?.let { file ->
+                Box(
+                    Modifier.fillMaxSize().drawWithContent {
+                        if (shellBackdrop != null) drawContent()
+                        else clipRect(bottom = chromeBottomPx) { this@drawWithContent.drawContent() }
+                    },
+                ) { HomeBackdrop(file, shown = true) }
+            }
             Column(Modifier.fillMaxSize()) {
                 // A LIGHT top strip. It carries the greeting — the app's
                 // gentle way in belongs at the very top, not wedged above
@@ -1063,6 +1087,11 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                                     clearDeepOpens()
                                     homeResetTick++
                                     goTo(Tab.HOME, room = null, drawer = null)
+                                    // HOME IS THE ROOT (Jim, 2026-11-09: back "from
+                                    // home then goes forward to where you were"): the
+                                    // trail ends here, so Back on home is inert.
+                                    trail.clear()
+                                    trailDepth = 0
                                 },
                                 modifier = Modifier.size(36.dp).handCursor(),
                             ) {
@@ -1162,7 +1191,7 @@ fun MainScaffold(store: DesktopStore, onRelink: () -> Unit) {
                     // the pill to still be visible").
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = if (shellBackdrop != null) Modifier
+                        modifier = if (shellBackdrop != null || chromeBackdrop != null) Modifier
                             .clip(androidx.compose.foundation.shape.CircleShape)
                             .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.78f))
                             .padding(horizontal = 2.dp)
@@ -1365,6 +1394,7 @@ IconButton(
                 val overPicture = shellBackdrop != null
                 Row(
                     Modifier.fillMaxWidth()
+                        .onGloballyPositioned { chromeBottomPx = it.positionInParent().y + it.size.height }
                         .then(
                             if (overPicture) Modifier.graphicsLayer {
                                 compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
@@ -1702,6 +1732,10 @@ Text(
                             roomStore = if (inRoom) room!!.store else null,
                             drawerUid = openDrawer,
                             onBackdrop = { shellBackdrop = it },
+                            onInnerBackChange = { cb ->
+                                if (cb != null) innerBack = Tab.HOME to cb
+                                else if (innerBack?.first == Tab.HOME) innerBack = null
+                            },
                             // Entering a drawer or opening a note is an OPEN for
                             // the classic view's Opened column (device-local).
                             onEnterDrawer = { uid ->

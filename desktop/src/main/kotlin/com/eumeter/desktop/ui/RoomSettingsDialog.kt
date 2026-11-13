@@ -276,7 +276,7 @@ internal fun RoomSettingsDialog(
                 )
                 if (room == null) {
                     Text(
-                        text  = "The room's colour everywhere — its door and its banner.",
+                        text  = "The room's colour everywhere — its room door and its banner.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -574,7 +574,7 @@ internal fun RoomSettingsDialog(
                     }
                     if (showDeleteConfirm) {
                         Text(
-                            text  = "Delete this room? What you recorded in it stays in your data; the room, its door and its layout are removed. Tap Delete again to confirm.",
+                            text  = "Delete this room? What you recorded in it stays in your data; the room, its room door and its layout are removed. Tap Delete again to confirm.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                         )

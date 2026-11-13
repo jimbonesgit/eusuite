@@ -60,7 +60,7 @@ fun AddToRoomDialog(
                     ChoiceCard(
                         title = "Make a drawer of them",
                         body = "The panels simply join on your home screen — " +
-                            "\u201c$panelLabel\u201d and the door share one panel. " +
+                            "\u201c$panelLabel\u201d and the room door share one panel. " +
                             "Nothing enters the room and nothing changes hands.",
                         onClick = onCompound,
                     )

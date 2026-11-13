@@ -577,6 +577,21 @@ object PanelOps {
             val movingIsCompound = movingLinks.size > 1 || movingIsDoor ||
                 com.eumeter.ui.model.DrawerPanel.isDrawer(moving.optString("displayConfig")) ||
                 all.any { (it.opt("parentPanelId") as? Number)?.toLong() == movingId }
+            // THE TARGET BECOMES A DRAWER, SAID SO (Jim, 2026-11-09; the
+            // phone's mergeNow): a plain panel that takes something in wears
+            // the drawer flag from now on, so it draws as one however its
+            // contents come and go.
+            val target = all.firstOrNull { it.optLong("id") == targetId }
+            val targetPlain = target != null &&
+                links.count { it.optLong("panelId") == targetId } <= 1 &&
+                all.none { (it.opt("parentPanelId") as? Number)?.toLong() == targetId } &&
+                !com.eumeter.ui.model.DrawerPanel.isDrawer(target.optString("displayConfig"))
+            if (targetPlain) {
+                val cfg = runCatching { JSONObject(target!!.optString("displayConfig", "{}").ifBlank { "{}" }) }.getOrDefault(JSONObject())
+                cfg.put(com.eumeter.ui.model.DrawerPanel.KEY, true)
+                if (!cfg.has("showFrontPage")) cfg.put("showFrontPage", true)
+                target.put("displayConfig", cfg.toString())
+            }
             if (movingIsCompound) {
                 val position = links.count { it.optLong("panelId") == targetId } +
                     all.count { (it.opt("parentPanelId") as? Number)?.toLong() == targetId }
@@ -637,6 +652,153 @@ object PanelOps {
         val mine = links.filter { it.optLong("panelId") == panelId }
             .map { JSONObject(it.toString()).put("panelId", id) }
         put("panelMetrics", (links + mine).toArray())
+    }
+
+    /**
+     * THE PANEL WITH EVERYTHING INSIDE IT (Jim, 2026-11-09), as a snapshot
+     * [restoreSubtree] can put back: the panel row, every nested panel in
+     * order (doors left out — they detach and survive a removal), and their
+     * metric links. Taken BEFORE a removal; null if the panel is not here.
+     */
+    fun subtreeSnapshot(store: DesktopStore, panelId: Long): JSONObject? {
+        val layout = store.ownLayoutOrRoom() ?: return null
+        val all = panelsOf(layout)
+        val links = layout.optJSONArray("panelMetrics")?.objects().orEmpty()
+        val root = all.firstOrNull { it.optLong("id") == panelId } ?: return null
+        val keep = mutableListOf(root)
+        fun collect(parentId: Long) {
+            all.filter { (it.opt("parentPanelId") as? Number)?.toLong() == parentId }
+                .sortedBy { it.optInt("positionInParent", 0) }
+                .forEach { c ->
+                    val id = c.optLong("id")
+                    if (isDoorRow(c, links.any { it.optLong("panelId") == id })) return@forEach
+                    keep += c
+                    collect(id)
+                }
+        }
+        collect(panelId)
+        val ids = keep.map { it.optLong("id") }.toSet()
+        return JSONObject()
+            .put("panels", keep.map { JSONObject(it.toString()) }.toArray())
+            .put("links", links.filter { it.optLong("panelId") in ids }.map { JSONObject(it.toString()) }.toArray())
+    }
+
+    /**
+     * Puts a [subtreeSnapshot] back: fresh ids, the same shape and order,
+     * where it stood if those cells are still free, else the first free slot
+     * on its surface. Links to metrics that no longer exist are dropped.
+     */
+    fun restoreSubtree(store: DesktopStore, snap: JSONObject): Boolean {
+        val liveMetricUids = store.rows(com.eumeter.desktop.model.T.METRICS).map { it.optString("uid") }.toSet()
+        return store.editOwnLayout {
+            val all = panelsOf(this)
+            val panels = snap.optJSONArray("panels")?.objects().orEmpty()
+            val links = snap.optJSONArray("links")?.objects().orEmpty()
+            if (panels.isEmpty()) return@editOwnLayout
+            var next = nextPanelId(this)
+            val idMap = panels.associate { it.optLong("id") to next++ }
+            val root = panels.first()
+            val page = root.optInt("gridPage", 0)
+            val drawerUid = root.optString("drawerUid", "")
+            val cs = root.optInt("gridColSpan", 1)
+            val rs = root.optInt("gridRowSpan", 1)
+            val occupied = mutableSetOf<Pair<Int, Int>>()
+            all.forEach { p ->
+                if (p.opt("parentPanelId") is Number) return@forEach
+                if (p.optInt("gridPage", 0) != page || p.optString("drawerUid", "") != drawerUid) return@forEach
+                for (r in 0 until p.optInt("gridRowSpan", 1)) for (c in 0 until p.optInt("gridColSpan", 1))
+                    occupied += (p.optInt("gridCol") + c) to (p.optInt("gridRow") + r)
+            }
+            val wanted = (0 until rs).flatMap { r -> (0 until cs).map { c -> (root.optInt("gridCol") + c) to (root.optInt("gridRow") + r) } }
+            val (col, row) = if (wanted.none { it in occupied }) root.optInt("gridCol") to root.optInt("gridRow")
+            else freeSlot(all, drawerUid.takeIf { it.isNotEmpty() }, page, cs, rs)
+            val copies = panels.mapIndexed { i, p ->
+                JSONObject(p.toString()).apply {
+                    put("id", idMap.getValue(p.optLong("id")))
+                    val parent = (p.opt("parentPanelId") as? Number)?.toLong()?.let { idMap[it] }
+                    if (parent != null && i > 0) put("parentPanelId", parent) else { remove("parentPanelId"); remove("positionInParent") }
+                    if (i == 0) { put("gridCol", col); put("gridRow", row) }
+                    put("sortOrder", all.size + i)
+                }
+            }
+            val oldLinks = optJSONArray("panelMetrics")?.objects().orEmpty()
+            val restored = links.filter { it.optString("metricUid") in liveMetricUids }
+                .mapNotNull { l -> idMap[l.optLong("panelId")]?.let { JSONObject(l.toString()).put("panelId", it) } }
+            // THE REPAIR'S SLABS GO (Jim, 2026-11-09): while the drawer was
+            // missing, the phone's repair gave its panel-less things their
+            // own panels, and this layout may have followed that. A loose
+            // top-level panel on this surface holding exactly one restored
+            // metric and nothing else is that duplicate.
+            val restoredUids = restored.map { it.optString("metricUid") }.toSet()
+            val linksByPanel = oldLinks.groupBy { it.optLong("panelId") }
+            val slabs = all.filter { p ->
+                val id = p.optLong("id")
+                val mine = linksByPanel[id].orEmpty()
+                p.opt("parentPanelId") !is Number && p.optString("drawerUid", "") == drawerUid &&
+                    mine.size == 1 && mine[0].optString("metricUid") in restoredUids &&
+                    all.none { (it.opt("parentPanelId") as? Number)?.toLong() == id } &&
+                    !com.eumeter.ui.model.DrawerPanel.isDrawer(p.optString("displayConfig"))
+            }.map { it.optLong("id") }.toSet()
+            put("panels", (all.filter { it.optLong("id") !in slabs } + copies).toArray())
+            put("panelMetrics", (oldLinks.filter { it.optLong("panelId") !in slabs } + restored).toArray())
+        }
+    }
+
+    /**
+     * "KEEP CONTENTS" (the phone's answerDrawerRemoveAsk): the drawer goes,
+     * and what it held comes out onto its surface where it stood — each
+     * metric as a 1×1 panel, each nested panel detached — in the drawer's
+     * own order, packed from the drawer's cells outward.
+     */
+    fun spillContents(store: DesktopStore, panelId: Long): Boolean = store.editOwnLayout {
+        val all = panelsOf(this)
+        val src = all.firstOrNull { it.optLong("id") == panelId } ?: return@editOwnLayout
+        val links = optJSONArray("panelMetrics")?.objects().orEmpty()
+        val mine = links.filter { it.optLong("panelId") == panelId }
+        val kids = all.filter { (it.opt("parentPanelId") as? Number)?.toLong() == panelId }
+        val page = src.optInt("gridPage", 0)
+        val drawerUid = src.optString("drawerUid", "")
+        val occupied = mutableSetOf<Pair<Int, Int>>()
+        all.forEach { p ->
+            if (p.optLong("id") == panelId || p.opt("parentPanelId") is Number) return@forEach
+            if (p.optInt("gridPage", 0) != page || p.optString("drawerUid", "") != drawerUid) return@forEach
+            for (r in 0 until p.optInt("gridRowSpan", 1)) for (c in 0 until p.optInt("gridColSpan", 1))
+                occupied += (p.optInt("gridCol") + c) to (p.optInt("gridRow") + r)
+        }
+        fun take(cs: Int, rs: Int): Pair<Int, Int> {
+            val cell = com.eumeter.ui.grid.GridEdit.nearestFreeCell(cs, rs, src.optInt("gridCol"), src.optInt("gridRow"), occupied)
+            for (r in 0 until rs) for (c in 0 until cs) occupied += (cell.first + c) to (cell.second + r)
+            return cell
+        }
+        var next = nextPanelId(this)
+        val kidIds = kids.map { it.optLong("id") }.toSet()
+        val keptPanels = all.filter { it.optLong("id") != panelId && it.optLong("id") !in kidIds }.toMutableList()
+        val keptLinks = links.filter { it.optLong("panelId") != panelId }.toMutableList()
+        val order = mine.map { it.optInt("position", 0) to (it as Any) } + kids.map { it.optInt("positionInParent", 0) to (it as Any) }
+        for ((_, thing) in order.sortedBy { it.first }) {
+            val row = thing as JSONObject
+            if (row.has("metricUid")) {
+                val (c, r) = take(1, 1)
+                val id = next++
+                keptPanels += JSONObject().put("id", id).put("gridCol", c).put("gridRow", r)
+                    .put("gridColSpan", 1).put("gridRowSpan", 1).put("gridPage", page)
+                    .put("displayConfig", "{}").put("sortOrder", keptPanels.size)
+                    .apply { if (drawerUid.isNotEmpty()) put("drawerUid", drawerUid) }
+                keptLinks += JSONObject(row.toString()).put("panelId", id).put("position", 0)
+            } else {
+                val cs = row.optInt("gridColSpan", 1).coerceIn(1, 2)
+                val rs = row.optInt("gridRowSpan", 1).coerceIn(1, 2)
+                val (c, r) = take(cs, rs)
+                keptPanels += JSONObject(row.toString()).apply {
+                    remove("parentPanelId"); remove("positionInParent")
+                    put("gridCol", c); put("gridRow", r); put("gridColSpan", cs); put("gridRowSpan", rs); put("gridPage", page)
+                    if (drawerUid.isNotEmpty()) put("drawerUid", drawerUid) else remove("drawerUid")
+                    put("sortOrder", keptPanels.size)
+                }
+            }
+        }
+        put("panels", keptPanels.toArray())
+        put("panelMetrics", keptLinks.toArray())
     }
 
     /** Move a panel to another page of the grid. */

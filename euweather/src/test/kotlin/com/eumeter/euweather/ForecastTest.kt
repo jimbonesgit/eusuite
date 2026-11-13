@@ -1,0 +1,340 @@
+package com.eumeter.euweather
+
+import com.eumeter.euweather.core.ALERT_CONDITION
+import com.eumeter.euweather.core.ALERT_FROST
+import com.eumeter.euweather.core.ALERT_RAIN
+import com.eumeter.euweather.core.Condition
+import com.eumeter.euweather.core.Forecast
+import com.eumeter.euweather.core.Span
+import com.eumeter.euweather.core.archiveUrl
+import com.eumeter.euweather.core.fieldGrid
+import com.eumeter.euweather.core.fieldUrl
+import com.eumeter.euweather.core.monthly
+import com.eumeter.euweather.core.normals
+import com.eumeter.euweather.core.parseDaily
+import com.eumeter.euweather.core.parseField
+import com.eumeter.euweather.core.slot
+import com.eumeter.euweather.core.soFar
+import com.eumeter.euweather.core.whereIs
+import com.eumeter.euweather.core.yearOf
+import com.eumeter.euweather.core.yearStats
+import com.eumeter.euweather.core.Model
+import com.eumeter.euweather.core.alertsDue
+import com.eumeter.euweather.core.modelsUrl
+import com.eumeter.euweather.core.parseModels
+import com.eumeter.euweather.core.OpenMeteo
+import com.eumeter.euweather.core.Place
+import com.eumeter.euweather.core.RainUnit
+import com.eumeter.euweather.core.TempUnit
+import com.eumeter.euweather.core.Units
+import com.eumeter.euweather.core.WindUnit
+import com.eumeter.euweather.core.at
+import com.eumeter.euweather.core.compass
+import com.eumeter.euweather.core.parseForecast
+import com.eumeter.euweather.core.phrase
+import com.eumeter.euweather.core.roundCoord
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+
+/**
+ * The service's answer is written here BY HAND to its documented shape
+ * (iso8601 local times, `timezone=auto`, nulls where a model has no value) —
+ * nothing in these tests touches the network.
+ */
+class ForecastTest {
+
+    /** [hours] hours from 2026-11-13T00:00, raining where [rain] says, code 3 unless wet. */
+    private fun answer(hours: Int = 48, temp: (Int) -> Double = { 5.0 + it % 24 * 0.5 }, rain: (Int) -> Double? = { 0.0 }): String {
+        fun arr(v: (Int) -> Any?) = (0 until hours).joinToString(",", "[", "]") { v(it)?.toString() ?: "null" }
+        fun time(i: Int) = "\"" + LocalDateTime.of(2026, 11, 13, 0, 0).plusHours(i.toLong()).toString() + "\""
+        return """
+        {"latitude":51.34,"longitude":12.38,"utc_offset_seconds":3600,"timezone":"Europe/Berlin","timezone_abbreviation":"CET",
+         "hourly":{"time":${arr(::time)},
+           "temperature_2m":${arr(temp)},
+           "apparent_temperature":${arr { 3.0 }},
+           "precipitation":${arr(rain)},
+           "precipitation_probability":${arr { if (it < 40) 20 else null }},
+           "weather_code":${arr { val r = rain(it); if (r != null && r >= 0.1) 61 else 3 }},
+           "wind_speed_10m":${arr { 12.0 }}, "wind_gusts_10m":${arr { 25.0 }}, "wind_direction_10m":${arr { 315 }},
+           "cloud_cover":${arr { 80 }}, "pressure_msl":${arr { 1013.2 }}, "relative_humidity_2m":${arr { 70 }},
+           "dew_point_2m":${arr { 1.0 }}, "is_day":${arr { if (it % 24 in 8..16) 1 else 0 }}},
+         "daily":{"time":["2026-11-13","2026-11-14"],"weather_code":[61,3],
+           "temperature_2m_max":[16.5,14.0],"temperature_2m_min":[5.0,4.0],"precipitation_sum":[2.4,0.0],
+           "precipitation_probability_max":[80,null],"sunrise":["2026-11-13T07:21","2026-11-14T07:23"],
+           "sunset":["2026-11-13T16:20","2026-11-14T16:19"],"wind_speed_10m_max":[25.0,18.0]}}
+        """.trimIndent()
+    }
+
+    private fun forecast(rain: (Int) -> Double? = { 0.0 }): Forecast = parseForecast(answer(rain = rain), 0L)
+    private val clock: (LocalDateTime) -> String = { String.format("%02d:00", it.hour) }
+
+    @Test fun parsesColumnsAndDays() {
+        val f = forecast()
+        assertEquals(48, f.hourly.size)
+        assertEquals(ZoneId.of("Europe/Berlin"), f.zone)
+        assertEquals(LocalDateTime.of(2026, 11, 13, 5, 0), f.hourly.time[5])
+        assertEquals(7.5f, f.hourly.temp[5], 0.001f)
+        assertTrue(f.hourly.isDay[10]); assertFalse(f.hourly.isDay[20])
+        assertEquals(2, f.days.size)
+        assertEquals(LocalDate.of(2026, 11, 13), f.days[0].date)
+        assertEquals(LocalDateTime.of(2026, 11, 13, 7, 21), f.days[0].sunrise)
+        assertEquals(24, f.indexOfDay(LocalDate.of(2026, 11, 14)))
+    }
+
+    @Test fun unknownIsNaNNotZero() {
+        val f = forecast()
+        assertEquals(20f, f.hourly.rainChance[0], 0f)
+        assertTrue(f.hourly.rainChance[45].isNaN())          // a null in the column
+        assertTrue(f.hourly.uv.all { it.isNaN() })           // a column the answer left out
+        assertTrue(f.days[1].rainChance.isNaN())
+    }
+
+    @Test fun indexAtFollowsThePlacesClock() {
+        val f = forecast()
+        val halfPastThree = LocalDateTime.of(2026, 11, 13, 3, 30).atZone(ZoneId.of("Europe/Berlin")).toInstant().toEpochMilli()
+        assertEquals(3.5f, f.indexAt(halfPastThree), 0.001f)
+        assertEquals(6.75f, f.hourly.temp.at(3.5f), 0.001f)
+        assertTrue(f.indexAt(halfPastThree - 86_400_000L).isNaN())
+        assertTrue(f.indexAt(halfPastThree + 30L * 86_400_000L).isNaN())
+    }
+
+    @Test fun serviceRefusalIsAnError() {
+        val e = runCatching { parseForecast("""{"error":true,"reason":"Latitude must be in range of -90 to 90°"}""", 0L) }.exceptionOrNull()
+        assertTrue(e is IllegalStateException && e.message!!.contains("Latitude"))
+    }
+
+    // rain[i] is the hour ENDING at i, so "raining now (10:xx)" is rain[11].
+    @Test fun phraseRainingUntil() {
+        val f = forecast { if (it in 9..14) 0.3 else 0.0 }      // falls 08:00–14:00
+        assertEquals("Light rain until 14:00", phrase(f, 10, clock))
+    }
+
+    @Test fun phraseOneDryHourIsNotTheEnd() {
+        val f = forecast { if (it in 9..12 || it in 14..16) 1.0 else 0.0 }   // a gap 12:00–13:00
+        assertEquals("Rain until 16:00", phrase(f, 10, clock))
+    }
+
+    @Test fun phraseDryThenRain() {
+        val f = forecast { if (it in 22..23) 5.0 else 0.0 }     // starts 21:00
+        assertEquals("Overcast, heavy rain from 21:00", phrase(f, 10, clock))
+    }
+
+    @Test fun phraseTomorrowIsSaid() {
+        val f = forecast { if (it == 28) 1.0 else 0.0 }         // 03:00–04:00 next day
+        assertEquals("Overcast, rain from tomorrow 03:00", phrase(f, 10, clock))
+    }
+
+    @Test fun phrasePlainWhenNothingComes() {
+        assertEquals("Overcast", phrase(forecast(), 10, clock))
+        assertEquals("", phrase(forecast(), -1, clock))
+    }
+
+    // ── Your conditions ──
+
+    @Test fun conditionHoldsOnlyOnKnownGoodHours() {
+        // temp = 5 + hour/2: 8° at 06:00, 12° at 14:00. Day is 08–16. Rain falls 11:00–13:00.
+        val f = forecast { if (it in 12..13) 1.0 else 0.0 }
+        val c = Condition("r", "Run", tempMin = 8f, tempMax = 12f, dry = true, daylight = true)
+        assertFalse(c.holds(f.hourly, 5))            // 7.5°: too cold
+        assertFalse(c.holds(f.hourly, 6))            // 8° but dark
+        assertTrue(c.holds(f.hourly, 8)); assertTrue(c.holds(f.hourly, 10))
+        assertFalse(c.holds(f.hourly, 11)); assertFalse(c.holds(f.hourly, 12))   // wet
+        assertTrue(c.holds(f.hourly, 13)); assertTrue(c.holds(f.hourly, 14))
+        assertFalse(c.holds(f.hourly, 15))           // 12.5°: too warm
+        assertFalse(c.holds(f.hourly, 47))           // the last hour's rain is unknown: no promise
+        assertEquals(listOf(8..10, 13..14), c.windows(f.hourly, 0, 23))
+        assertEquals(listOf(8..10), c.copy(minHours = 3).windows(f.hourly, 0, 23))
+        // Cut to the view, but judged whole: 9..10 is still the three-hour window.
+        assertEquals(listOf(9..10), c.copy(minHours = 3).windows(f.hourly, 9, 23))
+        assertEquals("8–12°, dry, daylight", c.summary(Units()))
+        assertEquals("wind under 12 mph", Condition("x", "x", dry = false, windMax = 20f).summary(Units(wind = WindUnit.MPH)))
+        assertEquals(c, Condition.fromJson(org.json.JSONObject(c.toJson().toString())))
+        val bare = Condition("x", "x", dry = false)
+        assertEquals(bare, Condition.fromJson(org.json.JSONObject(bare.toJson().toString())))
+    }
+
+    // ── What is told ──
+
+    @Test fun rainIsToldTwoHoursAheadOnceDry() {
+        val f = forecast { if (it in 13..15) 0.3 else 0.0 }        // falls 12:00–15:00
+        assertTrue(alertsDue(f, 8, true, false, emptyList(), Units(), clock).isEmpty())     // 4 h off: too far
+        val a = alertsDue(f, 10, true, false, emptyList(), Units(), clock).single()
+        assertEquals(ALERT_RAIN, a.kind)
+        assertEquals("Light rain from 12:00", a.title)
+        assertEquals("Until about 15:00.", a.text)
+        assertEquals(LocalDateTime.of(2026, 11, 13, 12, 0), a.at)
+        assertTrue(alertsDue(f, 12, true, false, emptyList(), Units(), clock).isEmpty())    // already raining
+        assertTrue(alertsDue(f, 10, false, false, emptyList(), Units(), clock).isEmpty())   // not asked for
+    }
+
+    @Test fun frostIsToldFromTheAfternoonForTheNightAhead() {
+        val cold = parseForecast(answer(temp = { if (it == 29) -2.4 else 3.0 }), 0L)          // 05:00 tomorrow
+        assertTrue(alertsDue(cold, 10, false, true, emptyList(), Units(), clock).isEmpty())  // morning: not yet
+        val a = alertsDue(cold, 16, false, true, emptyList(), Units(), clock).single()
+        assertEquals(ALERT_FROST, a.kind)
+        assertEquals("2026-11-13", a.key)
+        assertEquals("Down to -2° around 05:00.", a.text)
+        // Frost the night AFTER is not tonight's.
+        val later = parseForecast(answer(temp = { if (it == 40) -5.0 else 3.0 }), 0L)
+        assertTrue(alertsDue(later, 16, false, true, emptyList(), Units(), clock).isEmpty())
+    }
+
+    @Test fun aConditionTellsWhenItsWindowOpens() {
+        val f = forecast()
+        val c = Condition("r", "Run", tempMin = 10f, tempMax = 12f, dry = true, notify = true)   // 10:00–15:00
+        assertTrue(alertsDue(f, 5, false, false, listOf(c), Units(), clock).isEmpty())
+        val a = alertsDue(f, 8, false, false, listOf(c), Units(), clock).single()
+        assertEquals(ALERT_CONDITION, a.kind)
+        assertEquals("Run: 10:00–15:00", a.title)
+        assertEquals("r@2026-11-13T10:00", a.key)
+        assertEquals(a.key, alertsDue(f, 10, false, false, listOf(c), Units(), clock).single().key)   // same window, same event
+        assertTrue(alertsDue(f, 12, false, false, listOf(c), Units(), clock).isEmpty())                 // well under way: not news
+        assertTrue(alertsDue(f, 8, false, false, listOf(c.copy(notify = false)), Units(), clock).isEmpty())
+    }
+
+    // ── Other models ──
+
+    @Test fun modelColumnsLandOnTheForecastsHours() {
+        val f = forecast()
+        // The comparison starts three hours into the forecast and carries one model the answer lacks.
+        val json = """{"hourly":{"time":["2026-11-13T03:00","2026-11-13T04:00","2026-11-13T05:00","2030-01-01T00:00"],
+            "temperature_2m_icon_seamless":[1.5,null,2.5,9.0],"precipitation_icon_seamless":[0.0,0.2,0.0,0.0],
+            "temperature_2m_gfs_seamless":[3.0,3.5,4.0,9.0]}}"""
+        val runs = parseModels(json, listOf(Model.ICON, Model.GFS, Model.ECMWF), f)
+        assertEquals(3, runs.size)
+        assertEquals(48, runs[0].temp.size)
+        assertTrue(runs[0].temp[2].isNaN()); assertEquals(1.5f, runs[0].temp[3], 0f); assertTrue(runs[0].temp[4].isNaN()); assertEquals(2.5f, runs[0].temp[5], 0f)
+        assertEquals(0.2f, runs[0].rain[4], 0.0001f)
+        assertEquals(4.0f, runs[1].temp[5], 0f); assertTrue(runs[1].rain.all { it.isNaN() })
+        assertFalse(runs[2].known)                                    // absent model: unknown, not an error
+        // One model asked for: the bare column name.
+        val one = parseModels("""{"hourly":{"time":["2026-11-13T00:00"],"temperature_2m":[7.0]}}""", listOf(Model.GFS), f)
+        assertEquals(7.0f, one.single().temp[0], 0f)
+        assertTrue(parseModels("{}", listOf(Model.GFS), f).isEmpty())
+        assertTrue(modelsUrl(Place("x", "", 51.34, 12.37), listOf(Model.ICON, Model.GFS)).contains("&models=icon_seamless,gfs_seamless&"))
+    }
+
+    // ── A chosen model ──
+
+    @Test fun aChosenModelsColumnsReadEitherWay() {
+        val bare = """{"timezone":"UTC","hourly":{"time":["2026-11-13T00:00","2026-11-13T01:00"],"temperature_2m":[4.0,5.0]}}"""
+        val suffixed = """{"timezone":"UTC","hourly":{"time":["2026-11-13T00:00","2026-11-13T01:00"],"temperature_2m_icon_seamless":[4.0,5.0],"weather_code_icon_seamless":[3,61]}}"""
+        assertEquals(5f, parseForecast(bare, 0L, Model.ICON).hourly.temp[1], 0f)
+        val f = parseForecast(suffixed, 0L, Model.ICON)
+        assertEquals(5f, f.hourly.temp[1], 0f); assertEquals(61, f.hourly.code[1])
+        assertTrue(parseForecast(suffixed, 0L).hourly.temp[1].isNaN())      // not asked of that model: not guessed at
+        assertTrue(OpenMeteo.forecastUrl(Place("x", "", 1.0, 2.0), Model.ICON).endsWith("&models=icon_seamless"))
+        assertFalse(OpenMeteo.forecastUrl(Place("x", "", 1.0, 2.0)).contains("models="))
+    }
+
+    // ── Around here ──
+
+    @Test fun theGridIsSquareOnTheGroundAndRoundedLikeEverythingElse() {
+        val p = Place("x", "", 60.0, 10.0)
+        val (lats, lons) = fieldGrid(p, Span.NEAR)
+        assertEquals(7, lats.size); assertEquals(60.0, lats[3], 0.0); assertEquals(10.0, lons[3], 0.0)
+        assertTrue(lats[0] > lats[6]); assertTrue(lons[0] < lons[6])
+        // 150 km each way: 1.35° of latitude, and twice that in longitude at 60°N.
+        assertEquals(1.35, lats[0] - 60.0, 0.02); assertEquals(2.70, lons[6] - 10.0, 0.03)
+        val url = fieldUrl(p, Span.NEAR)
+        assertEquals(49, url.substringAfter("latitude=").substringBefore("&").split(",").size)
+        assertTrue(url.contains("timezone=GMT"))
+        assertTrue(url.substringAfter("latitude=").substringBefore("&").split(",").all { it.substringAfter(".").length == 2 })
+    }
+
+    @Test fun theFieldIsFilledInBetweenItsPoints() {
+        val p = Place("x", "", 50.0, 10.0)
+        // Rain rises west → east: point (r, c) has c mm in hour 0; one point unknown.
+        val json = (0 until 49).joinToString(",", "[", "]") { i ->
+            val v = if (i == 24) "null" else "${i % 7}.0"
+            """{"hourly":{"time":["2026-11-13T00:00","2026-11-13T01:00"],"precipitation":[$v,0.0],"temperature_2m":[${i / 7},1],
+               "wind_speed_10m":[10,10],"wind_direction_10m":[270,270],"cloud_cover":[50,50]}}"""
+        }
+        val f = parseField(json, p, Span.NEAR, 0L)
+        assertEquals(2, f.time.size)
+        assertEquals(0f, f.sample(f.rain, 0, 0f, 0f), 0.001f)
+        assertEquals(6f, f.sample(f.rain, 0, 1f, 0.2f), 0.001f)
+        assertEquals(1.5f, f.sample(f.rain, 0, 0.25f, 0f), 0.001f)          // halfway between columns 1 and 2
+        assertEquals(3f, f.sample(f.temp, 0, 0.3f, 0.5f), 0.001f)           // rows run north → south
+        assertFalse(f.sample(f.rain, 0, 0.5f, 0.5f).isNaN())                // the unknown point is bridged by its neighbours
+        assertEquals(0f to 6f, f.range(f.rain))
+        assertEquals("here", f.whereIs(0.5f, 0.5f)); assertEquals("150 km N", f.whereIs(0.5f, 0f)); assertEquals("210 km SE", f.whereIs(1f, 1f))
+        val (u, v) = f.locate(50.0, 10.0)!!
+        assertEquals(0.5f, u, 0.01f); assertEquals(0.5f, v, 0.01f)
+        assertEquals(null, f.locate(60.0, 10.0))
+        assertTrue(runCatching { parseField("[]", p, Span.NEAR, 0L) }.isFailure)
+        assertTrue(runCatching { parseField("""{"error":true,"reason":"no"}""", p, Span.NEAR, 0L) }.isFailure)
+    }
+
+    // ── Past years ──
+
+    /** Two whole years: 10° highs / 2° lows, a degree warmer in the second; 1 mm every day. */
+    private fun twoYears(): String {
+        val days = generateSequence(LocalDate.of(2023, 1, 1)) { it.plusDays(1) }.takeWhile { it.year <= 2024 }.toList()
+        fun arr(v: (LocalDate) -> Any) = days.joinToString(",", "[", "]") { v(it).toString() }
+        return """{"daily":{"time":${arr { "\"$it\"" }},"temperature_2m_max":${arr { if (it.year == 2023) 10.0 else 11.0 }},
+            "temperature_2m_min":${arr { if (it.year == 2023) 2.0 else 3.0 }},"precipitation_sum":${arr { 1.0 }}}}"""
+    }
+
+    @Test fun whatIsUsualIsTheAverageOfTheYears() {
+        val s = parseDaily(twoYears())
+        assertEquals(731, s.size)
+        assertEquals(slot(LocalDate.of(2023, 3, 1)), slot(LocalDate.of(2024, 3, 1)))      // leap or not, the same slot
+        val n = normals(s)!!
+        assertEquals(2023, n.firstYear); assertEquals(2024, n.lastYear)
+        assertEquals(10.5f, n.max[100], 0.01f); assertEquals(2.5f, n.min[200], 0.01f); assertEquals(1f, n.rain[300], 0.01f)
+        assertFalse(n.max[59].isNaN())                                                    // 29 Feb: one sample, smoothed in
+        assertEquals(31f, monthly(n.rain)[0], 0.01f); assertEquals(29f, monthly(n.rain)[1], 0.01f)
+        val stats = yearStats(s)
+        assertEquals(listOf(2023, 2024), stats.map { it.year })
+        assertEquals(6f, stats[0].meanTemp, 0.01f); assertEquals(7f, stats[1].meanTemp, 0.01f); assertEquals(366f, stats[1].rain, 0.01f)
+        assertEquals(11f, yearOf(s, 2024).first[10], 0f); assertTrue(yearOf(s, 2022).first.all { it.isNaN() })
+        assertEquals(null, normals(parseDaily("{}")))
+    }
+
+    @Test fun thisYearSoFarAgainstUsual() {
+        val n = normals(parseDaily(twoYears()))!!
+        val now = parseDaily("""{"daily":{"time":["2026-01-01","2026-01-02","2026-01-03","2026-01-04","2026-01-05","2026-01-06","2026-01-07","2026-01-08"],
+            "temperature_2m_max":[12.5,12.5,12.5,12.5,12.5,12.5,12.5,12.5],"temperature_2m_min":[4.5,4.5,4.5,4.5,4.5,4.5,4.5,4.5],
+            "precipitation_sum":[0,0,0,4,0,0,null,0]}}""")
+        val (diff, fell, usual) = soFar(now, n)!!
+        assertEquals(2f, diff, 0.01f); assertEquals(4f, fell, 0.01f); assertEquals(7f, usual, 0.01f)
+        assertEquals(null, soFar(parseDaily("{}"), n))
+        assertTrue(archiveUrl(Place("x", "", 51.34, 12.37), LocalDate.of(2016, 1, 1), LocalDate.of(2025, 12, 31))
+            .contains("latitude=51.34&longitude=12.37&start_date=2016-01-01&end_date=2025-12-31&"))
+        assertEquals("10.4°", Units().tempOne(10.44f)); assertEquals("512 mm", Units().rainTotal(512.4f)); assertEquals("1.4°", Units().tempDiff(-1.4f))
+    }
+
+    @Test fun onlyRoundedCoordinatesLeave() {
+        assertEquals(51.34, roundCoord(51.33962), 0.0)
+        val url = OpenMeteo.forecastUrl(Place("x", "", roundCoord(51.33962), roundCoord(12.37129)))
+        assertTrue(url, url.contains("latitude=51.34&longitude=12.37&"))
+        assertFalse(url.contains("51.339"))
+    }
+
+    @Test fun geocoderAnswer() {
+        val json = """{"results":[{"id":1,"name":"Leipzig","latitude":51.33962,"longitude":12.37129,"country":"Germany","admin1":"Saxony"},
+            {"id":2,"name":"Leipzig","latitude":50.1,"longitude":-100.5,"country":"Canada"}],"generationtime_ms":0.5}"""
+        val p = OpenMeteo.parsePlaces(json)
+        assertEquals(2, p.size)
+        assertEquals(Place("Leipzig", "Saxony, Germany", 51.34, 12.37), p[0])
+        assertEquals("Canada", p[1].detail)
+        assertTrue(OpenMeteo.parsePlaces("""{"generationtime_ms":0.2}""").isEmpty())
+        assertTrue(OpenMeteo.searchUrl("São Paulo", "pt").contains("name=S%C3%A3o+Paulo"))
+    }
+
+    @Test fun unitsOnlyChangeTheShowing() {
+        val us = Units(TempUnit.F, WindUnit.MPH, RainUnit.IN)
+        assertEquals("50°", us.temp(10f))
+        assertEquals("10°", Units().temp(10.4f))
+        assertEquals("6 mph", us.wind(10f))
+        assertEquals("0.10 in", us.rain(2.54f))
+        assertEquals("–", Units().rain(Float.NaN))
+        assertEquals("NW", compass(315f)); assertEquals("N", compass(350f)); assertEquals("", compass(Float.NaN))
+    }
+}

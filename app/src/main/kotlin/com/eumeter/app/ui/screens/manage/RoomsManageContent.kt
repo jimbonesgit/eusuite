@@ -392,7 +392,7 @@ fun RoomsManageContent(
                         )
                         if (room.isArchived) {
                             Text(
-                                text  = "Archived — no door on home",
+                                text  = "Archived — no room door on home",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

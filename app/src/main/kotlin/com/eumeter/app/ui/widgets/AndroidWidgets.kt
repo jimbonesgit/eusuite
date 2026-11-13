@@ -878,6 +878,8 @@ fun ProvideAndroidWidgets(content: @Composable () -> Unit) {
         LocalImageDecoder provides decoder,
         com.eumeter.ui.panel.LocalArgbImage provides argbImage,
         com.eumeter.app.ui.motion.LocalExpressiveMotion provides expressive,
+        // Classic motion = the drawer's plain slide, no folder stack.
+        com.eumeter.ui.panel.LocalDrawerFolderSlide provides expressive,
     ) {
         Box(Modifier.fillMaxSize()) {
             content()

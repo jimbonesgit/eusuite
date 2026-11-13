@@ -207,6 +207,10 @@ fun LayoutGridScreen(
      * this screen stands. Null means draw it here, under the grid alone.
      */
     onBackdrop: ((java.io.File?) -> Unit)? = null,
+    /** An inner view of home (the reminder manager) publishes its way out, so the
+     *  strip's Back and Home show and work there (Jim, 2026-11-09: "no home,
+     *  no back button, no way to get home"). */
+    onInnerBackChange: ((() -> Unit)?) -> Unit = {},
     onEnterDrawerAside: (drawerUid: String, name: String) -> Unit = { _, _ -> },
     /** The survey builder, for "+ Create new survey" / "+ New survey". */
     onCreateSurvey: () -> Unit = {},
@@ -242,11 +246,36 @@ fun LayoutGridScreen(
     var removeArchiveAsk by remember { mutableStateOf<Triple<DesktopStore, Long, List<String>>?>(null) }
     /** The last door of an EMPTY cabinet: (store, panel, cabinet name) — the door alone, or the cabinet too? */
     var removeCabinetDoorAsk by remember { mutableStateOf<Triple<DesktopStore, Long, String>?>(null) }
-    fun removePanelAsking(s: DesktopStore, pid: Long) {
+    /** A DRAWER WITH THINGS IN IT about to go (the phone's DrawerRemoveAsk): (store, panel, name to count). */
+    var drawerRemoveAsk by remember { mutableStateOf<Triple<DesktopStore, Long, Pair<String, Int>>?>(null) }
+    fun removePanelAsking(s: DesktopStore, pid: Long, drawerAnswered: Boolean = false) {
         // THE LAST DOOR OF AN EMPTY CABINET ASKS (Jim, 2026-11-07): the same
         // ✕ means "off my grid for now" or "I never wanted this cabinet".
         com.eumeter.desktop.store.CabinetOps.emptyCabinetBehind(s, pid)?.let { (_, name) ->
             removeCabinetDoorAsk = Triple(s, pid, name)
+            return
+        }
+        // A DRAWER WITH THINGS IN IT ASKS, and goes on the shelf (Jim,
+        // 2026-11-09: a drawer "just disappeared … should have checked
+        // before deleting all and apps within like that"): the phone's
+        // DrawerRemoveAsk — keep the contents out on the grid, cancel, or
+        // remove all — and whatever goes is snapshotted whole, so the
+        // gear's "Removed drawers" can put it back as it was.
+        val layout = s.ownLayoutOrRoom()
+        val panelRows = com.eumeter.desktop.store.PanelOps.panelsOf(layout)
+        val rootRow = panelRows.firstOrNull { it.optLong("id") == pid }
+        val rootCfg = runCatching { JSONObject(rootRow?.optString("displayConfig", "{}") ?: "{}") }.getOrDefault(JSONObject())
+        val rootLinks = layout?.optJSONArray("panelMetrics")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
+            .filter { it.optLong("panelId") == pid }.sortedBy { it.optInt("position", 0) }
+        val rootKids = panelRows.filter { (it.opt("parentPanelId") as? Number)?.toLong() == pid }
+        val drawerLike = rootRow != null && (rootKids.isNotEmpty() || rootLinks.size > 1 || com.eumeter.ui.model.DrawerPanel.isDrawer(rootCfg.toString()))
+        val drawerCount = rootLinks.size + rootKids.size
+        val drawerName = rootCfg.optString("panelName", "").ifBlank {
+            rootLinks.firstOrNull()?.optString("metricUid")?.let { mu -> s.rows(com.eumeter.desktop.model.T.METRICS).firstOrNull { it.optString("uid") == mu }?.optString("name") }
+                ?.ifBlank { null } ?: "Drawer"
+        }
+        if (drawerLike && drawerCount > 0 && !drawerAnswered) {
+            drawerRemoveAsk = Triple(s, pid, drawerName to drawerCount)
             return
         }
         val orphans = com.eumeter.desktop.store.PanelOps.orphansIfRemoved(s, pid)
@@ -261,6 +290,7 @@ fun LayoutGridScreen(
         // Archive / Open. App tiles alone go quietly to the archive.
         com.eumeter.desktop.store.Prefs.markUnpanelled(real.map { it.optString("uid") })
         com.eumeter.desktop.store.PanelOps.removePanel(s, pid)
+        // The record's `removedPanels` shelf notes what went (DesktopStore.recordRemovedPanels, on the layout write).
         widgets.forEach { com.eumeter.desktop.store.Ops.setMetricArchived(s, it, true) }
     }
     /** Compound quick-access overlay — the phone's tap-a-compound view.
@@ -301,6 +331,10 @@ fun LayoutGridScreen(
     var editorLocked by draft.locked
     com.eumeter.ui.LocalDismissHandler.current.Register(settingsPanelId != null) { settingsPanelId = null }
     com.eumeter.ui.LocalDismissHandler.current.Register(reminderManagerUid != null) { reminderManagerUid = null }
+    LaunchedEffect(reminderManagerUid) {
+        onInnerBackChange(if (reminderManagerUid != null) ({ reminderManagerUid = null }) else null)
+    }
+    DisposableEffect(Unit) { onDispose { onInnerBackChange(null) } }
     com.eumeter.ui.LocalDismissHandler.current.Register(editorForm != null) {
         editorForm = null; editorUid = null; editorLocked = null
     }
@@ -572,19 +606,33 @@ fun LayoutGridScreen(
         }
         contentStore.rows(com.eumeter.desktop.model.T.METRICS)
             .filter { m -> m.isLive && !m.optBoolean("isArchived") }
-            .filter { m -> m.optString("inputType") !in setOf("SPACER", "WIDGET", "ROOM") }
+            // Apps included (Jim, 2026-11-09): an app that lost its panel is found here, as on the phone.
+            .filter { m -> m.optString("inputType") !in setOf("SPACER", "ROOM") }
             .filter { m -> m.lngOrNull("id")?.let { it !in metricIdsHere } ?: true }
             .filter { m -> com.eumeter.desktop.store.CabinetOps.drawerUidOf(m) == drawerUid }
             .sortedBy { com.eumeter.desktop.store.TapLog.labelOf(it).lowercase() }
             .forEach { m ->
                 val isNote = com.eumeter.desktop.store.CabinetOps.isNote(m)
                 val type = runCatching { com.eumeter.ui.model.PanelInputType.valueOf(m.optString("inputType")) }.getOrNull()
-                val kind = if (isNote) (if (m.optString("inputType") == "TODO") "to-do" else "note") else (type?.let { typeLabel(it) } ?: m.optString("inputType"))
+                val kind = when {
+                    isNote -> if (m.optString("inputType") == "TODO") "to-do" else "note"
+                    m.optString("inputType") == "WIDGET" -> "app"
+                    else -> type?.let { typeLabel(it) } ?: m.optString("inputType")
+                }
                 out += NoPanelItem("metric:" + m.optString("uid"), com.eumeter.desktop.store.TapLog.labelOf(m), kind, metricUid = m.optString("uid"), metricId = m.lngOrNull("id"))
             }
         out
     }
     var noPanelOpen by remember { mutableStateOf(false) }
+    /** REMOVED PANELS (Jim, 2026-11-09): the record's synced shelf — what
+     *  left any device's grid with content; Restore puts it back here. */
+    LaunchedEffect(Unit) { runCatching { com.eumeter.desktop.store.RemovedPanels.importLegacyShelf(store) } }
+    val removedPanels = remember(revision) {
+        com.eumeter.desktop.store.RemovedPanels.live(store).map {
+            com.eumeter.ui.cabinet.RemovedPanelItem(it.optString("uid"), com.eumeter.app.domain.sync.LayoutDiff.shownName(it), com.eumeter.app.domain.sync.LayoutDiff.shownKind(it), it.optInt("count"), it.optLong("removedAt"))
+        }
+    }
+    var removedOpen by remember { mutableStateOf(false) }
     /** ARCHIVE from a chooser, after its ask: the device mark lifts, every
      *  panel of it goes, the row is archived (Jim, 2026-11-07). */
     fun archiveMetric(uid: String) {
@@ -1100,7 +1148,7 @@ fun LayoutGridScreen(
                 title = "Move \u201C${item.name}\u201D to\u2026",
                 destinations = moveDests,
                 blurb = if (isNote) "Its panel moves with it; any windows stay where they are."
-                        else "The cabinet and everything in it move; its door follows onto the new parent's surface.",
+                        else "The cabinet and everything in it move; its cabinet door follows onto the new parent's surface.",
                 onPick = { d ->
                     if (isNote) {
                         rowMetricUid(item)?.let { uid ->
@@ -1129,7 +1177,7 @@ fun LayoutGridScreen(
                         when {
                             isFile -> "The file moves to the cabinet's .trash folder in the record."
                             isNote -> "It goes to the archive: every word and every version is kept, and Manage \u203A Archived brings it back to where it was."
-                            else -> "Everything inside \u2014 $inside thing${if (inside == 1) "" else "s"} (notes, metrics, cabinets) \u2014 is archived (history kept); the cabinet and its doors are removed."
+                            else -> "Everything inside \u2014 $inside thing${if (inside == 1) "" else "s"} (notes, metrics, cabinets) \u2014 is archived (history kept); the cabinet and its cabinet doors are removed."
                         },
                     )
                 },
@@ -1323,6 +1371,12 @@ fun LayoutGridScreen(
                         text = { Text("No panel here") },
                         onClick = { layoutMenu = false; noPanelOpen = true },
                     )
+                    // WHAT LEFT A GRID WITH CONTENT — on any device — comes
+                    // back from here, whole (Jim, 2026-11-09). Only while there is something.
+                    if (!inRoom && removedPanels.isNotEmpty()) DropdownMenuItem(
+                        text = { Text("Removed panels") },
+                        onClick = { layoutMenu = false; removedOpen = true },
+                    )
                     if (!inRoom) DropdownMenuItem(
                         text = { Text(if (homeListView) "View home as a grid" else "View home as a list") },
                         onClick = {
@@ -1452,7 +1506,7 @@ fun LayoutGridScreen(
                             // offers cabinets too; no separate "door" entry.
                             addOption(
                                 "Something you have",
-                                "A door or window to a cabinet, room, metric or note you already have" +
+                                "A cabinet door, room door or window to a metric or note you already have" +
                                     (if (noPanelHere.isNotEmpty()) " — ${noPanelHere.size} here with no panel yet come first" else "") +
                                     ". It stays housed where it is.",
                                 keepOpen = true,
@@ -2119,7 +2173,10 @@ fun LayoutGridScreen(
                                     cfg.optBoolean("spacer", false) -> Unit
                                     else -> add(com.eumeter.ui.cabinet.DrawerListItem(
                                         key = "panel:${pwm.panel.id}", kind = com.eumeter.ui.cabinet.DrawerListItem.Kind.PANEL,
-                                        name = cfg.optString("panelName", "").takeIf { it.isNotBlank() && cfg.optBoolean(com.eumeter.ui.model.DrawerPanel.KEY, false) }
+                                        // The drawer's own name whenever the panel IS a drawer (Jim, 2026-11-09).
+                                        name = cfg.optString("panelName", "").takeIf {
+                                            it.isNotBlank() && (cfg.optBoolean(com.eumeter.ui.model.DrawerPanel.KEY, false) || pwm.childPanels.isNotEmpty() || pwm.liveMetrics().size > 1)
+                                        }
                                             ?: pwm.liveMetrics().firstOrNull()?.label() ?: cfg.optString("panelName", "Panel"),
                                         detail = when {
                                             cfg.optBoolean(com.eumeter.ui.model.DrawerPanel.KEY, false) ->
@@ -2428,10 +2485,10 @@ fun LayoutGridScreen(
     doorRemoveAsk?.let { (pid, name) ->
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { doorRemoveAsk = null },
-            title = { Text("Remove the door to \u201c$name\u201d?") },
+            title = { Text("Remove the room door to \u201c$name\u201d?") },
             text = {
                 Text(
-                    "This room is shared. Removing the door only tidies " +
+                    "This room is shared. Removing the room door only tidies " +
                         "YOUR grid — you stay in the room and keep syncing " +
                         "it; the door tile just leaves this layout.",
                 )
@@ -2443,7 +2500,7 @@ fun LayoutGridScreen(
                         doorRemoveAsk = null
                     },
                     modifier = Modifier.handCursor(),
-                ) { Text("Remove the door") }
+                ) { Text("Remove the room door") }
             },
             dismissButton = {
                 androidx.compose.material3.TextButton(
@@ -2523,10 +2580,10 @@ fun LayoutGridScreen(
     removeCabinetDoorAsk?.let { (s, pid, name) ->
         AlertDialog(
             onDismissRequest = { removeCabinetDoorAsk = null },
-            title = { Text("Remove the door to \u201C$name\u201D?") },
+            title = { Text("Remove the cabinet door to \u201C$name\u201D?") },
             text = {
                 Text(
-                    "The cabinet is empty and this is its only door. Remove just the door and the cabinet stays " +
+                    "The cabinet is empty and this is its only door. Remove just the cabinet door and the cabinet stays " +
                         "\u2014 out of view until you put a door or window to it out again. Delete the cabinet too and it " +
                         "leaves every list.",
                 )
@@ -2535,7 +2592,7 @@ fun LayoutGridScreen(
                 TextButton(onClick = {
                     removeCabinetDoorAsk = null
                     com.eumeter.desktop.store.PanelOps.removePanel(s, pid)
-                }, modifier = Modifier.handCursor()) { Text("Remove door") }
+                }, modifier = Modifier.handCursor()) { Text("Remove cabinet door") }
             },
             dismissButton = {
                 Row {
@@ -2549,6 +2606,47 @@ fun LayoutGridScreen(
         )
     }
 
+    // THE ASK before removing a DRAWER with things in it — the phone's
+    // DrawerRemoveAsk, verbatim (Jim, 2026-11-09).
+    drawerRemoveAsk?.let { (s, pid, nameCount) ->
+        val (name, count) = nameCount
+        AlertDialog(
+            onDismissRequest = { drawerRemoveAsk = null },
+            title = { Text("Remove \u201C$name\u201D?") },
+            text = {
+                Text(
+                    "It holds $count thing${if (count == 1) "" else "s"}. Keep them and they go where the drawer was; " +
+                        "remove them too and they can come back from the gear's Removed drawers.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    drawerRemoveAsk = null
+                    com.eumeter.desktop.store.PanelOps.spillContents(s, pid)
+                }, modifier = Modifier.handCursor()) { Text("Keep contents") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { drawerRemoveAsk = null }, modifier = Modifier.handCursor()) { Text("Cancel") }
+                    TextButton(onClick = {
+                        drawerRemoveAsk = null
+                        removePanelAsking(s, pid, drawerAnswered = true)
+                    }, modifier = Modifier.handCursor()) { Text("Remove all", color = MaterialTheme.colorScheme.error) }
+                }
+            },
+        )
+    }
+    // REMOVED PANELS: the record's shelf; Restore puts one back as it was.
+    if (removedOpen) {
+        if (removedPanels.isEmpty()) removedOpen = false
+        AlertDialog(
+            onDismissRequest = { removedOpen = false },
+            title = { Text("Removed panels") },
+            text = { com.eumeter.ui.cabinet.RemovedPanelsList(items = removedPanels, onRestore = { com.eumeter.desktop.store.RemovedPanels.restore(store, it.id) }) },
+            confirmButton = { TextButton(onClick = { removedOpen = false }, modifier = Modifier.handCursor()) { Text("Done") } },
+        )
+    }
+
     drawerDrop?.let { ask ->
         AlertDialog(
             onDismissRequest = { drawerDrop = null },
@@ -2557,10 +2655,10 @@ fun LayoutGridScreen(
                 Text(
                     if (ask.doorInsideDrawer)
                         "Move ${ask.thingName} into the cabinet \u2014 it will show there, not here \u2014 " +
-                            "or put it in this drawer beside the door, where it stays."
+                            "or put it in this drawer beside the cabinet door, where it stays."
                     else
                         "Move ${ask.thingName} into the cabinet \u2014 it will show there, not here \u2014 " +
-                            "or make a drawer here holding the door and ${ask.thingName}, so both stay in view.",
+                            "or make a drawer here holding the cabinet door and ${ask.thingName}, so both stay in view.",
                 )
             },
             confirmButton = {

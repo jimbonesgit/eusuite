@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# eubrowser for the desktop: Mozilla's own Firefox build, untouched, with
+# eubrowser's layer laid over it and its own profile, name and icon.
+#
+# THE ENGINE IS NEVER MODIFIED. That is what keeps updates automatic:
+# Firefox's own updater (Mozilla-signed) replaces the build in place, in
+# the background, exactly as it does for any Firefox. The layer is plain
+# files BESIDE the engine, and it is laid again on every start, so an
+# update can never leave eubrowser without it.
+set -e
+APP="${EUBROWSER_HOME:-$HOME/.local/share/eubrowser}"
+FX="$APP/firefox"
+LAYER="$APP/layer"
+PROFILE="$APP/profile"
+
+if [ ! -x "$FX/firefox" ]; then
+  echo "eubrowser: no engine at $FX — run eubrowser/desktop/install.sh" >&2
+  exit 1
+fi
+
+# Lay the layer. cmp first: an unchanged file is not rewritten, so a
+# running copy never sees its files swapped under it.
+lay() { # lay <from> <to>
+  [ -f "$1" ] || return 0
+  mkdir -p "$(dirname "$2")"
+  cmp -s "$1" "$2" || cp "$1" "$2"
+}
+lay "$LAYER/policies.json"  "$FX/distribution/policies.json"
+lay "$LAYER/autoconfig.js"  "$FX/defaults/pref/autoconfig.js"
+lay "$LAYER/eubrowser.cfg"  "$FX/eubrowser.cfg"
+# The one-time carry-over from Firefox: asked at first open, and again at
+# every start until it has been ANSWERED (see carry_over.py). The app
+# menu's "Bring over from Firefox…" asks on purpose later.
+if [ "${1:-}" = "--carry-over" ]; then
+  shift
+  python3 "$APP/carry_over.py" --again || true
+elif [ ! -e "$APP/carry-over" ]; then
+  python3 "$APP/carry_over.py" --first-open || true
+fi
+
+# The interface layer. Firefox reads exactly two stylesheets from a
+# profile, chrome/userChrome.css and chrome/userContent.css — and those
+# belong to the PERSON (a carried-over Firefox profile may already have
+# them). So eubrowser's rules live in their own two files, and the
+# person's files only gain one @import line at the top that pulls them in.
+mkdir -p "$PROFILE/chrome"
+lay "$LAYER/chrome/eubrowser-chrome.css"  "$PROFILE/chrome/eubrowser-chrome.css"
+lay "$LAYER/chrome/eubrowser-content.css" "$PROFILE/chrome/eubrowser-content.css"
+pull_in() { # pull_in <person's file> <eubrowser's file>
+  local line="@import url(\"$2\"); /* eubrowser's layer — keep this line first */"
+  if [ ! -f "$1" ]; then
+    printf '%s\n' "$line" > "$1"
+  elif ! grep -qF "@import url(\"$2\")" "$1"; then
+    { printf '%s\n' "$line"; cat "$1"; } > "$1.eubrowser-tmp" && mv "$1.eubrowser-tmp" "$1"
+  fi
+}
+pull_in "$PROFILE/chrome/userChrome.css"  eubrowser-chrome.css
+pull_in "$PROFILE/chrome/userContent.css" eubrowser-content.css
+
+# --name: the window class (X11) and app id (Wayland) — what ties the
+# windows to eubrowser.desktop and so to eubrowser's icon, and what keeps
+# it a separate program from any Firefox that is also running.
+exec "$FX/firefox" --name eubrowser --class eubrowser --profile "$PROFILE" "$@"

@@ -19,7 +19,7 @@ import org.json.JSONObject
  * the drawers themselves. An app is ONE item however many panels show it
  * (each app panel has its own widget row, so they group by package).
  */
-enum class OrgKind { APP, METRIC, NOTE, WIDGET, DRAWER, DOOR }
+enum class OrgKind { APP, METRIC, NOTE, WIDGET, DRAWER, CABINET_DOOR, ROOM_DOOR }
 
 /** One place an item stands on this layer. [metricId] null = the item IS
  *  the panel (a drawer or a door); [holderId] is then its parent drawer,
@@ -67,9 +67,16 @@ fun isDrawerLike(pwm: PanelWithMetrics): Boolean =
     pwm.metrics.size > 1 || pwm.childPanels.isNotEmpty() ||
         com.eumeter.ui.model.DrawerPanel.isDrawer(pwm.panel.displayConfig)
 
-private fun doorOf(pwm: PanelWithMetrics): Boolean = pwm.metrics.isEmpty() && runCatching {
-    JSONObject(pwm.panel.displayConfig.ifBlank { "{}" }).let { o -> o.optLong("roomDoorFor", -1L) > 0 || o.optString("drawerDoorFor", "").isNotBlank() }
-}.getOrDefault(false)
+/** A door's kind — cabinet or room; the two are distinct everywhere. Null for anything else. */
+private fun doorKindOf(pwm: PanelWithMetrics): OrgKind? = if (pwm.metrics.isNotEmpty()) null else runCatching {
+    JSONObject(pwm.panel.displayConfig.ifBlank { "{}" }).let { o ->
+        when {
+            o.optLong("roomDoorFor", -1L) > 0 -> OrgKind.ROOM_DOOR
+            o.optString("drawerDoorFor", "").isNotBlank() -> OrgKind.CABINET_DOOR
+            else -> null
+        }
+    }
+}.getOrNull()
 
 private fun spacerOf(pwm: PanelWithMetrics): Boolean = pwm.metrics.isEmpty() && runCatching {
     JSONObject(pwm.panel.displayConfig.ifBlank { "{}" }).optBoolean("spacer", false)
@@ -115,7 +122,7 @@ fun buildOrgItems(
         if (spacerOf(p)) return
         val parentPlace = OrgPlace(parent?.panel?.id ?: -1L, null, parent == null, parent?.let { drawerNameOf(it) } ?: "")
         when {
-            doorOf(p) -> panelItems += OrgItem("p:${p.panel.id}", doorName(p), OrgKind.DOOR, listOf(parentPlace), panelId = p.panel.id)
+            doorKindOf(p) != null -> panelItems += OrgItem("p:${p.panel.id}", doorName(p), doorKindOf(p)!!, listOf(parentPlace), panelId = p.panel.id)
             isDrawerLike(p) -> {
                 val name = drawerNameOf(p)
                 panelItems += OrgItem("p:${p.panel.id}", name, OrgKind.DRAWER, listOf(parentPlace), panelId = p.panel.id)

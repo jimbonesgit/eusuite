@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What eufiles may hand to other apps (open / share / "pick a file"):
+     anything on the phone's storage and memory cards it can reach itself. -->
+<paths>
+    <external-path name="storage" path="." />
+    <root-path name="volumes" path="storage" />
+</paths>

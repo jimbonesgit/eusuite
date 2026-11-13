@@ -76,6 +76,9 @@ import com.eumeter.ui.util.incompleteColor
 import com.eumeter.ui.util.label
 import com.eumeter.ui.util.parseColorOrDefault
 import org.json.JSONObject
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.layout.layout
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -204,15 +207,21 @@ fun PanelCard(
         }
         return
     }
-    if (metrics.isEmpty() && !isDrawer) return
+    // A PANEL WITH SOMETHING NESTED IN IT IS A DRAWER, whatever its own
+    // metric count (Jim, 2026-11-09: his "documents" drawer was dropped
+    // onto the Screen off tile; the result had ONE metric plus a child, took
+    // the single-metric branch below, and drew as the Screen off tile — the
+    // drawer inside it was invisible, then lost). Children mean compound.
+    val hasChildren = panelWithMetrics.childPanels.isNotEmpty()
+    if (metrics.isEmpty() && !isDrawer && !hasChildren) return
 
     // HIDDEN WHILE UNLINKED (LocalHideUnlinked): the cell stays empty.
     val hideUnlinked = com.eumeter.ui.widget.LocalHideUnlinked.current
     val cardHost = com.eumeter.ui.widget.LocalWidgetHost.current
-    if (hideUnlinked && metrics.size == 1 && !isDrawer && metrics[0].inputType == PanelInputType.WIDGET &&
+    if (hideUnlinked && metrics.size == 1 && !isDrawer && !hasChildren && metrics[0].inputType == PanelInputType.WIDGET &&
         remember(metrics[0].config, cardHost) { cardHost.isUnlinkedApp(metrics[0].config) }) return
 
-    if (metrics.size == 1 && !isDrawer) {
+    if (metrics.size == 1 && !isDrawer && !hasChildren) {
         SingleMetricPanel(
             singleCell     = panelWithMetrics.panel.gridColSpan == 1 && panelWithMetrics.panel.gridRowSpan == 1,
             metric         = metrics[0],
@@ -465,6 +474,7 @@ private fun CompoundSlidingPanel(
         // The folders filed in it, standing out above and beside (DrawerStack).
         val stackTop = drawerStackTop(maxHeight); val stackSide = drawerStackSide(maxWidth)
         DrawerStack(stackTop, stackSide)
+        val folderSlide = LocalDrawerFolderSlide.current
         Surface(
             shape    = MaterialTheme.shapes.medium,
             color    = bgColor,
@@ -490,6 +500,7 @@ private fun CompoundSlidingPanel(
                 ),
                 modifier = Modifier.fillMaxSize(),
             ) { page ->
+                Box(Modifier.drawerStackSlide(page, pagerState, stackTop, stackSide, bgColor, folderSlide)) {
                 when (val item = pageItems[page % totalItems]) {
                     is PanelPage.FrontFace -> {
                         CompoundFrontFace(
@@ -592,6 +603,7 @@ private fun CompoundSlidingPanel(
                             )
                         }
                     }
+                }
                 }
             }
         }
@@ -852,6 +864,80 @@ private fun MiniContentTile(metric: PanelMetric?, child: PanelWithContent?, lit:
 
 /** The smallest a drawer front's mark is drawn; below it, fewer marks. */
 private fun miniMinCell(maxCell: Dp): Dp = if (maxCell >= 40.dp) 12.dp else 5.dp   // Icons page / tiny face
+
+/**
+ * SLIDING THROUGH A DRAWER LOOKS LIKE GOING THROUGH ITS FOLDERS (Jim,
+ * 2026-11-13: "more in theme with folders in a drawer — panels being
+ * stacked behind each other"). Visuals only: the pager's gesture, fling and
+ * snap are untouched; this only transforms each page by where it is.
+ *
+ *  - The page being slid away leaves like a folder lifted off the front of
+ *    the stack: it travels with the finger, tips a few degrees and dims out.
+ *  - The page coming next is already standing BEHIND it — held in place
+ *    (not sliding in), a little smaller, set back up-and-right where the
+ *    drawn folders of [DrawerStack] stand, shaded — and comes forward to
+ *    the front as the one ahead clears.
+ * Going back is the same, reversed: the earlier folder comes back over the
+ * front. Each page is opaque in the drawer's colour so the one behind
+ * never shows through. [enabled] = false (Settings › Classic motion) leaves
+ * the plain slide.
+ */
+val LocalDrawerFolderSlide = androidx.compose.runtime.compositionLocalOf { true }
+
+@OptIn(ExperimentalFoundationApi::class)
+private fun Modifier.drawerStackSlide(
+    page: Int,
+    state: androidx.compose.foundation.pager.PagerState,
+    stackTop: Dp,
+    stackSide: Dp,
+    bg: Color,
+    enabled: Boolean,
+): Modifier {
+    if (!enabled) return this
+    // p > 0: to the right / behind (next); p < 0: to the left (being slid off, or earlier).
+    fun p(): Float = (page - state.currentPage - state.currentPageOffsetFraction)
+    return this
+        // Front over back: an earlier page (p < 0) always draws above a later one.
+        .then(Modifier.zIndexBy { -p() })
+        .graphicsLayer {
+            val o = p().coerceIn(-1f, 1f)
+            if (o > 0f) {
+                // Waiting behind: cancel the pager's slide so it stays put,
+                // then sit back into the stack.
+                translationX = -o * size.width + o * stackSide.toPx()
+                translationY = -o * stackTop.toPx()
+                val s = 1f - 0.07f * o
+                scaleX = s; scaleY = s
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0f)
+                alpha = 1f
+                rotationZ = 0f
+            } else {
+                // Lifted off the front: rides the finger, tips, fades late.
+                val a = -o
+                translationY = -a * stackTop.toPx() * 0.6f
+                rotationZ = -3f * a
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
+                scaleX = 1f; scaleY = 1f
+                alpha = 1f - 0.35f * a * a
+            }
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
+            clip = true
+        }
+        .drawWithContent {
+            drawRect(bg)
+            drawContent()
+            val o = p().coerceIn(-1f, 1f)
+            // The folder behind is in the drawer's shade until it comes forward.
+            if (o > 0f) drawRect(Color.Black.copy(alpha = 0.32f * o))
+        }
+}
+
+/** Modifier.zIndex with a value read at placement (no recomposition per frame). */
+private fun Modifier.zIndexBy(z: () -> Float): Modifier =
+    this.then(Modifier.layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints)
+        layout(placeable.width, placeable.height) { placeable.place(0, 0, zIndex = z()) }
+    })
 
 /** How far the folders behind a drawer stand out above and beside it —
  *  less on a small drawer, so a 1×1 keeps room for what it shows. */

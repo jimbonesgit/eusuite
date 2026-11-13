@@ -280,6 +280,23 @@ object Prefs {
         store(p)
     }
 
+    // The 2026-11-09 per-device shelf file, read once more so its rows can
+    // join the record's `removedPanels` table (RemovedPanels.importLegacyShelf).
+    private val removedFile = File(dir, "removed-drawers.json")
+    @Volatile private var removedCache: List<org.json.JSONObject>? = null
+
+    @Synchronized
+    fun removedDrawers(): List<org.json.JSONObject> = removedCache ?: runCatching {
+        org.json.JSONArray(removedFile.readText())
+    }.getOrDefault(org.json.JSONArray()).let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.also { removedCache = it }
+
+    /** The file is replaced by the record's `removedPanels` table (RemovedPanels.importLegacyShelf); this retires it. */
+    @Synchronized
+    fun clearRemovedDrawers() {
+        removedCache = emptyList()
+        runCatching { removedFile.delete() }
+    }
+
     fun railExpanded(): Boolean = load().getProperty("railExpanded") != "false"
 
     fun setRailExpanded(on: Boolean) {

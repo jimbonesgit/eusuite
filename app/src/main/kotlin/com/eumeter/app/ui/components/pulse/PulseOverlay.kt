@@ -40,6 +40,8 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Notes
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.shape.CircleShape
@@ -245,6 +247,8 @@ fun PulseOverlay(
     var screenSize            by remember { mutableStateOf(Size.Zero) }
 
     val density          = LocalDensity.current
+    // Capture sheets on home stop at the greeting bar (HomeHeaderEdge).
+    val sheetTopEdgePx = if (isOnHome) com.eumeter.app.ui.screens.home.HomeHeaderEdge.bottomPx.floatValue else 0f
     val hueInnerRadiusPx = with(density) { 40.dp.toPx() }
     val arcMarginPx      = with(density) { 6.dp.toPx() }
     // Outer radius: distance from the hue button to the left screen margin, so the
@@ -836,11 +840,14 @@ fun PulseOverlay(
                 )
             }
 
-            // Button row
+            // Button row. The note and hue buttons sit TRULY in the corners
+            // (4dp side gutter, bottom-aligned under the taller pulse button):
+            // once the grid fills up people reach for them by feel, so the
+            // corner itself is the landmark — no inset to overshoot.
             Row(
                 modifier              = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 32.dp),
+                    .padding(horizontal = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment     = Alignment.CenterVertically,
             ) {
@@ -915,6 +922,7 @@ fun PulseOverlay(
                     },
                     onButtonPositioned = { noteButtonCenterScreen = it },
                     onDragProgress     = { onArcAlphaChanged(it) },
+                    modifier           = Modifier.align(Alignment.Bottom),
                 )
 
                 // Pulse button
@@ -1032,6 +1040,7 @@ fun PulseOverlay(
                         }
                         isHueGestureActive = false; hueDragOffset = Offset.Zero
                     },
+                    modifier           = Modifier.align(Alignment.Bottom),
                 )
             }
         }
@@ -1149,9 +1158,15 @@ fun PulseOverlay(
                     .matchParentSize()
                     .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)),
             ) {
+            // Capped below home's greeting bar / the status bar, like InlineBottomSheet.
+            val annotatorStatusTop = maxOf(
+                WindowInsets.statusBars.asPaddingValues().calculateTopPadding(),
+                with(density) { sheetTopEdgePx.toDp() },
+            )
             Surface(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
+                    .padding(top = annotatorStatusTop + 8.dp)
                     .fillMaxWidth()
                     .offset { IntOffset(0, translateY.value.toInt()) }
                     .onSizeChanged { sheetHeightPx = it.height }
@@ -1508,6 +1523,7 @@ fun PulseOverlay(
         var wordTags       by remember { mutableStateOf<String?>(null) }
         val wordFocus      = remember { FocusRequester() }
         InlineBottomSheet(
+            topEdgePx = sheetTopEdgePx,
             onDismiss = {
                 val trimmed = wordText.trim()
                 if (trimmed.isNotBlank()) viewModel.logNote(trimmed, wordTags)
@@ -1572,6 +1588,7 @@ fun PulseOverlay(
         var freeNoteTags  by remember { mutableStateOf<String?>(null) }
         val freeNoteFocus = remember { FocusRequester() }
         InlineBottomSheet(
+            topEdgePx = sheetTopEdgePx,
             onDismiss = {
                 val trimmed = freeNoteText.text.trim()
                 if (trimmed.isNotBlank()) viewModel.logFreeNote(trimmed, freeNoteTags)
@@ -1707,6 +1724,7 @@ fun PulseOverlay(
         val noteEditFocus  = remember { FocusRequester() }
         var noteEditTags by remember(noteEditEntry?.noteId) { mutableStateOf(noteEditEntry?.noteTags) }
         InlineBottomSheet(
+            topEdgePx = sheetTopEdgePx,
             onDismiss = {
                 val text = noteEditText.text.trim()
                 if (noteEditEntry != null) {
@@ -1927,10 +1945,19 @@ private fun NoteMenuOption(
  */
 @Composable
 private fun InlineBottomSheet(
+    topEdgePx: Float = 0f,
     onDismiss: () -> Unit,
     content: @Composable () -> Unit,
 ) {
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    // The sheet rises no higher than home's greeting bar (HomeHeaderEdge,
+    // passed as [topEdgePx] while home is showing), else the status bar.
+    // A plain padding whose VALUE varies — never an inserted insets node
+    // (see the leave-room freeze note in HomeScreen).
+    val statusBarTop = maxOf(
+        WindowInsets.statusBars.asPaddingValues().calculateTopPadding(),
+        with(LocalDensity.current) { topEdgePx.toDp() },
+    )
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -1949,6 +1976,7 @@ private fun InlineBottomSheet(
         Surface(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
+                .padding(top = statusBarTop + 8.dp)
                 .fillMaxWidth(),
             shape          = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
             color          = MaterialTheme.colorScheme.surfaceContainerLow,

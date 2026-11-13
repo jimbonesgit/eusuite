@@ -1,0 +1,12 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+<path android:fillColor="#FD6839" android:pathData="M 31.96,36.66 a 1.71,1.71 0 1,0 3.43,0.00 a 1.71,1.71 0 1,0 -3.43,0.00 Z" />
+<path android:fillColor="#FD7337" android:pathData="M 38.45,39.37 a 2.21,2.21 0 1,0 4.42,0.00 a 2.21,2.21 0 1,0 -4.42,0.00 Z" />
+<path android:fillColor="#FC7E36" android:pathData="M 44.49,45.68 a 2.70,2.70 0 1,0 5.41,0.00 a 2.70,2.70 0 1,0 -5.41,0.00 Z" />
+<path android:fillColor="#FD603A" android:pathData="M 27.45,53.79 a 1.71,1.71 0 1,0 3.43,0.00 a 1.71,1.71 0 1,0 -3.43,0.00 Z" />
+<path android:fillColor="#FD6E38" android:pathData="M 35.18,53.79 a 2.21,2.21 0 1,0 4.42,0.00 a 2.21,2.21 0 1,0 -4.42,0.00 Z" />
+<path android:fillColor="#FC7C36" android:pathData="M 43.14,53.79 a 2.70,2.70 0 1,0 5.41,0.00 a 2.70,2.70 0 1,0 -5.41,0.00 Z" />
+<path android:fillColor="#FD6839" android:pathData="M 31.96,70.92 a 1.71,1.71 0 1,0 3.43,0.00 a 1.71,1.71 0 1,0 -3.43,0.00 Z" />
+<path android:fillColor="#FD7337" android:pathData="M 38.45,68.22 a 2.21,2.21 0 1,0 4.42,0.00 a 2.21,2.21 0 1,0 -4.42,0.00 Z" />
+<path android:fillColor="#FC7E36" android:pathData="M 44.49,61.91 a 2.70,2.70 0 1,0 5.41,0.00 a 2.70,2.70 0 1,0 -5.41,0.00 Z" />
+<path android:fillType="evenOdd" android:pathData="M 59.81,40.27 L 74.24,40.27 Q 82.35,40.27 82.35,48.38 L 82.35,59.20 Q 82.35,67.31 74.24,67.31 L 59.81,67.31 Q 51.70,67.31 51.70,59.20 L 51.70,48.38 Q 51.70,40.27 59.81,40.27 Z M 56.48,53.79 a 2.43,2.43 0 1,0 4.87,0.00 a 2.43,2.43 0 1,0 -4.87,0.00 Z M 64.59,53.79 a 2.43,2.43 0 1,0 4.87,0.00 a 2.43,2.43 0 1,0 -4.87,0.00 Z M 72.70,53.79 a 2.43,2.43 0 1,0 4.87,0.00 a 2.43,2.43 0 1,0 -4.87,0.00 Z"><aapt:attr name="android:fillColor"><gradient android:type="linear" android:startX="51.70" android:startY="53.79" android:endX="82.35" android:endY="53.79" android:startColor="#FD5F3A" android:endColor="#FBB82E" /></aapt:attr></path>
+</vector>

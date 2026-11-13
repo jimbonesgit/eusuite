@@ -1,0 +1,366 @@
+package com.eumeter.eufiles
+
+import android.content.Context
+import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.eumeter.ui.files.core.Catalog
+import com.eumeter.ui.files.core.InvSource
+import com.eumeter.ui.files.core.Inventory
+import com.eumeter.ui.files.core.InventoryCodec
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.File
+
+/**
+ * Everything eufiles knows, as observable state: this device's folders
+ * (indexed live), every other device's inventories (read from the eumeter
+ * folder), and the [Catalog] that joins them.
+ *
+ * Inventories are written to `<eumeter folder>/eufiles/inventory/<device>/`
+ * only when something changed (or once a day, so "last seen" stays true) —
+ * no write when nothing changed, the rule that keeps sync clients calm.
+ * Each folder's last inventory is also cached in the app's own storage, so
+ * the screen fills instantly while a fresh walk runs.
+ */
+class Library(private val ctx: Context, private val scope: CoroutineScope) {
+    val store = Store(ctx)
+    private val saf = Saf(ctx.contentResolver)
+    private val lock = Mutex()
+
+    /** This device's folders: uid → its inventory and each path's document id. */
+    class Local(val folder: LinkedFolder, val inventory: Inventory, val docIds: Map<String, String>)
+
+    var locals by mutableStateOf<Map<String, Local>>(emptyMap()); private set
+    var remotes by mutableStateOf<List<Inventory>>(emptyList()); private set
+    var catalog by mutableStateOf(Catalog(emptyList())); private set
+    /** What is happening now ("Reading Camera… 1,250"), or null when idle. */
+    var busy by mutableStateOf<String?>(null); private set
+    /** The last thing that went wrong, said plainly; cleared on the next success. */
+    var problem by mutableStateOf<String?>(null)
+    var folders by mutableStateOf(store.folders); private set
+    var deviceName by mutableStateOf(store.deviceName); private set
+    var recordConnected by mutableStateOf(store.recordTree != null); private set
+
+    private val cacheDir get() = File(ctx.filesDir, "inventory").apply { mkdirs() }
+
+    init { loadCached() }
+
+    private fun rebuild() { catalog = Catalog(locals.values.map { it.inventory } + remotes) }
+
+    private fun loadCached() {
+        val m = HashMap<String, Local>()
+        for (f in store.folders) {
+            val inv = runCatching { InventoryCodec.decode(File(cacheDir, "${f.uid}.jsonl").readText()) }.getOrNull() ?: continue
+            m[f.uid] = Local(f, inv, emptyMap())
+        }
+        locals = m
+        remotes = runCatching { File(cacheDir, "remotes").listFiles()?.mapNotNull { InventoryCodec.decode(it.readText()) } }.getOrNull().orEmpty()
+        rebuild()
+    }
+
+    /** Re-walk every linked folder, publish this device's inventories, read everyone else's. */
+    fun refresh() = scope.launch { lock.withLock { withContext(Dispatchers.IO) { refreshNow() } } }
+
+    private fun refreshNow() {
+        problem = null
+        val fresh = HashMap(locals)
+        for (f in store.folders) {
+            busy = "Reading ${f.name}…"
+            val tree = Uri.parse(f.treeUri)
+            val walk = if (f.path != null) runCatching {
+                Saf.Walk(com.eumeter.ui.files.core.FileWalk.walk(File(f.path), f.showHidden, androidTop = true), emptyMap())
+            }.getOrNull()
+            else runCatching { saf.walk(tree, f.showHidden) { n -> busy = "Reading ${f.name}… %,d".format(n) } }.getOrNull()
+            if (walk == null) { problem = "Can't read “${f.name}” — find it again in Settings."; continue }
+            val inv = Inventory(source(f), walk.entries)
+            fresh[f.uid] = Local(f, inv, walk.docIds)
+            runCatching { File(cacheDir, "${f.uid}.jsonl").writeText(InventoryCodec.encode(inv)) }
+        }
+        fresh.keys.retainAll(store.folders.map { it.uid }.toSet())
+        locals = fresh
+        rebuild()
+        store.recordTree?.let { tree ->
+            // BACK UP WITH EUSYNC: copy what changed into the eumeter folder first,
+            // so the inventories published next already say it's kept.
+            for (f in store.folders.filter { it.backup }) {
+                val l = locals[f.uid] ?: continue
+                if (l.docIds.isEmpty()) continue
+                runCatching { backup(tree, l) }.onFailure { problem = "Backing up “${f.name}” stopped: ${it.message}" }
+            }
+            if (store.folders.any { it.backup }) {
+                folders = store.folders
+                locals = locals.mapValues { (uid, l) -> store.folders.firstOrNull { it.uid == uid }?.let { f ->
+                    Local(f, Inventory(source(f).copy(indexedAt = l.inventory.source.indexedAt), l.inventory.entries), l.docIds) } ?: l }
+                rebuild()
+            }
+            busy = "Sharing with your other devices…"
+            runCatching { publish(tree) }.onFailure { problem = "Couldn't write to the eumeter folder (${it.message})." }
+            busy = "Reading your other devices…"
+            runCatching { remotes = readRemotes(tree) }.onFailure { problem = "Couldn't read the eumeter folder (${it.message})." }
+            rebuild()
+        }
+        busy = null
+    }
+
+    private fun source(f: LinkedFolder) = InvSource(
+        uid = f.uid, name = f.name, deviceId = store.deviceId, deviceName = store.deviceName,
+        provider = f.provider, cloudBacked = f.cloud, rootHint = "${f.provider} › ${f.name}",
+        indexedAt = System.currentTimeMillis(), backup = f.backup, backedUpAt = f.backedUpAt,
+        backupExcluded = f.excluded,
+    )
+
+    /** This device's inventories into the eumeter folder; stale ones (unlinked folders) removed. */
+    private fun publish(tree: Uri) {
+        val root = saf.rootDocId(tree)
+        val dir = InventoryCodec.DIR.split('/').fold(root) { id, part -> saf.ensureDir(tree, id, part) }
+        val mine = saf.ensureDir(tree, dir, store.deviceId)
+        val existing = saf.children(tree, mine).associateBy { it.name }
+        for (l in locals.values) {
+            val name = "${l.folder.uid}.jsonl"
+            val old = existing[name]?.let { saf.readText(saf.docUri(tree, it.docId)) }?.let(InventoryCodec::decode)
+            val stale = old == null || InventoryCodec.body(old) != InventoryCodec.body(l.inventory) ||
+                l.inventory.source.indexedAt - old.source.indexedAt > DAY_MS
+            if (stale) saf.writeText(tree, mine, name, InventoryCodec.encode(l.inventory))
+        }
+        val keep = locals.keys.map { "$it.jsonl" }.toSet()
+        existing.values.filter { !it.isDir && it.name.endsWith(".jsonl") && it.name !in keep }
+            .forEach { saf.delete(saf.docUri(tree, it.docId)) }
+    }
+
+    private fun readRemotes(tree: Uri): List<Inventory> {
+        val root = saf.rootDocId(tree)
+        val eufiles = saf.children(tree, root).firstOrNull { it.isDir && it.name == "eufiles" } ?: return emptyList()
+        val inv = saf.children(tree, eufiles.docId).firstOrNull { it.isDir && it.name == "inventory" } ?: return emptyList()
+        val out = ArrayList<Inventory>()
+        for (dev in saf.children(tree, inv.docId)) {
+            if (!dev.isDir || dev.name == store.deviceId) continue
+            for (f in saf.children(tree, dev.docId)) {
+                if (f.isDir || !f.name.endsWith(".jsonl")) continue
+                saf.readText(saf.docUri(tree, f.docId))?.let(InventoryCodec::decode)?.let { out += it }
+            }
+        }
+        // cache for an instant start next time
+        val rdir = File(cacheDir, "remotes").apply { deleteRecursively(); mkdirs() }
+        out.forEachIndexed { i, x -> runCatching { File(rdir, "$i.jsonl").writeText(InventoryCodec.encode(x)) } }
+        return out
+    }
+
+    // ── back up with eusync ──────────────────────────────────────────────────
+
+    /** One line of a backup's manifest: what was copied, and whether the original has since gone. */
+    class Kept(val path: String, val size: Long, val modified: Long, val removedAt: Long = 0L)
+
+    private fun backupRoot(tree: Uri, deviceId: String, uid: String, create: Boolean): String? {
+        val root = saf.rootDocId(tree)
+        val parts = listOf("eufiles", "backup", deviceId, uid)
+        return if (create) parts.fold(root) { id, p -> saf.ensureDir(tree, id, p) } else saf.find(tree, root, parts.joinToString("/"))
+    }
+
+    private fun readManifest(tree: Uri, dir: String): MutableMap<String, Kept> {
+        val doc = saf.children(tree, dir).firstOrNull { it.name == MANIFEST } ?: return mutableMapOf()
+        val text = saf.readText(saf.docUri(tree, doc.docId)) ?: return mutableMapOf()
+        return text.lineSequence().filter { it.isNotBlank() }.mapNotNull { line ->
+            runCatching { val o = org.json.JSONObject(line); Kept(o.getString("p"), o.optLong("s"), o.optLong("m"), o.optLong("r")) }.getOrNull()
+        }.associateBy { it.path }.toMutableMap()
+    }
+
+    private fun writeManifest(tree: Uri, dir: String, m: Map<String, Kept>) {
+        val text = m.values.sortedBy { it.path }.joinToString("") { k ->
+            org.json.JSONObject().put("p", k.path).put("s", k.size).put("m", k.modified).apply { if (k.removedAt > 0) put("r", k.removedAt) }.toString() + "\n"
+        }
+        saf.writeText(tree, dir, MANIFEST, text)
+    }
+
+    /**
+     * Copies a folder's new and changed files into the eumeter folder. Never
+     * deletes: a file changed at the source keeps its previous copy as a
+     * hidden version beside it (".v<time>-name"); a file deleted at the source
+     * keeps its last copy, marked removed, so it can be recovered.
+     */
+    private fun backup(tree: Uri, l: Local) {
+        val f = l.folder
+        val started = System.currentTimeMillis()
+        val dir = backupRoot(tree, store.deviceId, f.uid, create = true)!!
+        val manifest = readManifest(tree, dir)
+        val there = saf.walkFrom(tree, dir, showHidden = true)
+        val dirIds = HashMap(there.docIds)
+        val srcTree = if (f.path != null) Uri.EMPTY else Uri.parse(f.treeUri)
+        val todo = l.inventory.files.filter { e -> !l.inventory.source.excluded(e.path) &&
+            (manifest[e.path]?.let { it.size != e.size || it.modified != e.modified || it.removedAt > 0 } ?: true) }
+        // A MASS CHANGE (a restore, a re-sync, a branch switch) is asked about, not
+        // silently versioned (FILES_ROADMAP §2.11 #7). The first backup is expected to be big.
+        if (manifest.isNotEmpty() && todo.size > maxOf(MASS_MIN, l.inventory.fileCount * 3 / 10) && massAllowed != f.uid) {
+            massChange = MassChange(f.uid, f.name, todo.size)
+            return
+        }
+        if (massAllowed == f.uid) massAllowed = null
+        todo.forEachIndexed { i, e ->
+            busy = "Backing up ${f.name}… %,d of %,d".format(i + 1, todo.size)
+            val srcId = if (f.path != null) "" else l.docIds[e.path] ?: return@forEachIndexed
+            // the folders on the way, made as needed
+            var parent = dir
+            if (e.parent.isNotEmpty()) {
+                var acc = ""
+                for (seg in e.parent.split('/')) {
+                    acc = if (acc.isEmpty()) seg else "$acc/$seg"
+                    parent = dirIds[acc] ?: saf.ensureDir(tree, parent, seg).also { dirIds[acc] = it }
+                }
+            }
+            // the previous copy becomes a hidden version, never overwritten
+            there.docIds[e.path]?.let { old -> saf.rename(saf.docUri(tree, old), ".v$started-${e.name}") }
+            if (f.path != null) File(f.path, e.path).inputStream().use { saf.copyStream(tree, parent, e.name, e.mime.orEmpty(), it, e.size) }
+            else saf.copyInto(srcTree, srcId, false, e.name, e.mime.orEmpty(), tree, parent)
+            manifest[e.path] = Kept(e.path, e.size, e.modified)
+            if (i % 50 == 49) writeManifest(tree, dir, manifest)   // a long first backup survives being interrupted
+        }
+        val present = l.inventory.files.mapTo(HashSet()) { it.path }
+        for ((p, k) in manifest.toMap()) if (p !in present && k.removedAt == 0L) manifest[p] = Kept(k.path, k.size, k.modified, started)
+        writeManifest(tree, dir, manifest)
+        pruneVersions(tree, there, started)
+        store.update(f.uid) { it.copy(backedUpAt = started) }
+    }
+
+    /** Earlier versions (".v<time>-name") older than [VERSION_DAYS] go; deleted files' last copies stay until cleared. */
+    private fun pruneVersions(tree: Uri, there: Saf.Walk, now: Long) {
+        val cutoff = now - VERSION_DAYS * DAY_MS
+        for (e in there.entries) {
+            if (e.isDir) continue
+            val t = Regex("^\\.v(\\d{10,})-").find(e.name)?.groupValues?.get(1)?.toLongOrNull() ?: continue
+            if (t < cutoff) there.docIds[e.path]?.let { saf.delete(saf.docUri(tree, it)) }
+        }
+    }
+
+    /** A backup paused because too much changed at once; the person decides. */
+    data class MassChange(val uid: String, val name: String, val count: Int)
+    var massChange by mutableStateOf<MassChange?>(null)
+    private var massAllowed: String? = null
+    fun allowMassChange(uid: String) { massAllowed = uid; massChange = null; refresh() }
+    fun skipMassChange() { massChange = null }
+
+    /** Forget deleted files' copies in a folder's backup (after the person confirms). */
+    fun clearRemoved(deviceId: String, uid: String) = operate("Clearing…") { s ->
+        val tree = store.recordTree ?: error("No eumeter folder.")
+        val dir = backupRoot(tree, deviceId, uid, create = false) ?: return@operate null
+        val m = readManifest(tree, dir)
+        val gone = m.values.filter { it.removedAt > 0 }
+        for (k in gone) s.find(tree, dir, k.path)?.let { s.delete(s.docUri(tree, it)) }
+        gone.forEach { m.remove(it.path) }
+        writeManifest(tree, dir, m)
+        "Cleared %,d deleted files from the backup".format(gone.size)
+    }
+
+    fun toggleExcluded(uid: String, path: String) = editFolder(uid) { f ->
+        f.copy(excluded = if (path in f.excluded) f.excluded - path else f.excluded + path)
+    }
+
+    /** Files deleted from a folder whose last copy is still in its backup (newest first). */
+    fun removedInBackup(deviceId: String, uid: String): List<Kept> {
+        val tree = store.recordTree ?: return emptyList()
+        val dir = backupRoot(tree, deviceId, uid, create = false) ?: return emptyList()
+        return readManifest(tree, dir).values.filter { it.removedAt > 0 }.sortedByDescending { it.removedAt }
+    }
+
+    /** A file or folder inside a backup, as (eumeter-folder tree, document id), or null. */
+    fun backupDoc(deviceId: String, uid: String, path: String): Pair<Uri, String>? {
+        val tree = store.recordTree ?: return null
+        val dir = backupRoot(tree, deviceId, uid, create = false) ?: return null
+        return saf.find(tree, dir, path)?.let { tree to it }
+    }
+
+    fun setBackup(uid: String, on: Boolean) = editFolder(uid) { it.copy(backup = on) }
+
+    // ── changes to the set of folders ────────────────────────────────────────
+
+    fun link(tree: Uri) {
+        runCatching {
+            ctx.contentResolver.takePersistableUriPermission(tree,
+                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        }
+        if (store.folders.any { it.treeUri == tree.toString() }) { problem = "That folder is already linked."; return }
+        val guess = com.eumeter.ui.files.core.Providers.fromAuthority(tree.authority.orEmpty())
+        val f = LinkedFolder(java.util.UUID.randomUUID().toString().take(10), saf.topName(tree), tree.toString(),
+            guess.name, guess.cloud, System.currentTimeMillis())
+        store.folders = store.folders + f
+        folders = store.folders
+        refresh()
+    }
+
+    /** Track a folder by plain path (All-files access). */
+    fun linkPath(path: String) {
+        if (store.folders.any { it.path == path }) { problem = "That folder is already tracked."; return }
+        val f = LinkedFolder(java.util.UUID.randomUUID().toString().take(10), File(path).name.ifEmpty { "Phone storage" }, "",
+            "This device", false, System.currentTimeMillis(), path = path)
+        store.folders = store.folders + f
+        folders = store.folders
+        lastNote = "Keeping track of ${f.name} — your other devices will see it."
+        refresh()
+    }
+
+    fun unlink(uid: String) {
+        store.folders.firstOrNull { it.uid == uid }?.let { f ->
+            runCatching { ctx.contentResolver.releasePersistableUriPermission(Uri.parse(f.treeUri),
+                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+        }
+        store.folders = store.folders.filter { it.uid != uid }
+        folders = store.folders
+        File(cacheDir, "$uid.jsonl").delete()
+        locals = locals - uid
+        rebuild()
+        refresh()
+    }
+
+    fun editFolder(uid: String, change: (LinkedFolder) -> LinkedFolder) {
+        store.update(uid, change); folders = store.folders; refresh()
+    }
+
+    fun setRecord(tree: Uri) {
+        runCatching {
+            ctx.contentResolver.takePersistableUriPermission(tree,
+                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        }
+        store.recordTree = tree
+        recordConnected = true
+        refresh()
+    }
+
+    fun renameDevice(name: String) { store.deviceName = name; deviceName = store.deviceName; refresh() }
+
+    // ── file operations (this device only) ───────────────────────────────────
+
+    fun docUri(l: Local, path: String): Uri? = l.docIds[path]?.let { saf.docUri(Uri.parse(l.folder.treeUri), it) }
+
+    /** Runs a change to files, then re-reads the folders it touched. */
+    fun operate(what: String, block: (Saf) -> String?) = scope.launch {
+        lock.withLock {
+            withContext(Dispatchers.IO) {
+                busy = what
+                val note = runCatching { block(saf) }.getOrElse { problem = it.message ?: "That didn't work."; null }
+                busy = null
+                opVersion++
+                refreshNow()
+                if (note != null) problem = null
+                lastNote = note
+            }
+        }
+    }
+
+    /** Bumped after every operation, so open listings reload. */
+    var opVersion by mutableStateOf(0); private set
+
+    /** A one-line result of the last operation ("Copied 12 files"), shown briefly. */
+    var lastNote by mutableStateOf<String?>(null)
+
+    companion object {
+        private const val DAY_MS = 24L * 60 * 60 * 1000
+        private const val VERSION_DAYS = 30L
+        private const val MASS_MIN = 200
+        /** Hidden, so a backup folder browsed by hand shows only the files. */
+        private const val MANIFEST = ".eufiles-backup.jsonl"
+    }
+}

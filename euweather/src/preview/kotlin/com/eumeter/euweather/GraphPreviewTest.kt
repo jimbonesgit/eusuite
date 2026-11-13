@@ -1,0 +1,140 @@
+package com.eumeter.euweather
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import com.eumeter.euweather.core.Condition
+import com.eumeter.euweather.core.FieldMark
+import com.eumeter.euweather.core.FieldView
+import com.eumeter.euweather.core.Layer
+import com.eumeter.euweather.core.MonthBars
+import com.eumeter.euweather.core.Place
+import com.eumeter.euweather.core.SLOTS
+import com.eumeter.euweather.core.Span
+import com.eumeter.euweather.core.YearChart
+import com.eumeter.euweather.core.YearLine
+import com.eumeter.euweather.core.monthly
+import com.eumeter.euweather.core.normals
+import com.eumeter.euweather.core.parseDaily
+import com.eumeter.euweather.core.parseField
+import com.eumeter.euweather.core.slot
+import com.eumeter.euweather.core.yearOf
+import com.eumeter.euweather.core.GraphColors
+import com.eumeter.euweather.core.ModelLine
+import com.eumeter.euweather.core.Line
+import com.eumeter.euweather.core.Meteogram
+import com.eumeter.euweather.core.Sky
+import com.eumeter.euweather.core.SkyGlyph
+import com.eumeter.euweather.core.Units
+import com.eumeter.euweather.core.parseForecast
+import org.junit.Test
+import java.io.File
+import java.time.LocalDateTime
+import kotlin.math.PI
+import kotlin.math.sin
+
+/**
+ * A LOOK at the graph and the sky glyphs without a phone: rendered by the
+ * desktop's Compose (the :desktop test source set compiles euweather's core
+ * for exactly this) into euweather/build/preview. Not an assertion. The
+ * forecast is made up here — nothing is fetched.
+ *
+ *   :desktop:test --tests com.eumeter.euweather.GraphPreviewTest
+ */
+class GraphPreviewTest {
+    private fun made(): String {
+        val n = 192
+        fun arr(v: (Int) -> Any?) = (0 until n).joinToString(",", "[", "]") { v(it)?.toString() ?: "null" }
+        fun time(i: Int) = "\"" + LocalDateTime.of(2026, 11, 13, 0, 0).plusHours(i.toLong()) + "\""
+        fun temp(i: Int) = 7.0 + 5.0 * sin((i % 24 - 9) / 24.0 * 2 * PI) - i / 40.0
+        fun rain(i: Int) = when (i) { in 14..19 -> 0.2 + (i - 14) * 0.5; in 30..31 -> 6.0; in 40..44 -> 0.3; else -> 0.0 }
+        return """{"timezone":"Europe/Berlin","hourly":{"time":${arr(::time)},
+          "temperature_2m":${arr(::temp)},"apparent_temperature":${arr { temp(it) - 2.5 }},
+          "precipitation":${arr(::rain)},"precipitation_probability":${arr { if (rain(it) > 0) 85 else 15 + it % 7 * 5 }},
+          "weather_code":${arr { if (rain(it) > 0) 61 else 3 }},
+          "wind_speed_10m":${arr { 12 + 8 * sin(it / 9.0) }},"wind_gusts_10m":${arr { 24 + 14 * sin(it / 9.0) }},
+          "wind_direction_10m":${arr { 250 }},"cloud_cover":${arr { 50 + 50 * sin(it / 7.0) }},
+          "pressure_msl":${arr { 1012 - it / 6.0 }},"relative_humidity_2m":${arr { 75 - 15 * sin((it % 24 - 9) / 24.0 * 2 * PI) }},
+          "dew_point_2m":${arr { temp(it) - 4 }},"uv_index":${arr { if (it % 24 in 8..16) 1.5 * sin((it % 24 - 8) / 8.0 * PI) else 0.0 }},
+          "is_day":${arr { if (it % 24 in 8..16) 1 else 0 }}}}"""
+    }
+
+    @Test fun render() {
+        val dir = File("../euweather/build/preview").apply { mkdirs() }
+        val f = parseForecast(made(), 0L)
+        val colors = GraphColors(
+            text = Color(0xFFE6E1E5), muted = Color(0xFFB8AC9F), warmA = Color(0xFFFD5F3A), warmB = Color(0xFFFBB82E),
+            rain = Color(0xFF6FA8FF), night = Color.Black.copy(alpha = 0.28f), grid = Color(0xFFB8AC9F).copy(alpha = 0.22f), good = Color(0xFF8FD46A),
+        )
+        val run = Condition("r", "Run", tempMin = 4f, tempMax = 18f, dry = true, daylight = true, minHours = 2)
+        val warm = Condition("w", "Sit outside", tempMin = 9f, dry = true)
+        val other = listOf(
+            ModelLine("ECMWF", Color(0xFFB48CFF), FloatArray(f.hourly.size) { f.hourly.temp[it] + 1.2f * sin(it / 11.0).toFloat() - it / 60f }),
+            ModelLine("ICON", Color(0xFF3CCFC0), FloatArray(f.hourly.size) { f.hourly.temp[it] - 0.8f + it / 45f }),
+        )
+        val scene = ImageComposeScene(width = 2 * 412, height = 2 * 1060, density = Density(2f)) {
+            Column(Modifier.fillMaxSize().background(Color(0xFF0D0A08)).padding(12.dp)) {
+                // The plain case, from "now" at 10:30 with the finger on 17:00.
+                Meteogram(f, 9, 48, 10.5f, 17, {}, emptySet(), Units(), { String.format("%02d", it) }, { it.dayOfWeek.name.take(3).lowercase().replaceFirstChar(Char::uppercase) }, colors, conditions = listOf(run, warm), models = other)
+                // Everything on.
+                Meteogram(f, 24, 48, Float.NaN, 40, {}, Line.entries.toSet(), Units(), { String.format("%02d", it) }, { it.dayOfWeek.name.take(3).lowercase().replaceFirstChar(Char::uppercase) }, colors, Modifier.padding(top = 16.dp))
+                Row(Modifier.padding(top = 16.dp)) {
+                    for (s in Sky.entries) SkyGlyph(s, colors.warmA, colors.warmB, colors.rain, Modifier.size(42.dp))
+                }
+            }
+        }
+        File(dir, "graph.png").writeBytes(scene.render().encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)!!.bytes)
+        scene.close()
+
+        // ── Around here, and Past years: made-up data again. ──
+        val place = Place("Leipzig", "", 51.34, 12.37)
+        // A rain band lying south-west → north-east, drifting east; warm in the south; wind backing.
+        val fieldJson = (0 until 49).joinToString(",", "[", "]") { i ->
+            val r = i / 7; val c = i % 7
+            fun hrs(v: (Int) -> Any) = (0 until 24).joinToString(",", "[", "]") { v(it).toString() }
+            fun band(t: Int) = (3.5 - kotlin.math.abs(c + r * 0.6 - 1.5 - t * 0.25) * 1.6).coerceAtLeast(0.0)
+            """{"hourly":{"time":${hrs { "\"" + LocalDateTime.of(2026, 11, 13, 0, 0).plusHours(it.toLong()) + "\"" }},
+               "precipitation":${hrs(::band)},"temperature_2m":${hrs { 3 + r * 1.4 + c * 0.3 }},
+               "wind_speed_10m":${hrs { 8 + c * 5 }},"wind_direction_10m":${hrs { 200 + r * 12 + c * 8 }},"cloud_cover":${hrs { (band(it) * 30 + 15).coerceAtMost(100.0) }}}}"""
+        }
+        val field = parseField(fieldJson, place, Span.NEAR, 0L)
+        val marks = listOf(FieldMark("Leipzig", 0.5f, 0.5f, true), FieldMark("Halle", 0.36f, 0.42f, false), FieldMark("Dresden", 0.93f, 0.6f, false))
+        val days = generateSequence(java.time.LocalDate.of(2016, 1, 1)) { it.plusDays(1) }.takeWhile { it.year <= 2025 }.toList()
+        fun season(d: java.time.LocalDate) = 10 - 10 * kotlin.math.cos((d.dayOfYear - 15) / 365.0 * 2 * PI)
+        fun wobble(d: java.time.LocalDate) = 4 * sin(d.toEpochDay() / 5.3) + 2 * sin(d.toEpochDay() / 1.7)
+        fun daily(ds: List<java.time.LocalDate>, warm: Double) = """{"daily":{"time":${ds.joinToString(",", "[", "]") { "\"$it\"" }},
+            "temperature_2m_max":${ds.joinToString(",", "[", "]") { (season(it) + 4 + wobble(it) + warm).toString() }},
+            "temperature_2m_min":${ds.joinToString(",", "[", "]") { (season(it) - 4 + wobble(it) + warm).toString() }},
+            "precipitation_sum":${ds.joinToString(",", "[", "]") { (if (it.toEpochDay() % 3 == 0L) 4.5 else 0.0).toString() }}}}"""
+        val past = parseDaily(daily(days, 0.0))
+        val usual = normals(past)!!
+        val thisYear = parseDaily(daily(generateSequence(java.time.LocalDate.of(2026, 1, 1)) { it.plusDays(1) }.takeWhile { it < java.time.LocalDate.of(2026, 11, 8) }.toList(), 1.5))
+        val (mx, mn) = yearOf(thisYear, 2026)
+        val fallen = FloatArray(SLOTS) { Float.NaN }.also { for (i in 0 until thisYear.size) it[slot(thisYear.dates[i])] = thisYear.rain[i] * 0.7f }
+        val scene2 = ImageComposeScene(width = 2 * 412, height = 2 * 1330, density = Density(2f)) {
+            Column(Modifier.fillMaxSize().background(Color(0xFF0D0A08)).padding(12.dp)) {
+                for ((layer, hour) in listOf(Layer.RAIN to 6, Layer.WIND to 6, Layer.TEMP to 6)) FieldView(
+                    field, layer, hour, Units(), colors, marks, 0.7f to 0.3f, { _, _ -> },
+                    Modifier.padding(bottom = 10.dp).size(300.dp).background(Color(0xFF14110E)),
+                )
+                YearChart(
+                    usual, listOf(YearLine(Color(0xFFB48CFF), yearOf(past, 2022).first, width = 1f), YearLine(colors.warmA, mx), YearLine(colors.warmA.copy(alpha = 0.55f), mn)),
+                    slot(java.time.LocalDate.of(2026, 11, 13)), Units(), colors, { "JFMAMJJASOND"[it - 1].toString() }, Modifier.fillMaxWidth().height(220.dp),
+                )
+                MonthBars(monthly(usual.rain), monthly(fallen), colors, { "JFMAMJJASOND"[it - 1].toString() }, Modifier.padding(top = 12.dp).fillMaxWidth().height(130.dp))
+            }
+        }
+        File(dir, "views.png").writeBytes(scene2.render().encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)!!.bytes)
+        scene2.close()
+    }
+}

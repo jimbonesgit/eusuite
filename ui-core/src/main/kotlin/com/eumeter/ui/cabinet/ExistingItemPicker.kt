@@ -1,6 +1,8 @@
 package com.eumeter.ui.cabinet
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -127,7 +129,7 @@ fun DeleteAsk(item: PickItem, onConfirm: () -> Unit, onDismiss: () -> Unit) {
         text = {
             Text(
                 when {
-                    item.isCabinet -> "The cabinet goes, with any cabinets inside it and every door to them. " +
+                    item.isCabinet -> "The cabinet goes, with any cabinets inside it and every cabinet door to them. " +
                         "Its notes are archived, not deleted — Manage › Archived brings them back."
                     item.isNote -> "Every word and every version goes, for good. Archive keeps it instead."
                     else -> "Every entry goes, for good. Archive keeps its history instead."
@@ -155,20 +157,45 @@ internal fun pickGroups(choices: List<PickItem>, q: String): List<FoldGroup<Pick
     }
     val rest = shown.filter { !it.noPanelHere && !it.isRoom }
     val section = if (here.isNotEmpty()) "Another window" else null
-    // Cabinets BY PLACE: home's first, then each chain in tree order.
-    val placeOrder = compareBy<String> { it.isNotBlank() }.thenBy { it.lowercase() }
-    rest.filter { it.isCabinet }.groupBy { it.where }.toSortedMap(placeOrder).forEach { (where, list) ->
-        out += FoldGroup("c:$where", if (where.isBlank()) "Cabinets at home" else "Cabinets in $where", list.sortedWith(byName), section)
-    }
-    // Metrics by kind.
+    // CABINETS AS A TREE (Jim, 2026-11-09: "navigation … collapsed
+    // entries, pursue through, filters" — never "a massive list"): home's
+    // cabinets as one group, each deeper chain nested under its cabinet.
+    out += placeTree("c", "Cabinets at home", "Cabinets in", rest.filter { it.isCabinet }, byName, section)
+    // Metrics by kind (FoldedGroups previews a long kind).
     rest.filter { !it.isNote && !it.isCabinet }.groupBy { it.kind }.toSortedMap(compareBy { it.lowercase() }).forEach { (kind, list) ->
         out += FoldGroup("m:$kind", kind, list.sortedWith(byName), section)
     }
-    // Notes by the cabinet they are filed in.
-    rest.filter { it.isNote }.groupBy { it.where }.toSortedMap(placeOrder).forEach { (where, list) ->
-        out += FoldGroup("n:$where", if (where.isBlank()) "Notes not in a cabinet" else "Notes in $where", list.sortedWith(byName), section)
-    }
+    // Notes as the cabinet tree they are filed in: a cabinet, its drawers under it, each closed until opened.
+    out += placeTree("n", "Notes not in a cabinet", "Notes in", rest.filter { it.isNote }, byName, section)
     return out
+}
+
+/**
+ * Items keyed by a place path ("Work \u203a Projects \u203a 2026") as nested
+ * groups: one root per top-level place, drawers nested under it in path
+ * order, the items of each place at its own level. Blank place = [rootTitle].
+ */
+private fun placeTree(
+    prefix: String, rootTitle: String, inTitle: String,
+    items: List<PickItem>, byName: Comparator<PickItem>, section: String?,
+): List<FoldGroup<PickItem>> {
+    val sep = " \u203a "
+    class Node(val title: String, val key: String) {
+        val items = ArrayList<PickItem>(); val kids = LinkedHashMap<String, Node>()
+        fun group(): FoldGroup<PickItem> = FoldGroup(key, title, items.sortedWith(byName), section,
+            kids.values.sortedBy { it.title.lowercase() }.map { it.group() })
+    }
+    val roots = LinkedHashMap<String, Node>()
+    items.sortedWith(byName).forEach { item ->
+        val path = item.where.split(sep).map { it.trim() }.filter { it.isNotEmpty() }
+        if (path.isEmpty()) { roots.getOrPut("") { Node(rootTitle, "$prefix:") }.items += item; return@forEach }
+        var node = roots.getOrPut(path[0]) { Node("$inTitle ${path[0]}", "$prefix:${path[0]}") }
+        var key = "$prefix:${path[0]}"
+        path.drop(1).forEach { seg -> key += sep + seg; node = node.kids.getOrPut(seg) { Node(seg, key) } }
+        node.items += item
+    }
+    return roots.entries.sortedWith(compareBy<Map.Entry<String, Node>> { it.key.isNotBlank() }.thenBy { it.key.lowercase() })
+        .map { it.value.group() }
 }
 
 /**
@@ -232,4 +259,41 @@ fun NoPanelList(
     }
     askArchive?.let { item -> ArchiveAsk(item, onConfirm = { askArchive = null; onArchive(item) }, onDismiss = { askArchive = null }) }
     askDelete?.let { item -> DeleteAsk(item, onConfirm = { askDelete = null; onDelete?.invoke(item) }, onDismiss = { askDelete = null }) }
+}
+
+/** A panel that left a grid — drawer, cabinet door, room door, window or metric panel — kept so it can come back whole. [kind] is LayoutDiff.shownKind. */
+data class RemovedPanelItem(val id: String, val name: String, val kind: String, val count: Int, val removedAt: Long)
+
+/**
+ * REMOVED PANELS (Jim, 2026-11-09): every panel that left a grid with
+ * content, whichever device did it or noticed it — the list is a synced
+ * table of the record — newest first; Restore puts one back as it was,
+ * contents, order and nesting included.
+ */
+@Composable
+fun RemovedPanelsList(
+    items: List<RemovedPanelItem>,
+    onRestore: (RemovedPanelItem) -> Unit,
+    maxHeight: Dp = 440.dp,
+) {
+    val fmt = remember { java.text.SimpleDateFormat("d MMM, HH:mm", java.util.Locale.getDefault()) }
+    Column(
+        Modifier.fillMaxWidth().heightIn(max = maxHeight)
+            .verticalScroll(androidx.compose.foundation.rememberScrollState()),
+    ) {
+        items.forEach { item ->
+            val what = when (item.kind) {
+                "drawer" -> "drawer \u00b7 ${item.count} thing${if (item.count == 1) "" else "s"}"
+                "cabinet door", "room door" -> item.kind
+                else -> "panel"
+            }
+            FoldRow(
+                name = item.name,
+                detail = "$what \u00b7 ${fmt.format(java.util.Date(item.removedAt))}",
+                onClick = { onRestore(item) },
+            ) {
+                TextButton(onClick = { onRestore(item) }) { Text("Restore") }
+            }
+        }
+    }
 }

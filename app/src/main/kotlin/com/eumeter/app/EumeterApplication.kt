@@ -35,6 +35,7 @@ class EumeterApplication : Application() {
     @Inject lateinit var logPeriodSummaries: LogPeriodSummariesUseCase
     @Inject lateinit var generatePeriodReports: GeneratePeriodReportsUseCase
     @Inject lateinit var repairArchiveInvariant: RepairArchiveInvariantUseCase
+    @Inject lateinit var looseNotes: com.eumeter.app.domain.usecase.NewLooseNoteUseCase
     @Inject lateinit var repairCabinets: com.eumeter.app.domain.usecase.RepairCabinetsUseCase
     @Inject lateinit var repairRoomSurveyResidue: RepairRoomSurveyResidueUseCase
     @Inject lateinit var repairDuplicateSessions: RepairDuplicateSessionsUseCase
@@ -111,6 +112,8 @@ class EumeterApplication : Application() {
             // guess a surface for it.
             runCatching { repairCabinets() }
             repairArchiveInvariant()
+            // A title line written since names the note now, opened again or not.
+            runCatching { looseNotes.settleAllNames() }
         }
         appScope.launch {
             repairRoomSurveyResidue()

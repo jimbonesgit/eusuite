@@ -1,0 +1,25 @@
+# CLAUDE.md — the eu family
+
+This repo holds the whole **eu family** of apps, not just eumeter. When
+Jim names an app, find it here first. Names are always lowercase.
+
+| App | What it is | Where | Kind |
+|---|---|---|---|
+| **eumeter** | The main app ("know thyself"). No internet, ever. | `app/` (phone), `desktop/`, shared `ui-core/`, `core-sync/` | Gradle modules |
+| **eusync** | The only app that syncs eumeter's record over a network. | `eusync/` (phone), `eusync-desktop/`, `eusync-core/` | Gradle modules |
+| **euhome** | Home-screen accesses for eumeter (was eulock; app id still `com.eumeter.eulock`). | `euhome/` | Gradle module |
+| **eumaps** | Food-finder map. Has its own `eumaps/CLAUDE.md`. | `eumaps/` (web), `eumaps/android/` | Web app + Gradle module |
+| **euview** | File viewer. | `euview/` | Gradle module |
+| **eufiles** | File manager. | `eufiles/` | Gradle module |
+| **euweather** | See its folder. | `euweather/` | Gradle module |
+| **eumessages** | Messages from every app in one inbox, read from and answered through notifications. Own notification access only; no internet. | `eumessages/` | Gradle module |
+| **eubrowser** | Web browser = Firefox + a thin layer of ours. **Read `eubrowser/CLAUDE.md` before touching it** — it is NOT a Gradle module and Firefox's source lives outside this repo. | `eubrowser/` | Scripts + layer |
+| **eulock** | The keys app (planned, not built). | — | — |
+
+Installing: `install-phone.sh` and `install-desktop.sh` at the repo root
+install the family in one go.
+
+A folder with its own `CLAUDE.md` (eumaps, eubrowser) is governed by that
+file. Marks for every app are built from the same parts (the dial's dots,
+LogoOrange → LogoAmber on `#0D0A08`); a new app's mark is chosen by Jim
+from candidate sheets shown beside the existing family.

@@ -1,6 +1,7 @@
 package com.eumeter.ui.cabinet
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -47,7 +48,16 @@ class FoldGroup<T>(
     val items: List<T>,
     /** A heading over a run of groups ("Here, no panel yet"); printed when it changes. */
     val section: String? = null,
-)
+    /** NESTED GROUPS (Jim, 2026-11-09: "navigation … collapsed entries,
+     *  pursue through"): a cabinet's drawers under the cabinet, each closed
+     *  until opened, so a big library is walked, never scrolled. */
+    val children: List<FoldGroup<T>> = emptyList(),
+) {
+    val totalCount: Int get() = items.size + children.sumOf { it.totalCount }
+}
+
+/** A group longer than this shows this many rows and a "… n more" row; never a wall. */
+const val FOLD_PREVIEW = 8
 
 /** The search field every folded chooser carries. */
 @Composable
@@ -82,10 +92,12 @@ fun <T> FoldedGroups(
     noMatchText: String = "Nothing matches.",
     row: @Composable (T) -> Unit,
 ) {
-    val shown = groups.filter { it.items.isNotEmpty() }
-    val total = shown.sumOf { it.items.size }
+    val shown = groups.filter { it.totalCount > 0 }
+    val total = shown.sumOf { it.totalCount }
     val folding = query.isBlank() && !(shown.size == 1 && total <= OPEN_ALONE_UP_TO)
     var open by remember { mutableStateOf(setOf<String>()) }
+    /** Groups whose "… n more" was pressed: shown whole. */
+    var full by remember { mutableStateOf(setOf<String>()) }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     LazyColumn(modifier.fillMaxWidth().heightIn(max = maxHeight)) {
         if (shown.isEmpty()) {
@@ -111,32 +123,51 @@ fun <T> FoldedGroups(
                 }
             }
             first = false
-            val isOpen = !folding || g.key in open
-            item(key = "h:${g.key}") {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth()
-                        .then(
-                            if (folding) Modifier.pointerHoverIcon(PointerIcon.Hand).clickable {
-                                open = if (g.key in open) open - g.key else open + g.key
-                            } else Modifier,
+            fun emit(g: FoldGroup<T>, depth: Int) {
+                val isOpen = !folding || g.key in open
+                item(key = "h:${g.key}") {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                            .then(
+                                if (folding) Modifier.pointerHoverIcon(PointerIcon.Hand).clickable {
+                                    open = if (g.key in open) open - g.key else open + g.key
+                                } else Modifier,
+                            )
+                            .padding(start = (depth * 14).dp, top = 6.dp, bottom = 2.dp),
+                    ) {
+                        Text(
+                            g.title,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (isOpen && folding) MaterialTheme.colorScheme.onSurface else muted,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
-                        .padding(top = 6.dp, bottom = 2.dp),
-                ) {
+                        if (folding) Text(
+                            "${g.totalCount}  " + (if (isOpen) "▾" else "▸"),
+                            style = MaterialTheme.typography.labelSmall, color = muted,
+                        )
+                    }
+                }
+                if (!isOpen) return
+                // Drawers before loose rows: the way deeper first, then what is here.
+                g.children.filter { it.totalCount > 0 }.forEach { emit(it, depth + 1) }
+                val previewing = folding && g.key !in full && g.items.size > FOLD_PREVIEW + 2
+                val rows = if (previewing) g.items.take(FOLD_PREVIEW) else g.items
+                items(rows, key = { "r:" + itemKey(it) }) {
+                    Box(Modifier.padding(start = (depth * 14).dp)) { row(it) }
+                }
+                if (previewing) item(key = "more:${g.key}") {
                     Text(
-                        g.title,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (isOpen && folding) MaterialTheme.colorScheme.onSurface else muted,
-                        modifier = Modifier.weight(1f),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                    if (folding) Text(
-                        "${g.items.size}  " + (if (isOpen) "▾" else "▸"),
-                        style = MaterialTheme.typography.labelSmall, color = muted,
+                        "\u2026 ${g.items.size - FOLD_PREVIEW} more",
+                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.fillMaxWidth().pointerHoverIcon(PointerIcon.Hand)
+                            .clickable { full = full + g.key }
+                            .padding(start = (depth * 14 + 8).dp, top = 6.dp, bottom = 6.dp),
                     )
                 }
             }
-            if (isOpen) items(g.items, key = { "r:" + itemKey(it) }) { row(it) }
+            emit(g, 0)
         }
     }
 }

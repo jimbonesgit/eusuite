@@ -29,3 +29,8 @@ include(":eusync-desktop")
 // eumaps for Android: the module lives with the rest of eumaps (eumaps/android).
 include(":eumaps")
 project(":eumaps").projectDir = file("eumaps/android")
+include(":euview")
+include(":eufiles")
+include(":euweather")
+include(":eumessages")
+include(":eufiles-desktop")

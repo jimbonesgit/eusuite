@@ -48,6 +48,12 @@ dependencies {
     testImplementation(libs.junit)
 }
 
+// euweather's graph is platform-neutral (euweather/…/core). The TEST source
+// set compiles it so GraphPreviewTest can render it to a PNG — a look at the
+// graph without a phone. Test-only: nothing of euweather ships in the desktop app.
+kotlin.sourceSets["test"].kotlin.srcDir("../euweather/src/main/kotlin/com/eumeter/euweather/core")
+kotlin.sourceSets["test"].kotlin.srcDir("../euweather/src/preview/kotlin")
+
 // Tests that drive the real screens (EditorLeaveHarnessTest and friends)
 // would otherwise write carets and folds into ~/.config/eumeter — the live
 // preferences of whoever runs them. Prefs honours this property for tests only.

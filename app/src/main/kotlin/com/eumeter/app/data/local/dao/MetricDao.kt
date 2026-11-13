@@ -42,6 +42,10 @@ interface MetricDao {
     @Query("SELECT * FROM metrics WHERE deletedAt IS NULL ORDER BY name ASC")
     fun observeAll(): Flow<List<MetricEntity>>
 
+    /** The same rows as [observeAll], read once — for a snapshot taken inside a transaction. */
+    @Query("SELECT * FROM metrics WHERE deletedAt IS NULL ORDER BY name ASC")
+    suspend fun getAllLiveSuspend(): List<MetricEntity>
+
     /** Includes soft-deleted rows — backup export only. */
     @Query("SELECT * FROM metrics ORDER BY name ASC")
     suspend fun getAllForBackup(): List<MetricEntity>

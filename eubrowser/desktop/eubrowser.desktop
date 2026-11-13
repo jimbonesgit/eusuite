@@ -1,0 +1,25 @@
+[Desktop Entry]
+Type=Application
+Name=eubrowser
+GenericName=Web Browser
+Comment=Browse the web
+Exec=@BIN@ %u
+Icon=eubrowser
+Terminal=false
+StartupNotify=true
+StartupWMClass=eubrowser
+Categories=Network;WebBrowser;
+MimeType=text/html;text/xml;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
+Actions=new-window;new-private-window;carry-over;
+
+[Desktop Action new-window]
+Name=New window
+Exec=@BIN@ --new-window %u
+
+[Desktop Action new-private-window]
+Name=New private window
+Exec=@BIN@ --private-window %u
+
+[Desktop Action carry-over]
+Name=Bring over from Firefox…
+Exec=@BIN@ --carry-over

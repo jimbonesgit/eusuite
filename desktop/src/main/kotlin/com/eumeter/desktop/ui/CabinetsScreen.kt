@@ -135,7 +135,7 @@ fun CabinetsScreen(
             title = { Text("Delete ${item.name.trim()}?") },
             text = {
                 Text("It holds $n item" + (if (n == 1) "" else "s") + ". Notes inside are archived (their history is kept); " +
-                    "cabinets inside go with it, and every door to it leaves the home.")
+                    "cabinets inside go with it, and every cabinet door to it leaves the home.")
             },
             confirmButton = {
                 TextButton(onClick = { CabinetOps.deleteDrawer(store, uidOf(item)); deleteItem = null }) {

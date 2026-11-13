@@ -28,6 +28,7 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.DoorFront
 import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.MeetingRoom
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.RemoveCircleOutline
 import androidx.compose.material.icons.outlined.Search
@@ -194,7 +195,8 @@ fun OrganiseSheet(
                 modifier = Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 4.dp),
             ) {
                 listOf(OrgKind.APP to "Apps", OrgKind.NOTE to "Notes", OrgKind.METRIC to "Trackers",
-                    OrgKind.WIDGET to "Widgets", OrgKind.DRAWER to "Drawers", OrgKind.DOOR to "Doors")
+                    OrgKind.WIDGET to "Widgets", OrgKind.DRAWER to "Drawers",
+                    OrgKind.CABINET_DOOR to "Cabinet doors", OrgKind.ROOM_DOOR to "Room doors")
                     .filter { (k, _) -> k in kinds || forKinds.any { it.kind == k } }
                     .forEach { (k, label) ->
                         FilterChip(
@@ -415,7 +417,8 @@ private fun OrgIcon(item: OrgItem) {
                 OrgKind.METRIC -> Icons.Outlined.ShowChart
                 OrgKind.WIDGET -> Icons.Outlined.Widgets
                 OrgKind.DRAWER -> Icons.Outlined.Inventory2
-                OrgKind.DOOR -> Icons.Outlined.DoorFront
+                OrgKind.CABINET_DOOR -> Icons.Outlined.DoorFront
+                OrgKind.ROOM_DOOR -> Icons.Outlined.MeetingRoom
             },
             contentDescription = null, tint = cs.onSurfaceVariant, modifier = Modifier.size(20.dp),
         )

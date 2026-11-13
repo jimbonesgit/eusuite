@@ -1162,6 +1162,7 @@ class DesktopStore(
      */
     @Synchronized
     fun adoptLayout(source: JSONObject) {
+        val before = tables["layouts"]?.get(writerId)
         val own = JSONObject(source.toString())
         own.put("uid", writerId)
         own.put("writerId", writerId)
@@ -1169,6 +1170,37 @@ class DesktopStore(
         tables.getValue("layouts")[writerId] = own
         rowCache.remove("layouts")
         dirty.getValue("layouts") += writerId
+        recordRemovedPanels(before, own)
+        save()
+    }
+
+    /**
+     * WHAT THE LAST LAYOUT HAD AND THIS ONE DOESN'T (Jim, 2026-11-09;
+     * LayoutDiff): every change to this device's home arrangement — an edit
+     * here, a layout adopted from another device — is compared with the row
+     * it replaces, and each panel that left with content goes on the
+     * record-wide `removedPanels` shelf, snapshot and all. Main record only.
+     */
+    private fun recordRemovedPanels(before: JSONObject?, after: JSONObject) {
+        if (roomMode) return
+        val table = tables[com.eumeter.app.domain.sync.LayoutDiff.TABLE] ?: return
+        val now = SyncStamp.now()
+        val names = tables[com.eumeter.desktop.model.T.METRICS]?.values?.associate { it.optString("uid") to it.optString("name") }.orEmpty()
+        val fresh = com.eumeter.app.domain.sync.LayoutDiff.removed(before, after, now, writerId, "") { names[it]?.ifBlank { null } }
+        val rows = com.eumeter.app.domain.sync.LayoutDiff.dedupe(fresh, table.values.toList(), now)
+        if (rows.isEmpty()) return
+        rows.forEach { r -> table[r.optString("uid")] = r; dirty.getValue(com.eumeter.app.domain.sync.LayoutDiff.TABLE) += r.optString("uid") }
+        rowCache.remove(com.eumeter.app.domain.sync.LayoutDiff.TABLE)
+    }
+
+    /** Put a whole row (already stamped) into [table] — the shelf's import of the old per-device file. */
+    @Synchronized
+    fun putRow(table: String, row: JSONObject) {
+        val t = tables[table] ?: return
+        val uid = row.optString("uid").ifBlank { return }
+        t[uid] = row
+        rowCache.remove(table)
+        dirty.getValue(table) += uid
         save()
     }
 
@@ -1227,6 +1259,7 @@ class DesktopStore(
         tables.getValue(table)[key] = copy
         rowCache.remove(table); if (table == com.eumeter.desktop.model.T.ENTRIES) entriesIndex = null
         dirty.getValue(table) += key
+        if (!inRoom) recordRemovedPanels(current, copy)
         save()
         return true
     }
@@ -1236,7 +1269,8 @@ class DesktopStore(
         // "settings": the record-wide calendar (RecordSettings) — one row per
         // key, main record only, loaded, journaled and snapshotted like the
         // rest. Room stores never carry it (ROOM_TABLES above).
-        val TABLE_KEYS: List<String> = IngestPlanner.APPLY_ORDER + "layouts" + RecordSettings.TABLE
+        val TABLE_KEYS: List<String> = IngestPlanner.APPLY_ORDER + "layouts" + RecordSettings.TABLE +
+            com.eumeter.app.domain.sync.LayoutDiff.TABLE
 
         /** Capture tables that carry the roomUid/inRoomOnly stamp. */
         val ROOM_CAPTURE_TABLES: Set<String> =

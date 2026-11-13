@@ -1,0 +1,92 @@
+import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+
+// eufiles desktop — the same file manager as the phone (the screens are
+// ui-core's filesmanager, shared), over plain folders: link any folder,
+// browse every device's folders, "If lost…", open or restore backup copies,
+// and back up with eusync. No network, like the phone app: the inventories
+// and backups live in the eumeter folder, which eusync carries.
+plugins {
+    alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.jetbrains.compose)
+}
+
+kotlin { jvmToolchain(17) }
+
+val packagingJdk = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(17)) }
+
+dependencies {
+    implementation(project(":ui-core"))
+    implementation(libs.org.json)
+    implementation(compose.desktop.currentOs)
+    implementation(compose.material3)
+    implementation(compose.materialIconsExtended)
+    implementation(libs.coroutines.swing)
+    testImplementation(libs.junit)
+}
+
+// Same GNOME dock fix as eusync's/eumeter's deb: desktop entry named for WM_CLASS
+// ("eufiles"), StartupWMClass pinned, a version-stamped icon path (fresh cache key).
+tasks.matching { it.name == "packageDeb" }.configureEach {
+    val debDirProvider = layout.buildDirectory.dir("compose/binaries/main/deb")
+    doLast {
+        val debDir = debDirProvider.get().asFile
+        val deb = debDir.listFiles()?.firstOrNull { it.name.endsWith(".deb") }
+            ?: error("packageDeb produced no .deb in $debDir")
+        val script = """
+            set -e
+            rm -rf patch-work
+            dpkg-deb -R '${deb.name}' patch-work
+            lib=patch-work/opt/eufiles/lib
+            if [ -f "${'$'}lib/eufiles-eufiles.desktop" ]; then
+                mv "${'$'}lib/eufiles-eufiles.desktop" "${'$'}lib/eufiles.desktop"
+            fi
+            f="${'$'}lib/eufiles.desktop"
+            # Cache-proof icon: GNOME caches absolute-path icons stubbornly —
+            # a version-stamped filename guarantees a fresh cache key.
+            if [ -f "${'$'}lib/eufiles.png" ]; then
+                cp "${'$'}lib/eufiles.png" "${'$'}lib/eufiles-mark-0.1.png"
+                sed -i 's|^Icon=.*|Icon=/opt/eufiles/lib/eufiles-mark-0.1.png|' "${'$'}f"
+            fi
+            sed -i '/^StartupWMClass=/d' "${'$'}f"
+            echo 'StartupWMClass=eufiles' >> "${'$'}f"
+            # A FOLDER OPENER (Jim: "replacing inbuilt file managers"): eufiles
+            # declares it opens folders and takes one on its command line, so the
+            # desktop can offer it as the default for folders (Settings › Default
+            # applications, or: xdg-mime default eufiles.desktop inode/directory).
+            grep -q '%U' "${'$'}f" || sed -i '/^Exec=/ s/${'$'}/ %U/' "${'$'}f"
+            sed -i '/^MimeType=/d' "${'$'}f"
+            echo 'MimeType=inode/directory;' >> "${'$'}f"
+            sed -i 's/^Categories=.*/Categories=Utility;/' "${'$'}f"
+            for s in postinst prerm; do
+                sed -i 's|eufiles-eufiles\.desktop|eufiles.desktop|g' "patch-work/DEBIAN/${'$'}s"
+                if ! grep -q -- '--novendor' "patch-work/DEBIAN/${'$'}s"; then
+                    sed -i 's|xdg-desktop-menu install |xdg-desktop-menu install --novendor |' "patch-work/DEBIAN/${'$'}s"
+                    sed -i 's|xdg-desktop-menu uninstall |xdg-desktop-menu uninstall --novendor |' "patch-work/DEBIAN/${'$'}s"
+                fi
+            done
+            dpkg-deb -b patch-work '${deb.name}'
+            rm -rf patch-work
+        """.trimIndent()
+        val proc = ProcessBuilder("fakeroot", "bash", "-c", script)
+            .directory(debDir).redirectErrorStream(true).start()
+        val output = proc.inputStream.bufferedReader().readText()
+        check(proc.waitFor() == 0) { "desktop-entry patch failed:\n$output" }
+        println("patched StartupWMClass=eufiles into ${deb.name}")
+    }
+}
+
+compose.desktop {
+    application {
+        mainClass = "com.eumeter.eufiles.desktop.MainKt"
+        jvmArgs += listOf("-Dawt.application.name=eufiles")
+        javaHome = packagingJdk.get().metadata.installationPath.asFile.absolutePath
+        nativeDistributions {
+            targetFormats(TargetFormat.Deb)
+            packageName = "eufiles"
+            packageVersion = "0.1.0"
+            description = "eufiles — every device's folders in one place"
+            linux { iconFile.set(project.file("src/main/resources/eufiles-icon.png")) }
+        }
+    }
+}

@@ -1,0 +1,4 @@
+/* eubrowser — the browser's own interface (toolbars, tabs, menus).
+   Pulled in by one @import line at the top of the person's own
+   chrome/userChrome.css (the launcher adds it), so their rules still apply
+   after ours. */

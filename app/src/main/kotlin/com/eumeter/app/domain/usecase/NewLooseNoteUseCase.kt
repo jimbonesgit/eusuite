@@ -88,7 +88,7 @@ class NewLooseNoteUseCase @Inject constructor(
      * (metric, its versions and its lone panels — a tombstone, so the
      * deletion travels); names one with text and clears the flag.
      */
-    suspend fun finish(metricId: Long) {
+    suspend fun finish(metricId: Long, deleteEmpty: Boolean = true) {
         val metric = metricRepository.getMetricById(metricId) ?: return
         val cfg = runCatching { org.json.JSONObject(metric.config ?: "{}") }.getOrDefault(org.json.JSONObject())
         val untitled = cfg.optBoolean(Filing.UNTITLED_KEY, false)
@@ -139,6 +139,9 @@ class NewLooseNoteUseCase @Inject constructor(
             return
         }
         if (text.isBlank()) {
+            // Only the editor's own leave deletes an empty untitled note;
+            // the sweep below must never take one someone is still writing.
+            if (!deleteEmpty) return
             val tops = panelRepository.observePanelsWithMetrics().first()
             for (top in tops) {
                 val sole = top.metrics.map { it.id } == listOf(metricId) && top.childPanels.isEmpty()
@@ -149,6 +152,20 @@ class NewLooseNoteUseCase @Inject constructor(
         }
         val base = NoteNaming.fromText(latest?.note, text) ?: return
         rename(metric, dedupe(metric, base))
+    }
+
+    /**
+     * EVERY NOTE'S NAME SETTLED, not only the one just left (Jim,
+     * 2026-11-09: notes "retaining the first text line" although a title
+     * line was written — "if I hadn't opened it, would it have updated?" —
+     * it would not have: the rule ran only on leaving the editor). The same
+     * rule as [finish], over every live note, at start and after a sync
+     * brings titles from another device. Never deletes.
+     */
+    suspend fun settleAllNames() {
+        metricRepository.observeAll().first()
+            .filter { !it.isArchived && it.inputType.isNoteLike }
+            .forEach { m -> runCatching { finish(m.id, deleteEmpty = false) } }
     }
 
     /** [base], or "[base] ·n" when another metric in the note's scope has it. */

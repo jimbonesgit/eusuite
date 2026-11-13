@@ -41,7 +41,11 @@ class RepairArchiveInvariantUseCase @Inject constructor(
         // A mark whose metric has a panel again has done its job.
         val unpanelled = settings.unpanelledMetricIds.first()
         settings.clearUnpanelled(unpanelled.filter { it in onHome })
-        val orphans = activeMetrics.filter { it.id !in onHome && it.id !in unpanelled }
+        // NEVER AN APP (Jim, 2026-11-09: twelve apps whose drawer a bug
+        // had lost came back as twelve 2×2 slabs across home — "a mess").
+        // An app is still in the app drawer; a panel-less one is listed
+        // under the gear's "No panel here" to be put back by hand.
+        val orphans = activeMetrics.filter { it.id !in onHome && it.id !in unpanelled && it.inputType != com.eumeter.app.domain.model.Metric.InputType.WIDGET }
         if (orphans.isEmpty()) return
 
         val drawers = drawerDao.getLive()

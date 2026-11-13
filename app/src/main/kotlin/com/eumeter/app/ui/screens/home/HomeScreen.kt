@@ -338,6 +338,8 @@ fun HomeScreen(
     var addPickMetric  by remember { mutableStateOf(false) }
     val noPanelHere by viewModel.noPanelHere.collectAsStateWithLifecycle()
     var noPanelOpen by remember { mutableStateOf(false) }
+    val removedPanels by viewModel.removedPanels.collectAsStateWithLifecycle()
+    var removedOpen by remember { mutableStateOf(false) }
     var addSuperRoom   by remember { mutableStateOf(false) }
     // Inside a cabinet the picker has two meanings (§17.5): PUT something
     // in this cabinet (the housing row moves) or JUST A WINDOW here.
@@ -769,6 +771,7 @@ fun HomeScreen(
                 onGear    = { roomSettingsOpen = true },
                 onUnsorted = roomUnsorted?.let { u -> { viewModel.enterDrawerView(u.uid) } },
                 onNoPanel  = if (noPanelHere.isNotEmpty()) ({ noPanelOpen = true }) else null,
+                onRemovedPanels = if (removedPanels.isNotEmpty()) ({ removedOpen = true }) else null,
                 onStart   = { viewModel.requestStartSession(chromeRoom.id) },
                 onPause   = { viewModel.pauseSession(chromeRoom.id) },
                 onResume  = { viewModel.resumeSession(chromeRoom.id) },
@@ -783,7 +786,7 @@ fun HomeScreen(
                     title = { Text("\u201C${prompt.roomName}\u201D is a shared room") },
                     text = {
                         Text(
-                            "Remove just the door from your home screen (the room keeps " +
+                            "Remove just the room door from your home screen (the room keeps " +
                                 "syncing, and eusync can bring the door back), or leave " +
                                 "the room entirely \u2014 what you recorded stays yours, " +
                                 "nothing new arrives, and the room lives on for the others.",
@@ -791,7 +794,7 @@ fun HomeScreen(
                     },
                     confirmButton = {
                         TextButton(onClick = { viewModel.removeDoorOnly(prompt) }) {
-                            Text("Remove door only")
+                            Text("Remove room door only")
                         }
                     },
                     dismissButton = {
@@ -847,10 +850,10 @@ fun HomeScreen(
                     Text(
                         if (ask.doorInsideDrawer)
                             "Move ${ask.thingName} into the cabinet \u2014 it will show there, not here \u2014 " +
-                                "or put it in this drawer beside the door, where it stays."
+                                "or put it in this drawer beside the cabinet door, where it stays."
                         else
                             "Move ${ask.thingName} into the cabinet \u2014 it will show there, not here \u2014 " +
-                                "or make a drawer here holding the door and ${ask.thingName}, so both stay in view.",
+                                "or make a drawer here holding the cabinet door and ${ask.thingName}, so both stay in view.",
                     )
                 },
                 confirmButton = {
@@ -872,6 +875,7 @@ fun HomeScreen(
             onCreateClick = requestAddPanel,
             onBackdrop    = backdropShown,
             onNoPanel     = if (noPanelHere.isNotEmpty()) ({ noPanelOpen = true }) else null,
+            onRemovedPanels = if (removedPanels.isNotEmpty()) ({ removedOpen = true }) else null,
             onNewNote     = { viewModel.createLooseNote { id -> onOpenNote(id) } },
             onOpenNote    = onOpenNote,
             onSearch      = { cabinetSearch = true },
@@ -976,7 +980,7 @@ fun HomeScreen(
                 title = "Move \u201C${item.name}\u201D to\u2026",
                 destinations = moveDests,
                 blurb = if (isNote) "Its panel moves with it; any windows stay where they are."
-                        else "The cabinet and everything in it move; its door follows onto the new parent's surface.",
+                        else "The cabinet and everything in it move; its cabinet door follows onto the new parent's surface.",
                 onPick = { d ->
                     if (isNote) {
                         rowMetricId(item)?.let { id ->
@@ -1052,6 +1056,22 @@ fun HomeScreen(
                 confirmButton = { TextButton(onClick = { noPanelOpen = false }) { Text("Done") } },
             )
         }
+        // REMOVED PANELS (Jim, 2026-11-09): the record's synced shelf of what left
+        // any device's grid with content; Restore puts one back as it was.
+        if (removedOpen) {
+            LaunchedEffect(removedPanels.isEmpty()) { if (removedPanels.isEmpty()) removedOpen = false }
+            AlertDialog(
+                onDismissRequest = { removedOpen = false },
+                title = { Text("Removed panels") },
+                text = {
+                    com.eumeter.ui.cabinet.RemovedPanelsList(
+                        items = removedPanels,
+                        onRestore = { viewModel.restoreRemovedPanel(it.id) },
+                    )
+                },
+                confirmButton = { TextButton(onClick = { removedOpen = false }) { Text("Done") } },
+            )
+        }
         // THE ASK before the last door of an EMPTY cabinet goes (Jim,
         // 2026-11-07: "any time something is deleted or archived it should
         // confirm … ambiguous if the user wants to remove the door or the
@@ -1060,16 +1080,16 @@ fun HomeScreen(
         cabinetDoorAsk?.let { ask ->
             AlertDialog(
                 onDismissRequest = { viewModel.dismissCabinetDoorAsk() },
-                title = { Text("Remove the door to \u201C${ask.name}\u201D?") },
+                title = { Text("Remove the cabinet door to \u201C${ask.name}\u201D?") },
                 text = {
                     Text(
-                        "The cabinet is empty and this is its only door. Remove just the door and the cabinet stays " +
+                        "The cabinet is empty and this is its only door. Remove just the cabinet door and the cabinet stays " +
                             "\u2014 out of view until you put a door or window to it out again. Delete the cabinet too and it " +
                             "leaves every list. Undo brings back what went.",
                     )
                 },
                 confirmButton = {
-                    TextButton(onClick = { viewModel.answerCabinetDoorAsk(ask, deleteCabinet = false) }) { Text("Remove door") }
+                    TextButton(onClick = { viewModel.answerCabinetDoorAsk(ask, deleteCabinet = false) }) { Text("Remove cabinet door") }
                 },
                 dismissButton = {
                     Row {
@@ -1161,7 +1181,7 @@ fun HomeScreen(
                         when {
                             isFile -> "The file is removed from the record folder. This cannot be undone."
                             isNote -> "It goes to the archive: every word and every version is kept, and Manage \u203A Archived brings it back to where it was."
-                            else -> "Everything inside \u2014 $inside thing${if (inside == 1) "" else "s"} (notes, metrics, cabinets) \u2014 is archived (history kept); the cabinet and its doors are removed."
+                            else -> "Everything inside \u2014 $inside thing${if (inside == 1) "" else "s"} (notes, metrics, cabinets) \u2014 is archived (history kept); the cabinet and its cabinet doors are removed."
                         },
                     )
                 },
@@ -1550,8 +1570,8 @@ fun HomeScreen(
         val orgItems = remember(layerPanels, apps, elsewhere, rooms, drawerInfo) {
             buildOrgItems(layerPanels, apps, elsewhere) { door ->
                 val o = runCatching { org.json.JSONObject(door.panel.displayConfig) }.getOrNull()
-                o?.optLong("roomDoorFor", -1L)?.takeIf { it > 0 }?.let { rooms[it]?.name }
-                    ?: o?.optString("drawerDoorFor", "")?.takeIf { it.isNotBlank() }?.let { drawerInfo[it]?.name }
+                o?.optLong("roomDoorFor", -1L)?.takeIf { it > 0 }?.let { rooms[it]?.name ?: "Room door" }
+                    ?: o?.optString("drawerDoorFor", "")?.takeIf { it.isNotBlank() }?.let { drawerInfo[it]?.name ?: "Cabinet door" }
                     ?: "Door"
             }
         }
@@ -1710,7 +1730,7 @@ fun HomeScreen(
                         // window. It stays housed where it is.
                         addOption(
                             "Something you have",
-                            "A door or window to a cabinet, room, metric or note you already have" +
+                            "A cabinet door, room door or window to a metric or note you already have" +
                                 (if (noPanelItems.isNotEmpty()) " — ${noPanelItems.size} here with no panel yet come first" else "") +
                                 ". It stays housed where it is.",
                             keepOpen = true,
@@ -2317,6 +2337,8 @@ private fun HomeHeader(
     onBackdrop: Boolean = false,
     /** Open the "No panel here" list; null when nothing here is without a panel. */
     onNoPanel: (() -> Unit)? = null,
+    /** Open the "Removed panels" shelf; null while it is empty. */
+    onRemovedPanels: (() -> Unit)? = null,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     // RECENT NOTES, buried on purpose (Jim: not in your face, but
@@ -2330,8 +2352,14 @@ private fun HomeHeader(
     // day-change time it is still last night — never "Good morning" at 2am.
     val settingsVm: com.eumeter.app.ui.screens.settings.SettingsViewModel = hiltViewModel()
     val dayChangeTime by settingsVm.dayChangeTime.collectAsStateWithLifecycle()
+    // Capture sheets stop at this bar's bottom edge (HomeHeaderEdge).
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { HomeHeaderEdge.bottomPx.floatValue = 0f }
+    }
     Row(
-        modifier          = Modifier.fillMaxWidth(),
+        modifier          = Modifier
+            .fillMaxWidth()
+            .onGloballyPositioned { HomeHeaderEdge.bottomPx.floatValue = it.boundsInRoot().bottom },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // ONE LINE EACH, always: the header has a designated height, and
@@ -2587,6 +2615,12 @@ private fun HomeHeader(
                 if (onNoPanel != null) DropdownMenuItem(
                     text    = { Text("No panel here") },
                     onClick = { menuExpanded = false; onNoPanel() },
+                )
+                // WHAT LEFT A GRID WITH CONTENT, on any device, comes back from
+                // here, whole (Jim, 2026-11-09). Only while there is something.
+                if (onRemovedPanels != null) DropdownMenuItem(
+                    text    = { Text("Removed panels") },
+                    onClick = { menuExpanded = false; onRemovedPanels() },
                 )
                 DropdownMenuItem(
                     text    = { Text(if (homeListView) "View home as a grid" else "View home as a list") },
@@ -5543,7 +5577,13 @@ private fun drawerListItems(
             cfg.optBoolean("spacer", false) -> Unit
             else -> out += com.eumeter.ui.cabinet.DrawerListItem(
                 key = "panel:${pwm.panel.id}", kind = com.eumeter.ui.cabinet.DrawerListItem.Kind.PANEL,
-                name = cfg.optString("panelName", "").takeIf { it.isNotBlank() && cfg.optBoolean(com.eumeter.ui.model.DrawerPanel.KEY, false) }
+                // THE DRAWER'S OWN NAME, whenever the panel is a drawer (Jim,
+                // 2026-11-09: "home list views don't show drawer names that
+                // have been set"): a drawer born by dropping one panel on
+                // another carries no "drawer" flag, and its name was skipped.
+                name = cfg.optString("panelName", "").takeIf {
+                    it.isNotBlank() && (cfg.optBoolean(com.eumeter.ui.model.DrawerPanel.KEY, false) || pwm.childPanels.isNotEmpty() || pwm.metrics.size > 1)
+                }
                     ?: (if (pwm.metrics.size > 1) com.eumeter.ui.util.groupLabel(pwm.metrics.map { it.toPanelMetric() }) else null)
                     ?: pwm.metrics.firstOrNull()?.label() ?: cfg.optString("panelName", "Panel"),
                 detail = when {
@@ -5735,11 +5775,11 @@ private fun DrawerSettingsDialog(
     val kind = "cabinet"
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (drawer == null) "Door" else "This $kind") },
+        title = { Text(if (drawer == null) "Cabinet door" else "This $kind") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (drawer == null) {
-                    Text("This door leads to a $kind that is no longer in the cabinet.")
+                    Text("This $kind door leads to a $kind that is no longer in the cabinet.")
                 } else {
                     OutlinedTextField(
                         value = name, onValueChange = { name = it },
@@ -5749,7 +5789,7 @@ private fun DrawerSettingsDialog(
                     if (isDefault) {
                         Text(
                             "This is where a new note waits until you put it in a cabinet. " +
-                                "It can't be deleted — but its door " +
+                                "It can't be deleted — but its $kind door " +
                                 "can come off this screen, and go back on from Add.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -5757,7 +5797,7 @@ private fun DrawerSettingsDialog(
                     }
                     if (confirmDelete) {
                         Text(
-                            "DELETE THIS ${kind.uppercase()} — not just its door. " +
+                            "DELETE THIS ${kind.uppercase()} — not just its $kind door. " +
                                 (if (drawersInside > 0) "The $drawersInside cabinet${if (drawersInside == 1) "" else "s"} inside it go too. " else "") +
                                 "Everything housed in it is archived (its history is kept) " +
                                 "and can be brought back one at a time from Manage. " +
@@ -5767,11 +5807,11 @@ private fun DrawerSettingsDialog(
                         )
                     }
                 }
-                TextButton(onClick = onRemoveDoor) { Text("Remove this door only") }
+                TextButton(onClick = onRemoveDoor) { Text("Remove this $kind door only") }
             }
         },
         confirmButton = {
-            if (drawer == null) TextButton(onClick = onRemoveDoor) { Text("Remove door") }
+            if (drawer == null) TextButton(onClick = onRemoveDoor) { Text("Remove $kind door") }
             else if (confirmDelete) TextButton(onClick = onDelete) { Text("Delete $kind and its contents") }
             else TextButton(onClick = { onRename(name) }, enabled = name.isNotBlank()) { Text("Save") }
         },
@@ -6187,6 +6227,8 @@ private fun RoomModeHeader(
     onUnsorted: (() -> Unit)? = null,
     /** Open the "No panel here" list; null when nothing here is without a panel. */
     onNoPanel: (() -> Unit)? = null,
+    /** Open the "Removed panels" shelf; null while it is empty. */
+    onRemovedPanels: (() -> Unit)? = null,
 ) {
     val accent = parseColorOrNull(HomeViewModel.roomBannerColor(room))
         ?: MaterialTheme.colorScheme.primary
@@ -6306,7 +6348,7 @@ private fun RoomModeHeader(
                     tint = MaterialTheme.colorScheme.onSurface,
                 )
             }
-            if (onUnsorted != null || onNoPanel != null) {
+            if (onUnsorted != null || onNoPanel != null || onRemovedPanels != null) {
                 var more by remember { mutableStateOf(false) }
                 Box {
                     IconButton(onClick = { more = true }) {
@@ -6315,6 +6357,7 @@ private fun RoomModeHeader(
                     DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
                         if (onUnsorted != null) DropdownMenuItem(text = { Text("Unsorted notes") }, onClick = { more = false; onUnsorted() })
                         if (onNoPanel != null) DropdownMenuItem(text = { Text("No panel here") }, onClick = { more = false; onNoPanel() })
+                        if (onRemovedPanels != null) DropdownMenuItem(text = { Text("Removed panels") }, onClick = { more = false; onRemovedPanels() })
                     }
                 }
             }
@@ -7039,7 +7082,7 @@ private fun RoomSettingsDialog(
                 }
                 if (showDeleteConfirm) {
                     Text(
-                        text  = "Delete this room? What you recorded in it stays in your data; the room, its door and its layout are removed. Tap Delete again to confirm.",
+                        text  = "Delete this room? What you recorded in it stays in your data; the room, its room door and its layout are removed. Tap Delete again to confirm.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )

@@ -54,6 +54,13 @@ object MotionAnchor {
 
     fun set(r: Rect, c: Color) { rect = r; color = c; at = System.currentTimeMillis() }
 
+    /** The fresh press, left in place (the work task's launch reads it
+     *  for its scale-up without stealing it from in-app motion). */
+    fun peek(maxAgeMs: Long = 900): Rect? {
+        val r = rect ?: return null
+        return if (System.currentTimeMillis() - at > maxAgeMs) null else r
+    }
+
     /** The fresh press, consumed. */
     fun take(maxAgeMs: Long = 900): Pair<Rect, Color>? {
         val r = rect ?: return null

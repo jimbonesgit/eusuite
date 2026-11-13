@@ -419,7 +419,7 @@ fun SettingsScreen(
             Column(Modifier.weight(1f)) {
                 Text("Classic motion", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                 Text(
-                    "Instant drawers and plain fades, instead of apps zooming out of their panel, drawers growing, doors and cabinet drawers opening.",
+                    "Instant drawers and plain fades, instead of apps zooming out of their panel, drawers growing, room doors and cabinet drawers opening.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

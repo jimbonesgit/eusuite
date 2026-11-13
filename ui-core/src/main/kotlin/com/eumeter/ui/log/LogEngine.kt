@@ -431,8 +431,13 @@ fun buildGrid(
     dayOffsetMs: Long = 0L,
     columns: Int = GRID_COLUMNS_MAX,
 ): LogGrid {
+    // DATA THAT MATTERS FOR A GRID (Jim, 2026-11-09: "showing all notes
+    // alphabetical to start is unhinged"): the grid is a habit matrix, so
+    // notes and to-dos are not rows, and a metric with nothing in the
+    // shown periods is not a row either. Rows order by freshest data.
     val gridMetrics = metrics.filter {
-        it.inputType != PanelInputType.SPACER && it.inputType != PanelInputType.WIDGET && it.inputType != PanelInputType.ROOM
+        it.inputType != PanelInputType.SPACER && it.inputType != PanelInputType.WIDGET && it.inputType != PanelInputType.ROOM &&
+            !it.inputType.isNoteLike
     }
     if (gridMetrics.isEmpty()) return LogGrid(emptyList(), 0)
 
@@ -465,5 +470,7 @@ fun buildGrid(
         }
         LogGridRow(metric = metric, cells = cells)
     }
+        .filter { row -> row.cells.any { it.hasData } }
+        .sortedByDescending { row -> row.cells.flatMap { it.entries }.maxOfOrNull { it.timestamp } ?: Long.MIN_VALUE }
     return LogGrid(rows = rows, columnCount = columns)
 }

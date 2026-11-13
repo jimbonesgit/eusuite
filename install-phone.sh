@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs ALL the phone apps (eumeter, eusync, euhome, eumaps) in one go — never depends on which run
+# Installs ALL the phone apps (eumeter, eusync, euhome, eumaps, euweather) in one go — never depends on which run
 # configuration Android Studio happens to have selected. Builds first, then
 # installs over ADB (USB or wireless debugging).
 #
@@ -57,7 +57,7 @@ echo "Device: $TARGET"
 echo "eumeter build: $APP_VARIANT"
 
 java -cp gradle/wrapper/gradle-wrapper.jar org.gradle.wrapper.GradleWrapperMain \
-  -Dorg.gradle.java.home="$JBR" $APP_TASK :eusync:assembleDebug :euhome:assembleDebug :eumaps:assembleDebug
+  -Dorg.gradle.java.home="$JBR" $APP_TASK :eusync:assembleDebug :euhome:assembleDebug :eumaps:assembleDebug :euweather:assembleDebug
 
 
 install_to() {
@@ -87,13 +87,29 @@ fi
 install_to eusync/build/outputs/apk/debug/eusync-debug.apk com.eumeter.eusync
 install_to euhome/build/outputs/apk/debug/euhome-debug.apk com.eumeter.eulock
 install_to eumaps/android/build/outputs/apk/debug/eumaps-debug.apk com.eumeter.eumaps
+install_to euweather/build/outputs/apk/debug/euweather-debug.apk com.eumeter.euweather
 
 # PROOF, not hope: print what the phone now actually carries. A silent
 # success that left the old build on the device is the failure this whole
 # script exists to prevent.
-echo "installed: eumeter ($APP_VARIANT) + eusync + euhome + eumaps"
-for pkg in com.eumeter.app com.eumeter.eusync com.eumeter.eulock com.eumeter.eumaps; do
+echo "installed: eumeter ($APP_VARIANT) + eusync + euhome + eumaps + euweather"
+for pkg in com.eumeter.app com.eumeter.eusync com.eumeter.eulock com.eumeter.eumaps com.eumeter.euweather; do
   stamp=$("$ADB" -s "$TARGET" shell dumpsys package "$pkg" 2>/dev/null \
     | awk -F= '/lastUpdateTime/ { print $2; exit }')
   echo "  $pkg  updated ${stamp:-unknown}"
 done
+
+# eubrowser is NOT a Gradle module of this repo (see eubrowser/CLAUDE.md):
+# it is built by eubrowser/android/build.sh, which takes ~20 minutes, so it
+# is never rebuilt here — this installs the app that script last built, and
+# says how old that build is. Last, so its failure cannot stop the others.
+EUBROWSER_APK=eubrowser/android/out/eubrowser.apk
+if [ -f "$EUBROWSER_APK" ]; then
+  echo "eubrowser: installing the build of $(date -r "$EUBROWSER_APK" '+%Y-%m-%d %H:%M') (rebuild: eubrowser/android/build.sh)"
+  install_to "$EUBROWSER_APK" com.eumeter.eubrowser
+  stamp=$("$ADB" -s "$TARGET" shell dumpsys package com.eumeter.eubrowser 2>/dev/null \
+    | awk -F= '/lastUpdateTime/ { print $2; exit }')
+  echo "  com.eumeter.eubrowser  updated ${stamp:-unknown}"
+else
+  echo "eubrowser: NOT installed — no build yet. Run eubrowser/android/build.sh, then this again."
+fi

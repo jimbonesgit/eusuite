@@ -46,33 +46,40 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
         // As simple as possible (Jim): a plain, quick, SYMMETRIC crossfade
         // both ways — no asymmetric None branches (their instant swaps read
         // as glitches on heavier screens like Settings).
-        enterTransition    = { fadeIn(tween(150)) },
+        enterTransition    = { if (com.eumeter.app.WorkTask.skipEnter()) EnterTransition.None else fadeIn(tween(150)) },
         exitTransition     = { fadeOut(tween(150)) },
         popEnterTransition = { fadeIn(tween(150)) },
         popExitTransition  = { fadeOut(tween(150)) },
     ) {
         composable(Screen.Home.route) {
+            // While eumeter is the phone's home, what opens from the grid
+            // opens in the work task so Recents can switch back to it
+            // (see WorkTask); otherwise it navigates in place as ever.
+            val homeCtx = androidx.compose.ui.platform.LocalContext.current
+            fun go(route: String) {
+                if (!com.eumeter.app.WorkTask.openFromHome(homeCtx, route)) navController.navigate(route)
+            }
             HomeScreen(
-                onNavigateToManage    = { navController.navigate(Screen.Manage.baseRoute) },
+                onNavigateToManage    = { go(Screen.Manage.baseRoute) },
                 onCreatePanel         = { type ->
-                    navController.navigate(
+                    go(
                         if (type == null) Screen.CreateMetric.baseRoute
                         else Screen.CreateMetric.routeForType(type),
                     )
                 },
-                onCreateMetricInPanel = { panelId -> navController.navigate(Screen.CreateMetric.routeInPanel(panelId)) },
-                onNavigateToLog       = { navController.navigate(Screen.Log.baseRoute) },
-                onNavigateToSettings  = { navController.navigate(Screen.Settings.route) },
-                onEditMetric          = { id -> navController.navigate(Screen.MetricDetail.route(id)) },
-                onCreateSurvey        = { navController.navigate(Screen.SurveyBuilder.baseRoute) },
-                onEditSurvey          = { id -> navController.navigate(Screen.SurveyBuilder.route(id)) },
-                onOpenRoomData        = { id -> navController.navigate(Screen.RoomDetail.route(id)) },
-                onViewMetricLog       = { id -> navController.navigate(Screen.MetricData.route(id)) },
-                onOpenNote            = { id -> navController.navigate(Screen.NoteEditor.route(id)) },
-                onOpenReminders       = { id -> navController.navigate(Screen.ReminderManager.route(id)) },
-                onTakeSurvey          = { surveyId -> navController.navigate(Screen.SurveyTake.route(surveyId)) },
-                onNavigateToSurveys   = { navController.navigate(Screen.Manage.route("surveys")) },
-                onNavigateToTags      = { navController.navigate(Screen.Manage.route("tags")) },
+                onCreateMetricInPanel = { panelId -> go(Screen.CreateMetric.routeInPanel(panelId)) },
+                onNavigateToLog       = { go(Screen.Log.baseRoute) },
+                onNavigateToSettings  = { go(Screen.Settings.route) },
+                onEditMetric          = { id -> go(Screen.MetricDetail.route(id)) },
+                onCreateSurvey        = { go(Screen.SurveyBuilder.baseRoute) },
+                onEditSurvey          = { id -> go(Screen.SurveyBuilder.route(id)) },
+                onOpenRoomData        = { id -> go(Screen.RoomDetail.route(id)) },
+                onViewMetricLog       = { id -> go(Screen.MetricData.route(id)) },
+                onOpenNote            = { id -> go(Screen.NoteEditor.route(id)) },
+                onOpenReminders       = { id -> go(Screen.ReminderManager.route(id)) },
+                onTakeSurvey          = { surveyId -> go(Screen.SurveyTake.route(surveyId)) },
+                onNavigateToSurveys   = { go(Screen.Manage.route("surveys")) },
+                onNavigateToTags      = { go(Screen.Manage.route("tags")) },
             )
         }
 
@@ -131,7 +138,7 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
             // Slides up from the bottom on open, slides back down on
             // close. Underlying screen (Home / Manage) sits still
             // behind it thanks to the NavHost None defaults.
-            enterTransition   = { slideInVertically(tween(280)) { fullHeight -> fullHeight } },
+            enterTransition   = { if (com.eumeter.app.WorkTask.skipEnter()) EnterTransition.None else slideInVertically(tween(280)) { fullHeight -> fullHeight } },
             popExitTransition = { slideOutVertically(tween(240)) { fullHeight -> fullHeight } },
         ) { backStack ->
             CreateMetricScreen(
@@ -215,7 +222,8 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
             // tapped panel (grow from its on-screen spot) and settles back
             // into it on close — never an external sheet from the bottom.
             enterTransition   = {
-                fadeIn(tween(150)) + scaleIn(
+                if (com.eumeter.app.WorkTask.skipEnter()) EnterTransition.None
+                else fadeIn(tween(150)) + scaleIn(
                     animationSpec   = tween(230),
                     initialScale    = 0.45f,
                     transformOrigin = PanelOriginStore.origin,
@@ -249,7 +257,8 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
             arguments = listOf(navArgument("metricId") { type = NavType.LongType }),
             // Like a standing note, the manager pops OUT of its panel.
             enterTransition   = {
-                fadeIn(tween(150)) + scaleIn(
+                if (com.eumeter.app.WorkTask.skipEnter()) EnterTransition.None
+                else fadeIn(tween(150)) + scaleIn(
                     animationSpec   = tween(230),
                     initialScale    = 0.45f,
                     transformOrigin = PanelOriginStore.origin,
@@ -296,7 +305,7 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
                     defaultValue = false
                 },
             ),
-            enterTransition   = { slideInVertically(tween(280)) { fullHeight -> fullHeight } },
+            enterTransition   = { if (com.eumeter.app.WorkTask.skipEnter()) EnterTransition.None else slideInVertically(tween(280)) { fullHeight -> fullHeight } },
             popExitTransition = { slideOutVertically(tween(240)) { fullHeight -> fullHeight } },
         ) {
             SurveyBuilderScreen(onBack = { navController.popBackStack() })
@@ -305,7 +314,7 @@ fun EumeterNavHost(navController: NavHostController, modifier: Modifier = Modifi
         composable(
             route     = Screen.SurveyTake.route,
             arguments = listOf(navArgument("surveyId") { type = NavType.LongType }),
-            enterTransition   = { slideInVertically(tween(280)) { fullHeight -> fullHeight } },
+            enterTransition   = { if (com.eumeter.app.WorkTask.skipEnter()) EnterTransition.None else slideInVertically(tween(280)) { fullHeight -> fullHeight } },
             popExitTransition = { slideOutVertically(tween(240)) { fullHeight -> fullHeight } },
         ) {
             SurveyTakeScreen(

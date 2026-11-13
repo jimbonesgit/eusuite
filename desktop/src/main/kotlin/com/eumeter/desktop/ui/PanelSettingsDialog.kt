@@ -691,14 +691,15 @@ internal fun DrawerSettingsDialog(
 ) {
     var name by remember(drawer?.optString("uid")) { mutableStateOf(drawer?.optString("name") ?: "") }
     var confirmDelete by remember { mutableStateOf(false) }
-    val kind = if (drawer?.optString("parentUid").isNullOrBlank()) "cabinet" else "drawer"
+    // A nested cabinet is still a cabinet (the phone says the same) — and its door a cabinet door.
+    val kind = "cabinet"
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (drawer == null) "Door" else "This $kind") },
+        title = { Text(if (drawer == null) "Cabinet door" else "This $kind") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (drawer == null) {
-                    Text("This door leads to a $kind that is no longer in the cabinet.")
+                    Text("This $kind door leads to a $kind that is no longer in the cabinet.")
                 } else {
                     OutlinedTextField(
                         value = name, onValueChange = { name = it },
@@ -708,7 +709,7 @@ internal fun DrawerSettingsDialog(
                     if (isDefault) {
                         Text(
                             "This is the cabinet every standing note is filed in unless " +
-                                "you file it elsewhere. It can't be deleted — but its door " +
+                                "you file it elsewhere. It can't be deleted — but its $kind door " +
                                 "can come off this screen, and go back on from Add.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -716,7 +717,7 @@ internal fun DrawerSettingsDialog(
                     }
                     if (confirmDelete) {
                         Text(
-                            "DELETE THIS ${kind.uppercase()} — not just its door. " +
+                            "DELETE THIS ${kind.uppercase()} — not just its $kind door. " +
                                 (if (drawersInside > 0) "The $drawersInside drawer${if (drawersInside == 1) "" else "s"} inside it go too. " else "") +
                                 "Every note filed in it is archived (its history is kept) " +
                                 "and can be brought back one at a time from Metrics. " +
@@ -726,11 +727,11 @@ internal fun DrawerSettingsDialog(
                         )
                     }
                 }
-                TextButton(onClick = onRemoveDoor) { Text("Remove this door only") }
+                TextButton(onClick = onRemoveDoor) { Text("Remove this $kind door only") }
             }
         },
         confirmButton = {
-            if (drawer == null) TextButton(onClick = onRemoveDoor) { Text("Remove door") }
+            if (drawer == null) TextButton(onClick = onRemoveDoor) { Text("Remove $kind door") }
             else if (confirmDelete) TextButton(onClick = onDelete) { Text("Delete $kind and its contents") }
             else TextButton(onClick = { onRename(name) }, enabled = name.isNotBlank()) { Text("Save") }
         },

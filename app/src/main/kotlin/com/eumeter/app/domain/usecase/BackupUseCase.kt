@@ -78,6 +78,8 @@ class BackupUseCase @Inject constructor(
     private val syncDao: com.eumeter.app.data.local.dao.SyncDao,
     private val syncIngest: SyncIngestUseCase,
     private val repairMissingDoors: RepairMissingDoorsUseCase,
+    private val removedPanels: com.eumeter.app.data.local.RemovedPanelsStore,
+    private val looseNotes: NewLooseNoteUseCase,
     private val repairArchiveInvariant: RepairArchiveInvariantUseCase,
     private val sharedRoomSync: SharedRoomSyncUseCase,
 ) {
@@ -1173,7 +1175,7 @@ class BackupUseCase @Inject constructor(
 
     /** The record's arrays small enough to hold whole — what the writers,
      *  user and settings harvests and the layout follow read. */
-    private val SMALL_ARRAYS = setOf("writers", "settings", "layouts")
+    private val SMALL_ARRAYS = setOf("writers", "settings", "layouts", com.eumeter.app.domain.sync.LayoutDiff.TABLE)
 
     /** Foreign rows from this run's record copies (readRecordCopies). */
     @Volatile private var copyRows: ForeignRows? = null
@@ -1475,6 +1477,7 @@ class BackupUseCase @Inject constructor(
             val foreignRows = copyRows ?: ForeignRows(localStamps()::isCandidate)
             copyRows = null
             val journalSettingsRows = mutableListOf<JSONObject>()
+            val journalRemovedRows = mutableListOf<JSONObject>()
             // Our own journal is written FROM our database — reading it
             // back can only re-find rows we already hold.
             val ownWriter = settings.getOrCreateInstallId()
@@ -1504,6 +1507,7 @@ class BackupUseCase @Inject constructor(
                                     table in IngestPlanner.APPLY_ORDER -> foreignRows.add(table, row)
                                     table == "layouts" -> journalLayoutRows += row
                                     table == "settings" -> journalSettingsRows += row
+                                    table == com.eumeter.app.domain.sync.LayoutDiff.TABLE -> journalRemovedRows += row
                                 }
                             }
                             // A read that failed part-way keeps no mark: the
@@ -1534,6 +1538,15 @@ class BackupUseCase @Inject constructor(
             // Record-wide settings are not a DB table: harvested straight
             // into this device's preferences, newer-wins.
             runCatching { harvestRecordSettings(parsedCopies.map { it.third }, journalSettingsRows) }
+            // The removed-panels shelf (LayoutDiff): every copy's and journal's rows, newer-wins by uid.
+            runCatching {
+                val rows = mutableListOf<JSONObject>()
+                parsedCopies.forEach { (_, _, c) ->
+                    c.optJSONArray(com.eumeter.app.domain.sync.LayoutDiff.TABLE)?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.let(rows::add) }
+                }
+                rows += journalRemovedRows
+                removedPanels.upsertFromSync(rows)
+            }
             var applied = foreign.values.none { it.isNotEmpty() }
             if (!applied) {
                 val r = runCatching { syncIngest(foreign) }
@@ -1561,6 +1574,11 @@ class BackupUseCase @Inject constructor(
                         // what arrived, like room doors.
                         runCatching { repairCabinets(newDrawerIds = r.newDrawerIds) }
                         runCatching { repairArchiveInvariant() }
+                        // Titles that arrived from another device name their
+                        // notes here too — on a FULL read only (Jim,
+                        // 2026-11-09: every quick sync would be "a decent
+                        // overhead for little gain"); app start covers the rest.
+                        if (fromStart) runCatching { looseNotes.settleAllNames() }
                         // Screens that hold text stable (the note editor) get
                         // an explicit nudge; everything Room-observed refreshes
                         // by itself.
@@ -2294,6 +2312,8 @@ class BackupUseCase @Inject constructor(
             // per key, stamped with when the person chose it — see
             // settingsRows(). Merge keeps the newer choice from any device.
             put("settings", settingsRows())
+            // The removed-panels shelf (LayoutDiff, 2026-11-09): what left any grid with content, restorable anywhere.
+            put(com.eumeter.app.domain.sync.LayoutDiff.TABLE, removedPanels.exportRows())
             put("writers", JSONArray().put(JSONObject().apply {
                 put("uid", writerInstallId)
                 put("writerId", writerInstallId)

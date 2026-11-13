@@ -117,6 +117,19 @@
              lists eumeter among the home apps to choose from. The alias
              opens the same MainActivity — the home grid, the app drawer
              widget for everything else. -->
+        <!-- The work task (WorkTask.kt): while eumeter is the home screen,
+             whatever opens from the grid lives here, so Recents lists it
+             like any app and note ⇄ browser switching works. Its own
+             affinity keeps it out of the HOME task; singleTask = one of it. -->
+        <activity
+            android:name=".WorkTaskActivity"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.eumeter.app.work"
+            android:theme="@style/Theme.Eumeter"
+            android:windowSoftInputMode="adjustNothing" />
+
         <activity-alias
             android:name=".HomeLauncher"
             android:targetActivity=".MainActivity"

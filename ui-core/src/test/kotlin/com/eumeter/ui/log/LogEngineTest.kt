@@ -281,15 +281,30 @@ class LogEngineTest {
         assertEquals("2×", current.display)
     }
 
-    @Test fun `the grid excludes spacers and room panels`() {
+    // DATA THAT MATTERS FOR A GRID (Jim, 2026-11-09): notes and to-dos are
+    // not rows, nor is a metric with nothing in the shown periods; rows
+    // order by freshest data.
+    @Test fun `the grid excludes spacers, room panels, notes and metrics without data`() {
         val source = LogSource(
             metrics = listOf(
                 metric(1, type = PanelInputType.SPACER),
                 metric(2, type = PanelInputType.ROOM),
                 metric(3, type = PanelInputType.NUMERIC),
+                metric(4, type = PanelInputType.NOTE),
+                metric(5, type = PanelInputType.NUMERIC),
             ),
+            entries = listOf(entry(3, now, "a"), entry(4, now, "a note")),
         )
-        assertEquals(1, buildLogState(source, now = now).grid.rows.size)
+        val rows = buildLogState(source, now = now).grid.rows
+        assertEquals(listOf(3L), rows.map { it.metric.id })
+    }
+
+    @Test fun `the grid orders rows by freshest data`() {
+        val source = LogSource(
+            metrics = listOf(metric(1), metric(2), metric(3)),
+            entries = listOf(entry(1, now - 3 * hour, "old"), entry(2, now, "fresh"), entry(3, now - hour, "mid")),
+        )
+        assertEquals(listOf(2L, 3L, 1L), buildLogState(source, now = now).grid.rows.map { it.metric.id })
     }
 
     @Test fun `the grid ignores system entries`() {
@@ -297,8 +312,8 @@ class LogEngineTest {
             metrics = listOf(metric(1)),
             entries = listOf(entry(1, now, reset = true), entry(1, now, summary = true)),
         )
-        val grid = buildLogState(source, now = now).grid
-        assertFalse(grid.rows[0].cells[0].hasData)
+        // Only system entries: nothing to show, so no row.
+        assertTrue(buildLogState(source, now = now).grid.rows.isEmpty())
     }
 
     @Test fun `an empty record still renders`() {

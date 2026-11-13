@@ -143,7 +143,7 @@ enum class WidgetDisplay(val key: String, val title: String) {
 /** An app id, package or program name of the eu family. */
 fun isEuFamily(id: String): Boolean {
     val l = id.lowercase()
-    return l.startsWith("com.eumeter.") || l.contains("eumeter") || l.contains("eusync") || l.contains("euhome") || l.contains("eulock") || l.contains("eumaps")
+    return l.startsWith("com.eumeter.") || l.contains("eumeter") || l.contains("eusync") || l.contains("euhome") || l.contains("eulock") || l.contains("eumaps") || l.contains("eufiles") || l.contains("euview") || l.contains("euweather")
 }
 
 enum class WidgetIconMode(val key: String, val title: String) {
