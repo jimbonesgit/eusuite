@@ -43,6 +43,18 @@ class ActiveRoomStore @Inject constructor() {
     val homeVisible: StateFlow<Boolean> = _homeVisible.asStateFlow()
     fun setHomeVisible(visible: Boolean) { _homeVisible.value = visible }
 
+    /**
+     * A panel home should bring into view: the one just made from the add
+     * menu. It lands in the first free slot of the page being looked at,
+     * which on a full page is far below the fold — home came back showing
+     * its top and it looked as if nothing had been made (2026-11-16).
+     * Viewing state only; home clears it once shown (or after a moment).
+     */
+    private val _revealPanelId = MutableStateFlow<Long?>(null)
+    val revealPanelId: StateFlow<Long?> = _revealPanelId.asStateFlow()
+    fun askReveal(panelId: Long) { _revealPanelId.value = panelId }
+    fun revealDone(panelId: Long) { _revealPanelId.compareAndSet(panelId, null) }
+
     private val _currentPage = MutableStateFlow(0)
     val currentPage: StateFlow<Int> = _currentPage.asStateFlow()
     fun setPage(page: Int) { _currentPage.value = page }

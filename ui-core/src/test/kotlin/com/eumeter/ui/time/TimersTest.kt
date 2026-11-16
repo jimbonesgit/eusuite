@@ -44,6 +44,23 @@ class TimersTest {
         }
     }
 
+    // The number pad has no ":" — the field's own key types it.
+    @Test fun `the colon key types at the caret and over a selection`() {
+        assertEquals("1:" to 2, withColonTyped("1", 1, 1))
+        assertEquals("1:30" to 2, withColonTyped("130", 1, 1))
+        assertEquals("2:" to 2, withColonTyped("2500", 1, 4))
+        assertEquals(":" to 1, withColonTyped("", 0, 0))
+        assertEquals("5:" to 2, withColonTyped("5", 9, 9))
+    }
+
+    @Test fun `what the number pad and the colon key can type is a length`() {
+        assertEquals(90L, parseTimerLength(withColonTyped("130", 1, 1).first))
+        assertEquals(20L, parseTimerLength("0:20"))
+        assertEquals(300L, parseTimerLength("5"))
+        assertEquals(90L, parseTimerLength("1.5"))
+        assertNull(parseTimerLength("1:"))
+    }
+
     // ── Config ──────────────────────────────────────────────────────────────
 
     @Test fun `a new timer is a five minute countdown`() {

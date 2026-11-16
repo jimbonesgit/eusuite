@@ -8,6 +8,7 @@ import com.eumeter.desktop.model.T
 import com.eumeter.desktop.model.isLive
 import com.eumeter.desktop.model.strOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONArray
 import org.json.JSONObject
@@ -96,6 +97,72 @@ class DesktopStore(
     /** Bumped on every state change — the UI recomposes off this. */
     private val _revision = MutableStateFlow(0L)
     val revision: StateFlow<Long> get() = _revision
+
+    /**
+     * THE REVISION IS NEVER BUMPED WITH A STORE LOCK HELD.
+     *
+     * Setting a StateFlow resumes its collectors, and a collector's
+     * dispatcher may run it INLINE on the setting thread (Compose's
+     * FlushCoroutineDispatcher over an unconfined scope does — every
+     * ImageComposeScene in the tests), taking that dispatcher's run lock.
+     * Code running under that same run lock reads the store. So a bump made
+     * while holding the store monitor is a lock-order inversion: this side
+     * holds the monitor and wants the run lock, the other holds the run
+     * lock and wants the monitor (the 26-minute :desktop:test hang of
+     * 2026-11-16, in the note editor's save path).
+     *
+     * The rule: under the monitor a bump is only NOTED ([revisionOwed]);
+     * it is emitted by [locked] once the outermost hold is released, on the
+     * same thread, before the mutator returns — so callers still see the
+     * bump synchronously. The other store locks (loadLock, snapshotLock)
+     * release before their callers bump, for the same reason.
+     */
+    private val revisionOwed = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** How deep the current holder is in [locked] — guarded by the monitor. */
+    private var lockDepth = 0
+
+    private fun bumpRevision() {
+        if (Thread.holdsLock(this)) revisionOwed.set(true)
+        else _revision.update { it + 1 }
+    }
+
+    private fun emitOwedRevision() {
+        if (!revisionOwed.getAndSet(false)) return
+        if (!Thread.holdsLock(this)) { _revision.update { it + 1 }; return }
+        // Still held: a caller took the monitor itself (a raw
+        // synchronized(store) rather than [atomically]). The bump must
+        // neither be lost nor made under the lock — hand it to a thread
+        // that holds nothing.
+        Thread({ _revision.update { it + 1 } }, "eumeter-revision-bump")
+            .apply { isDaemon = true }.start()
+    }
+
+    /**
+     * The store monitor for every path that may change rows. Re-entrant
+     * like the monitor itself; the owed revision bump goes out when the
+     * OUTERMOST hold ends. (Plain reads keep a bare synchronized(this):
+     * they owe nothing.)
+     */
+    private inline fun <R> locked(block: () -> R): R {
+        var outermost = false
+        try {
+            return synchronized(this) {
+                lockDepth++
+                try { block() } finally { outermost = --lockDepth == 0 }
+            }
+        } finally {
+            if (outermost) emitOwedRevision()
+        }
+    }
+
+    /**
+     * Several store calls as ONE step (read the row as it is now, then
+     * write it) — what callers used a raw `synchronized(store)` for. Same
+     * monitor; the difference is that the revision bump waits until the
+     * step is over and the monitor released (see [bumpRevision]).
+     */
+    fun <R> atomically(block: () -> R): R = locked { block() }
 
     /** The background picture of this place (BackgroundFiles): the ruling
      *  file in [folder], or null. Not part of the record's rows — a file
@@ -243,13 +310,21 @@ class DesktopStore(
      * bump the revision — so the UI rebuilds only when there is something
      * new to show.
      */
-    fun load(): Unit = synchronized(loadLock) {
+    fun load() {
+        // Observed state, so set before any store lock is taken.
+        refreshBackground()
+        // The bump goes out after BOTH locks are released (see bumpRevision).
+        val changed = synchronized(loadLock) { loadHoldingLock() }
+        if (changed) bumpRevision()
+    }
+
+    /** [load] under loadLock; true when memory moved. */
+    private fun loadHoldingLock(): Boolean {
         // The load's watermark is when it STARTED: a file that finished
         // being written while we were parsing is newer than what we read,
         // and must count as a change next time the watcher asks.
         val startedAt = System.currentTimeMillis()
         pruneCaches()
-        refreshBackground()
         val copies = parseDiskCopies()
         val diskSnapshot = copies.firstOrNull { it.first.name == "data.json" }?.second
             ?: copies.maxByOrNull { it.first.lastModified() }?.second
@@ -302,6 +377,7 @@ class DesktopStore(
         }
         for ((t, row) in journalRows) fresh[t]?.let { offer(it, row) }
 
+        var changed = false
         synchronized(this) {
             if (diskSnapshot != null) latestSnapshot = diskSnapshot
 
@@ -326,7 +402,6 @@ class DesktopStore(
             // In-flight local edits can never be lost by a refresh: LWW them in.
             for ((t, map) in tables) for ((_, row) in map) offer(fresh.getValue(t), row)
 
-            var changed = false
             for (t in tableKeys) {
                 val map = tables.getValue(t)
                 val next = fresh.getValue(t)
@@ -352,8 +427,8 @@ class DesktopStore(
             uidlessRows = uidless
             SyncStamp.observe(maxStamp)
             lastLoadedAt = startedAt
-            if (changed) _revision.value++
         }
+        return changed
     }
 
     // ── Queries (UI reads) ───────────────────────────────────────────────
@@ -431,8 +506,7 @@ class DesktopStore(
 
     // ── Editing (every mutation goes through here) ───────────────────────
 
-    @Synchronized
-    fun newRow(table: String, build: JSONObject.() -> Unit): JSONObject {
+    fun newRow(table: String, build: JSONObject.() -> Unit): JSONObject = locked {
         val id = nextId.getOrDefault(table, 1L)
         nextId[table] = id + 1
         val row = JSONObject()
@@ -456,8 +530,7 @@ class DesktopStore(
         return row
     }
 
-    @Synchronized
-    fun editRow(table: String, uid: String, mutate: JSONObject.() -> Unit): Boolean {
+    fun editRow(table: String, uid: String, mutate: JSONObject.() -> Unit): Boolean = locked {
         val cur = tables[table]?.get(uid) ?: return false
         val copy = JSONObject(cur.toString())
         copy.mutate()
@@ -566,7 +639,7 @@ class DesktopStore(
     fun addTag(name: String): Boolean {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return false
-        synchronized(this) {
+        locked {
             if (tagRowNamed(trimmed) != null) return false
             // A name the user previously DELETED comes back by lifting its
             // tombstone rather than as a second row, so the two devices do
@@ -633,8 +706,9 @@ class DesktopStore(
         }
     }
 
-    @Synchronized
-    fun save() {
+    fun save(): Unit = locked { saveHoldingMonitor() }
+
+    private fun saveHoldingMonitor() {
         // Inside a bulk block the caller owns the flush — keep collecting.
         if (bulkDepth > 0) return
         // 1. Own journal: append the full current state of every dirty row.
@@ -675,8 +749,11 @@ class DesktopStore(
         dirty.values.forEach { it.clear() }
         lastSavedAt = System.currentTimeMillis()
         // The UI repaints off THIS bump — before any snapshot work, so a
-        // capture's feedback never waits on the file rewrite.
-        _revision.value++
+        // capture's feedback never waits on the file rewrite. Noted here,
+        // emitted the moment the monitor is released (see bumpRevision):
+        // in the app the snapshot below is only SCHEDULED, so the bump
+        // still goes out ahead of it.
+        bumpRevision()
 
         // 2. Snapshot: deferred to the writer thread in the app (the whole
         //    point — see deferSnapshots), inline everywhere else.
@@ -758,7 +835,7 @@ class DesktopStore(
 
     /** Serializes [writeSnapshot] runs (a flush can race the writer thread).
      *  Lock order is snapshotLock → store monitor, never the reverse: no
-     *  @Synchronized method may call into the snapshot path except save(),
+     *  monitor-holding method may call into the snapshot path except save(),
      *  which only does so in the inline (non-deferred) mode where no writer
      *  thread exists to contend with. */
     private val snapshotLock = Any()
@@ -796,7 +873,15 @@ class DesktopStore(
      * separation strip and file write run outside it, so captures on the
      * UI thread never wait on this.
      */
-    private fun writeSnapshot(): Unit = synchronized(snapshotLock) {
+    private fun writeSnapshot() {
+        // Bumped after snapshotLock is released (see bumpRevision).
+        val absorbed = synchronized(snapshotLock) { writeSnapshotHoldingLock() }
+        if (absorbed) bumpRevision()
+    }
+
+    /** [writeSnapshot] under snapshotLock; true when the merge brought
+     *  something newer into memory. */
+    private fun writeSnapshotHoldingLock(): Boolean {
         val fresh = JSONObject()
             .put("version", if (roomMode) 2 else 1)
             .put("exportedAt", System.currentTimeMillis())
@@ -855,7 +940,7 @@ class DesktopStore(
         val copies = parseDiskCopies()
         if (dataJson.isFile && dataJson.length() > 0L && copies.none { it.first.name == "data.json" }) {
             if (deferSnapshots) scheduleSnapshot()
-            return
+            return false
         }
         MergeCore.mergeRetainedEntries(fresh, copies.map { it.second })
         // FULL PHYSICAL SEPARATION (SYNC_ENGINE_SPEC.md §10): a room's sole
@@ -1004,7 +1089,7 @@ class DesktopStore(
         // Repaint only when the merge actually brought something newer in —
         // in the common capture case memory already holds the newest rows,
         // and a second revision bump would just rebuild every panel again.
-        if (absorbed) _revision.value++
+        return absorbed
     }
 
     private fun JSONObject.strOrNullLocal(k: String): String? =
@@ -1139,8 +1224,7 @@ class DesktopStore(
      * [adoptLayout] — from here the two drift apart, which is a fine way
      * for two people to use one shared room differently.
      */
-    @Synchronized
-    fun adoptRoomLayout(source: JSONObject) {
+    fun adoptRoomLayout(source: JSONObject): Unit = locked {
         if (roomUid.isBlank()) return
         val own = JSONObject(source.toString())
         val key = "$writerId:$roomUid"
@@ -1160,8 +1244,7 @@ class DesktopStore(
      * identity with a fresh stamp. A one-time copy, never a live link: the
      * grids diverge freely from this moment.
      */
-    @Synchronized
-    fun adoptLayout(source: JSONObject) {
+    fun adoptLayout(source: JSONObject): Unit = locked {
         val before = tables["layouts"]?.get(writerId)
         val own = JSONObject(source.toString())
         own.put("uid", writerId)
@@ -1194,8 +1277,7 @@ class DesktopStore(
     }
 
     /** Put a whole row (already stamped) into [table] — the shelf's import of the old per-device file. */
-    @Synchronized
-    fun putRow(table: String, row: JSONObject) {
+    fun putRow(table: String, row: JSONObject): Unit = locked {
         val t = tables[table] ?: return
         val uid = row.optString("uid").ifBlank { return }
         t[uid] = row
@@ -1215,8 +1297,7 @@ class DesktopStore(
      * has no row of yours at all — and dropping a panel into it must not
      * silently do nothing for that reason.
      */
-    @Synchronized
-    fun ensureOwnRoomLayout() {
+    fun ensureOwnRoomLayout(): Unit = locked {
         if (!roomMode || roomUid.isBlank()) return
         val key = "$writerId:$roomUid"
         if (tables["roomLayouts"]?.containsKey(key) == true) return
@@ -1246,8 +1327,7 @@ class DesktopStore(
      * because a room holds one arrangement PER PARTICIPANT and writing to the
      * main row there would rearrange the wrong grid.
      */
-    @Synchronized
-    fun editOwnLayout(mutate: JSONObject.() -> Unit): Boolean {
+    fun editOwnLayout(mutate: JSONObject.() -> Unit): Boolean = locked {
         val inRoom = roomMode && roomUid.isNotBlank()
         val table = if (inRoom) "roomLayouts" else "layouts"
         val key = if (inRoom) "$writerId:$roomUid" else writerId

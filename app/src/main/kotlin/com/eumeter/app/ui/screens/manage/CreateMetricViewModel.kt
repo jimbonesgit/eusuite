@@ -333,7 +333,7 @@ class CreateMetricViewModel @Inject constructor(
                                           roomId = activeRoomStore.activeRoomId.value,
                                           drawerUid = activeRoomStore.activeDrawerUid.value),
                         metricIds = emptyList(),
-                    )
+                    ).also(activeRoomStore::askReveal)   // home scrolls to it
                     _uiState.value = _uiState.value.copy(isSaving = false, savedSuccessfully = true)
                     return@launch
                 }
@@ -415,7 +415,7 @@ class CreateMetricViewModel @Inject constructor(
                             drawerUid = activeRoomStore.activeDrawerUid.value,
                         ),
                         metricIds = emptyList(),
-                    )
+                    ).also(activeRoomStore::askReveal)   // home scrolls to it
                     _uiState.value = _uiState.value.copy(isSaving = false, savedSuccessfully = true)
                     return@launch
                 }
@@ -437,7 +437,7 @@ class CreateMetricViewModel @Inject constructor(
                                               roomId = activeRoomStore.activeRoomId.value,
                                           drawerUid = activeRoomStore.activeDrawerUid.value),
                             metricIds = listOf(surveyMetric.id),
-                        )
+                        ).also(activeRoomStore::askReveal)   // home scrolls to it
                         _uiState.value = _uiState.value.copy(isSaving = false, savedSuccessfully = true)
                         return@launch
                     }
@@ -547,7 +547,7 @@ class CreateMetricViewModel @Inject constructor(
                                           roomId = activeRoomStore.activeRoomId.value,
                                           drawerUid = activeRoomStore.activeDrawerUid.value),
                         metricIds = listOf(metricId),
-                    )
+                    ).also(activeRoomStore::askReveal)   // home scrolls to it
                 }
 
                 // Housed somewhere other than the surface it was made on:

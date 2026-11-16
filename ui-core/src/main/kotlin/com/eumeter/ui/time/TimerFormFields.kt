@@ -4,9 +4,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -19,6 +22,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 
 /**
@@ -69,15 +79,11 @@ fun TimerFormFields(
     }
     if (mode == TIMER_MODE_COUNTDOWN) {
         Spacer(Modifier.height(8.dp))
-        val secs = parseTimerLength(length)
-        OutlinedTextField(
-            value          = length,
-            onValueChange  = onLength,
-            label          = { Text("Length") },
-            supportingText = { Text(secs?.let { formatTimerWords(it) } ?: "minutes, or 1:30, 90s, 2h") },
-            isError        = length.isNotBlank() && secs == null,
-            singleLine     = true,
-            modifier       = Modifier.fillMaxWidth(),
+        TimerLengthField(
+            value         = length,
+            onValueChange = onLength,
+            isError       = length.isNotBlank() && parseTimerLength(length) == null,
+            modifier      = Modifier.fillMaxWidth(),
         )
     }
     if (extras.isNotEmpty()) {
@@ -91,6 +97,65 @@ fun TimerFormFields(
             }
         }
     }
+}
+
+/**
+ * THE LENGTH FIELD, the one both the form and the panel's sheet use.
+ *
+ * A NUMBER PAD, not the letter keyboard (2026-11-16): a length is digits.
+ * The pad types what [parseTimerLength] already reads as minutes ("5",
+ * "2.5") — but no phone number pad has a ":" key, and a clock ("1:30") is
+ * the form the field itself shows. So while the field has the caret it
+ * carries its own ":" key at its end, which types one where the caret is.
+ * Nothing about the format changes; a real keyboard (desktop) types
+ * everything it always could, units included.
+ */
+@Composable
+fun TimerLengthField(
+    value        : String,
+    onValueChange: (String) -> Unit,
+    modifier     : Modifier = Modifier,
+    isError      : Boolean = false,
+    textStyle    : TextStyle = LocalTextStyle.current,
+) {
+    // The caret lives here; the text is the caller's. A text set from
+    // outside (a kept length tapped, the form reset) puts the caret at its end.
+    var field by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    if (field.text != value) field = TextFieldValue(value, TextRange(value.length))
+    var focused by remember { mutableStateOf(false) }
+    val secs = parseTimerLength(value)
+    OutlinedTextField(
+        value           = field,
+        onValueChange   = { field = it; if (it.text != value) onValueChange(it.text) },
+        label           = { Text("Length") },
+        supportingText  = { Text(secs?.let { formatTimerWords(it) } ?: "minutes, or 1:30, 90s, 2h") },
+        isError         = isError,
+        singleLine      = true,
+        textStyle       = textStyle,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+        trailingIcon    = if (!focused) null else {
+            {
+                TextButton(
+                    onClick  = {
+                        val (text, caret) = withColonTyped(field.text, field.selection.min, field.selection.max)
+                        field = TextFieldValue(text, TextRange(caret))
+                        if (text != value) onValueChange(text)
+                    },
+                    // The caret stays in the field: this is a key, not a stop.
+                    modifier = Modifier.focusProperties { canFocus = false },
+                ) { Text(":", style = MaterialTheme.typography.titleLarge) }
+            }
+        },
+        modifier        = modifier.onFocusChanged { focused = it.isFocused },
+    )
+}
+
+/** [text] with a ":" typed over the selection [from]..[to] (a bare caret
+ *  when they are equal), and where the caret then stands. */
+fun withColonTyped(text: String, from: Int, to: Int): Pair<String, Int> {
+    val a = from.coerceIn(0, text.length)
+    val b = to.coerceIn(a, text.length)
+    return (text.substring(0, a) + ":" + text.substring(b)) to (a + 1)
 }
 
 /** What stops a timer's form from saving, or null. A stopwatch has no

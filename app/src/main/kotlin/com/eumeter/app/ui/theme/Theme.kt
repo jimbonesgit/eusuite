@@ -6,6 +6,7 @@ import com.eumeter.ui.LocalDismissHandler
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -32,6 +33,25 @@ private val DarkColorScheme = darkColorScheme(
     outline             = OutlineSubtle,
     error               = WarmError,
     onError             = OnSurfaceWarm,
+    // EVERY ROLE MATERIAL DRAWS ON, WARM (2026-11-16). Material puts menus
+    // on surfaceContainer, dialogs on surfaceContainerHigh, sheets on
+    // surfaceContainerLow; left unset those were its stock bluish greys (a
+    // #2B2A33 dialog on the warm ground). The steps are the palette's own,
+    // the same the desktop theme and the family theme (EuFamilyTheme) use.
+    // The roles that follow the theme colour are filled in [accentRoles].
+    surfaceDim              = BackgroundDeep,
+    surfaceBright           = SurfaceOverlay,
+    surfaceContainerLowest  = BackgroundDeep,
+    surfaceContainerLow     = SurfaceDark,
+    surfaceContainer        = SurfaceElevated,
+    surfaceContainerHigh    = SurfaceOverlay,
+    surfaceContainerHighest = SurfaceOverlay,
+    inverseSurface          = OnSurfaceWarm,
+    inverseOnSurface        = BackgroundDeep,
+    outlineVariant          = OutlineSubtle,
+    errorContainer          = Color(0xFF3A1A14),
+    onErrorContainer        = Color(0xFFF2B8AA),
+    scrim                   = Color.Black,
 )
 
 private val LightColorScheme = lightColorScheme(
@@ -42,7 +62,56 @@ private val LightColorScheme = lightColorScheme(
     surface             = Color(0xFFEDE5D8),
     onSurface           = Color(0xFF1A130A),
     error               = WarmError,
+    // The same roles in the light look: warm paper, a step darker each,
+    // never Material's lilac greys (values as in EuFamilyTheme.light).
+    primaryContainer        = GoldBright,
+    onPrimaryContainer      = Color(0xFF1A130A),
+    secondary               = AmberGlow,
+    onSecondary             = BackgroundDeep,
+    surfaceVariant          = Color(0xFFE6DCCB),
+    onSurfaceVariant        = Color(0xFF5E544A),
+    surfaceDim              = Color(0xFFE0D6C6),
+    surfaceBright           = Color(0xFFF5EFE6),
+    surfaceContainerLowest  = Color(0xFFFBF7F1),
+    surfaceContainerLow     = Color(0xFFF5EFE6),
+    surfaceContainer        = Color(0xFFF1EADF),
+    surfaceContainerHigh    = Color(0xFFEBE3D5),
+    surfaceContainerHighest = Color(0xFFE6DCCB),
+    inverseSurface          = SurfaceOverlay,
+    inverseOnSurface        = OnSurfaceWarm,
+    outline                 = Color(0xFF8A7D6E),
+    outlineVariant          = Color(0xFFD3C8B6),
+    onError                 = OnSurfaceWarm,
+    errorContainer          = Color(0xFFF2B8AA),
+    onErrorContainer        = Color(0xFF3A1A14),
+    scrim                   = Color.Black,
 )
+
+/**
+ * The roles that FOLLOW THE THEME COLOUR, derived from the scheme after
+ * [withAccent] has re-coloured its primary slots — so a chosen colour
+ * carries into them and the amber gives the amber's. They were Material's
+ * stock purples: the selected segment and the tonal buttons a purple-grey
+ * (#4A4458). Nothing the theme already set is touched.
+ *
+ * TERTIARY IS LEFT AS IT WAS (Material's pink): screens use it on purpose
+ * as "the other colour" — drop ghosts, log badges, room-only marks — and
+ * folding it into the amber would make those read as the accent.
+ */
+internal fun accentRoles(s: ColorScheme, dark: Boolean): ColorScheme {
+    fun mix(a: Color, b: Color, t: Float) = Color(
+        red = a.red + (b.red - a.red) * t, green = a.green + (b.green - a.green) * t,
+        blue = a.blue + (b.blue - a.blue) * t, alpha = 1f,
+    )
+    return s.copy(
+        surfaceTint          = s.primary,
+        // "Selected" and "tonal": the top surface step, tinted a little
+        // with the accent so it reads on every ground a dialog or page has.
+        secondaryContainer   = mix(s.surfaceContainerHighest, s.primary, 0.28f),
+        onSecondaryContainer = s.onSurface,
+        inversePrimary       = if (dark) s.primaryContainer else mix(s.primary, Color.White, 0.35f),
+    )
+}
 
 @Composable
 fun EumeterTheme(
@@ -53,7 +122,7 @@ fun EumeterTheme(
 ) {
     val base = if (darkTheme) DarkColorScheme else LightColorScheme
     MaterialTheme(
-        colorScheme = com.eumeter.ui.theme.withAccent(base, accentHex),
+        colorScheme = accentRoles(com.eumeter.ui.theme.withAccent(base, accentHex), darkTheme),
         typography  = EumeterTypography,
         shapes      = EumeterShapes,
     ) {

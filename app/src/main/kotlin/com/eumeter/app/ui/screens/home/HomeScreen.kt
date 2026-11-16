@@ -50,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.mutableIntStateOf
@@ -2854,6 +2855,7 @@ private fun PageEdgeBar(hovered: Boolean, modifier: Modifier = Modifier) {
     )
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun HomePanelGrid(
     panels                  : List<PanelWithMetrics>,
@@ -3045,6 +3047,33 @@ private fun HomePanelGrid(
             val sharedMetrics = remember(allMetrics) { allMetrics.toPanelMetrics() }
             val sharedRings = remember(alarmRings) { alarmRings.mapValues { it.value.toShared() } }
             val tileRects = remember { HashMap<Long, androidx.compose.ui.geometry.Rect>() }
+            // A PANEL JUST MADE IS SHOWN (2026-11-16): it lands in the first
+            // free slot, which on a full page is far below the fold, and home
+            // came back at its top as if nothing had been made. The page
+            // scrolls to it — after the return's own scroll reset (80 ms in
+            // HomeScreen) and the form's slide away, so the move is seen.
+            val revealId by viewModel.revealPanelId.collectAsStateWithLifecycle()
+            val revealReq = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+            val revealHere = revealId != null && panels.any { it.panel.id == revealId }
+            LaunchedEffect(revealId, revealHere) {
+                val id = revealId ?: return@LaunchedEffect
+                if (!revealHere) {
+                    // Not on this grid (another page or surface shows it, or
+                    // nothing does): the ask must not linger and fire later.
+                    delay(3_000)
+                    viewModel.panelRevealed(id)
+                    return@LaunchedEffect
+                }
+                delay(320)
+                // With room to spare above and below: bars float over the page's ends.
+                val pad = with(density) { 96.dp.toPx() }
+                runCatching {
+                    revealReq.bringIntoView(
+                        tileRects[id]?.let { androidx.compose.ui.geometry.Rect(0f, -pad, it.width, it.height + pad) },
+                    )
+                }
+                viewModel.panelRevealed(id)
+            }
             val items = panels.map { pwm ->
                 PanelGridItem(
                     panel   = pwm.panel.toPanelBox(),
@@ -3066,6 +3095,7 @@ private fun HomePanelGrid(
                                 }
                                 // Where the tile is, for an animation out of it (Motion.kt).
                                 .onGloballyPositioned { tileRects[pwm.panel.id] = it.boundsInRoot() }
+                                .then(if (pwm.panel.id == revealId) Modifier.bringIntoViewRequester(revealReq) else Modifier)
                                 // Every panel's hold is edit mode — the alarm
                                 // included (Jim, 2026-09-23: the alarm's
                                 // hold-for-the-dial "is stupid"; its time is

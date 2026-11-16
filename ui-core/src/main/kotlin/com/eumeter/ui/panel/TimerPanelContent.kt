@@ -38,7 +38,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -437,19 +436,12 @@ private fun TimerSheet(
                     )
                 } else {
                     if (mode == TIMER_MODE_COUNTDOWN) {
-                        OutlinedTextField(
+                        // The form's own field: number pad + its ":" key.
+                        com.eumeter.ui.time.TimerLengthField(
                             value         = lengthText,
                             onValueChange = { lengthText = it },
-                            singleLine    = true,
-                            label         = { Text("Length") },
-                            supportingText = {
-                                Text(
-                                    lengthSecs?.let { formatTimerWords(it) }
-                                        ?: "minutes, or 1:30, 90s, 2h",
-                                )
-                            },
-                            textStyle = MaterialTheme.typography.headlineSmall.copy(textAlign = TextAlign.Center),
-                            modifier  = Modifier.fillMaxWidth(),
+                            textStyle     = MaterialTheme.typography.headlineSmall.copy(textAlign = TextAlign.Center),
+                            modifier      = Modifier.fillMaxWidth(),
                         )
                         if (presets.isNotEmpty() || lengthSecs != null) {
                             Spacer(Modifier.height(4.dp))

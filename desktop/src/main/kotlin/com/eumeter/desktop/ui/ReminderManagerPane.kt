@@ -64,7 +64,7 @@ internal fun ReminderManagerPane(
             // change is carried onto whatever the row holds at that instant,
             // and a change that comes to nothing writes nothing.
             onItemsChange = { base, next ->
-                synchronized(store) {
+                store.atomically {
                     val now = store.row(T.METRICS, uid)?.optString("config")?.ifBlank { null }
                     val merged = rebaseReminderItems(base, next, parseReminderEditItems(now))
                     val out = com.eumeter.ui.time.configWithReminders(now, merged)
@@ -72,7 +72,7 @@ internal fun ReminderManagerPane(
                 }
             },
             onToggleArmed = { index, armed ->
-                synchronized(store) {
+                store.atomically {
                     val now = store.row(T.METRICS, uid)?.optString("config")?.ifBlank { null }
                     configWithReminderArmed(now, index, armed)?.takeIf { it != now }?.let { out ->
                         store.editRow(T.METRICS, uid) { put("config", out) }
@@ -85,12 +85,12 @@ internal fun ReminderManagerPane(
             // answered by hand, which the history shows as "done" with
             // Restore beside it.
             onDone = { index ->
-                synchronized(store) {
+                store.atomically {
                     val now = store.row(T.METRICS, uid)?.optString("config")?.ifBlank { null }
                     val at = System.currentTimeMillis()
                     val entryUid = com.eumeter.app.domain.sync.SyncStamp.newUid()
                     val (out, text) = com.eumeter.ui.time.configWithReminderDone(now, index, entryUid, at)
-                        ?: return@synchronized null
+                        ?: return@atomically null
                     store.editRow(T.METRICS, uid) { put("config", out) }
                     val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
                     store.newRow(T.ENTRIES) {
@@ -112,7 +112,7 @@ internal fun ReminderManagerPane(
                 }
             },
             onRestore = { entryUid ->
-                synchronized(store) {
+                store.atomically {
                     val now = store.row(T.METRICS, uid)?.optString("config")?.ifBlank { null }
                     com.eumeter.ui.time.configWithReminderRestored(now, entryUid)?.let { out ->
                         store.editRow(T.METRICS, uid) { put("config", out) }

@@ -1790,6 +1790,10 @@ class HomeViewModel @Inject constructor(
 
     fun setCurrentPage(page: Int) { activeRoomStore.setPage(page) }
 
+    /** The panel just made from the add menu, for home to scroll to. */
+    val revealPanelId: StateFlow<Long?> = activeRoomStore.revealPanelId
+    fun panelRevealed(panelId: Long) { activeRoomStore.revealDone(panelId) }
+
     /** Distinct sorted pages of the given top-level panel list (always contains 0). */
     fun pagesOf(panels: List<PanelWithMetrics>): List<Int> =
         (panels.map { it.panel.gridPage } + 0).distinct().sorted()
