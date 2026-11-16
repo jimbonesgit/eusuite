@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# scripts/gb <gradle tasks…> — run Gradle with ONE build at a time on this
+# machine, however many sessions or agents ask.
+#
+# Two builds at once share build directories (KSP "internal error", missing
+# classes) and, with a release build among them, run the machine out of
+# memory: on 2026-11-16 eubrowser's build beside eumeter's fast build was
+# killed by the OOM killer and took the working session with it. Every
+# caller that goes through this waits its turn on one lock file.
+#
+# It also pins the JDK (the system java has no jlink) and stands in for the
+# broken ./gradlew. Builds that are not Gradle but are as heavy (eubrowser's
+# android/build.sh) should take the same lock:
+#   flock "${EU_BUILD_LOCK:-/tmp/eu-build.lock}" eubrowser/android/build.sh
+set -e
+cd "$(dirname "$0")/.."
+JBR="${EU_JBR:-/home/jim/Downloads/android-studio-panda4-patch1-linux/android-studio/jbr}"
+exec flock "${EU_BUILD_LOCK:-/tmp/eu-build.lock}" \
+  java -cp gradle/wrapper/gradle-wrapper.jar org.gradle.wrapper.GradleWrapperMain \
+  -Dorg.gradle.java.home="$JBR" --max-workers=3 "$@"

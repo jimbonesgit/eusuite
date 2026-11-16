@@ -46,9 +46,17 @@ import java.security.SecureRandom
 
 // ---- shared pieces --------------------------------------------------------
 
+/**
+ * The system's Back key, where there is one (the phone): how a page with a
+ * "‹ Back" takes it, provided by the app. Nothing by default — a page with no
+ * way back leaves Back to the system.
+ */
+val LocalBackKey = androidx.compose.runtime.staticCompositionLocalOf<@Composable (onBack: () -> Unit) -> Unit> { {} }
+
 /** A scrolling page with a title, held to a readable width. */
 @Composable
 fun Page(title: String, onBack: (() -> Unit)? = null, actions: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
+    if (onBack != null) LocalBackKey.current(onBack)
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier.widthIn(max = 640.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),

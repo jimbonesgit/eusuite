@@ -62,6 +62,36 @@ data class Condition(
         return out
     }
 
+    /**
+     * What a day's row says of this condition: every window still to come
+     * that STARTS on [date] — "06:00–09:00, 13:00–17:00" — or null when there
+     * is none. Hours before [now] are over and never named: a window that
+     * ended earlier today is gone, and one already open is today's, from
+     * "now". A window is named once, under the day it starts in, with its
+     * real end even when that is past midnight ("22:00–01:00"); an end a
+     * whole day or more away carries its day ("now–Wed 14:00"). The end is
+     * left open when the window runs off the end of the forecast.
+     */
+    fun dayText(
+        h: Hourly, date: java.time.LocalDate, now: Int,
+        clock: (java.time.LocalDateTime) -> String, dayName: (java.time.LocalDate) -> String,
+    ): String? {
+        val from = now.coerceAtLeast(0)
+        val mine = windows(h, from).filter { h.time[it.first].toLocalDate() == date }
+        if (mine.isEmpty()) return null
+        return mine.joinToString(", ") { w ->
+            val opens = if (w.first == now) "now" else clock(h.time[w.first])
+            val end = if (w.last + 1 < h.size) h.time[w.last + 1] else null
+            val closes = when {
+                end == null -> ""
+                end.toLocalDate() > date.plusDays(1) || (end.toLocalDate() > date && w.last + 1 - w.first >= 24) ->
+                    "${dayName(end.toLocalDate())} ${clock(end)}"
+                else -> clock(end)
+            }
+            "$opens–$closes"
+        }
+    }
+
     /** "8–18°, dry, wind under 20 km/h, daylight" */
     fun summary(units: Units): String = listOfNotNull(
         when {

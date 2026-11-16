@@ -79,7 +79,13 @@ interface LockPlatform {
  * eulock's state, shared by both apps. All vault work runs one call at a time
  * (a mutex) off the main thread; the screens only read the snapshot fields.
  */
-class LockModel(val platform: LockPlatform, private val scope: CoroutineScope) {
+class LockModel(
+    val platform: LockPlatform,
+    private val scope: CoroutineScope,
+    /** Milliseconds that only go forward; the phone gives one the clock setting can't move. */
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val hiddenGraceMs: Long = HIDDEN_GRACE_MS,
+) {
 
     sealed interface Screen {
         data object Loading : Screen
@@ -105,8 +111,9 @@ class LockModel(val platform: LockPlatform, private val scope: CoroutineScope) {
 
     private var session: VaultSession? = null
     private val mutex = Mutex()
-    private var lastActive = System.currentTimeMillis()
-    private var hiddenAt = 0L
+    private var lastActive = clock()
+    /** When it went out of sight; null while it is in sight. */
+    private var hiddenAt: Long? = null
 
     val isOpen: Boolean get() = screen == Screen.Open
 
@@ -238,6 +245,7 @@ class LockModel(val platform: LockPlatform, private val scope: CoroutineScope) {
         adopt(s)
         screen = Screen.Open
         attention = null
+        if (hiddenAt != null) armHidden()   // opened while out of sight: the grace still counts
         val waiting = whenOpened.toList(); whenOpened.clear()
         // Off the main thread: a waiting save takes the vault's lock, which the
         // unlock that called this still holds until the main thread is free.
@@ -352,9 +360,13 @@ class LockModel(val platform: LockPlatform, private val scope: CoroutineScope) {
     }
 
     fun lock() {
+        // At once, so nothing of the vault is drawn again; the keys are wiped
+        // as soon as running vault work lets go.
+        if (isOpen && record != null) { vault = VaultState.EMPTY; screen = Screen.Locked }
+        importPreview = null
         scope.launch {
             mutex.withLock { session?.lock(); session = null }
-            vault = VaultState.EMPTY; pending = false
+            vault = VaultState.EMPTY; pending = false; importPreview = null
             if (record != null) screen = Screen.Locked
         }
     }
@@ -383,31 +395,62 @@ class LockModel(val platform: LockPlatform, private val scope: CoroutineScope) {
 
     // ---- locking by itself ------------------------------------------------
 
-    fun touched() { lastActive = System.currentTimeMillis() }
+    fun touched() { lastActive = clock() }
 
     fun tick() {
         val minutes = record?.lockMinutes ?: 5
-        if (isOpen && System.currentTimeMillis() - lastActive > minutes * 60_000L) lock()
+        if (isOpen && clock() - lastActive > minutes * 60_000L) lock()
     }
 
     private var hiddenJob: kotlinx.coroutines.Job? = null
 
-    /** Out of sight: lock once the grace has passed, even if it never comes back. */
+    /**
+     * Out of sight — by Back, Home or Recents alike: lock once the grace has
+     * passed, even if it never comes back. Counted from the FIRST moment out
+     * of sight; saying it again never starts the grace over.
+     */
     fun hidden() {
-        hiddenAt = System.currentTimeMillis()
+        if (hiddenAt == null) hiddenAt = clock()
+        armHidden()
+    }
+
+    private fun armHidden() {
+        val at = hiddenAt ?: return
         hiddenJob?.cancel()
-        hiddenJob = scope.launch { kotlinx.coroutines.delay(HIDDEN_GRACE_MS); if (hiddenAt != 0L && isOpen) lock() }
+        hiddenJob = scope.launch {
+            kotlinx.coroutines.delay((hiddenGraceMs - (clock() - at)).coerceAtLeast(0))
+            if (hiddenAt != null && isOpen) lock()
+        }
     }
 
     fun shown() {
         hiddenJob?.cancel(); hiddenJob = null
-        if (hiddenAt != 0L && isOpen && System.currentTimeMillis() - hiddenAt > HIDDEN_GRACE_MS) lock()
-        hiddenAt = 0L
+        val at = hiddenAt; hiddenAt = null
+        // Also here: a sleeping phone runs no timers, so the one above may not have had its turn.
+        if (at != null && isOpen && clock() - at > hiddenGraceMs) lock()
         touched()
     }
 
+    /**
+     * The window is gone but the app lives on (the phone's Back key ends the
+     * screen, not the process). An open vault stays open for its grace — the
+     * timer [hidden] started keeps running — so coming straight back needs no
+     * unlock. A set-up left half-way doesn't wait in memory: its words are
+     * wiped and it starts again, as it always did.
+     */
+    fun windowGone() {
+        when (val s = screen) {
+            is Screen.NewPhrase -> s.phrase.wipe()
+            is Screen.Confirm -> s.phrase.wipe()
+            is Screen.Folder -> s.phrase.wipe()
+            is Screen.Quick -> { s.phrase.wipe(); lock() }   // the vault exists by now: locked, not open unseen
+            else -> {}
+        }
+        if (screen != Screen.Open && screen != Screen.Loading) screen = if (record == null) Screen.Welcome else Screen.Locked
+    }
+
     /** The app is closing: wipe the keys now, without waiting for running work. */
-    fun closeNow() { session?.lock(); session = null; vault = VaultState.EMPTY }
+    fun closeNow() { session?.lock(); session = null; vault = VaultState.EMPTY; importPreview = null }
 
     // ---- plumbing -------------------------------------------------------------
 

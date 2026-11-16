@@ -501,7 +501,6 @@ private fun ForecastScreen(
         val usualHighs = if (usual == null) emptyList() else f.days.map { usual.highQ[2][slot(it.date)] }.filter { !it.isNaN() }
         val weekLo = (known.map { it.min } + usualLows).minOrNull() ?: 0f
         val weekHi = (known.map { it.max } + usualHighs).maxOrNull() ?: 1f
-        val windows = remember(f, conditions) { conditions.map { c -> c to c.windows(h) } }
         // Each day's mark, from its hours: what it is mostly like, not its worst hour.
         val skies = remember(f) { f.days.associate { it.date to daySky(f, it) } }
         for (d in f.days) {
@@ -548,11 +547,10 @@ private fun ForecastScreen(
                 }
                 Text(units.temp(d.max), Modifier.width(44.dp), textAlign = TextAlign.Start)
             }
-            // Your conditions' windows that open this day — said only when there are any.
-            val open = windows.mapNotNull { (c, ws) ->
-                ws.firstOrNull { h.time[it.first].toLocalDate() == d.date }?.let { w ->
-                    "${c.name} ${clock(h.time[w.first])}–${if (w.last + 1 < h.size) clock(h.time[w.last + 1]) else ""}"
-                }
+            // Your conditions' windows that open this day, ALL of them and only those still
+            // to come (the graph's bars, in words) — said only when there are any.
+            val open = remember(f, conditions, nowIdx, d.date, h24) {
+                conditions.mapNotNull { c -> c.dayText(h, d.date, nowIdx, ::clock, ::weekday)?.let { "${c.name} $it" } }
             }
             if (open.isNotEmpty()) Text(
                 open.joinToString(" · "), Modifier.padding(start = 56.dp, bottom = 8.dp),

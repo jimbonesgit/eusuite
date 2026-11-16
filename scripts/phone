@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# scripts/phone — drive a connected phone over adb for a test round: look at
+# the screen, read it as text, tap what is visible. Made for the first phone
+# round of the suite (docs/SUITE_FIRST_RUN_2026-11-16.md).
+#
+#   phone shot <name>        screenshot → $EU_SHOTS/<name>.png, half size
+#                            (coordinates below are in that half-size space)
+#   phone ui                 the screen as text: "x,y [*] text" per element
+#                            (* = clickable); [..] is a content description
+#   phone tap x y            tap, in half-size coordinates
+#   phone hold x y [ms]      long press
+#   phone swipe x1 y1 x2 y2 [ms]
+#   phone tapt "text" [hold] tap (or hold) the first element containing text
+#   phone text "words"       type (use %s for a space)
+#   phone key <code>         3 home, 4 back, 66 enter, 67 backspace
+#   phone start <package>    open an app by its launcher entry
+#   phone fg                 which activity is in front
+#   phone awake on|off       keep the screen on while plugged in (off = restore)
+#
+# An app that blocks screenshots (eulock) still answers `ui`. A notification
+# sliding in at the top swallows taps there: look before tapping near it.
+ADB="${ADB:-/home/jim/Android/Sdk/platform-tools/adb}"
+SHOTS="${EU_SHOTS:-/tmp/eu-shots}"
+ui() {
+  "$ADB" exec-out uiautomator dump /dev/tty 2>/dev/null | python3 -c "
+import sys,re
+x=sys.stdin.read()
+for m in re.finditer(r'<node[^>]*?text=\"([^\"]*)\"[^>]*?content-desc=\"([^\"]*)\"[^>]*?clickable=\"(\w+)\"[^>]*?bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"',x):
+    t,d,c,x1,y1,x2,y2=m.groups()
+    if t or d: print(f'{(int(x1)+int(x2))//4:4d},{(int(y1)+int(y2))//4:4d} {\"*\" if c==\"true\" else \" \"} {t or \"[\"+d+\"]\"}')"
+}
+case "$1" in
+  shot) mkdir -p "$SHOTS"; "$ADB" exec-out screencap -p > "$SHOTS/$2.full.png" && python3 -c "
+from PIL import Image
+im=Image.open('$SHOTS/$2.full.png'); im.resize((im.width//2, im.height//2)).save('$SHOTS/$2.png')" && echo "$SHOTS/$2.png" ;;
+  ui) ui ;;
+  tap) "$ADB" shell input tap $(( $2*2 )) $(( $3*2 )) ;;
+  hold) "$ADB" shell input swipe $(( $2*2 )) $(( $3*2 )) $(( $2*2 )) $(( $3*2 )) "${4:-900}" ;;
+  swipe) "$ADB" shell input swipe $(( $2*2 )) $(( $3*2 )) $(( $4*2 )) $(( $5*2 )) "${6:-300}" ;;
+  tapt)
+    line=$(ui | grep -F -m1 -- "$2"); [ -z "$line" ] && { echo "NOT FOUND: $2" >&2; exit 1; }
+    x=$(echo "$line" | cut -c1-4 | tr -d ' '); y=$(echo "$line" | cut -c6-9 | tr -d ' ')
+    if [ "$3" = hold ]; then "$0" hold "$x" "$y"; else "$0" tap "$x" "$y"; fi ;;
+  text) "$ADB" shell input text "$2" ;;
+  key) "$ADB" shell input keyevent "$2" ;;
+  start) "$ADB" shell monkey -p "$2" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 ;;
+  fg) "$ADB" shell dumpsys activity activities | grep -m1 -E "topResumedActivity|mResumedActivity" ;;
+  awake) if [ "$2" = on ]; then "$ADB" shell svc power stayon true; else "$ADB" shell svc power stayon false; fi ;;
+  *) sed -n '2,22p' "$0" ;;
+esac

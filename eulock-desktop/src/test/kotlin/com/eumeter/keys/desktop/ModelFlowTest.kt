@@ -52,6 +52,84 @@ class ModelFlowTest {
         } finally { scene.close() }
     }
 
+    /** A model with a vault set up and open, on the given clock and grace. */
+    private fun opened(name: String, clock: () -> Long = System::currentTimeMillis, grace: Long = LockModel.HIDDEN_GRACE_MS): LockModel {
+        val p = DesktopPlatform(tmp.newFolder("$name-config"), tmp.newFolder("$name-data"))
+        val m = LockModel(p, CoroutineScope(SupervisorJob() + Dispatchers.Default), clock, grace).also { it.start() }
+        waitFor("welcome") { m.screen == LockModel.Screen.Welcome }
+        m.beginNew()
+        m.establish((m.screen as LockModel.Screen.NewPhrase).phrase, tmp.newFolder("$name-sync").path, "~/Sync")
+        waitFor("quick") { m.screen is LockModel.Screen.Quick }
+        m.skipQuick((m.screen as LockModel.Screen.Quick).phrase)
+        waitFor("saved") { runBlocking { m.saveNow(null, EntryDraft(title = "Bank", password = "s3cret")) } != null && m.vault.live.size == 1 }
+        return m
+    }
+
+    /** Locked for real: the screen, nothing of the vault left to show, and no keys to save with. */
+    private fun assertLocked(m: LockModel) {
+        waitFor("locked") { m.screen == LockModel.Screen.Locked && runBlocking { m.saveNow(null, EntryDraft(title = "x")) } == null }
+        assertEquals(0, m.vault.live.size)
+        assertEquals(null, m.openState())
+    }
+
+    /**
+     * The stated rule — "leaving eulock for more than 30 s also locks it" —
+     * whichever way it was left. On the phone Back ends the screen
+     * ([LockModel.windowGone]) where Home only stops it; both are [LockModel.hidden].
+     */
+    @Test fun leavingKeepsTheVaultOpenForTheGraceAndNoLonger() {
+        val now = java.util.concurrent.atomic.AtomicLong(1_000_000)
+        val m = opened("grace", now::get)
+
+        // Back, and straight in again: still open, nothing retyped.
+        m.hidden(); m.windowGone()
+        now.addAndGet(1_000)
+        m.shown()
+        assertEquals(LockModel.Screen.Open, m.screen)
+        assertEquals(1, m.vault.live.size)
+        assertNotNull(runBlocking { m.saveNow(null, EntryDraft(title = "Second")) })
+
+        // Right up to the grace: open.
+        m.hidden(); now.addAndGet(LockModel.HIDDEN_GRACE_MS); m.shown()
+        assertEquals(LockModel.Screen.Open, m.screen)
+
+        // Past it: locked the moment it is looked at, keys gone. Saying "hidden" again never restarted the count.
+        m.hidden(); now.addAndGet(20_000); m.hidden(); m.windowGone(); now.addAndGet(10_001)
+        m.shown()
+        assertEquals(LockModel.Screen.Locked, m.screen)     // at once, before any frame could show the vault
+        assertLocked(m)
+    }
+
+    @Test fun leftAndNeverReopenedItLocksByItself() {
+        val m = opened("timer", grace = 300)
+        m.hidden(); m.windowGone()
+        assertLocked(m)                                      // no shown(): the timer alone did it
+
+        // "Lock" needs no grace, in sight or out of it.
+        val n = opened("lock-now")
+        n.hidden(); n.lock()
+        assertLocked(n)
+    }
+
+    @Test fun aSetUpLeftHalfWayDoesNotWaitInMemory() {
+        val p = DesktopPlatform(tmp.newFolder("half-config"), tmp.newFolder("half-data"))
+        val m = LockModel(p, CoroutineScope(SupervisorJob() + Dispatchers.Default)).also { it.start() }
+        waitFor("welcome") { m.screen == LockModel.Screen.Welcome }
+        m.beginNew()
+        val phrase = (m.screen as LockModel.Screen.NewPhrase).phrase
+        m.establish(phrase, tmp.newFolder("half-sync").path, "~/Sync")
+        waitFor("quick") { m.screen is LockModel.Screen.Quick }
+        // The vault exists, the last set-up step is on screen, and the screen goes: locked, never open unseen.
+        m.hidden(); m.windowGone()
+        assertLocked(m)
+
+        val fresh = LockModel(DesktopPlatform(tmp.newFolder("new-config"), tmp.newFolder("new-data")), CoroutineScope(SupervisorJob() + Dispatchers.Default)).also { it.start() }
+        waitFor("welcome") { fresh.screen == LockModel.Screen.Welcome }
+        fresh.beginNew()
+        fresh.windowGone()
+        assertEquals(LockModel.Screen.Welcome, fresh.screen)
+    }
+
     @Test fun setUpSaveLockUnlockAndRecoverElsewhere() = runBlocking {
         val sync = tmp.newFolder("Sync")
         val a = model("a")

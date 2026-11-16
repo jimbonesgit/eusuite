@@ -168,6 +168,50 @@ class ForecastTest {
         assertEquals(bare, Condition.fromJson(org.json.JSONObject(bare.toJson().toString())))
     }
 
+    @Test fun aDayNamesEveryWindowThatStartsInItAndIsStillToCome() {
+        val d13 = LocalDate.of(2026, 11, 13); val d14 = d13.plusDays(1)
+        val day: (LocalDate) -> String = { "D${it.dayOfMonth}" }
+        // Holds 00:00–01:00, then from 21:00 across midnight to 01:00, then 06:00–09:00 and 13:00–17:00 the next day.
+        val good = setOf(0, 21, 22, 23, 24, 30, 31, 32, 37, 38, 39, 40)
+        val f = parseForecast(answer(temp = { if (it in good) 10.0 else 30.0 }), 0L)
+        val c = Condition("r", "run", tempMin = 5f, tempMax = 15f, dry = false)
+        assertEquals(listOf(0..0, 21..24, 30..32, 37..40), c.windows(f.hourly))
+        // Before anything is over (now unknown): each window under the day it STARTS in, the end past midnight said plainly.
+        assertEquals("00:00–01:00, 21:00–01:00", c.dayText(f.hourly, d13, -1, clock, day))
+        assertEquals("06:00–09:00, 13:00–17:00", c.dayText(f.hourly, d14, -1, clock, day))
+        // 10:07: the window that closed at 01:00 this morning is gone.
+        assertEquals("21:00–01:00", c.dayText(f.hourly, d13, 10, clock, day))
+        // 22:07, inside the window: it is today's, from now — and not also tomorrow's 00:00–01:00.
+        assertEquals("now–01:00", c.dayText(f.hourly, d13, 22, clock, day))
+        assertEquals("06:00–09:00, 13:00–17:00", c.dayText(f.hourly, d14, 22, clock, day))
+        // 00:20 the next day, its last hour: now it is that day's.
+        assertEquals("now–01:00, 06:00–09:00, 13:00–17:00", c.dayText(f.hourly, d14, 24, clock, day))
+        // 07:10: one open, one to come; 10:00: only the afternoon; 18:00: nothing left, nothing said.
+        assertEquals("now–09:00, 13:00–17:00", c.dayText(f.hourly, d14, 31, clock, day))
+        assertEquals("13:00–17:00", c.dayText(f.hourly, d14, 34, clock, day))
+        assertEquals(null, c.dayText(f.hourly, d14, 42, clock, day))
+        assertEquals(null, c.dayText(f.hourly, d13, 42, clock, day))
+        // The shortest window is judged on the whole run, not on what is left of it.
+        assertEquals("now–01:00", c.copy(minHours = 4).dayText(f.hourly, d13, 23, clock, day))
+        assertEquals("13:00–17:00", c.copy(minHours = 4).dayText(f.hourly, d14, 23, clock, day))   // 06:00–09:00 is too short
+    }
+
+    @Test fun aWindowLongerThanADaySaysWhichDayItEnds() {
+        val day: (LocalDate) -> String = { "D${it.dayOfMonth}" }
+        val d13 = LocalDate.of(2026, 11, 13)
+        val c = Condition("r", "run", tempMin = 5f, tempMax = 15f, dry = false)
+        // 20:00 on the 13th to 14:00 on the 15th.
+        val long = parseForecast(answer(hours = 72, temp = { if (it in 20..61) 10.0 else 30.0 }), 0L)
+        assertEquals("20:00–D15 14:00", c.dayText(long.hourly, d13, 3, clock, day))
+        assertEquals(null, c.dayText(long.hourly, d13.plusDays(1), 3, clock, day))
+        // 02:00 on the 13th to 03:00 on the 14th: 25 hours, so "02:00–03:00" would read as one hour.
+        val day25 = parseForecast(answer(temp = { if (it in 2..26) 10.0 else 30.0 }), 0L)
+        assertEquals("02:00–D14 03:00", c.dayText(day25.hourly, d13, 0, clock, day))
+        // Running off the end of the forecast: the end is left open, as in what is told.
+        val open = parseForecast(answer(temp = { if (it >= 40) 10.0 else 30.0 }), 0L)
+        assertEquals("16:00–", c.dayText(open.hourly, d13.plusDays(1), 3, clock, day))
+    }
+
     // ── What is told ──
 
     @Test fun rainIsToldTwoHoursAheadOnceDry() {

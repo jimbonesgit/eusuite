@@ -61,8 +61,17 @@ import kotlin.coroutines.resume
  * it (eulock uninstalled, screen lock removed) loses nothing — the 24 words
  * still open the vault.
  */
-class AndroidPlatform(private val activity: ComponentActivity) : LockPlatform {
-    private val ctx: Context get() = activity.applicationContext
+class AndroidPlatform(appContext: Context) : LockPlatform {
+    private val ctx: Context = appContext.applicationContext
+
+    /**
+     * The screen on show, for what needs one (the unlock prompt, Android's
+     * settings). The vault outlives a screen ([Held]), so this is set and
+     * cleared as screens come and go, never kept past its screen.
+     */
+    var activity: ComponentActivity? = null
+
+    constructor(activity: ComponentActivity) : this(activity.applicationContext) { this.activity = activity }
 
     override val deviceWord = "phone"
     override val quickName = "fingerprint or screen lock"
@@ -161,6 +170,7 @@ class AndroidPlatform(private val activity: ComponentActivity) : LockPlatform {
 
     /** The system's own prompt (fingerprint, face or screen lock); null if cancelled. */
     private suspend fun authenticate(cipher: Cipher, title: String): Cipher? = withContext(Dispatchers.Main) {
+        val activity = activity ?: return@withContext null
         suspendCancellableCoroutine { cont ->
             val cancel = CancellationSignal()
             val prompt = BiometricPrompt.Builder(activity)
@@ -222,7 +232,7 @@ class AndroidPlatform(private val activity: ComponentActivity) : LockPlatform {
     }
 
     @Composable
-    override fun ExtraSettings(model: com.eumeter.keys.ui.LockModel) = AutofillSettings(activity)
+    override fun ExtraSettings(model: com.eumeter.keys.ui.LockModel) { activity?.let { AutofillSettings(it) } }
 
     private fun toast(text: String) = handler.post { Toast.makeText(ctx, text, Toast.LENGTH_LONG).show() }
 
