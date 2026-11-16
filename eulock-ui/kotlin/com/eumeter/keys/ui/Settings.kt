@@ -147,7 +147,7 @@ fun SettingsScreen(model: LockModel, back: () -> Unit) {
             Column {
                 Hint("Vault key ${r.keyId} · format ${Layout.FORMAT}")
                 Hint("This ${p.deviceWord}: ${r.deviceId} (its file is vault/${Layout.ownFile(r.deviceId)})")
-                Hint("${model.vault.live.size} entries, ${model.vault.bin.size} deleted, ${model.vault.versionCount} versions")
+                Hint("${counted(model.vault.live.size, "entry", "entries")}, ${model.vault.bin.size} deleted, ${counted(model.vault.versionCount, "version", "versions")}")
             }
         }
 
@@ -223,3 +223,6 @@ fun EulockApp(model: LockModel) {
         }
     }
 }
+
+/** "1 entry", "3 entries": a count with its noun in the right number. */
+internal fun counted(n: Int, one: String, many: String): String = "$n ${if (n == 1) one else many}"

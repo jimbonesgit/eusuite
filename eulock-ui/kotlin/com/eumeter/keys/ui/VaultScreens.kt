@@ -242,7 +242,7 @@ private fun HistorySection(model: LockModel, h: EntryHistory) {
     var open by remember { mutableStateOf(false) }
     if (h.versions.size < 2) return
     HorizontalDivider()
-    TextButton(onClick = { open = !open }) { Text((if (open) "Hide" else "Show") + " history (${h.versions.size} versions)") }
+    TextButton(onClick = { open = !open }) { Text((if (open) "Hide" else "Show") + " history (${counted(h.versions.size, "version", "versions")})") }
     if (!open) return
     val fmt = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
     h.versions.asReversed().forEachIndexed { i, v ->
